@@ -222,6 +222,57 @@
         }
       }
     },
+    "alert.saveFailed.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The screenshot is on the clipboard, but it couldn’t be saved to “%1$@”: %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截图已在剪贴板里，但没能保存到“%1$@”：%2$@"
+          }
+        }
+      }
+    },
+    "alert.saveFailed.permissionHint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To allow it, open System Settings › Privacy & Security › Files & Folders and turn on SnapFlare for this folder."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如需允许，请在“系统设置 › 隐私与安全性 › 文件与文件夹”里为该文件夹打开 SnapFlare。"
+          }
+        }
+      }
+    },
+    "alert.saveFailed.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t save the screenshot file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法保存截图文件"
+          }
+        }
+      }
+    },
     "app.name" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -235,6 +286,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "SnapFlare"
+          }
+        }
+      }
+    },
+    "file.screenshot.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screenshot %1$@ at %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截屏%1$@ %2$@"
           }
         }
       }
