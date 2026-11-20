@@ -5,7 +5,7 @@ import os
 @testable import SnapFlare
 
 /// A `ScreenRecordingPermission` double that records how it was used.
-private final class PermissionDouble: Sendable {
+final class PermissionDouble: Sendable {
     private let granted: OSAllocatedUnfairLock<Bool>
     private let requestCount = OSAllocatedUnfairLock(initialState: 0)
     private let settingsCount = OSAllocatedUnfairLock(initialState: 0)
