@@ -1,0 +1,165 @@
+/// The life of the one thumbnail on screen, as a state machine.
+///
+/// It owns no window and no timer. The controller reports what happened and gets back what it has
+/// to do, which keeps the rules of F-004 "停留与计时" and "一次一个与替换" testable with plain
+/// values.
+struct ThumbnailLifecycle {
+    enum Phase: Equatable {
+        case hidden
+        /// On screen. The countdown runs unless the cursor or a drag holds the thumbnail.
+        case visible
+        /// Sliding out. The cursor can no longer call it back.
+        case closing
+    }
+
+    enum Event: Equatable {
+        /// A thumbnail was put on screen. `cursorInside`: the cursor is already over it.
+        case appeared(cursorInside: Bool)
+        case cursorEntered
+        case cursorExited
+        /// The press on the thumbnail turned into a drag.
+        case dragBegan
+        /// The drag ended. `accepted`: the destination took the copy. `cursorInside`: the cursor
+        /// is over the thumbnail now.
+        case dragEnded(accepted: Bool, cursorInside: Bool)
+        /// The countdown ran out.
+        case timerFired
+        case closeClicked
+        /// The slide-out animation finished.
+        case slideOutFinished
+        /// A newer screenshot is waiting to be shown.
+        case shotStaged
+        /// Displays were plugged, unplugged or reconfigured.
+        case displaysChanged
+    }
+
+    enum Effect: Equatable {
+        /// Start the countdown, from its full length.
+        case startTimer
+        case cancelTimer
+        case slideOut
+        /// Take the thumbnail off the screen without animation. Also the last step of a slide-out,
+        /// so the window is closed in one place only.
+        case closeNow
+        /// Show the screenshot that was waiting; the latest one wins.
+        case showStaged
+    }
+
+    /// How long the thumbnail stays when nothing holds it.
+    static let dwell: Duration = .seconds(4)
+
+    private(set) var phase = Phase.hidden
+    private(set) var isHovering = false
+    private(set) var isDragging = false
+    /// A screenshot was taken during the drag and waits for it to end.
+    private var hasStagedShot = false
+    /// The displays changed during the drag; the thumbnail goes when the drag ends.
+    private var displaysChangedDuringDrag = false
+
+    mutating func handle(_ event: Event) -> [Effect] {
+        switch event {
+        case .appeared(let cursorInside): appeared(cursorInside: cursorInside)
+        case .cursorEntered: cursorMoved(inside: true)
+        case .cursorExited: cursorMoved(inside: false)
+        case .dragBegan: dragBegan()
+        case .dragEnded(let accepted, let cursorInside):
+            dragEnded(accepted: accepted, cursorInside: cursorInside)
+        case .timerFired: timerFired()
+        case .closeClicked: closeClicked()
+        case .slideOutFinished: slideOutFinished()
+        case .shotStaged: shotStaged()
+        case .displaysChanged: displaysChanged()
+        }
+    }
+
+    private mutating func appeared(cursorInside: Bool) -> [Effect] {
+        hide()
+        phase = .visible
+        isHovering = cursorInside
+        return cursorInside ? [] : [.startTimer]
+    }
+
+    private mutating func cursorMoved(inside: Bool) -> [Effect] {
+        guard phase == .visible else { return [] }
+        isHovering = inside
+        // A drag holds the thumbnail anyway; its end decides what happens to the countdown.
+        guard !isDragging else { return [] }
+        return inside ? [.cancelTimer] : [.startTimer]
+    }
+
+    private mutating func dragBegan() -> [Effect] {
+        guard phase == .visible else { return [] }
+        isDragging = true
+        return [.cancelTimer]
+    }
+
+    private mutating func dragEnded(accepted: Bool, cursorInside: Bool) -> [Effect] {
+        guard phase == .visible else { return [] }
+        let showsStaged = hasStagedShot
+        let closes = accepted || showsStaged || displaysChangedDuringDrag
+        isDragging = false
+        isHovering = cursorInside
+        guard closes else { return cursorInside ? [] : [.startTimer] }
+        hide()
+        return showsStaged ? [.closeNow, .showStaged] : [.closeNow]
+    }
+
+    private mutating func timerFired() -> [Effect] {
+        // A countdown that was cancelled can still fire once; it must not close a held thumbnail.
+        guard phase == .visible, !isHovering, !isDragging else { return [] }
+        phase = .closing
+        return [.slideOut]
+    }
+
+    private mutating func closeClicked() -> [Effect] {
+        guard phase == .visible else { return [] }
+        phase = .closing
+        return [.cancelTimer, .slideOut]
+    }
+
+    private mutating func slideOutFinished() -> [Effect] {
+        guard phase == .closing else { return [] }
+        hide()
+        return [.closeNow]
+    }
+
+    private mutating func shotStaged() -> [Effect] {
+        switch phase {
+        case .hidden:
+            return [.showStaged]
+        case .visible where isDragging:
+            hasStagedShot = true
+            return []
+        case .visible:
+            hide()
+            return [.cancelTimer, .closeNow, .showStaged]
+        case .closing:
+            hide()
+            return [.closeNow, .showStaged]
+        }
+    }
+
+    private mutating func displaysChanged() -> [Effect] {
+        switch phase {
+        case .hidden:
+            return []
+        case .visible where isDragging:
+            displaysChangedDuringDrag = true
+            return []
+        case .visible:
+            hide()
+            return [.cancelTimer, .closeNow]
+        case .closing:
+            hide()
+            return [.closeNow]
+        }
+    }
+
+    private mutating func hide() {
+        phase = .hidden
+        isHovering = false
+        isDragging = false
+        hasStagedShot = false
+        displaysChangedDuringDrag = false
+    }
+}
