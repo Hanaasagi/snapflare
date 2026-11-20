@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "SnapFlare",
+    defaultLocalization: "en",
     platforms: [
         .macOS(.v14),
     ],
@@ -12,7 +13,10 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "SnapFlare",
-            path: "Sources/SnapFlare"
+            path: "Sources/SnapFlare",
+            resources: [
+                .process("Resources"),
+            ]
         ),
         .testTarget(
             name: "SnapFlareTests",
