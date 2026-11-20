@@ -12,8 +12,7 @@ struct ScreenshotSaverTests {
     private static let moment = ISO8601DateFormatter().date(from: "2026-11-20T10:21:55Z")!
 
     private static func saver(
-        in folder: URL, template: String = english, locale: String = "en_GB",
-        spy: @escaping @Sendable () -> Void = {}
+        in folder: URL, template: String = english, spy: @escaping @Sendable () -> Void = {}
     ) -> ScreenshotSaver {
         .make(
             location: ScreenshotLocation(
@@ -26,7 +25,6 @@ struct ScreenshotSaverTests {
                 return template
             },
             now: { moment },
-            locale: Locale(identifier: locale),
             timeZone: TimeZone(identifier: "GMT")!
         )
     }
@@ -51,7 +49,7 @@ struct ScreenshotSaverTests {
     func chineseName() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
-        let saver = Self.saver(in: folder.url, template: "截屏%1$@ %2$@", locale: "zh_CN")
+        let saver = Self.saver(in: folder.url, template: "截屏%1$@ %2$@")
 
         let url = try await saver.save(Self.shot).get()
 

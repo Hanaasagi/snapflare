@@ -29,62 +29,41 @@ struct ScreenshotNamingTests {
     }
 
     private static func name(
-        _ language: String, locale: String, at date: Date, in zone: TimeZone = zone
+        _ language: String, at date: Date, in zone: TimeZone = zone
     ) throws -> String {
-        ScreenshotNaming.baseName(
-            for: date, template: try template(in: language), locale: Locale(identifier: locale),
-            timeZone: zone)
+        ScreenshotNaming.baseName(for: date, template: try template(in: language), timeZone: zone)
     }
 
     @Test("Chinese names look like 截屏2026-11-20 10.21.55")
     func chineseName() throws {
-        let name = try Self.name(
-            "zh-Hans", locale: "zh_CN", at: Self.date(hour: 10, minute: 21, second: 55))
+        let name = try Self.name("zh-Hans", at: Self.date(hour: 10, minute: 21, second: 55))
 
         #expect(name == "截屏2026-11-20 10.21.55")
     }
 
     @Test("English names look like Screenshot 2026-11-20 at 10.21.55")
     func englishName() throws {
-        let name = try Self.name(
-            "en", locale: "en_GB", at: Self.date(hour: 10, minute: 21, second: 55))
+        let name = try Self.name("en", at: Self.date(hour: 10, minute: 21, second: 55))
 
         #expect(name == "Screenshot 2026-11-20 at 10.21.55")
     }
 
     @Test(
-        "a 12-hour clock keeps AM and PM and never uses a colon",
+        "the time is on a 24-hour clock with two digits each, and has no colon or slash",
         arguments: [
-            (10, 21, 55, "10.21.55", "AM"),
-            (15, 4, 9, "3.04.09", "PM"),
+            (10, 21, 55, "10.21.55"),
+            (15, 4, 9, "15.04.09"),
+            (9, 5, 7, "09.05.07"),
+            (0, 5, 7, "00.05.07"),
         ])
-    func twelveHourClock(hour: Int, minute: Int, second: Int, time: String, period: String) throws {
-        let name = try Self.name(
-            "en", locale: "en_US", at: Self.date(hour: hour, minute: minute, second: second))
+    func twentyFourHourClock(hour: Int, minute: Int, second: Int, time: String) throws {
+        let moment = Self.date(hour: hour, minute: minute, second: second)
 
-        #expect(name.hasPrefix("Screenshot 2026-11-20 at \(time)"))
-        #expect(name.hasSuffix(period))
-        #expect(!name.contains(":"))
-    }
-
-    @Test("the date is always year-month-day with Western digits, whatever the region")
-    func dateIgnoresTheRegion() throws {
-        for locale in ["th_TH", "ar_SA", "ja_JP@calendar=japanese", "fa_IR"] {
-            let name = try Self.name(
-                "en", locale: locale, at: Self.date(hour: 10, minute: 21, second: 55))
-
-            #expect(name.hasPrefix("Screenshot 2026-11-20 at "), "locale \(locale): \(name)")
-        }
-    }
-
-    @Test("names are safe as file names in many regions")
-    func noColonsOrSlashes() throws {
-        for locale in ["zh_CN", "en_US", "de_DE", "ja_JP", "ar_SA", "fr_FR", "ko_KR"] {
-            let name = try Self.name(
-                "en", locale: locale, at: Self.date(hour: 21, minute: 5, second: 7))
-
-            #expect(!name.contains(":") && !name.contains("/"), "locale \(locale): \(name)")
-        }
+        // No 12-hour clock and no AM or PM, in either language.
+        #expect(try Self.name("en", at: moment) == "Screenshot 2026-11-20 at \(time)")
+        #expect(try Self.name("zh-Hans", at: moment) == "截屏2026-11-20 \(time)")
+        // A colon or a slash would not be welcome in a file name.
+        #expect(!time.contains(":") && !time.contains("/"))
     }
 
     @Test("the time zone decides the date and the time")
@@ -92,8 +71,8 @@ struct ScreenshotNamingTests {
         let instant = Self.date(hour: 23, minute: 59, second: 58)
         let utc = try #require(TimeZone(identifier: "GMT"))
 
-        let local = try Self.name("en", locale: "en_GB", at: instant)
-        let universal = try Self.name("en", locale: "en_GB", at: instant, in: utc)
+        let local = try Self.name("en", at: instant)
+        let universal = try Self.name("en", at: instant, in: utc)
 
         #expect(local == "Screenshot 2026-11-20 at 23.59.58")
         #expect(universal == "Screenshot 2026-11-20 at 15.59.58")
@@ -109,15 +88,14 @@ struct ScreenshotNamingTests {
                 from: DateComponents(year: 2026, month: 12, day: 31, hour: 22, minute: 5, second: 9)
             ))
 
-        let name = try Self.name("en", locale: "en_GB", at: newYearsEve)
+        let name = try Self.name("en", at: newYearsEve)
 
         #expect(name == "Screenshot 2026-12-31 at 22.05.09")
     }
 
     @Test("a screenshot taken after midnight gets the next date")
     func midnightRollsTheDate() throws {
-        let name = try Self.name(
-            "en", locale: "en_GB", at: Self.date(day: 21, hour: 0, minute: 0, second: 1))
+        let name = try Self.name("en", at: Self.date(day: 21, hour: 0, minute: 0, second: 1))
 
         #expect(name == "Screenshot 2026-11-21 at 00.00.01")
     }

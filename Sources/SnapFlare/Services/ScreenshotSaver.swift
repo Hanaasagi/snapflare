@@ -26,7 +26,6 @@ extension ScreenshotSaver {
         location: ScreenshotLocation,
         template: @escaping @Sendable () -> String,
         now: @escaping @Sendable () -> Date = { Date() },
-        locale: Locale = .autoupdatingCurrent,
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> ScreenshotSaver {
         ScreenshotSaver { shot in
@@ -39,7 +38,7 @@ extension ScreenshotSaver {
                 do {
                     let data = try ScreenshotFileWriter.pngData(for: shot)
                     let name = ScreenshotNaming.baseName(
-                        for: moment, template: template(), locale: locale, timeZone: timeZone)
+                        for: moment, template: template(), timeZone: timeZone)
                     return .success(try ScreenshotFileWriter.write(data, named: name, in: folder))
                 } catch {
                     return .failure(SaveFailure(folder: folder, underlying: error))
