@@ -18,6 +18,8 @@ enum CaptureAlert {
     case captureFailed(Error)
     /// The screenshot file could not be saved. The screenshot itself is on the clipboard.
     case saveFailed(SaveFailure)
+    /// The screenshot could not be written to the place it was dragged to from the thumbnail.
+    case dragFailed(Error)
     /// macOS refused to register the capture shortcut.
     case hotKeyUnavailable(HotKeyBinding)
     /// The capture shortcut is also a macOS system shortcut, so the app never receives it.
@@ -38,6 +40,13 @@ enum CaptureAlert {
             return Self.failureContent(for: error)
         case .saveFailed(let failure):
             return Self.saveFailureContent(for: failure)
+        case .dragFailed(let error):
+            return Content(
+                title: Self.text("alert.dragFailed.title"),
+                message: String(
+                    format: Self.text("alert.dragFailed.message"), error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
         case .hotKeyUnavailable(let binding):
             return Content(
                 title: String(

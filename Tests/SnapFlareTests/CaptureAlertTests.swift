@@ -110,4 +110,22 @@ struct CaptureAlertTests {
         #expect(content.title.contains("⌃⌥D"))
         #expect(content.buttons == [localized("alert.button.ok")])
     }
+
+    @Test("a failed drag-out gives the system's description of the error and needs only an OK")
+    func dragFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.dragFailed(Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.dragFailed.title"))
+        #expect(
+            content.message
+                == String(format: localized("alert.dragFailed.message"), "boom happened"))
+        // A message whose key is missing would be the key itself, without the description.
+        #expect(content.message.contains("boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
 }
