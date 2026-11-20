@@ -9,26 +9,31 @@ struct CapturePresenter {
     var showPermissionNeeded: @MainActor () -> Bool
     /// Reports a failed capture or copy.
     var showFailure: @MainActor (Error) -> Void
+    /// Reports that the screenshot file could not be saved. The clipboard has the image anyway.
+    var showSaveFailure: @MainActor (SaveFailure) -> Void
 }
 
 extension CapturePresenter {
     static let live = CapturePresenter(
         flash: { ScreenFlash.show(on: $0) },
         showPermissionNeeded: { CaptureAlert.permissionNeeded.run() == 0 },
-        showFailure: { _ = CaptureAlert.captureFailed($0).run() }
+        showFailure: { _ = CaptureAlert.captureFailed($0).run() },
+        showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() }
     )
 }
 
-/// Runs one full-screen capture from the hot key to the clipboard.
+/// Runs one full-screen capture from the hot key to the clipboard and the screenshot folder.
 ///
 /// Order of work: check the permission, capture the display under the mouse, put the image on the
-/// clipboard, flash. Nothing before the clipboard write is slower than it has to be, and a capture
-/// that fails never touches the clipboard.
+/// clipboard, flash, and only then save the file in the background. Nothing before the clipboard
+/// write is slower than it has to be, a capture that fails never touches the clipboard, and a file
+/// that cannot be saved never takes the image off it.
 @MainActor
 final class CaptureCoordinator {
     private let permission: PermissionState
     private let engine: CaptureEngine
     private let copyToClipboard: @MainActor (Shot) throws -> Void
+    private let saver: ScreenshotSaver
     private let presenter: CapturePresenter
     private let displays: @MainActor () -> [DisplayInfo]
     private let mouseLocation: @MainActor () -> CGPoint
@@ -37,12 +42,20 @@ final class CaptureCoordinator {
     /// in that time are ignored instead of starting a second capture.
     private var isBusy = false
 
+    /// How many screenshot files are still being saved. Saving does not make the coordinator busy;
+    /// the count exists so that tests can wait for it.
+    private(set) var pendingSaves = 0
+    private var isShowingSaveFailure = false
+
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
 
+    /// - Parameter saver: Has no default on purpose: a test that forgot to pass one must not
+    ///   write files into the real screenshot folder.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
         copyToClipboard: @escaping @MainActor (Shot) throws -> Void,
+        saver: ScreenshotSaver,
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
@@ -50,6 +63,7 @@ final class CaptureCoordinator {
         self.permission = permission
         self.engine = engine
         self.copyToClipboard = copyToClipboard
+        self.saver = saver
         self.presenter = presenter
         self.displays = displays
         self.mouseLocation = mouseLocation
@@ -90,6 +104,7 @@ final class CaptureCoordinator {
             try copyToClipboard(shot)
             let copied = clock.now
             presenter.flash(display.id)
+            saveInBackground(shot)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
             // counted: the clipboard already holds the image when this is logged.
@@ -103,6 +118,40 @@ final class CaptureCoordinator {
         } catch {
             presenter.showFailure(error)
         }
+    }
+
+    /// Saves the screenshot file without making anybody wait. The clipboard already holds the
+    /// image, so neither the busy flag nor the next capture depends on the file.
+    private func saveInBackground(_ shot: Shot) {
+        pendingSaves += 1
+        Task {
+            let clock = ContinuousClock()
+            let start = clock.now
+            switch await saver.save(shot) {
+            case .success(let file):
+                log.info(
+                    """
+                    screenshot file saved: \(file.lastPathComponent, privacy: .public) in \
+                    \((clock.now - start).milliseconds, format: .fixed(precision: 1)) ms
+                    """)
+            case .failure(let failure):
+                reportSaveFailure(failure)
+            }
+            pendingSaves -= 1
+        }
+    }
+
+    /// Tells the user that a screenshot file could not be saved, unless an earlier failure is
+    /// still on screen: the alert is modal, and a second one would only pile up behind it. A
+    /// failure that is not shown is still logged.
+    func reportSaveFailure(_ failure: SaveFailure) {
+        log.error(
+            "screenshot file not saved: \(failure.underlying.localizedDescription, privacy: .public)"
+        )
+        guard !isShowingSaveFailure else { return }
+        isShowingSaveFailure = true
+        defer { isShowingSaveFailure = false }
+        presenter.showSaveFailure(failure)
     }
 }
 

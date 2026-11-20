@@ -37,12 +37,14 @@ Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTIT
 
 ## Usage
 
-Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard and the display flashes white once. SnapFlare needs the Screen Recording permission and asks for it on the first capture.
+Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard, the display flashes white once, and a PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
 
-To see how long each capture takes, stream the app's log. The `--level info` flag is required; the default level hides these lines:
+SnapFlare needs the Screen Recording permission and asks for it on the first capture. The first time it saves into a protected folder such as the Desktop, macOS also asks whether SnapFlare may access that folder.
+
+To see how long each capture and each save takes, stream the app's log. The `--level info` flag is required; the default level hides these lines. Use the full path `/usr/bin/log`, because `log` is a built-in command in zsh:
 
 ```bash
-log stream --level info --predicate 'subsystem == "io.github.hanaasagi.snapflare"'
+/usr/bin/log stream --level info --predicate 'subsystem == "io.github.hanaasagi.snapflare"'
 ```
 
 ## SwiftUI previews

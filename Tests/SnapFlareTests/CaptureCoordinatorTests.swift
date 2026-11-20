@@ -47,14 +47,18 @@ private final class Gate: Sendable {
 private struct SomeFailure: Error {}
 
 private typealias CaptureStep = @Sendable (CGDirectDisplayID) async throws -> Shot
+private typealias SaveStep = @Sendable (Shot) async -> Result<URL, SaveFailure>
 
-/// A coordinator wired to stand-ins. Every collaborator writes into `log`.
+/// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
 @MainActor
 private final class Harness {
     let log: EventLog
     let shot: Shot
     let permission: PermissionDouble
     private let captureStep: OSAllocatedUnfairLock<CaptureStep>
+    private let saveStep: OSAllocatedUnfairLock<SaveStep>
+    private let saved: OSAllocatedUnfairLock<[Shot]>
+    private var coordinator: CaptureCoordinator?
 
     var displays = [
         DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982)),
@@ -63,6 +67,8 @@ private final class Harness {
     var mouse = CGPoint(x: 700, y: 400)
     var clipboardError: Error?
     var userOpensSettings = false
+    /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
+    var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
 
     /// What the engine does when asked to capture a display.
     var capture: CaptureStep {
@@ -70,23 +76,41 @@ private final class Harness {
         set { captureStep.withLock { $0 = newValue } }
     }
 
+    /// What the saver does with a screenshot. The default records it and succeeds.
+    var save: SaveStep {
+        get { saveStep.withLock { $0 } }
+        set { saveStep.withLock { $0 = newValue } }
+    }
+
+    /// The screenshots the default saver has received.
+    var savedShots: [Shot] { saved.withLock { $0 } }
+
     init(granted: Bool = true) {
         let log = EventLog()
         let shot = Shot(image: TestImages.redBlue(width: 8, height: 4), scale: 2)
+        let saved = OSAllocatedUnfairLock<[Shot]>(initialState: [])
         self.log = log
         self.shot = shot
+        self.saved = saved
         permission = PermissionDouble(granted: granted)
         captureStep = OSAllocatedUnfairLock<CaptureStep>(
             initialState: { id in
                 log.add("capture(\(id))")
                 return shot
             })
+        saveStep = OSAllocatedUnfairLock<SaveStep>(
+            initialState: { shot in
+                log.add("save")
+                saved.withLock { $0.append(shot) }
+                return .success(URL(fileURLWithPath: "/tmp/Screenshot.png"))
+            })
     }
 
     func makeCoordinator() -> CaptureCoordinator {
         let log = log
         let captureStep = captureStep
-        return CaptureCoordinator(
+        let saveStep = saveStep
+        let coordinator = CaptureCoordinator(
             permission: PermissionState(permission: permission.permission),
             engine: CaptureEngine(
                 prewarm: {},
@@ -96,17 +120,30 @@ private final class Harness {
                 log.add("clipboard")
                 if let error = self.clipboardError { throw error }
             },
+            saver: ScreenshotSaver { shot in await saveStep.withLock { $0 }(shot) },
             presenter: CapturePresenter(
                 flash: { log.add("flash(\($0))") },
                 showPermissionNeeded: { [unowned self] in
                     log.add("alert.permission")
                     return self.userOpensSettings
                 },
-                showFailure: { log.add("alert.failure(\($0))") }
+                showFailure: { log.add("alert.failure(\($0))") },
+                showSaveFailure: { [unowned self] failure in
+                    log.add("alert.saveFailed(\(failure.folderName))")
+                    self.onSaveFailureShown?(failure)
+                }
             ),
             displays: { [unowned self] in self.displays },
             mouseLocation: { [unowned self] in self.mouse }
         )
+        self.coordinator = coordinator
+        return coordinator
+    }
+
+    /// Waits until every screenshot file that was started has been saved or has failed.
+    func settle() async {
+        guard let coordinator else { return }
+        await waitUntil { coordinator.pendingSaves == 0 }
     }
 }
 
@@ -122,14 +159,91 @@ private func waitUntil(_ condition: () -> Bool) async {
 @MainActor
 @Suite("CaptureCoordinator")
 struct CaptureCoordinatorTests {
-    @Test("captures the display under the mouse, copies it, then flashes it")
+    @Test("captures the display under the mouse, copies it, flashes it, then saves the file")
     func happyPath() async {
         let harness = Harness()
         harness.mouse = CGPoint(x: -500, y: 300)  // on the second display
 
         await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
 
-        #expect(harness.log.all == ["capture(2)", "clipboard", "flash(2)"])
+        #expect(harness.log.all == ["capture(2)", "clipboard", "flash(2)", "save"])
+        #expect(harness.savedShots.count == 1)
+        #expect(harness.savedShots.first?.image === harness.shot.image)
+    }
+
+    @Test("a file that cannot be saved is reported, and the capture itself still counts")
+    func saveFails() async {
+        let harness = Harness()
+        let log = harness.log
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: CocoaError(.fileWriteNoPermission))
+        harness.save = { _ in
+            log.add("save")
+            return .failure(failure)
+        }
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureFullScreen()
+        await harness.settle()
+
+        // The failure is about the file only: the image was copied and flashed before.
+        #expect(
+            log.all == [
+                "capture(1)", "clipboard", "flash(1)", "save", "alert.saveFailed(Shots)",
+            ])
+    }
+
+    @Test("a slow save does not keep the next capture waiting")
+    func savingDoesNotBlockCaptures() async {
+        let harness = Harness()
+        let log = harness.log
+        let gate = Gate()
+        harness.save = { _ in
+            log.add("save")
+            await gate.wait()
+            return .success(URL(fileURLWithPath: "/tmp/Screenshot.png"))
+        }
+        let coordinator = harness.makeCoordinator()
+
+        // Run in a task, so a coordinator that waited for the file would fail the test below
+        // instead of hanging it.
+        let first = Task { await coordinator.captureFullScreen() }
+        await waitUntil { log.count("save") == 1 }
+        // The first file is still being written, yet the next capture runs to the end.
+        await coordinator.captureFullScreen()
+        #expect(log.count("capture(1)") == 2)
+        #expect(log.count("flash(1)") == 2)
+
+        gate.open()
+        await first.value
+        await harness.settle()
+        #expect(log.count("save") == 2)
+        #expect(coordinator.pendingSaves == 0)
+    }
+
+    @Test("only one save failure alert is on screen at a time")
+    func oneSaveAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        let a = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/A", isDirectory: true),
+            underlying: SomeFailure())
+        let b = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/B", isDirectory: true),
+            underlying: SomeFailure())
+        // The real alert is modal, so a second save can fail while the first alert is still open.
+        harness.onSaveFailureShown = { failure in
+            if failure.folderName == "A" { coordinator.reportSaveFailure(b) }
+        }
+
+        coordinator.reportSaveFailure(a)
+        #expect(harness.log.all == ["alert.saveFailed(A)"])
+
+        // Once the first alert is gone, the next failure is shown again.
+        coordinator.reportSaveFailure(b)
+        #expect(harness.log.all == ["alert.saveFailed(A)", "alert.saveFailed(B)"])
     }
 
     @Test("without permission nothing is captured or copied, and the user is guided")
@@ -189,6 +303,7 @@ struct CaptureCoordinatorTests {
         harness.clipboardError = ClipboardWriter.Failure.writeFailed
 
         await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()  // a file saved by mistake would show up in the log by now
 
         #expect(harness.log.all == ["capture(1)", "clipboard", "alert.failure(writeFailed)"])
     }
@@ -224,8 +339,9 @@ struct CaptureCoordinatorTests {
         await coordinator.captureFullScreen()  // returns at once: the first capture is running
         gate.open()
         await first.value
+        await harness.settle()
 
-        #expect(log.all == ["capture(1)", "clipboard", "flash(1)"])
+        #expect(log.all == ["capture(1)", "clipboard", "flash(1)", "save"])
     }
 
     @Test("the coordinator is ready again after a failure")
@@ -242,7 +358,11 @@ struct CaptureCoordinatorTests {
             return shot
         }
         await coordinator.captureFullScreen()
+        await harness.settle()
 
-        #expect(log.all == ["alert.failure(SomeFailure())", "capture(1)", "clipboard", "flash(1)"])
+        #expect(
+            log.all == [
+                "alert.failure(SomeFailure())", "capture(1)", "clipboard", "flash(1)", "save",
+            ])
     }
 }
