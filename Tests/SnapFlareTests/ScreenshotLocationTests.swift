@@ -88,4 +88,18 @@ struct ScreenshotLocationTests {
         #expect(desktop.lastPathComponent == "Desktop")
         #expect(desktop.path.hasPrefix(NSHomeDirectory()))
     }
+
+    @Test("the real folder check accepts a folder, and rejects a file and a path that is not there")
+    func liveFolderCheck() throws {
+        // Only looks at a folder and a file that this test creates in the temporary directory.
+        let temporary = try TemporaryFolder()
+        defer { temporary.remove() }
+        let file = temporary.url.appendingPathComponent("not-a-folder.png")
+        try Data([0]).write(to: file)
+        let isFolder = ScreenshotLocation.live.isFolder
+
+        #expect(isFolder(temporary.url))
+        #expect(!isFolder(file))
+        #expect(!isFolder(temporary.url.appendingPathComponent("missing", isDirectory: true)))
+    }
 }
