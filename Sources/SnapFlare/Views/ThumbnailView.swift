@@ -1,0 +1,225 @@
+import CoreGraphics
+import SwiftUI
+
+/// The screenshot alone, filled into the box of the thumbnail from the center and cut off at the
+/// rounded corners. It is what the thumbnail shows under its badge, and the image that follows the
+/// cursor when the thumbnail is dragged.
+struct ThumbnailPicture: View {
+    static let cornerRadius: CGFloat = 10
+    static var shape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+    }
+
+    let shot: Shot
+
+    var body: some View {
+        let box = ThumbnailGeometry.boxSize(for: shot.pointSize)
+        // Fill the box from the center and cut off what sticks out, never stretch.
+        Image(decorative: shot.image, scale: shot.scale)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: box.width, height: box.height)
+            .clipped()
+            .clipShape(Self.shape)
+    }
+}
+
+/// What the thumbnail looks like: the screenshot, the "Copied" badge, and on hover a dimmed image
+/// with a close button.
+///
+/// It only draws. Hover, press, drag and the clicks on the close button belong to AppKit
+/// (`ThumbnailContentView`), because the thumbnail lives in a panel that never becomes key, where
+/// SwiftUI's own hover and buttons are not dependable. The close button is drawn where
+/// `ThumbnailGeometry` says it is, so the hit area of the clicks and the picture agree.
+struct ThumbnailView: View {
+    /// The gap between the badge and the top and left edges.
+    private static let badgeInset: CGFloat = 6
+    /// Below this width the badge is only a check mark: the text would run into the close button,
+    /// which takes the top right corner on hover.
+    private static let textBadgeMinimumWidth: CGFloat = 120
+    /// How dark the badge and the close button are. They have a fixed dark background with white
+    /// content, so they read on a white screenshot and on a black one.
+    private static let chromeOpacity = 0.6
+
+    let shot: Shot
+    /// The cursor is over the thumbnail: the image dims and the close button shows.
+    var isHovering = false
+
+    var body: some View {
+        let box = ThumbnailGeometry.boxSize(for: shot.pointSize)
+        ZStack(alignment: .topLeading) {
+            ThumbnailPicture(shot: shot)
+            Color.black.opacity(isHovering ? 0.3 : 0)
+            badge(boxWidth: box.width)
+            closeButton
+        }
+        .frame(width: box.width, height: box.height)
+        .clipShape(ThumbnailPicture.shape)
+        .overlay(
+            ThumbnailPicture.shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func badge(boxWidth: CGFloat) -> some View {
+        if boxWidth >= Self.textBadgeMinimumWidth {
+            HStack(spacing: 3) {
+                Image(systemName: "checkmark.circle.fill")
+                Text("thumbnail.badge.copied", bundle: .snapflare)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(Color.black.opacity(Self.chromeOpacity)))
+            .padding(Self.badgeInset)
+        } else {
+            // The same size as the close button, so the two fit side by side on the smallest
+            // thumbnail: 6 + 20 + 4 + 20 + 6 = 56.
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(
+                    width: ThumbnailGeometry.closeButtonDiameter,
+                    height: ThumbnailGeometry.closeButtonDiameter
+                )
+                .background(Circle().fill(Color.black.opacity(Self.chromeOpacity)))
+                .padding(Self.badgeInset)
+        }
+    }
+
+    private var closeButton: some View {
+        Image(systemName: "xmark")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(
+                width: ThumbnailGeometry.closeButtonDiameter,
+                height: ThumbnailGeometry.closeButtonDiameter
+            )
+            .background(Circle().fill(Color.black.opacity(Self.chromeOpacity)))
+            .padding(ThumbnailGeometry.closeButtonInset)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .opacity(isHovering ? 1 : 0)
+    }
+}
+
+// MARK: - Previews
+
+/// Synthetic screenshots for the previews. Nothing here comes from the screen.
+private enum PreviewShots {
+    /// A made-up desktop: a gradient with a window, a red circle in the top left corner and a
+    /// green square in the bottom right one, so it is easy to see what a crop cuts off.
+    static func desktop(width: Int, height: Int) -> Shot {
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let gradient = CGGradient(
+            colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+            colors: [
+                CGColor(red: 0.25, green: 0.45, blue: 0.85, alpha: 1),
+                CGColor(red: 0.55, green: 0.3, blue: 0.75, alpha: 1),
+            ] as CFArray,
+            locations: [0, 1])!
+        context.drawLinearGradient(
+            gradient, start: .zero, end: CGPoint(x: width, y: height), options: [])
+        let w = CGFloat(width)
+        let h = CGFloat(height)
+        let side = min(w, h)
+        context.setFillColor(CGColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1))
+        context.fill(CGRect(x: w * 0.2, y: h * 0.2, width: w * 0.6, height: h * 0.6))
+        context.setFillColor(CGColor(red: 0.8, green: 0.8, blue: 0.84, alpha: 1))
+        context.fill(
+            CGRect(x: w * 0.2, y: h * 0.8 - side * 0.08, width: w * 0.6, height: side * 0.08))
+        context.setFillColor(CGColor(red: 0.9, green: 0.2, blue: 0.2, alpha: 1))
+        context.fillEllipse(
+            in: CGRect(x: 0, y: h - side * 0.18, width: side * 0.18, height: side * 0.18))
+        context.setFillColor(CGColor(red: 0.2, green: 0.7, blue: 0.3, alpha: 1))
+        context.fill(CGRect(x: w - side * 0.18, y: 0, width: side * 0.18, height: side * 0.18))
+        return Shot(image: context.makeImage()!, scale: 1)
+    }
+
+    /// A screenshot of one gray: white or black, to try the badge on both.
+    static func plain(_ gray: CGFloat) -> Shot {
+        let context = CGContext(
+            data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(CGColor(red: gray, green: gray, blue: gray, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        return Shot(image: context.makeImage()!, scale: 2)
+    }
+}
+
+/// The desktop the thumbnail floats over, so the previews show it against something.
+private struct PreviewStage<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .padding(24)
+            .background(Color.gray.opacity(0.35))
+    }
+}
+
+#Preview("Full display, 16:10") {
+    PreviewStage { ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982)) }
+}
+
+#Preview("Hovering: dimmed, with the close button") {
+    PreviewStage {
+        ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
+    }
+}
+
+#Preview("Wide, 3.6:1, just above the floor") {
+    PreviewStage { ThumbnailView(shot: PreviewShots.desktop(width: 5120, height: 1440)) }
+}
+
+#Preview("Thin strip: the floor, cropped around the center") {
+    PreviewStage { ThumbnailView(shot: PreviewShots.desktop(width: 3000, height: 50)) }
+}
+
+#Preview("Portrait") {
+    PreviewStage { ThumbnailView(shot: PreviewShots.desktop(width: 956, height: 1470)) }
+}
+
+#Preview("Tiny: the floor on both sides") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.desktop(width: 20, height: 20))
+            ThumbnailView(shot: PreviewShots.desktop(width: 20, height: 20), isHovering: true)
+        }
+    }
+}
+
+#Preview("Badge on a white and on a black screenshot") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.plain(1))
+            ThumbnailView(shot: PreviewShots.plain(0))
+        }
+    }
+}
+
+#Preview("Dark appearance") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982))
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
+        }
+    }
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Simplified Chinese") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982))
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
+        }
+    }
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
