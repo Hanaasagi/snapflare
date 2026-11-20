@@ -47,7 +47,7 @@ private final class Gate: Sendable {
 private struct SomeFailure: Error {}
 
 private typealias CaptureStep = @Sendable (CGDirectDisplayID) async throws -> Shot
-private typealias SaveStep = @Sendable (Shot) async -> Result<URL, SaveFailure>
+private typealias SaveStep = @Sendable (EncodedPNG) async -> Result<URL, SaveFailure>
 
 /// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
 @MainActor
@@ -57,7 +57,7 @@ private final class Harness {
     let permission: PermissionDouble
     private let captureStep: OSAllocatedUnfairLock<CaptureStep>
     private let saveStep: OSAllocatedUnfairLock<SaveStep>
-    private let saved: OSAllocatedUnfairLock<[Shot]>
+    private let saved: OSAllocatedUnfairLock<[EncodedPNG]>
     private var coordinator: CaptureCoordinator?
 
     var displays = [
@@ -66,6 +66,8 @@ private final class Harness {
     ]
     var mouse = CGPoint(x: 700, y: 400)
     var clipboardError: Error?
+    /// The encoding each screenshot was handed to the clipboard with, in order.
+    private(set) var copiedPNGs: [EncodedPNG] = []
     var userOpensSettings = false
     /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
     var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
@@ -76,19 +78,19 @@ private final class Harness {
         set { captureStep.withLock { $0 = newValue } }
     }
 
-    /// What the saver does with a screenshot. The default records it and succeeds.
+    /// What the saver does with the PNG of a screenshot. The default records it and succeeds.
     var save: SaveStep {
         get { saveStep.withLock { $0 } }
         set { saveStep.withLock { $0 = newValue } }
     }
 
-    /// The screenshots the default saver has received.
-    var savedShots: [Shot] { saved.withLock { $0 } }
+    /// The encodings the default saver has received.
+    var savedPNGs: [EncodedPNG] { saved.withLock { $0 } }
 
     init(granted: Bool = true) {
         let log = EventLog()
         let shot = Shot(image: TestImages.redBlue(width: 8, height: 4), scale: 2)
-        let saved = OSAllocatedUnfairLock<[Shot]>(initialState: [])
+        let saved = OSAllocatedUnfairLock<[EncodedPNG]>(initialState: [])
         self.log = log
         self.shot = shot
         self.saved = saved
@@ -99,9 +101,9 @@ private final class Harness {
                 return shot
             })
         saveStep = OSAllocatedUnfairLock<SaveStep>(
-            initialState: { shot in
+            initialState: { png in
                 log.add("save")
-                saved.withLock { $0.append(shot) }
+                saved.withLock { $0.append(png) }
                 return .success(URL(fileURLWithPath: "/tmp/Screenshot.png"))
             })
     }
@@ -116,11 +118,12 @@ private final class Harness {
                 prewarm: {},
                 captureDisplay: { id in try await captureStep.withLock { $0 }(id) }
             ),
-            copyToClipboard: { [unowned self] _ in
+            copyToClipboard: { [unowned self] _, png in
                 log.add("clipboard")
+                self.copiedPNGs.append(png)
                 if let error = self.clipboardError { throw error }
             },
-            saver: ScreenshotSaver { shot in await saveStep.withLock { $0 }(shot) },
+            saver: ScreenshotSaver { png in await saveStep.withLock { $0 }(png) },
             presenter: CapturePresenter(
                 flash: { log.add("flash(\($0))") },
                 showPermissionNeeded: { [unowned self] in
@@ -160,7 +163,7 @@ private func waitUntil(_ condition: () -> Bool) async {
 @Suite("CaptureCoordinator")
 struct CaptureCoordinatorTests {
     @Test("captures the display under the mouse, copies it, flashes it, then saves the file")
-    func happyPath() async {
+    func happyPath() async throws {
         let harness = Harness()
         harness.mouse = CGPoint(x: -500, y: 300)  // on the second display
 
@@ -168,8 +171,23 @@ struct CaptureCoordinatorTests {
         await harness.settle()
 
         #expect(harness.log.all == ["capture(2)", "clipboard", "flash(2)", "save"])
-        #expect(harness.savedShots.count == 1)
-        #expect(harness.savedShots.first?.image === harness.shot.image)
+        #expect(harness.savedPNGs.count == 1)
+        // What is saved is the PNG of the image that was captured.
+        let saved = try TestPNG.decode(harness.savedPNGs[0].data())
+        #expect(saved.width == harness.shot.image.width)
+        #expect(saved.height == harness.shot.image.height)
+    }
+
+    @Test("the clipboard and the file get the same encoding of the screenshot, not one each")
+    func oneEncodingForBoth() async {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.copiedPNGs.count == 1)
+        #expect(harness.savedPNGs.count == 1)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
     }
 
     @Test("a file that cannot be saved is reported, and the capture itself still counts")

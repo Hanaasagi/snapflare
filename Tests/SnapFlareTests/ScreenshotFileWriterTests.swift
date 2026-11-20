@@ -1,5 +1,4 @@
-import AppKit
-import ImageIO
+import Foundation
 import Testing
 import os
 
@@ -8,48 +7,6 @@ import os
 /// Every test writes into its own temporary folder; no real folder is touched.
 @Suite("ScreenshotFileWriter")
 struct ScreenshotFileWriterTests {
-    @Test(
-        "the PNG keeps the pixels and the color profile",
-        arguments: [(name: "sRGB", displayP3: false), (name: "Display P3", displayP3: true)])
-    func pngKeepsPixelsAndProfile(name: String, displayP3: Bool) throws {
-        let source = TestImages.redBlue(width: 40, height: 20, displayP3: displayP3)
-
-        let data = try ScreenshotFileWriter.pngData(for: Shot(image: source, scale: 2))
-
-        let decoded = try TestPNG.decode(data)
-        #expect(decoded.width == 40)
-        #expect(decoded.height == 20)
-        #expect(decoded.colorSpace?.name == source.colorSpace?.name)
-        let left = TestPNG.samples(of: decoded, x: 5, y: 5)
-        let right = TestPNG.samples(of: decoded, x: 35, y: 5)
-        #expect(left == TestPNG.samples(of: source, x: 5, y: 5))
-        #expect(right == TestPNG.samples(of: source, x: 35, y: 5))
-        #expect(left != right)
-    }
-
-    @Test(
-        "the PNG records the size on screen as its resolution",
-        arguments: [(scale: 2.0, dpi: 144.0), (scale: 3.0, dpi: 216.0)])
-    func recordsTheSizeOnScreen(scale: CGFloat, dpi: Double) throws {
-        let shot = Shot(image: TestImages.redBlue(width: 40, height: 20), scale: scale)
-
-        let properties = try TestPNG.properties(of: ScreenshotFileWriter.pngData(for: shot))
-
-        #expect(properties[kCGImagePropertyDPIWidth] as? Double == dpi)
-        #expect(properties[kCGImagePropertyDPIHeight] as? Double == dpi)
-    }
-
-    @Test("a 1x screenshot needs no resolution; viewers take 72 pixels per inch")
-    func standardResolution() throws {
-        let shot = Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1)
-
-        let properties = try TestPNG.properties(of: ScreenshotFileWriter.pngData(for: shot))
-
-        // The encoder leaves the resolution out when it is the default 72.
-        let dpi = properties[kCGImagePropertyDPIWidth] as? Double
-        #expect(dpi == nil || dpi == 72)
-    }
-
     @Test("it writes <name>.png into the folder and nothing else")
     func writesTheFile() throws {
         let folder = try TemporaryFolder()

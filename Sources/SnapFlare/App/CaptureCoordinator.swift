@@ -32,7 +32,7 @@ extension CapturePresenter {
 final class CaptureCoordinator {
     private let permission: PermissionState
     private let engine: CaptureEngine
-    private let copyToClipboard: @MainActor (Shot) throws -> Void
+    private let copyToClipboard: @MainActor (Shot, EncodedPNG) throws -> Void
     private let saver: ScreenshotSaver
     private let presenter: CapturePresenter
     private let displays: @MainActor () -> [DisplayInfo]
@@ -54,7 +54,7 @@ final class CaptureCoordinator {
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
-        copyToClipboard: @escaping @MainActor (Shot) throws -> Void,
+        copyToClipboard: @escaping @MainActor (Shot, EncodedPNG) throws -> Void,
         saver: ScreenshotSaver,
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
@@ -101,10 +101,13 @@ final class CaptureCoordinator {
         do {
             let shot = try await engine.captureDisplay(display.id)
             let captured = clock.now
-            try copyToClipboard(shot)
+            // The one and only PNG encoding of this screenshot starts here, in the background. The
+            // clipboard and the file wait for these same bytes instead of encoding their own.
+            let png = EncodedPNG(shot)
+            try copyToClipboard(shot, png)
             let copied = clock.now
             presenter.flash(display.id)
-            saveInBackground(shot)
+            saveInBackground(png)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
             // counted: the clipboard already holds the image when this is logged.
@@ -122,12 +125,12 @@ final class CaptureCoordinator {
 
     /// Saves the screenshot file without making anybody wait. The clipboard already holds the
     /// image, so neither the busy flag nor the next capture depends on the file.
-    private func saveInBackground(_ shot: Shot) {
+    private func saveInBackground(_ png: EncodedPNG) {
         pendingSaves += 1
         Task {
             let clock = ContinuousClock()
             let start = clock.now
-            switch await saver.save(shot) {
+            switch await saver.save(png) {
             case .success(let file):
                 log.info(
                     """

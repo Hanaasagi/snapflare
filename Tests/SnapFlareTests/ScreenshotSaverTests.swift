@@ -29,14 +29,17 @@ struct ScreenshotSaverTests {
         )
     }
 
-    private static let shot = Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 2)
+    /// The PNG of a small screenshot, encoded for real.
+    private static func png() -> EncodedPNG {
+        EncodedPNG(Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 2))
+    }
 
     @Test("it saves a PNG into the chosen folder, named after the moment of the screenshot")
     func savesTheFile() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
 
-        let url = try await Self.saver(in: folder.url).save(Self.shot).get()
+        let url = try await Self.saver(in: folder.url).save(Self.png()).get()
 
         #expect(url.lastPathComponent == "Screenshot 2026-11-20 at 10.21.55.png")
         #expect(try folder.fileNames() == ["Screenshot 2026-11-20 at 10.21.55.png"])
@@ -45,13 +48,54 @@ struct ScreenshotSaverTests {
         #expect(image.height == 20)
     }
 
+    @Test("the file holds exactly the bytes it was handed")
+    func writesTheBytesItWasHanded() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        // Not an image at all: a saver that encoded anything itself would not produce it.
+        let handedOver = Data("bytes that no encoder would produce".utf8)
+
+        let url = try await Self.saver(in: folder.url).save(EncodedPNG { handedOver }).get()
+
+        #expect(try Data(contentsOf: url) == handedOver)
+    }
+
+    @Test("it waits for an encoding that is still running")
+    func waitsForTheEncoding() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let slow = EncodedPNG {
+            Thread.sleep(forTimeInterval: 0.1)
+            return Data("slow bytes".utf8)
+        }
+
+        let url = try await Self.saver(in: folder.url).save(slow).get()
+
+        #expect(try Data(contentsOf: url) == Data("slow bytes".utf8))
+    }
+
+    @Test("a screenshot that could not be encoded is reported, and no file is made")
+    func encodingFails() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+
+        let result = await Self.saver(in: folder.url).save(EncodedPNG { nil })
+
+        guard case .failure(let failure) = result else {
+            Issue.record("a screenshot without a PNG should not be saved")
+            return
+        }
+        #expect(failure.underlying as? EncodedPNG.Failure == .encodingFailed)
+        #expect(try folder.fileNames().isEmpty)
+    }
+
     @Test("the name follows the language of the template")
     func chineseName() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let saver = Self.saver(in: folder.url, template: "截屏%1$@ %2$@")
 
-        let url = try await saver.save(Self.shot).get()
+        let url = try await saver.save(Self.png()).get()
 
         #expect(url.lastPathComponent == "截屏2026-11-20 10.21.55.png")
     }
@@ -62,8 +106,8 @@ struct ScreenshotSaverTests {
         defer { folder.remove() }
         let saver = Self.saver(in: folder.url)
 
-        _ = try await saver.save(Self.shot).get()
-        _ = try await saver.save(Self.shot).get()
+        _ = try await saver.save(Self.png()).get()
+        _ = try await saver.save(Self.png()).get()
 
         #expect(
             try folder.fileNames() == [
@@ -77,7 +121,7 @@ struct ScreenshotSaverTests {
         defer { folder.remove() }
         let missing = folder.url.appendingPathComponent("missing", isDirectory: true)
 
-        let result = await Self.saver(in: missing).save(Self.shot)
+        let result = await Self.saver(in: missing).save(Self.png())
 
         guard case .failure(let failure) = result else {
             Issue.record("saving into a missing folder should fail")
@@ -95,7 +139,7 @@ struct ScreenshotSaverTests {
         try FileManager.default.setAttributes(
             [.posixPermissions: 0o555], ofItemAtPath: folder.url.path)
 
-        let result = await Self.saver(in: folder.url).save(Self.shot)
+        let result = await Self.saver(in: folder.url).save(Self.png())
 
         guard case .failure(let failure) = result else {
             Issue.record("saving into a read-only folder should fail")
@@ -113,7 +157,7 @@ struct ScreenshotSaverTests {
             wasOnMain.withLock { $0 = Thread.isMainThread }
         }
 
-        _ = try await saver.save(Self.shot).get()
+        _ = try await saver.save(Self.png()).get()
 
         #expect(!wasOnMain.withLock { $0 })
     }

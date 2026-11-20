@@ -4,9 +4,10 @@ import Foundation
 ///
 /// It is a single closure so the capture flow can be tested with a stand-in that touches no files.
 struct ScreenshotSaver: Sendable {
-    /// Encodes the screenshot and writes the file. It does not return until the file is written,
-    /// but it does the work off the calling thread, so the caller can simply wait for it.
-    var save: @Sendable (Shot) async -> Result<URL, SaveFailure>
+    /// Writes the encoded screenshot into a new file. It does not return until the file is
+    /// written. It waits for the encoding if that is still running, and does all of its waiting
+    /// and writing off the calling thread, so the caller can simply wait for it.
+    var save: @Sendable (EncodedPNG) async -> Result<URL, SaveFailure>
 }
 
 extension ScreenshotSaver {
@@ -28,15 +29,16 @@ extension ScreenshotSaver {
         now: @escaping @Sendable () -> Date = { Date() },
         timeZone: TimeZone = .autoupdatingCurrent
     ) -> ScreenshotSaver {
-        ScreenshotSaver { shot in
+        ScreenshotSaver { png in
             let moment = now()
-            // Encoding a large screenshot takes a while, so it is moved off the calling thread on
-            // purpose. The low priority lets the clipboard's own encoding, which a paste may be
-            // waiting for, go first.
+            // Waiting for a large screenshot to be encoded and then writing it take a while, so
+            // both are moved off the calling thread on purpose. The encoding itself does not run
+            // here: it runs at a higher priority, because a paste may be waiting for the same
+            // bytes.
             return await Task.detached(priority: .utility) {
                 let folder = location.resolve()
                 do {
-                    let data = try ScreenshotFileWriter.pngData(for: shot)
+                    let data = try png.data()
                     let name = ScreenshotNaming.baseName(
                         for: moment, template: template(), timeZone: timeZone)
                     return .success(try ScreenshotFileWriter.write(data, named: name, in: folder))

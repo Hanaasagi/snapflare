@@ -1,23 +1,11 @@
-import AppKit
+import Foundation
 
-/// Turns a screenshot into a PNG file, and never replaces a file that is already there.
+/// Writes the bytes of a screenshot into a new file, and never replaces a file that is already
+/// there. The bytes come from `EncodedPNG`; this only decides the name and does the writing.
 enum ScreenshotFileWriter {
     enum Failure: Error, Equatable {
-        case encodingFailed
         /// Every candidate name in the folder was already taken.
         case noFreeName
-    }
-
-    /// PNG bytes with the pixels exactly as captured and the color profile embedded. The size on
-    /// screen is stored as the resolution (144 pixels per inch for a 2x display, like a system
-    /// screenshot), so viewers show a Retina screenshot at the size it had on screen.
-    static func pngData(for shot: Shot) throws -> Data {
-        let bitmap = NSBitmapImageRep(cgImage: shot.image)
-        bitmap.size = shot.pointSize
-        guard let data = bitmap.representation(using: .png, properties: [:]) else {
-            throw Failure.encodingFailed
-        }
-        return data
     }
 
     /// Writes `data` as `<name>.png` in `folder`, or as `<name> 2.png`, `<name> 3.png` and so on

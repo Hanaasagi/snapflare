@@ -4,6 +4,13 @@ import Testing
 
 @testable import SnapFlare
 
+extension ClipboardWriter {
+    /// Writes the way the capture flow does: the PNG is encoded once, here, and handed over.
+    fileprivate func write(_ shot: Shot) throws {
+        try write(shot, png: EncodedPNG(shot))
+    }
+}
+
 /// Every test writes to a private, uniquely named pasteboard. The user's clipboard is never
 /// touched.
 @MainActor
@@ -91,6 +98,19 @@ struct ClipboardWriterTests {
         let pasted = try decode(pasteboard.data(forType: .png))
         #expect(pasted.width == 3840)
         #expect(pasted.height == 2160)
+    }
+
+    @Test("the pasteboard serves the PNG it was handed instead of encoding one of its own")
+    func servesTheSharedPNG() throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let shot = Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 2)
+        // Not an image at all: a pasteboard that encoded the shot itself would never produce it.
+        let handedOver = Data("bytes that no encoder would produce".utf8)
+
+        try ClipboardWriter(pasteboard: pasteboard).write(shot, png: EncodedPNG { handedOver })
+
+        #expect(pasteboard.data(forType: .png) == handedOver)
     }
 
     @Test("a small screenshot also offers TIFF, with the same pixel size")

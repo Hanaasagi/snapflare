@@ -12,7 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var coordinator = CaptureCoordinator(
         permission: permission,
         engine: engine,
-        copyToClipboard: { [clipboard] in try clipboard.write($0) },
+        copyToClipboard: { [clipboard] in try clipboard.write($0, png: $1) },
         saver: .live
     )
     private lazy var hotKey = HotKey { [coordinator] in
