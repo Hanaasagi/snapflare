@@ -11,7 +11,7 @@ Menu bar screenshot utility for macOS 14+, built with SwiftUI and Swift Package 
 
 ```
 Package.swift
-Sources/SnapFlare/          # Library target with all app code (App, Views, Models, Services, Utils, Resources)
+Sources/SnapFlare/          # Library target with all app code (App, Core, Views, Models, Services, Utils, Resources)
 Sources/SnapFlareLauncher/  # Executable target that only starts the app (main.swift)
 Tests/SnapFlareTests/       # Unit tests
 Resources/                  # Packaging / design assets
@@ -34,6 +34,16 @@ open .build/app/SnapFlare.app
 ```
 
 Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild.
+
+## Usage
+
+Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard and the display flashes white once. SnapFlare needs the Screen Recording permission and asks for it on the first capture.
+
+To see how long each capture takes, stream the app's log. The `--level info` flag is required; the default level hides these lines:
+
+```bash
+log stream --level info --predicate 'subsystem == "io.github.hanaasagi.snapflare"'
+```
 
 ## SwiftUI previews
 
