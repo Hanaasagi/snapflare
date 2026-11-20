@@ -3,21 +3,27 @@
 SWIFT_PATHS := Sources Tests
 WARN_FLAGS := -Xswiftc -warnings-as-errors
 
-.PHONY: help build test run app lint format check clean
+.PHONY: help build build-release test run app lint format check clean
 
 help:
 	@printf '%s\n' \
 		'make build         Build (warnings = errors)' \
+		'make build-release Build the release configuration (warnings = errors)' \
 		'make test          Run all tests (warnings = errors)' \
 		'make run           Run SnapFlare' \
 		'make app           Build and sign .build/app/SnapFlare.app' \
 		'make lint          Check Swift style without modifying files' \
 		'make format        Format Swift sources in place' \
-		'make check         Run lint, build, and tests' \
+		'make check         Run lint, both builds, and tests' \
 		'make clean         Remove SwiftPM build artifacts'
 
 build:
 	swift build $(WARN_FLAGS)
+
+# The release configuration drops the dev-only diagnostic logs (ADR-011); compiling it here
+# keeps the code under `#if DEBUG` and the optimized build warning-free.
+build-release:
+	swift build -c release $(WARN_FLAGS)
 
 test:
 	swift test $(WARN_FLAGS)
@@ -34,7 +40,7 @@ lint:
 format:
 	swift format format --in-place --recursive --configuration .swift-format $(SWIFT_PATHS)
 
-check: lint build test
+check: lint build build-release test
 
 clean:
 	swift package clean

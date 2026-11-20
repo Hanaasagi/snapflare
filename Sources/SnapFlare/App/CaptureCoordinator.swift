@@ -110,14 +110,17 @@ final class CaptureCoordinator {
             saveInBackground(png)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
-            // counted: the clipboard already holds the image when this is logged.
-            log.info(
-                """
-                full-screen capture: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
-                capture \((captured - checked).milliseconds, format: .fixed(precision: 1)) ms, \
-                clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
-                total \((copied - start).milliseconds, format: .fixed(precision: 1)) ms
-                """)
+            // counted: the clipboard already holds the image when this is logged. Diagnostic
+            // logs exist in dev (debug) builds only (ADR-011).
+            #if DEBUG
+                log.info(
+                    """
+                    full-screen capture: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
+                    capture \((captured - checked).milliseconds, format: .fixed(precision: 1)) ms, \
+                    clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
+                    total \((copied - start).milliseconds, format: .fixed(precision: 1)) ms
+                    """)
+            #endif
         } catch {
             presenter.showFailure(error)
         }
@@ -132,11 +135,14 @@ final class CaptureCoordinator {
             let start = clock.now
             switch await saver.save(png) {
             case .success(let file):
-                log.info(
-                    """
-                    screenshot file saved: \(file.lastPathComponent, privacy: .public) in \
-                    \((clock.now - start).milliseconds, format: .fixed(precision: 1)) ms
-                    """)
+                // Dev builds only; a failure is logged in every build (see below).
+                #if DEBUG
+                    log.info(
+                        """
+                        screenshot file saved: \(file.lastPathComponent, privacy: .public) in \
+                        \((clock.now - start).milliseconds, format: .fixed(precision: 1)) ms
+                        """)
+                #endif
             case .failure(let failure):
                 reportSaveFailure(failure)
             }
