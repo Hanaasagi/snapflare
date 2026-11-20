@@ -46,6 +46,10 @@ private final class Gate: Sendable {
 
 private struct SomeFailure: Error {}
 
+private struct NumberedFailure: Error {
+    let number: Int
+}
+
 private typealias CaptureStep = @Sendable (CGDirectDisplayID) async throws -> Shot
 private typealias SaveStep = @Sendable (EncodedPNG) async -> Result<URL, SaveFailure>
 
@@ -71,6 +75,12 @@ private final class Harness {
     var userOpensSettings = false
     /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
     var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
+    /// Runs while a drag failure alert is "on screen".
+    var onDragFailureShown: (@MainActor (Error) -> Void)?
+    /// What the thumbnail was asked to show, in order.
+    private(set) var thumbnails: [ThumbnailController.Request] = []
+    /// The clock of the coordinator. A screenshot is named after the moment it was taken.
+    var now = Date(timeIntervalSince1970: 1_700_000_000)
 
     /// What the engine does when asked to capture a display.
     var capture: CaptureStep {
@@ -134,10 +144,19 @@ private final class Harness {
                 showSaveFailure: { [unowned self] failure in
                     log.add("alert.saveFailed(\(failure.folderName))")
                     self.onSaveFailureShown?(failure)
+                },
+                showThumbnail: { [unowned self] request in
+                    log.add("thumbnail(\(request.displayID))")
+                    self.thumbnails.append(request)
+                },
+                showDragFailure: { [unowned self] error in
+                    log.add("alert.dragFailed(\(error))")
+                    self.onDragFailureShown?(error)
                 }
             ),
             displays: { [unowned self] in self.displays },
-            mouseLocation: { [unowned self] in self.mouse }
+            mouseLocation: { [unowned self] in self.mouse },
+            now: { [unowned self] in self.now }
         )
         self.coordinator = coordinator
         return coordinator
@@ -162,7 +181,9 @@ private func waitUntil(_ condition: () -> Bool) async {
 @MainActor
 @Suite("CaptureCoordinator")
 struct CaptureCoordinatorTests {
-    @Test("captures the display under the mouse, copies it, flashes it, then saves the file")
+    @Test(
+        "captures the display under the mouse, copies it, flashes it, shows the thumbnail, then saves the file"
+    )
     func happyPath() async throws {
         let harness = Harness()
         harness.mouse = CGPoint(x: -500, y: 300)  // on the second display
@@ -170,7 +191,8 @@ struct CaptureCoordinatorTests {
         await harness.makeCoordinator().captureFullScreen()
         await harness.settle()
 
-        #expect(harness.log.all == ["capture(2)", "clipboard", "flash(2)", "save"])
+        #expect(
+            harness.log.all == ["capture(2)", "clipboard", "flash(2)", "thumbnail(2)", "save"])
         #expect(harness.savedPNGs.count == 1)
         // What is saved is the PNG of the image that was captured.
         let saved = try TestPNG.decode(harness.savedPNGs[0].data())
@@ -190,6 +212,62 @@ struct CaptureCoordinatorTests {
         #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
     }
 
+    @Test(
+        "the thumbnail gets the screenshot, its display, the moment it was taken and its encoding")
+    func thumbnailRequest() async throws {
+        let harness = Harness()
+        harness.mouse = CGPoint(x: -500, y: 300)  // on the second display
+        harness.now = Date(timeIntervalSince1970: 1_700_000_123)
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.thumbnails.count == 1)
+        let request = try #require(harness.thumbnails.first)
+        #expect(request.shot.image === harness.shot.image)
+        #expect(request.displayID == 2)
+        #expect(request.capturedAt == harness.now)
+        // A drag carries the same encoding as the clipboard and the file, not a fourth one.
+        #expect(request.png === harness.copiedPNGs.first)
+    }
+
+    @Test("a drag that fails on the writing queue is reported to the user once")
+    func dragFailureFromAnyThread() async throws {
+        let harness = Harness()
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+        let request = try #require(harness.thumbnails.first)
+
+        // The file promise reports from the queue that writes the file, not from the main thread.
+        await Task.detached { request.onDragFailure(SomeFailure()) }.value
+        await waitUntil { harness.log.count("alert.dragFailed(SomeFailure())") == 1 }
+
+        #expect(harness.log.count("alert.dragFailed(SomeFailure())") == 1)
+    }
+
+    @Test("only one drag failure alert is on screen at a time")
+    func oneDragAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        // The real alert is modal, so a second drag can fail while the first alert is still open.
+        harness.onDragFailureShown = { error in
+            if (error as? NumberedFailure)?.number == 1 {
+                coordinator.reportDragFailure(NumberedFailure(number: 2))
+            }
+        }
+
+        coordinator.reportDragFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.dragFailed(NumberedFailure(number: 1))"])
+
+        // Once the first alert is gone, the next failure is shown again.
+        coordinator.reportDragFailure(NumberedFailure(number: 3))
+        #expect(
+            harness.log.all == [
+                "alert.dragFailed(NumberedFailure(number: 1))",
+                "alert.dragFailed(NumberedFailure(number: 3))",
+            ])
+    }
+
     @Test("a file that cannot be saved is reported, and the capture itself still counts")
     func saveFails() async {
         let harness = Harness()
@@ -206,10 +284,11 @@ struct CaptureCoordinatorTests {
         await coordinator.captureFullScreen()
         await harness.settle()
 
-        // The failure is about the file only: the image was copied and flashed before.
+        // The failure is about the file only: the image was copied, flashed and shown before.
         #expect(
             log.all == [
-                "capture(1)", "clipboard", "flash(1)", "save", "alert.saveFailed(Shots)",
+                "capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save",
+                "alert.saveFailed(Shots)",
             ])
     }
 
@@ -233,6 +312,7 @@ struct CaptureCoordinatorTests {
         await coordinator.captureFullScreen()
         #expect(log.count("capture(1)") == 2)
         #expect(log.count("flash(1)") == 2)
+        #expect(log.count("thumbnail(1)") == 2)
 
         gate.open()
         await first.value
@@ -315,7 +395,7 @@ struct CaptureCoordinatorTests {
         #expect(harness.log.all == ["alert.failure(SomeFailure())"])
     }
 
-    @Test("a failed copy is reported and nothing flashes")
+    @Test("a failed copy is reported, and nothing flashes or appears as a thumbnail")
     func clipboardFails() async {
         let harness = Harness()
         harness.clipboardError = ClipboardWriter.Failure.writeFailed
@@ -359,7 +439,7 @@ struct CaptureCoordinatorTests {
         await first.value
         await harness.settle()
 
-        #expect(log.all == ["capture(1)", "clipboard", "flash(1)", "save"])
+        #expect(log.all == ["capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save"])
     }
 
     @Test("the coordinator is ready again after a failure")
@@ -380,7 +460,8 @@ struct CaptureCoordinatorTests {
 
         #expect(
             log.all == [
-                "alert.failure(SomeFailure())", "capture(1)", "clipboard", "flash(1)", "save",
+                "alert.failure(SomeFailure())", "capture(1)", "clipboard", "flash(1)",
+                "thumbnail(1)", "save",
             ])
     }
 }

@@ -11,6 +11,10 @@ struct CapturePresenter {
     var showFailure: @MainActor (Error) -> Void
     /// Reports that the screenshot file could not be saved. The clipboard has the image anyway.
     var showSaveFailure: @MainActor (SaveFailure) -> Void
+    /// Shows the thumbnail of the screenshot that was just taken.
+    var showThumbnail: @MainActor (ThumbnailController.Request) -> Void
+    /// Reports that dragging the thumbnail out did not deliver the file.
+    var showDragFailure: @MainActor (Error) -> Void
 }
 
 extension CapturePresenter {
@@ -18,16 +22,18 @@ extension CapturePresenter {
         flash: { ScreenFlash.show(on: $0) },
         showPermissionNeeded: { CaptureAlert.permissionNeeded.run() == 0 },
         showFailure: { _ = CaptureAlert.captureFailed($0).run() },
-        showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() }
+        showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() },
+        showThumbnail: { ThumbnailController.shared.show($0) },
+        showDragFailure: { _ = CaptureAlert.dragFailed($0).run() }
     )
 }
 
 /// Runs one full-screen capture from the hot key to the clipboard and the screenshot folder.
 ///
 /// Order of work: check the permission, capture the display under the mouse, put the image on the
-/// clipboard, flash, and only then save the file in the background. Nothing before the clipboard
-/// write is slower than it has to be, a capture that fails never touches the clipboard, and a file
-/// that cannot be saved never takes the image off it.
+/// clipboard, flash, show the thumbnail, and only then save the file in the background. Nothing
+/// before the clipboard write is slower than it has to be, a capture that fails never touches the
+/// clipboard, and a file that cannot be saved never takes the image off it.
 @MainActor
 final class CaptureCoordinator {
     private let permission: PermissionState
@@ -37,6 +43,7 @@ final class CaptureCoordinator {
     private let presenter: CapturePresenter
     private let displays: @MainActor () -> [DisplayInfo]
     private let mouseLocation: @MainActor () -> CGPoint
+    private let now: @MainActor () -> Date
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
@@ -46,6 +53,7 @@ final class CaptureCoordinator {
     /// the count exists so that tests can wait for it.
     private(set) var pendingSaves = 0
     private var isShowingSaveFailure = false
+    private var isShowingDragFailure = false
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
 
@@ -58,7 +66,8 @@ final class CaptureCoordinator {
         saver: ScreenshotSaver,
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
-        mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
+        mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
+        now: @escaping @MainActor () -> Date = { Date() }
     ) {
         self.permission = permission
         self.engine = engine
@@ -67,6 +76,7 @@ final class CaptureCoordinator {
         self.presenter = presenter
         self.displays = displays
         self.mouseLocation = mouseLocation
+        self.now = now
     }
 
     /// Captures the display under the mouse into the clipboard.
@@ -101,12 +111,21 @@ final class CaptureCoordinator {
         do {
             let shot = try await engine.captureDisplay(display.id)
             let captured = clock.now
+            let capturedAt = now()
             // The one and only PNG encoding of this screenshot starts here, in the background. The
-            // clipboard and the file wait for these same bytes instead of encoding their own.
+            // clipboard, the file and a drag of the thumbnail wait for these same bytes instead of
+            // encoding their own.
             let png = EncodedPNG(shot)
             try copyToClipboard(shot, png)
             let copied = clock.now
             presenter.flash(display.id)
+            presenter.showThumbnail(
+                ThumbnailController.Request(
+                    shot: shot, png: png, capturedAt: capturedAt, displayID: display.id,
+                    onDragFailure: { [weak self] error in
+                        // The file promise reports from the queue that writes the file.
+                        Task { @MainActor in self?.reportDragFailure(error) }
+                    }))
             saveInBackground(png)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
@@ -161,6 +180,17 @@ final class CaptureCoordinator {
         isShowingSaveFailure = true
         defer { isShowingSaveFailure = false }
         presenter.showSaveFailure(failure)
+    }
+
+    /// Tells the user that dragging the thumbnail out did not deliver the file, unless an earlier
+    /// failure is still on screen, for the same reason as with a save failure. A failure that is
+    /// not shown is still logged.
+    func reportDragFailure(_ error: Error) {
+        log.error("thumbnail drag failed: \(error.localizedDescription, privacy: .public)")
+        guard !isShowingDragFailure else { return }
+        isShowingDragFailure = true
+        defer { isShowingDragFailure = false }
+        presenter.showDragFailure(error)
     }
 }
 

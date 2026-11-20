@@ -37,9 +37,11 @@ Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTIT
 
 ## Usage
 
-Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard, the display flashes white once, and a PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
+Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard, the display flashes white once, and a thumbnail slides in at the bottom right of that display. A PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
 
-SnapFlare needs the Screen Recording permission and asks for it on the first capture. The first time it saves into a protected folder such as the Desktop, macOS also asks whether SnapFlare may access that folder.
+The thumbnail goes away after four seconds, and waits while the mouse is on it. Drag it into a Finder window, a note or a chat to drop a copy of the screenshot there; the file is only written when the place you drop it asks for it. The close button in its corner dismisses it at once.
+
+SnapFlare needs the Screen Recording permission and asks for it on the first capture. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
 
 To see how long each capture and each save takes, stream the app's log. The `--level info` flag is required; the default level hides these lines. Use the full path `/usr/bin/log`, because `log` is a built-in command in zsh:
 
