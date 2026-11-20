@@ -1,0 +1,81 @@
+import Foundation
+import Testing
+
+@testable import SnapFlare
+
+/// The alerts are only built here, never shown. A localization key that is missing from the
+/// catalog would show up on screen as the key itself, so each test checks that no text still looks
+/// like one.
+@Suite("CaptureAlert")
+struct CaptureAlertTests {
+    private func localized(_ key: String) -> String {
+        String(localized: String.LocalizationValue(key), bundle: .snapflare)
+    }
+
+    private func expectResolved(_ content: CaptureAlert.Content) {
+        let texts = [content.title, content.message] + content.buttons
+        for text in texts {
+            #expect(!text.isEmpty)
+            #expect(!text.hasPrefix("alert."), "unresolved key: \(text)")
+            #expect(!text.hasPrefix("permission."), "unresolved key: \(text)")
+        }
+    }
+
+    @Test("the permission alert explains the permission and offers System Settings first")
+    func permissionNeeded() {
+        let content = CaptureAlert.permissionNeeded.content
+        expectResolved(content)
+        #expect(content.message.contains(localized("permission.hint.denied")))
+        #expect(content.message.contains(localized("permission.hint.restart")))
+        #expect(
+            content.buttons == [
+                localized("permission.action.openSettings"), localized("alert.button.cancel"),
+            ])
+    }
+
+    @Test("a missing display gets its own explanation")
+    func displayGone() {
+        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.displayNotFound).content
+        expectResolved(content)
+        #expect(content.title == localized("alert.captureFailed.title"))
+        #expect(content.message == localized("alert.captureFailed.displayGone"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a clipboard failure says the copy failed")
+    func clipboardFailure() {
+        let content = CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content
+        expectResolved(content)
+        #expect(content.title == localized("alert.clipboardFailed.title"))
+        #expect(content.message == localized("alert.clipboardFailed.message"))
+    }
+
+    @Test("any other failure shows the system's description of the error")
+    func otherFailure() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+        let content = CaptureAlert.captureFailed(Boom()).content
+        #expect(content.title == localized("alert.captureFailed.title"))
+        #expect(content.message == "boom happened")
+    }
+
+    @Test("the registration failure names the shortcut and offers a retry first")
+    func hotKeyUnavailable() {
+        let content = CaptureAlert.hotKeyUnavailable(.fullScreen).content
+        expectResolved(content)
+        #expect(content.title.contains("⌃⌥D"))
+        #expect(
+            content.buttons == [
+                localized("alert.button.tryAgain"), localized("alert.button.notNow"),
+            ])
+    }
+
+    @Test("the system conflict names the shortcut and only needs an acknowledgement")
+    func hotKeyTakenBySystem() {
+        let content = CaptureAlert.hotKeyTakenBySystem(.fullScreen).content
+        expectResolved(content)
+        #expect(content.title.contains("⌃⌥D"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+}
