@@ -60,6 +60,38 @@ struct CaptureAlertTests {
         #expect(content.message == "boom happened")
     }
 
+    @Test("a save failure names the folder and says the screenshot is still on the clipboard")
+    func saveFailed() {
+        let cause = CocoaError(.fileWriteOutOfSpace)
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: cause)
+
+        let content = CaptureAlert.saveFailed(failure).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.saveFailed.title"))
+        #expect(
+            content.message
+                == String(
+                    format: localized("alert.saveFailed.message"), "Shots",
+                    cause.localizedDescription))
+        #expect(!content.message.contains(localized("alert.saveFailed.permissionHint")))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a save failure caused by a refused write also says how to allow access")
+    func saveFailedPermission() {
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: CocoaError(.fileWriteNoPermission))
+
+        let content = CaptureAlert.saveFailed(failure).content
+
+        expectResolved(content)
+        #expect(content.message.hasSuffix(localized("alert.saveFailed.permissionHint")))
+    }
+
     @Test("the registration failure names the shortcut and offers a retry first")
     func hotKeyUnavailable() {
         let content = CaptureAlert.hotKeyUnavailable(.fullScreen).content

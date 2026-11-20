@@ -16,6 +16,8 @@ enum CaptureAlert {
     case permissionNeeded
     /// Capturing or copying failed.
     case captureFailed(Error)
+    /// The screenshot file could not be saved. The screenshot itself is on the clipboard.
+    case saveFailed(SaveFailure)
     /// macOS refused to register the capture shortcut.
     case hotKeyUnavailable(HotKeyBinding)
     /// The capture shortcut is also a macOS system shortcut, so the app never receives it.
@@ -34,6 +36,8 @@ enum CaptureAlert {
             )
         case .captureFailed(let error):
             return Self.failureContent(for: error)
+        case .saveFailed(let failure):
+            return Self.saveFailureContent(for: failure)
         case .hotKeyUnavailable(let binding):
             return Content(
                 title: String(
@@ -65,6 +69,18 @@ enum CaptureAlert {
         return Content(
             title: text("alert.captureFailed.title"), message: error.localizedDescription,
             buttons: ok)
+    }
+
+    private static func saveFailureContent(for failure: SaveFailure) -> Content {
+        var message = String(
+            format: text("alert.saveFailed.message"), failure.folderName,
+            failure.underlying.localizedDescription)
+        if failure.isPermissionDenied {
+            message += "\n\n" + text("alert.saveFailed.permissionHint")
+        }
+        return Content(
+            title: text("alert.saveFailed.title"), message: message,
+            buttons: [text("alert.button.ok")])
     }
 
     private static func text(_ key: String.LocalizationValue) -> String {
