@@ -1,10 +1,12 @@
 import SwiftUI
 
-@main
-struct SnapFlareApp: App {
+/// The app scene. Started by `SnapFlareLauncher`, which is why this type is public.
+public struct SnapFlareApp: App {
     @StateObject private var permission = PermissionState()
 
-    var body: some Scene {
+    public init() {}
+
+    public var body: some Scene {
         MenuBarExtra {
             ContentView(permission: permission)
         } label: {

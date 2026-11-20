@@ -1,0 +1,3 @@
+import SnapFlare
+
+SnapFlareApp.main()

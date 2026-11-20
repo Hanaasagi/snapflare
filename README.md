@@ -11,10 +11,11 @@ Menu bar screenshot utility for macOS 14+, built with SwiftUI and Swift Package 
 
 ```
 Package.swift
-Sources/SnapFlare/     # App target (App, Views, Models, Services, Utils, Resources)
-Tests/SnapFlareTests/  # Unit tests
-Resources/             # Packaging / design assets
-scripts/               # Build and signing helpers
+Sources/SnapFlare/          # Library target with all app code (App, Views, Models, Services, Utils, Resources)
+Sources/SnapFlareLauncher/  # Executable target that only starts the app (main.swift)
+Tests/SnapFlareTests/       # Unit tests
+Resources/                  # Packaging / design assets
+scripts/                    # Build and signing helpers
 ```
 
 ## Build & run
@@ -33,6 +34,10 @@ open .build/app/SnapFlare.app
 ```
 
 Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild.
+
+## SwiftUI previews
+
+Open `Package.swift` in Xcode and select the **SnapFlareKit** scheme before opening the Canvas. The `SnapFlare` and `SnapFlare-Package` schemes include the executable, and Xcode cannot preview code in an executable target (`DebugDylibNotEnabled`). That is why the app code lives in a library and the executable only starts it; keep views out of `Sources/SnapFlareLauncher/`.
 
 ## License
 
