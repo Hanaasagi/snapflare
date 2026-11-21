@@ -8,7 +8,9 @@ public struct SnapFlareApp: App {
 
     public var body: some Scene {
         MenuBarExtra {
-            ContentView(permission: appDelegate.permission)
+            ContentView(
+                permission: appDelegate.permission, recents: appDelegate.recents,
+                captureShortcut: appDelegate.captureBinding.displayString)
         } label: {
             Label {
                 Text("app.name", bundle: .snapflare)
@@ -19,7 +21,7 @@ public struct SnapFlareApp: App {
         .menuBarExtraStyle(.window)
 
         Settings {
-            ContentView(permission: appDelegate.permission)
+            SettingsView(permission: appDelegate.permission)
         }
     }
 }

@@ -41,7 +41,9 @@ Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to
 
 The thumbnail goes away after four seconds, and waits while the mouse is on it. Drag it into a Finder window, a note or a chat to drop a copy of the screenshot there; the file is only written when the place you drop it asks for it. The close button in its corner dismisses it at once.
 
-SnapFlare needs the Screen Recording permission and asks for it on the first capture. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
+Click the menu bar icon to see the last five screenshots, the newest one large and the older ones in a strip below it. Point at one to copy it again or delete it, or drag it out as you can with the thumbnail. Delete removes the entry and moves the PNG file that SnapFlare saved for it to the Trash; Clear does the same for all of them. SnapFlare keeps the pictures of these entries in its own folder under `~/Library/Application Support/io.github.hanaasagi.snapflare/Recents`, so they are still there after a restart. It never deletes anything from your screenshot folder by itself.
+
+SnapFlare needs the Screen Recording permission and asks for it on the first capture. While the permission is missing, the menu also shows its status and the buttons that fix it. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
 
 To see how long each capture and each save takes, stream the app's log. The `--level info` flag is required; the default level hides these lines. Use the full path `/usr/bin/log`, because `log` is a built-in command in zsh:
 
