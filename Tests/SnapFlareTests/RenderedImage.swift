@@ -1,0 +1,117 @@
+import CoreGraphics
+import SwiftUI
+
+@testable import SnapFlare
+
+/// The pixels of a rendered view, for tests that look at where things are drawn.
+struct RenderedImage {
+    struct Pixel {
+        let red: UInt8
+        let green: UInt8
+        let blue: UInt8
+        let alpha: UInt8
+
+        /// The components are premultiplied, so a dark thing that is not fully opaque is dark
+        /// and nearly opaque too.
+        var isDark: Bool { alpha > 150 && red < 110 && green < 110 && blue < 110 }
+        var isWhite: Bool { alpha == 255 && red > 240 && green > 240 && blue > 240 }
+        var isEmpty: Bool { alpha == 0 }
+    }
+
+    let width: Int
+    let height: Int
+    private let pixels: [UInt8]
+
+    init(_ image: CGImage) {
+        width = image.width
+        height = image.height
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        let data = context.data!.assumingMemoryBound(to: UInt8.self)
+        pixels = Array(UnsafeBufferPointer(start: data, count: width * height * 4))
+    }
+
+    /// Renders `view` at one pixel per point, in the light appearance and in English.
+    @MainActor
+    init?(_ view: some View, colorScheme: ColorScheme = .light) {
+        let renderer = ImageRenderer(
+            content:
+                view
+                .environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.colorScheme, colorScheme))
+        renderer.scale = 1
+        guard let image = renderer.cgImage else { return nil }
+        self.init(image)
+    }
+
+    /// The color at a pixel, counted from the top left.
+    func pixel(column: Int, row: Int) -> Pixel {
+        let x = min(max(column, 0), width - 1)
+        let y = min(max(row, 0), height - 1)
+        let offset = (y * width + x) * 4
+        return Pixel(
+            red: pixels[offset], green: pixels[offset + 1], blue: pixels[offset + 2],
+            alpha: pixels[offset + 3])
+    }
+
+    /// The color at `point`, which is in AppKit's geometry: the origin at the bottom left.
+    func pixel(at point: CGPoint) -> Pixel {
+        pixel(column: Int(point.x), row: height - Int(point.y))
+    }
+
+    /// The runs of rows, counted from the top, in which the pixel of `column` satisfies `test`.
+    func runs(inColumn column: Int, where test: (Pixel) -> Bool) -> [Range<Int>] {
+        runs(count: height) { test(pixel(column: column, row: $0)) }
+    }
+
+    /// The runs of columns, counted from the left, in which the pixel of `row` satisfies `test`.
+    func runs(inRow row: Int, where test: (Pixel) -> Bool) -> [Range<Int>] {
+        runs(count: width) { test(pixel(column: $0, row: row)) }
+    }
+
+    /// How many pixels inside `frame`, which is in AppKit's geometry, differ from the same pixels
+    /// of `other`, which must be as large as this image. Two renderings of the same view are not
+    /// always identical down to the last bit, so a pixel counts only when a color component is
+    /// off by more than `tolerance`.
+    func differences(from other: RenderedImage, in frame: CGRect, tolerance: Int = 40) -> Int {
+        var count = 0
+        let rows =
+            max(
+                0, height - Int(frame.maxY.rounded(.up)))..<min(
+                height, height - Int(frame.minY.rounded(.down)))
+        let columns =
+            max(0, Int(frame.minX.rounded(.down)))..<min(width, Int(frame.maxX.rounded(.up)))
+        for row in rows {
+            for column in columns {
+                let mine = pixel(column: column, row: row)
+                let theirs = other.pixel(column: column, row: row)
+                let off = [
+                    Int(mine.red) - Int(theirs.red), Int(mine.green) - Int(theirs.green),
+                    Int(mine.blue) - Int(theirs.blue), Int(mine.alpha) - Int(theirs.alpha),
+                ]
+                if off.contains(where: { abs($0) > tolerance }) {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
+    private func runs(count: Int, where test: (Int) -> Bool) -> [Range<Int>] {
+        var runs: [Range<Int>] = []
+        var start: Int?
+        for index in 0..<count {
+            if test(index) {
+                if start == nil { start = index }
+            } else if let begun = start {
+                runs.append(begun..<index)
+                start = nil
+            }
+        }
+        if let begun = start { runs.append(begun..<count) }
+        return runs
+    }
+}

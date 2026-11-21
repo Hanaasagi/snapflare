@@ -108,7 +108,7 @@ struct ThumbnailView: View {
 // MARK: - Previews
 
 /// Synthetic screenshots for the previews. Nothing here comes from the screen.
-private enum PreviewShots {
+enum PreviewShots {
     /// A made-up desktop: a gradient with a window, a red circle in the top left corner and a
     /// green square in the bottom right one, so it is easy to see what a crop cuts off.
     static func desktop(width: Int, height: Int) -> Shot {
