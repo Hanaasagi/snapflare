@@ -21,7 +21,17 @@ final class ThumbnailController {
         let onDragFailure: @Sendable (Error) -> Void
     }
 
-    static let shared = ThumbnailController()
+    /// How the thumbnail stays on screen while the user slides between desktops, and the only
+    /// place that chooses it (ADR-014). A build for the Mac App Store needs `PublicWindowPinning`
+    /// here, and also a build without `SkyLightBackend`, which still names the private calls.
+    static let defaultPinning: any ThumbnailPinning = OverlaySpacePinning()
+
+    static let shared = ThumbnailController(pinning: defaultPinning)
+
+    /// Releases what the pinning holds. Called when the app quits.
+    static func tearDown() {
+        defaultPinning.tearDown()
+    }
 
     /// How far the thumbnail travels to the right while it fades in and out. A slide from beyond
     /// the edge of the display would show the thumbnail on a display next to it.
@@ -50,7 +60,10 @@ final class ThumbnailController {
     /// AppKit does that itself is not known (ADR-012); this does it in any case.
     private var retainedPromise: ScreenshotFilePromise?
 
-    private init() {
+    private let pinning: any ThumbnailPinning
+
+    private init(pinning: any ThumbnailPinning) {
+        self.pinning = pinning
         // The controller lives as long as the app, so this observer is never removed.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -153,10 +166,8 @@ final class ThumbnailController {
         panel.hidesOnDeactivate = false
         panel.animationBehavior = .none
         // Above full-screen apps and on every Space, like the flash.
-        panel.level = .screenSaver
-        panel.collectionBehavior = [
-            .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle,
-        ]
+        panel.level = pinning.level
+        panel.collectionBehavior = pinning.collectionBehavior
         presentation = Presentation(panel: panel, frame: frame, generation: generation)
 
         let cursorInside = frame.contains(NSEvent.mouseLocation)
@@ -165,6 +176,8 @@ final class ThumbnailController {
         panel.setFrame(frame.offsetBy(dx: Self.slideDistance, dy: 0), display: false)
         panel.alphaValue = 0
         panel.orderFrontRegardless()
+        // Moved once it is on screen. It is still transparent, so nothing shows of the move.
+        pinning.pin(windowNumber: panel.windowNumber)
         animate(panel, to: frame, alpha: 1, timing: .easeOut)
 
         handle(.appeared(cursorInside: cursorInside))

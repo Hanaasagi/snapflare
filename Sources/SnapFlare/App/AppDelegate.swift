@@ -35,4 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // What an earlier run left in the drag-out folder is of no use to anyone (ADR-013).
         DragOutFolder.live.removeAll()
     }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // The system keeps the thumbnail's overlay Space until the user logs out, unless it is
+        // destroyed (ADR-014).
+        ThumbnailController.tearDown()
+    }
 }
