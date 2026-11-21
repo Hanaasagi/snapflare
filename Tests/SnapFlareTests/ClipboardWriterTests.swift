@@ -142,6 +142,45 @@ struct ClipboardWriterTests {
         #expect(offeredTypes(pasteboard) == [.png])
     }
 
+    @Test("an image known only as PNG bytes is written with a TIFF made on demand")
+    func writesPNGBytesWithoutAShot() throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let png = Data("the PNG bytes".utf8)
+        let tiff = Data("the TIFF bytes".utf8)
+
+        try ClipboardWriter(pasteboard: pasteboard).write(
+            png: EncodedPNG { png }, pixelCount: 50, tiff: { tiff })
+
+        #expect(offeredTypes(pasteboard) == [.png, .tiff])
+        #expect(pasteboard.data(forType: .png) == png)
+        #expect(pasteboard.data(forType: .tiff) == tiff)
+    }
+
+    @Test("the TIFF of PNG bytes is made only below the pixel limit")
+    func tiffOfPNGBytesStopsAtTheLimit() throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let writer = ClipboardWriter(pasteboard: pasteboard, tiffPixelLimit: 100)
+        let made = CallLog<Int>()
+
+        try writer.write(png: EncodedPNG { Data("a".utf8) }, pixelCount: 99) {
+            made.append(99)
+            return Data("tiff".utf8)
+        }
+        #expect(offeredTypes(pasteboard) == [.png, .tiff])
+        #expect(pasteboard.data(forType: .tiff) == Data("tiff".utf8))
+
+        try writer.write(png: EncodedPNG { Data("b".utf8) }, pixelCount: 100) {
+            made.append(100)
+            return Data("tiff".utf8)
+        }
+        #expect(offeredTypes(pasteboard) == [.png])
+        #expect(pasteboard.data(forType: .png) == Data("b".utf8))
+        // The closure of the second write was never called.
+        #expect(made.values == [99])
+    }
+
     @Test("the previous clipboard contents are replaced")
     func replacesPreviousContents() throws {
         let pasteboard = makePasteboard()

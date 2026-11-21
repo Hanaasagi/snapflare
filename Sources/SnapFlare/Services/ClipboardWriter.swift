@@ -33,8 +33,22 @@ final class ClipboardWriter {
     /// - Parameter png: The PNG of `shot`, usually still being encoded. The pasteboard serves
     ///   exactly these bytes and never encodes a PNG of its own.
     func write(_ shot: Shot, png: EncodedPNG) throws {
+        try write(png: png, pixelCount: shot.pixelCount) { shot.bitmap().tiffRepresentation }
+    }
+
+    /// Replaces the pasteboard contents with an image that is known only as PNG bytes, such as a
+    /// recent screenshot read back from disk.
+    ///
+    /// - Parameters:
+    ///   - png: The PNG of the image. The pasteboard serves exactly these bytes.
+    ///   - pixelCount: The number of pixels of the image. TIFF is offered only below the limit.
+    ///   - tiff: Makes the TIFF bytes. Called once, on a background thread, from the moment of
+    ///     the write, and only when TIFF is offered.
+    func write(
+        png: EncodedPNG, pixelCount: Int, tiff: @escaping @Sendable () -> Data?
+    ) throws {
         let provider = EncodedImageProvider(
-            shot: shot, png: png, includesTIFF: shot.pixelCount < tiffPixelLimit)
+            png: png, tiff: pixelCount < tiffPixelLimit ? tiff : nil)
         let item = NSPasteboardItem()
         guard item.setDataProvider(provider, forTypes: provider.types) else {
             throw Failure.writeFailed
@@ -54,10 +68,11 @@ private final class EncodedImageProvider: NSObject, NSPasteboardItemDataProvider
     private let png: EncodedPNG
     private let tiff: PendingData?
 
-    init(shot: Shot, png: EncodedPNG, includesTIFF: Bool) {
-        types = includesTIFF ? [.png, .tiff] : [.png]
+    /// - Parameter tiff: Makes the TIFF bytes, or nil when TIFF is not offered.
+    init(png: EncodedPNG, tiff: (@Sendable () -> Data?)?) {
+        types = tiff == nil ? [.png] : [.png, .tiff]
         self.png = png
-        tiff = includesTIFF ? PendingData { shot.bitmap().tiffRepresentation } : nil
+        self.tiff = tiff.map { PendingData(encode: $0) }
         super.init()
     }
 
