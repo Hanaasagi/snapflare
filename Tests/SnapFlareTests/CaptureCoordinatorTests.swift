@@ -50,6 +50,19 @@ private struct NumberedFailure: Error {
     let number: Int
 }
 
+/// A screenshot the coordinator handed to the recent screenshots.
+private struct RecordedShot {
+    let id: String
+    let shot: Shot
+    let png: EncodedPNG
+}
+
+/// What the coordinator told a record about its screenshot file.
+private struct SavedFileNote {
+    let id: String
+    let file: URL?
+}
+
 private typealias CaptureStep = @Sendable (CGDirectDisplayID) async throws -> Shot
 private typealias SaveStep = @Sendable (EncodedPNG) async -> Result<URL, SaveFailure>
 
@@ -79,6 +92,19 @@ private final class Harness {
     var onDragFailureShown: (@MainActor (Error) -> Void)?
     /// What the thumbnail was asked to show, in order.
     private(set) var thumbnails: [ThumbnailController.Request] = []
+    /// What the recent screenshots were handed, in order. Kept out of `log` on purpose: the log
+    /// is the order of what the user sees.
+    private(set) var recorded: [RecordedShot] = []
+    /// How many thumbnails had been shown when each screenshot was handed over.
+    private(set) var thumbnailsShownWhenRecorded: [Int] = []
+    /// What the recent screenshots were told about the screenshot files, in order.
+    private(set) var savedFileNotes: [SavedFileNote] = []
+    /// Runs while the alert about an image the clipboard refused is "on screen".
+    var onFailureShown: (@MainActor (Error) -> Void)?
+    /// Runs while an alert about the recent screenshots is "on screen".
+    var onRecentFailureShown: (@MainActor (Error) -> Void)?
+    var onCopyFailureShown: (@MainActor (Error) -> Void)?
+    var onTrashFailureShown: (@MainActor (URL) -> Void)?
     /// The clock of the coordinator. A screenshot is named after the moment it was taken.
     var now = Date(timeIntervalSince1970: 1_700_000_000)
 
@@ -134,13 +160,26 @@ private final class Harness {
                 if let error = self.clipboardError { throw error }
             },
             saver: ScreenshotSaver { png in await saveStep.withLock { $0 }(png) },
+            // Weak: the file of a test that does not wait for it is saved after the test is over.
+            recents: RecentsRecorder(
+                record: { [weak self] id, shot, png in
+                    guard let self else { return }
+                    recorded.append(RecordedShot(id: id, shot: shot, png: png))
+                    thumbnailsShownWhenRecorded.append(thumbnails.count)
+                },
+                fileSaved: { [weak self] id, file in
+                    self?.savedFileNotes.append(SavedFileNote(id: id, file: file))
+                }),
             presenter: CapturePresenter(
                 flash: { log.add("flash(\($0))") },
                 showPermissionNeeded: { [unowned self] in
                     log.add("alert.permission")
                     return self.userOpensSettings
                 },
-                showFailure: { log.add("alert.failure(\($0))") },
+                showFailure: { [unowned self] error in
+                    log.add("alert.failure(\(error))")
+                    self.onFailureShown?(error)
+                },
                 showSaveFailure: { [unowned self] failure in
                     log.add("alert.saveFailed(\(failure.folderName))")
                     self.onSaveFailureShown?(failure)
@@ -152,6 +191,18 @@ private final class Harness {
                 showDragFailure: { [unowned self] error in
                     log.add("alert.dragFailed(\(error))")
                     self.onDragFailureShown?(error)
+                },
+                showRecentFailure: { [unowned self] error in
+                    log.add("alert.recentFailed(\(error))")
+                    self.onRecentFailureShown?(error)
+                },
+                showCopyFailure: { [unowned self] error in
+                    log.add("alert.copyFailed(\(error))")
+                    self.onCopyFailureShown?(error)
+                },
+                showTrashFailure: { [unowned self] file, _ in
+                    log.add("alert.trashFailed(\(file.lastPathComponent))")
+                    self.onTrashFailureShown?(file)
                 }
             ),
             displays: { [unowned self] in self.displays },
@@ -463,5 +514,176 @@ struct CaptureCoordinatorTests {
                 "alert.failure(SomeFailure())", "capture(1)", "clipboard", "flash(1)",
                 "thumbnail(1)", "save",
             ])
+    }
+
+    @Test("every screenshot is recorded once, with the encoding the clipboard and the file got")
+    func recordsTheScreenshot() async throws {
+        let harness = Harness()
+        harness.now = Date(timeIntervalSince1970: 1_700_000_123)
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        let recorded = try #require(harness.recorded.first)
+        #expect(harness.recorded.count == 1)
+        #expect(recorded.shot.image === harness.shot.image)
+        #expect(recorded.png === harness.copiedPNGs.first)
+        #expect(recorded.png === harness.savedPNGs.first)
+        // The name of the record is the moment the screenshot was taken.
+        #expect(RecentID.date(of: recorded.id) == harness.now)
+    }
+
+    @Test("a screenshot is recorded after its thumbnail is on screen, not before")
+    func recordsAfterTheThumbnail() async {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.thumbnailsShownWhenRecorded == [1])
+    }
+
+    @Test("a capture that fails, or whose copy fails, leaves no record")
+    func failuresAreNotRecorded() async {
+        let denied = Harness(granted: false)
+        await denied.makeCoordinator().captureFullScreen()
+
+        let broken = Harness()
+        broken.capture = { _ in throw SomeFailure() }
+        await broken.makeCoordinator().captureFullScreen()
+
+        let refused = Harness()
+        refused.clipboardError = ClipboardWriter.Failure.writeFailed
+        await refused.makeCoordinator().captureFullScreen()
+        await refused.settle()
+
+        let noDisplay = Harness()
+        noDisplay.displays = []
+        await noDisplay.makeCoordinator().captureFullScreen()
+
+        #expect(denied.recorded.isEmpty)
+        #expect(broken.recorded.isEmpty)
+        #expect(refused.recorded.isEmpty)
+        #expect(noDisplay.recorded.isEmpty)
+        #expect(refused.savedFileNotes.isEmpty)
+    }
+
+    @Test("the record is told where its screenshot file was saved")
+    func notesTheSavedFile() async throws {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        let note = try #require(harness.savedFileNotes.first)
+        #expect(harness.savedFileNotes.count == 1)
+        #expect(note.id == harness.recorded.first?.id)
+        #expect(note.file == URL(fileURLWithPath: "/tmp/Screenshot.png"))
+    }
+
+    @Test("a screenshot file that could not be saved is noted as missing, before the alert opens")
+    func notesAFailedSave() async throws {
+        let harness = Harness()
+        harness.save = { _ in
+            .failure(
+                SaveFailure(
+                    folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+                    underlying: SomeFailure()))
+        }
+        // The alert is modal. A record that is deleted behind it must not have to wait for it.
+        var notesWhenTheAlertOpened: [SavedFileNote] = []
+        harness.onSaveFailureShown = { _ in
+            notesWhenTheAlertOpened = harness.savedFileNotes
+        }
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        let note = try #require(notesWhenTheAlertOpened.first)
+        #expect(notesWhenTheAlertOpened.count == 1)
+        #expect(note.id == harness.recorded.first?.id)
+        #expect(note.file == nil)
+    }
+
+    @Test("only one alert about the recent screenshots is on screen at a time")
+    func oneRecentAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        harness.onRecentFailureShown = { error in
+            if (error as? NumberedFailure)?.number == 1 {
+                coordinator.reportRecentFailure(NumberedFailure(number: 2))
+            }
+        }
+
+        coordinator.reportRecentFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.recentFailed(NumberedFailure(number: 1))"])
+
+        coordinator.reportRecentFailure(NumberedFailure(number: 3))
+        #expect(
+            harness.log.all == [
+                "alert.recentFailed(NumberedFailure(number: 1))",
+                "alert.recentFailed(NumberedFailure(number: 3))",
+            ])
+    }
+
+    @Test("a failed copy from the popover is one alert whatever the reason, and one at a time")
+    func oneCopyAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        // While the alert about the unreadable original is open, the pasteboard refuses as well.
+        harness.onCopyFailureShown = { _ in
+            coordinator.reportClipboardFailure(ClipboardWriter.Failure.writeFailed)
+        }
+
+        coordinator.reportCopyFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.copyFailed(NumberedFailure(number: 1))"])
+
+        // The refusal of the pasteboard is the alert of a capture whose copy failed.
+        coordinator.reportClipboardFailure(ClipboardWriter.Failure.writeFailed)
+        #expect(
+            harness.log.all == [
+                "alert.copyFailed(NumberedFailure(number: 1))", "alert.failure(writeFailed)",
+            ])
+    }
+
+    @Test("a clipboard that refuses an image shows one alert at a time, and then again")
+    func oneClipboardAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        // While the alert is open, the pasteboard refuses once more.
+        harness.onFailureShown = { error in
+            if (error as? NumberedFailure)?.number == 1 {
+                coordinator.reportClipboardFailure(NumberedFailure(number: 2))
+            }
+        }
+
+        coordinator.reportClipboardFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.failure(NumberedFailure(number: 1))"])
+
+        // Once the alert is closed, the next failure is shown again.
+        coordinator.reportClipboardFailure(NumberedFailure(number: 3))
+        #expect(
+            harness.log.all == [
+                "alert.failure(NumberedFailure(number: 1))",
+                "alert.failure(NumberedFailure(number: 3))",
+            ])
+    }
+
+    @Test("only one alert about a file that stays in the Trash's way is on screen at a time")
+    func oneTrashAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        let first = URL(fileURLWithPath: "/Users/tester/Desktop/First.png")
+        let second = URL(fileURLWithPath: "/Users/tester/Desktop/Second.png")
+        harness.onTrashFailureShown = { file in
+            if file == first { coordinator.reportTrashFailure(second, SomeFailure()) }
+        }
+
+        coordinator.reportTrashFailure(first, SomeFailure())
+        #expect(harness.log.all == ["alert.trashFailed(First.png)"])
+
+        coordinator.reportTrashFailure(second, SomeFailure())
+        #expect(
+            harness.log.all == ["alert.trashFailed(First.png)", "alert.trashFailed(Second.png)"])
     }
 }

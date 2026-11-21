@@ -15,6 +15,13 @@ struct CapturePresenter {
     var showThumbnail: @MainActor (ThumbnailController.Request) -> Void
     /// Reports that dragging the thumbnail out did not deliver the file.
     var showDragFailure: @MainActor (Error) -> Void
+    /// Reports that a screenshot could not be added to the recent screenshots.
+    var showRecentFailure: @MainActor (Error) -> Void
+    /// Reports that the original of a recent screenshot could not be read to copy it.
+    var showCopyFailure: @MainActor (Error) -> Void
+    /// Reports that the screenshot file of a deleted recent screenshot could not be moved to the
+    /// Trash.
+    var showTrashFailure: @MainActor (URL, Error) -> Void
 }
 
 extension CapturePresenter {
@@ -24,22 +31,27 @@ extension CapturePresenter {
         showFailure: { _ = CaptureAlert.captureFailed($0).run() },
         showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() },
         showThumbnail: { ThumbnailController.shared.show($0) },
-        showDragFailure: { _ = CaptureAlert.dragFailed($0).run() }
+        showDragFailure: { _ = CaptureAlert.dragFailed($0).run() },
+        showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
+        showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
+        showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() }
     )
 }
 
 /// Runs one full-screen capture from the hot key to the clipboard and the screenshot folder.
 ///
 /// Order of work: check the permission, capture the display under the mouse, put the image on the
-/// clipboard, flash, show the thumbnail, and only then save the file in the background. Nothing
-/// before the clipboard write is slower than it has to be, a capture that fails never touches the
-/// clipboard, and a file that cannot be saved never takes the image off it.
+/// clipboard, flash, show the thumbnail, and only then record the screenshot in the recent ones and
+/// save the file in the background. Nothing before the clipboard write is slower than it has to
+/// be, a capture that fails never touches the clipboard, and a file that cannot be saved never
+/// takes the image off it.
 @MainActor
 final class CaptureCoordinator {
     private let permission: PermissionState
     private let engine: CaptureEngine
     private let copyToClipboard: @MainActor (Shot, EncodedPNG) throws -> Void
     private let saver: ScreenshotSaver
+    private let recents: RecentsRecorder
     private let presenter: CapturePresenter
     private let displays: @MainActor () -> [DisplayInfo]
     private let mouseLocation: @MainActor () -> CGPoint
@@ -54,16 +66,23 @@ final class CaptureCoordinator {
     private(set) var pendingSaves = 0
     private var isShowingSaveFailure = false
     private var isShowingDragFailure = false
+    private var isShowingRecentFailure = false
+    private var isShowingCopyFailure = false
+    private var isShowingTrashFailure = false
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
 
-    /// - Parameter saver: Has no default on purpose: a test that forgot to pass one must not
-    ///   write files into the real screenshot folder.
+    /// - Parameters:
+    ///   - saver: Has no default on purpose: a test that forgot to pass one must not write files
+    ///     into the real screenshot folder.
+    ///   - recents: Has no default either, so that a test cannot write into the real Application
+    ///     Support folder.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
         copyToClipboard: @escaping @MainActor (Shot, EncodedPNG) throws -> Void,
         saver: ScreenshotSaver,
+        recents: RecentsRecorder,
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
@@ -73,6 +92,7 @@ final class CaptureCoordinator {
         self.engine = engine
         self.copyToClipboard = copyToClipboard
         self.saver = saver
+        self.recents = recents
         self.presenter = presenter
         self.displays = displays
         self.mouseLocation = mouseLocation
@@ -127,7 +147,11 @@ final class CaptureCoordinator {
                         // from the thread that puts the drag item on the pasteboard.
                         Task { @MainActor in self?.reportDragFailure(error) }
                     }))
-            saveInBackground(png)
+            // Neither of the two makes anybody wait: the record is written in the background, and
+            // so is the file. The id carries the capture time, and ties the file to the record.
+            let recordID = RecentID.make(capturedAt: capturedAt)
+            recents.record(recordID, shot, png)
+            saveInBackground(png, recordID: recordID)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
             // counted: the clipboard already holds the image when this is logged. Diagnostic
@@ -148,13 +172,14 @@ final class CaptureCoordinator {
 
     /// Saves the screenshot file without making anybody wait. The clipboard already holds the
     /// image, so neither the busy flag nor the next capture depends on the file.
-    private func saveInBackground(_ png: EncodedPNG) {
+    private func saveInBackground(_ png: EncodedPNG, recordID: String) {
         pendingSaves += 1
         Task {
             let clock = ContinuousClock()
             let start = clock.now
             switch await saver.save(png) {
             case .success(let file):
+                recents.fileSaved(recordID, file)
                 // Dev builds only; a failure is logged in every build (see below).
                 #if DEBUG
                     log.info(
@@ -164,6 +189,8 @@ final class CaptureCoordinator {
                         """)
                 #endif
             case .failure(let failure):
+                // Told first: the alert below is modal, and a deletion must not wait behind it.
+                recents.fileSaved(recordID, nil)
                 reportSaveFailure(failure)
             }
             pendingSaves -= 1
@@ -192,6 +219,40 @@ final class CaptureCoordinator {
         isShowingDragFailure = true
         defer { isShowingDragFailure = false }
         presenter.showDragFailure(error)
+    }
+
+    /// Tells the user that a screenshot could not be added to the recent screenshots. The failure
+    /// is logged by whoever found it; this only keeps alerts from piling up behind a modal one.
+    func reportRecentFailure(_ error: Error) {
+        guard !isShowingRecentFailure else { return }
+        isShowingRecentFailure = true
+        defer { isShowingRecentFailure = false }
+        presenter.showRecentFailure(error)
+    }
+
+    /// Tells the user that a copy from the popover failed: the original image could not be read.
+    func reportCopyFailure(_ error: Error) {
+        guard !isShowingCopyFailure else { return }
+        isShowingCopyFailure = true
+        defer { isShowingCopyFailure = false }
+        presenter.showCopyFailure(error)
+    }
+
+    /// Tells the user that a copy from the popover failed: macOS refused the image. It is the same
+    /// alert as for a capture whose copy failed, and shares its guard with the other copy failure.
+    func reportClipboardFailure(_ error: Error) {
+        guard !isShowingCopyFailure else { return }
+        isShowingCopyFailure = true
+        defer { isShowingCopyFailure = false }
+        presenter.showFailure(error)
+    }
+
+    /// Tells the user that the file of a deleted recent screenshot is still where it was saved.
+    func reportTrashFailure(_ file: URL, _ error: Error) {
+        guard !isShowingTrashFailure else { return }
+        isShowingTrashFailure = true
+        defer { isShowingTrashFailure = false }
+        presenter.showTrashFailure(file, error)
     }
 }
 

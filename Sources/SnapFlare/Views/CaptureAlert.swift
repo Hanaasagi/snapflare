@@ -20,6 +20,12 @@ enum CaptureAlert {
     case saveFailed(SaveFailure)
     /// The screenshot could not be written to the place it was dragged to from the thumbnail.
     case dragFailed(Error)
+    /// The screenshot is on the clipboard, but not among the recent screenshots.
+    case recentFailed(Error)
+    /// The original image of a recent screenshot could not be read to copy it.
+    case recentCopyFailed(Error)
+    /// The screenshot file of a deleted recent screenshot could not be moved to the Trash.
+    case trashFailed(file: URL, error: Error)
     /// macOS refused to register the capture shortcut.
     case hotKeyUnavailable(HotKeyBinding)
     /// The capture shortcut is also a macOS system shortcut, so the app never receives it.
@@ -45,6 +51,29 @@ enum CaptureAlert {
                 title: Self.text("alert.dragFailed.title"),
                 message: String(
                     format: Self.text("alert.dragFailed.message"), error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
+        case .recentFailed(let error):
+            return Content(
+                title: Self.text("alert.recentFailed.title"),
+                message: String(
+                    format: Self.text("alert.recentFailed.message"), error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
+        case .recentCopyFailed(let error):
+            return Content(
+                title: Self.text("alert.clipboardFailed.title"),
+                message: String(
+                    format: Self.text("alert.recentCopyFailed.message"),
+                    error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
+        case .trashFailed(let file, let error):
+            return Content(
+                title: Self.text("alert.trashFailed.title"),
+                message: String(
+                    format: Self.text("alert.trashFailed.message"), file.lastPathComponent,
+                    error.localizedDescription),
                 buttons: [Self.text("alert.button.ok")]
             )
         case .hotKeyUnavailable(let binding):

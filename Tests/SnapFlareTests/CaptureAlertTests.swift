@@ -128,4 +128,59 @@ struct CaptureAlertTests {
         #expect(content.message.contains("boom happened"))
         #expect(content.buttons == [localized("alert.button.ok")])
     }
+
+    @Test("a record failure says the screenshot is on the clipboard and gives the reason")
+    func recentFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.recentFailed(Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.recentFailed.title"))
+        #expect(
+            content.message
+                == String(format: localized("alert.recentFailed.message"), "boom happened"))
+        #expect(content.message.contains("boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a copy that cannot read the original is titled like any failed copy")
+    func recentCopyFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.recentCopyFailed(Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.clipboardFailed.title"))
+        #expect(
+            content.message
+                == String(format: localized("alert.recentCopyFailed.message"), "boom happened"))
+        #expect(content.message.contains("boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a file that stays out of the Trash is named, with the reason")
+    func trashFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+        let file = URL(fileURLWithPath: "/Users/tester/Desktop/Shot 1.png")
+
+        let content = CaptureAlert.trashFailed(file: file, error: Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.trashFailed.title"))
+        #expect(
+            content.message
+                == String(
+                    format: localized("alert.trashFailed.message"), "Shot 1.png", "boom happened"))
+        // A message whose key is missing would be the key itself, without the name.
+        #expect(content.message.contains("Shot 1.png"))
+        #expect(content.message.contains("boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
 }
