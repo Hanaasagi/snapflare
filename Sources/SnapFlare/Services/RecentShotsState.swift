@@ -1,0 +1,434 @@
+import AppKit
+import Combine
+import os
+
+/// What the capture flow tells the recent screenshots. Closures, so tests of the flow can record
+/// the calls instead of writing records.
+struct RecentsRecorder {
+    /// A screenshot was taken. Returns at once: the record is written in the background.
+    var record: @MainActor (_ id: String, _ shot: Shot, _ png: EncodedPNG) -> Void
+    /// The screenshot file of the record `id` was saved at `file`, or could not be saved (nil).
+    var fileSaved: @MainActor (_ id: String, _ file: URL?) -> Void
+}
+
+extension RecentsRecorder {
+    @MainActor
+    static func live(_ state: RecentShotsState) -> RecentsRecorder {
+        RecentsRecorder(
+            record: { state.record($0, shot: $1, png: $2) },
+            fileSaved: { state.fileSaved($0, file: $1) })
+    }
+}
+
+/// The list of recent screenshots as the popover shows it, and what the user can do with it:
+/// copy, drag out, delete, clear. See F-010.
+///
+/// The list lives in memory. It is read from disk once, at launch, and after that only changes
+/// through what the app itself does, so opening the popover never touches the disk. The slow
+/// work (encoding, making thumbnails, reading and writing files, the Trash) runs off the main
+/// thread; what comes back is applied here.
+@MainActor
+final class RecentShotsState: ObservableObject {
+    /// Where the state reports what went wrong. The app turns each of them into an alert.
+    struct Reporter {
+        /// A record could not be written.
+        var recordFailed: @MainActor (any Error) -> Void
+        /// The original of a screenshot could not be read, so it could not be copied.
+        var originalUnreadable: @MainActor (any Error) -> Void
+        /// macOS did not take the image onto the pasteboard.
+        var clipboardFailed: @MainActor (any Error) -> Void
+        /// The screenshot file of a deleted record could not be moved to the Trash.
+        var trashFailed: @MainActor (_ file: URL, _ error: any Error) -> Void
+        /// A drag could not deliver its file. Called on whatever thread notices.
+        var dragFailed: @Sendable (any Error) -> Void
+
+        /// Reports nothing. For previews.
+        static let silent = Reporter(
+            recordFailed: { _ in }, originalUnreadable: { _ in }, clipboardFailed: { _ in },
+            trashFailed: { _, _ in }, dragFailed: { _ in })
+    }
+
+    enum Failure: LocalizedError {
+        case thumbnailFailed
+
+        var errorDescription: String? {
+            String(localized: "recents.error.thumbnailFailed", bundle: .snapflare)
+        }
+    }
+
+    /// The records, newest first. At most `RecentStore.limit`.
+    @Published private(set) var items: [RecentItem] = []
+    /// The record whose copy button shows a checkmark.
+    @Published private(set) var copiedID: String?
+    /// How many background operations are running. Tests wait for it to reach zero.
+    private(set) var operations = 0
+
+    private let store: RecentStore
+    private let trash: SavedFileTrash
+    private let copyToClipboard:
+        @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void
+    private let reporter: Reporter
+    private let dragFolder: DragOutFolder
+    private let fileNameTemplate: @Sendable () -> String
+    private let timeZone: TimeZone
+    private let copiedFeedback: Duration
+
+    /// The initial read, kept so that a record that is written meanwhile waits for it.
+    private var loading: Task<Void, Never>?
+    /// The writes that are running, by record.
+    private var writing: [String: Task<Void, Never>] = [:]
+    /// The records whose screenshot file is not saved and noted yet.
+    private var saving: Set<String> = []
+    /// The records the user deleted while their screenshot file was not saved and noted yet. The
+    /// file is moved to the Trash when it is. A record that was pushed out instead is not here.
+    private var removedWhileSaving: Set<String> = []
+    /// The records that are being deleted right now.
+    private var removing: Set<String> = []
+    private var copiedToken = 0
+    /// What the latest drag carries. The receiver may ask for the file after the drag is over.
+    private var retainedPromise: ScreenshotFilePromise?
+
+    private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "recents")
+
+    /// - Parameters:
+    ///   - store: Where the records are kept.
+    ///   - trash: How a screenshot file goes to the Trash. Has no default on purpose: a test that
+    ///     forgot to pass one must not move files into the real Trash.
+    ///   - copyToClipboard: Puts an image on the pasteboard: its PNG, its number of pixels and a
+    ///     way to make its TIFF. See `ClipboardWriter`.
+    ///   - dragFolder: Where the real file of a drag goes.
+    ///   - fileNameTemplate: The template of the name of a dragged file, see `ScreenshotNaming`.
+    ///   - timeZone: The time zone the name of a dragged file shows.
+    ///   - copiedFeedback: How long the copy button shows its checkmark.
+    init(
+        store: RecentStore,
+        trash: SavedFileTrash,
+        copyToClipboard:
+            @escaping @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void,
+        reporter: Reporter,
+        dragFolder: DragOutFolder = .live,
+        fileNameTemplate: @escaping @Sendable () -> String = {
+            String(localized: "file.screenshot.name", bundle: .snapflare)
+        },
+        timeZone: TimeZone = .autoupdatingCurrent,
+        copiedFeedback: Duration = .milliseconds(1200)
+    ) {
+        self.store = store
+        self.trash = trash
+        self.copyToClipboard = copyToClipboard
+        self.reporter = reporter
+        self.dragFolder = dragFolder
+        self.fileNameTemplate = fileNameTemplate
+        self.timeZone = timeZone
+        self.copiedFeedback = copiedFeedback
+    }
+
+    /// A state that shows `items` and writes nothing anywhere, for previews. Its buttons work on
+    /// the list in memory only.
+    static func preview(items: [RecentItem], copiedID: String? = nil) -> RecentShotsState {
+        let state = RecentShotsState(
+            store: RecentStore(
+                root: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("snapflare-preview-\(UUID().uuidString)")),
+            trash: SavedFileTrash { _ in },
+            copyToClipboard: { _, _, _ in },
+            reporter: .silent)
+        state.items = items
+        state.copiedID = copiedID
+        return state
+    }
+
+    // MARK: - Loading
+
+    /// Reads the records from disk. Done once, at launch, off the main thread. A record that was
+    /// written meanwhile stays in the list.
+    func load() async {
+        if loading == nil {
+            loading = Task { [store] in
+                let loaded = await store.load()
+                merge(loaded)
+            }
+        }
+        await loading?.value
+    }
+
+    private func merge(_ loaded: [RecentItem]) {
+        var byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for item in loaded where byID[item.id] == nil {
+            byID[item.id] = item
+        }
+        items = Array(byID.values.sorted { $0.id > $1.id }.prefix(RecentStore.limit))
+    }
+
+    // MARK: - Recording
+
+    /// Writes the record of a new screenshot in the background: the original (the PNG the
+    /// clipboard and the screenshot file use too, not encoded again), a thumbnail and the
+    /// metadata. Returns at once. When it is done the record is first in the list and the ones
+    /// beyond the limit are gone.
+    func record(_ id: String, shot: Shot, png: EncodedPNG) {
+        saving.insert(id)
+        operations += 1
+        #if DEBUG
+            let started = ContinuousClock.now
+        #endif
+        writing[id] = Task { [store] in
+            defer {
+                writing[id] = nil
+                operations -= 1
+            }
+            await loading?.value
+            do {
+                let prepared = try await Task.detached(priority: .utility) {
+                    try Self.prepare(id, shot: shot, png: png)
+                }.value
+                let evicted = try await store.add(prepared.record)
+                insert(prepared, evicted: evicted)
+                #if DEBUG
+                    log.info(
+                        "recent screenshot recorded: \(id, privacy: .public) in \((ContinuousClock.now - started).milliseconds, format: .fixed(precision: 1)) ms"
+                    )
+                #endif
+            } catch {
+                log.error(
+                    "recent screenshot not recorded: \(error.localizedDescription, privacy: .public)"
+                )
+                reporter.recordFailed(error)
+            }
+        }
+    }
+
+    private struct Prepared: Sendable {
+        let record: RecentStore.NewRecord
+        let thumbnail: CGImage
+    }
+
+    /// The slow part of a record: waits for the PNG and makes the thumbnail.
+    private nonisolated static func prepare(
+        _ id: String, shot: Shot, png: EncodedPNG
+    ) throws -> Prepared {
+        let original = try png.data()
+        guard let thumbnail = RecentThumbnail.make(from: shot.image),
+            let thumbnailData = RecentThumbnail.encode(thumbnail)
+        else { throw Failure.thumbnailFailed }
+        let record = RecentStore.NewRecord(
+            id: id, original: original, thumbnail: thumbnailData,
+            pixelWidth: shot.image.width, pixelHeight: shot.image.height,
+            scale: Double(shot.scale))
+        return Prepared(record: record, thumbnail: thumbnail)
+    }
+
+    private func insert(_ prepared: Prepared, evicted: [String]) {
+        let id = prepared.record.id
+        items.removeAll { evicted.contains($0.id) }
+        guard !evicted.contains(id), let capturedAt = RecentID.date(of: id) else { return }
+        let details = RecentItem.Details(
+            pixelWidth: prepared.record.pixelWidth, pixelHeight: prepared.record.pixelHeight,
+            scale: prepared.record.scale, thumbnail: prepared.thumbnail)
+        items.append(RecentItem(id: id, capturedAt: capturedAt, details: details))
+        items.sort { $0.id > $1.id }
+        items = Array(items.prefix(RecentStore.limit))
+    }
+
+    /// Tells the state where the screenshot file of a record was saved, or that it could not be
+    /// saved (nil), so that the file is only noted when it exists.
+    ///
+    /// The path is noted in the record, so that deleting the record can find the file. The save
+    /// can finish before the record is written; then this waits for it. When the user deleted
+    /// the record before the file was saved, the file is moved to the Trash now: nothing was
+    /// there for the deletion to find. A file whose record was pushed out by newer ones is left
+    /// alone.
+    func fileSaved(_ id: String, file: URL?) {
+        operations += 1
+        Task {
+            defer {
+                saving.remove(id)
+                removedWhileSaving.remove(id)
+                operations -= 1
+            }
+            guard let file else { return }
+            if let write = writing[id] {
+                await write.value
+            }
+            if items.contains(where: { $0.id == id }) {
+                do {
+                    try await store.recordSavedFile(file, for: id)
+                } catch {
+                    log.error(
+                        "could not note the screenshot file of \(id, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    )
+                }
+            }
+            if removedWhileSaving.contains(id) {
+                await trashSavedFile(file)
+            }
+        }
+    }
+
+    // MARK: - Deleting
+
+    /// Deletes a record: its private copies at once, and its screenshot file into the Trash when
+    /// the record knows one and there is a regular file at that path. No confirmation: the file
+    /// can be put back from the Trash.
+    func delete(_ id: String) {
+        guard let item = items.first(where: { $0.id == id }) else { return }
+        remove([item])
+    }
+
+    /// Deletes every record, each as `delete` does.
+    func clear() {
+        remove(items)
+    }
+
+    private func remove(_ targets: [RecentItem]) {
+        let fresh = targets.filter { !removing.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        for item in fresh {
+            removing.insert(item.id)
+            if saving.contains(item.id) {
+                removedWhileSaving.insert(item.id)
+            }
+        }
+        operations += 1
+        Task {
+            defer { operations -= 1 }
+            for item in fresh {
+                await removeRecord(item)
+                removing.remove(item.id)
+            }
+        }
+    }
+
+    private func removeRecord(_ item: RecentItem) async {
+        do {
+            let saved = try await store.remove(item.id)
+            items.removeAll { $0.id == item.id }
+            if copiedID == item.id {
+                copiedID = nil
+            }
+            // A damaged record cannot say which screenshot it was, so its file is left alone.
+            if !item.isDamaged, let saved {
+                await trashSavedFile(saved)
+            }
+        } catch {
+            log.error(
+                "could not delete the record \(item.id, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+            // The record stays, and so does its file.
+            removedWhileSaving.remove(item.id)
+        }
+    }
+
+    private func trashSavedFile(_ file: URL) async {
+        let trash = trash
+        let outcome = await Task.detached(priority: .utility) { trash.run(file) }.value
+        switch outcome {
+        case .trashed:
+            #if DEBUG
+                log.info(
+                    "screenshot file moved to the Trash: \(file.lastPathComponent, privacy: .public)"
+                )
+            #endif
+        case .skipped(let reason):
+            #if DEBUG
+                log.info(
+                    "screenshot file left alone (\(String(describing: reason), privacy: .public)): \(file.lastPathComponent, privacy: .public)"
+                )
+            #endif
+        case .failed(let error):
+            log.error(
+                "screenshot file not moved to the Trash: \(file.lastPathComponent, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+            // Not awaited: the alert is modal, and the rest of a clear must not wait for it.
+            operations += 1
+            Task {
+                defer { operations -= 1 }
+                reporter.trashFailed(file, error)
+            }
+        }
+    }
+
+    // MARK: - Copying
+
+    /// Puts the original of a record on the clipboard, as the screenshot was put there when it
+    /// was taken. The button of the record shows a checkmark for a moment.
+    func copy(_ id: String) {
+        guard let item = items.first(where: { $0.id == id }), let details = item.details else {
+            return
+        }
+        let url = store.originalURL(for: id)
+        let pixelCount = details.pixelWidth * details.pixelHeight
+        let scale = details.scale
+        operations += 1
+        Task {
+            defer { operations -= 1 }
+            let data: Data
+            do {
+                data = try await Task.detached(priority: .userInitiated) {
+                    try Data(contentsOf: url)
+                }.value
+            } catch {
+                log.error(
+                    "original of \(id, privacy: .public) not readable: \(error.localizedDescription, privacy: .public)"
+                )
+                reporter.originalUnreadable(error)
+                return
+            }
+            do {
+                try copyToClipboard(EncodedPNG { data }, pixelCount) {
+                    Self.tiff(fromPNG: data, scale: scale)
+                }
+                showCopied(id)
+            } catch {
+                log.error(
+                    "recent screenshot not copied: \(error.localizedDescription, privacy: .public)")
+                reporter.clipboardFailed(error)
+            }
+        }
+    }
+
+    /// The TIFF of a PNG, which records the size the image has on screen (144 pixels per inch
+    /// for a 2x display) so that apps do not paste a Retina screenshot at twice its size.
+    private nonisolated static func tiff(fromPNG data: Data, scale: Double) -> Data? {
+        guard let bitmap = NSBitmapImageRep(data: data) else { return nil }
+        bitmap.size = CGSize(
+            width: Double(bitmap.pixelsWide) / scale, height: Double(bitmap.pixelsHigh) / scale)
+        return bitmap.tiffRepresentation
+    }
+
+    private func showCopied(_ id: String) {
+        copiedID = id
+        copiedToken += 1
+        let token = copiedToken
+        let feedback = copiedFeedback
+        Task {
+            try? await Task.sleep(for: feedback)
+            // A later copy has its own checkmark to take back.
+            if copiedToken == token {
+                copiedID = nil
+            }
+        }
+    }
+
+    // MARK: - Dragging
+
+    /// What a drag out of the record carries: the promise of a PNG file and the file itself,
+    /// the same as the thumbnail of a new screenshot (ADR-013), with the original of the record
+    /// as the content. Nil for a record that is damaged, which cannot be dragged.
+    func dragPromise(for id: String) -> ScreenshotFilePromise? {
+        guard let item = items.first(where: { $0.id == id }), !item.isDamaged else { return nil }
+        let url = store.originalURL(for: id)
+        let promise = ScreenshotFilePromise(
+            png: EncodedPNG { try? Data(contentsOf: url) },
+            capturedAt: item.capturedAt, template: fileNameTemplate(), timeZone: timeZone,
+            folder: dragFolder, onFailure: reporter.dragFailed)
+        retainedPromise = promise
+        return promise
+    }
+}
+
+extension Duration {
+    fileprivate var milliseconds: Double {
+        Double(components.seconds) * 1000 + Double(components.attoseconds) / 1e15
+    }
+}

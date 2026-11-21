@@ -1,0 +1,869 @@
+import AppKit
+import Foundation
+import Testing
+
+@testable import SnapFlare
+
+/// What the state reported, in the order it happened.
+private enum Reported: Equatable, Sendable {
+    case recordFailed
+    case originalUnreadable
+    case clipboardFailed
+    case trashFailed(String)
+    case dragFailed
+}
+
+private struct Refused: Error {}
+
+/// A state wired to a new temporary folder, a private pasteboard, a Trash that only writes down
+/// what it was asked to move, and recorders for everything the state reports. Nothing here
+/// touches the real records, clipboard or Trash.
+@MainActor
+private final class Harness {
+    let folder: TemporaryFolder
+    let store: RecentStore
+    /// Not isolated, so that `deinit` can give it back.
+    nonisolated(unsafe) let pasteboard: NSPasteboard
+    let trashed: CallLog<URL>
+    let reported: CallLog<Reported>
+    let state: RecentShotsState
+
+    /// - Parameters:
+    ///   - trashRefuses: The names of files the Trash refuses to take.
+    ///   - removeFails: Deleting a record folder fails.
+    ///   - pasteboardRefuses: The pasteboard does not take the image.
+    ///   - storeLimit: How many records the store keeps. The list is capped at the product limit
+    ///     on its own, so a lower one shows what the list takes from the store.
+    ///   - tiffPixelLimit: Below this many pixels a copy offers TIFF too.
+    init(
+        trashRefuses: Set<String> = [], removeFails: Bool = false, pasteboardRefuses: Bool = false,
+        storeLimit: Int = RecentStore.limit, tiffPixelLimit: Int = 24_000_000,
+        copiedFeedback: Duration = .milliseconds(30)
+    ) throws {
+        let folder = try TemporaryFolder()
+        let store = RecentStore.test(
+            in: folder, limit: storeLimit,
+            removeItem: { url in
+                if removeFails { throw Refused() }
+                try FileManager.default.removeItem(at: url)
+            })
+        let pasteboard = NSPasteboard(
+            name: NSPasteboard.Name("io.github.hanaasagi.snapflare.tests.\(UUID().uuidString)"))
+        let writer = ClipboardWriter(pasteboard: pasteboard, tiffPixelLimit: tiffPixelLimit)
+        let trashed = CallLog<URL>()
+        let reported = CallLog<Reported>()
+        self.folder = folder
+        self.store = store
+        self.pasteboard = pasteboard
+        self.trashed = trashed
+        self.reported = reported
+        state = RecentShotsState(
+            store: store,
+            trash: SavedFileTrash { url in
+                trashed.append(url)
+                if trashRefuses.contains(url.lastPathComponent) { throw Refused() }
+            },
+            copyToClipboard: { png, pixelCount, tiff in
+                if pasteboardRefuses { throw ClipboardWriter.Failure.writeFailed }
+                try writer.write(png: png, pixelCount: pixelCount, tiff: tiff)
+            },
+            reporter: RecentShotsState.Reporter(
+                recordFailed: { _ in reported.append(.recordFailed) },
+                originalUnreadable: { _ in reported.append(.originalUnreadable) },
+                clipboardFailed: { _ in reported.append(.clipboardFailed) },
+                trashFailed: { file, _ in reported.append(.trashFailed(file.lastPathComponent)) },
+                dragFailed: { _ in reported.append(.dragFailed) }),
+            dragFolder: .test(in: folder),
+            fileNameTemplate: { "Shot %1$@ at %2$@" },
+            timeZone: TimeZone(identifier: "UTC")!,
+            copiedFeedback: copiedFeedback)
+    }
+
+    deinit {
+        pasteboard.releaseGlobally()
+        folder.remove()
+    }
+
+    /// Takes a screenshot `seconds` after the fixed moment, the way the capture flow does: its
+    /// PNG is encoded once and handed over. Returns the name of the record.
+    @discardableResult
+    func capture(at seconds: TimeInterval, width: Int = 300, height: Int = 200) -> String {
+        let id = RecentFixtures.id(secondsAfter: seconds)
+        let shot = Shot(image: TestImages.redBlue(width: width, height: height), scale: 2)
+        state.record(id, shot: shot, png: EncodedPNG(shot))
+        return id
+    }
+
+    /// A regular file, the stand-in for a screenshot file the user can see.
+    func screenshotFile(_ name: String, content: String = "a screenshot") throws -> URL {
+        let url = folder.url.appendingPathComponent("Desktop", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let file = url.appendingPathComponent(name)
+        try Data(content.utf8).write(to: file)
+        return file
+    }
+
+    /// The names of the folders of the records on disk.
+    var recordsOnDisk: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: store.root.path)) ?? []).sorted()
+    }
+
+    func noteExists(for id: String) -> Bool {
+        FileManager.default.fileExists(
+            atPath: store.root.appendingPathComponent(id).appendingPathComponent("saved-file.json")
+                .path)
+    }
+
+    /// Waits until nothing is running in the background any more.
+    func settle(sourceLocation: SourceLocation = #_sourceLocation) async {
+        await wait(sourceLocation: sourceLocation) { self.state.operations == 0 }
+    }
+
+    func wait(
+        sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool
+    ) async {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !condition() {
+            if ContinuousClock.now > deadline {
+                Issue.record("timed out", sourceLocation: sourceLocation)
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Takes the record of a screenshot with a note of its file, and settles.
+    func captureSavedFile(at seconds: TimeInterval, named name: String) async throws -> (
+        id: String, file: URL
+    ) {
+        let id = capture(at: seconds)
+        let file = try screenshotFile(name)
+        state.fileSaved(id, file: file)
+        await settle()
+        return (id, file)
+    }
+}
+
+@MainActor
+@Suite("RecentShotsState")
+struct RecentShotsStateTests {
+    private let utc = TimeZone(identifier: "UTC")!
+
+    private func offeredTypes(_ pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        pasteboard.pasteboardItems?.first?.types ?? []
+    }
+
+    // MARK: - Recording
+
+    @Test("a new screenshot is first in the list, with its size and a thumbnail")
+    func recordPutsTheNewestFirst() async throws {
+        let harness = try Harness()
+        let first = harness.capture(at: 1)
+        let second = harness.capture(at: 2, width: 400, height: 250)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [second, first])
+        let details = try #require(harness.state.items.first?.details)
+        #expect(details.pixelWidth == 400)
+        #expect(details.pixelHeight == 250)
+        #expect(details.scale == 2)
+        #expect(details.thumbnail.width == 400)
+        #expect(harness.recordsOnDisk == [first, second])
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("the order is the order of the capture times, not of who finished first")
+    func orderFollowsTheCaptureTime() async throws {
+        let harness = try Harness()
+        let older = harness.capture(at: 1, width: 40, height: 30)
+        // The newer screenshot takes much longer to encode, so its record is written last.
+        let newer = RecentFixtures.id(secondsAfter: 2)
+        let shot = Shot(image: TestImages.redBlue(width: 40, height: 30), scale: 2)
+        let png = EncodedPNG(shot)
+        harness.state.record(
+            newer, shot: shot,
+            png: EncodedPNG {
+                Thread.sleep(forTimeInterval: 0.3)
+                return try? png.data()
+            })
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [newer, older])
+    }
+
+    @Test("the record keeps the PNG it was handed and never encodes one of its own")
+    func recordUsesTheSharedPNG() async throws {
+        let harness = try Harness()
+        let encoded = CallLog<Int>()
+        let handedOver = Data("the bytes of the shared PNG".utf8)
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+        let id = RecentFixtures.id()
+
+        harness.state.record(
+            id, shot: shot,
+            png: EncodedPNG {
+                encoded.append(1)
+                return handedOver
+            })
+        await harness.settle()
+
+        #expect(encoded.values.count == 1)
+        #expect(try Data(contentsOf: harness.store.originalURL(for: id)) == handedOver)
+    }
+
+    @Test(
+        "recording returns at once: nothing is written, and the list is the same, until it is done")
+    func recordReturnsAtOnce() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+
+        // Nobody has to wait for the record: the work is only begun when the caller is done.
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.state.operations == 1)
+
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [id])
+        #expect(harness.recordsOnDisk == [id])
+    }
+
+    @Test("a sixth screenshot pushes the oldest out of the list and off the disk")
+    func sixthScreenshotPushesTheOldestOut() async throws {
+        let harness = try Harness()
+        let ids = (1...6).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == ids.dropFirst().reversed())
+        #expect(harness.recordsOnDisk == Array(ids.dropFirst()))
+    }
+
+    @Test("the list drops what the store pushed out, whatever the limit of the store is")
+    func listFollowsTheStore() async throws {
+        // A store that keeps two records, below the number the list is capped at on its own.
+        let harness = try Harness(storeLimit: 2)
+        let ids = (1...3).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [ids[2], ids[1]])
+        #expect(harness.recordsOnDisk == [ids[1], ids[2]])
+    }
+
+    @Test("a screenshot older than the ones that are kept never appears in the list")
+    func recordOlderThanTheKeptOnesNeverShows() async throws {
+        let harness = try Harness(storeLimit: 2)
+        let kept = [harness.capture(at: 5), harness.capture(at: 6)]
+        await harness.settle()
+
+        // The store pushes the new record out at once, because it is the oldest of three.
+        harness.capture(at: 1)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [kept[1], kept[0]])
+        #expect(harness.recordsOnDisk == kept)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("pushing a record out leaves its screenshot file where it is")
+    func pushingOutLeavesTheScreenshotFile() async throws {
+        let harness = try Harness()
+        let (_, file) = try await harness.captureSavedFile(at: 1, named: "first.png")
+        for second in 2...6 { harness.capture(at: TimeInterval(second)) }
+        await harness.settle()
+
+        #expect(harness.state.items.count == 5)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a record that cannot be written is reported, and the list is unchanged")
+    func failedRecordIsReported() async throws {
+        let harness = try Harness()
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o555], ofItemAtPath: harness.folder.url.path)
+
+        harness.capture(at: 1)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.recordFailed])
+        #expect(harness.state.items.isEmpty)
+    }
+
+    @Test("a screenshot whose PNG could not be encoded is reported, and nothing is written")
+    func unencodablePNGIsReported() async throws {
+        let harness = try Harness()
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+
+        harness.state.record(RecentFixtures.id(), shot: shot, png: EncodedPNG { nil })
+        await harness.settle()
+
+        #expect(harness.reported.values == [.recordFailed])
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.state.items.isEmpty)
+    }
+
+    @Test("a new screenshot can be recorded through the recorder the capture flow holds")
+    func recorderForTheCaptureFlow() async throws {
+        let harness = try Harness()
+        let recorder = RecentsRecorder.live(harness.state)
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+        let id = RecentFixtures.id()
+        let file = try harness.screenshotFile("flow.png")
+
+        recorder.record(id, shot, EncodedPNG(shot))
+        recorder.fileSaved(id, file)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [id])
+        #expect(harness.noteExists(for: id))
+    }
+
+    // MARK: - Loading
+
+    @Test("the records on disk are listed after loading")
+    func loadListsTheRecordsOnDisk() async throws {
+        let harness = try Harness()
+        let ids = [3, 1, 2].map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        for id in ids { try await harness.store.add(RecentFixtures.record(id)) }
+
+        await harness.state.load()
+
+        #expect(harness.state.items.map(\.id) == [ids[0], ids[2], ids[1]])
+    }
+
+    @Test("a screenshot recorded before loading finished is not lost, and not listed twice")
+    func recordBeforeLoadIsKept() async throws {
+        let harness = try Harness()
+        let old = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(old))
+
+        let fresh = harness.capture(at: 2)
+        await harness.state.load()
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [fresh, old])
+    }
+
+    @Test("a screenshot recorded after loading is first, ahead of the records that were loaded")
+    func recordAfterLoadIsFirst() async throws {
+        let harness = try Harness()
+        let old = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(old))
+        await harness.state.load()
+
+        let fresh = harness.capture(at: 2)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [fresh, old])
+    }
+
+    // MARK: - Deleting
+
+    @Test("deleting removes the record, and moves its screenshot file to the Trash")
+    func deleteTrashesTheScreenshotFile() async throws {
+        let harness = try Harness()
+        let (id, file) = try await harness.captureSavedFile(at: 1, named: "one.png")
+        // The user has edited the file since: it is theirs to delete all the same.
+        try Data("edited in another app".utf8).write(to: file)
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values == [file])
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a record that knows no screenshot file is deleted without touching any file")
+    func deleteWithoutAFile() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        harness.state.fileSaved(id, file: nil)
+        await harness.settle()
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(!harness.noteExists(for: id))
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a screenshot file the user has moved away is left alone, silently")
+    func deleteWhenTheFileIsGone() async throws {
+        let harness = try Harness()
+        let (id, file) = try await harness.captureSavedFile(at: 1, named: "one.png")
+        try FileManager.default.removeItem(at: file)
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a path that is a folder or a link is left alone")
+    func deleteWhenThePathIsNotAFile() async throws {
+        let harness = try Harness()
+        let (folderID, folder) = try await harness.captureSavedFile(at: 1, named: "folder.png")
+        try FileManager.default.removeItem(at: folder)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let (linkID, link) = try await harness.captureSavedFile(at: 2, named: "link.png")
+        let target = try harness.screenshotFile("target.png")
+        try FileManager.default.removeItem(at: link)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+        harness.state.delete(folderID)
+        harness.state.delete(linkID)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.trashed.values.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: target.path))
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a Trash that refuses the file is reported once; the record is deleted all the same")
+    func deleteWhenTheTrashRefuses() async throws {
+        let harness = try Harness(trashRefuses: ["stuck.png"])
+        let (id, file) = try await harness.captureSavedFile(at: 1, named: "stuck.png")
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values == [file])
+        #expect(harness.reported.values == [.trashFailed("stuck.png")])
+    }
+
+    @Test("deleting the large one lets the next one take its place")
+    func deleteShiftsTheList() async throws {
+        let harness = try Harness()
+        let ids = (1...3).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+
+        harness.state.delete(ids[2])
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [ids[1], ids[0]])
+    }
+
+    @Test("when the record's folder cannot be deleted, the record stays and so does its file")
+    func deleteWhenTheFolderCannotBeRemoved() async throws {
+        let harness = try Harness(removeFails: true)
+        let (id, _) = try await harness.captureSavedFile(at: 1, named: "one.png")
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [id])
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("deleting something that is not in the list, or twice, does nothing more")
+    func deleteIsIdempotent() async throws {
+        let harness = try Harness()
+        let (id, file) = try await harness.captureSavedFile(at: 1, named: "one.png")
+
+        harness.state.delete("20200101T000000000-00000000")
+        harness.state.delete(id)
+        harness.state.delete(id)
+        await harness.settle()
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.trashed.values == [file])
+        #expect(harness.state.items.isEmpty)
+    }
+
+    @Test("clearing removes every record and moves the screenshot files that are still there")
+    func clearTrashesWhatIsThere() async throws {
+        let harness = try Harness()
+        let (_, first) = try await harness.captureSavedFile(at: 1, named: "a.png")
+        let (_, second) = try await harness.captureSavedFile(at: 2, named: "b.png")
+        harness.capture(at: 3)
+        let (_, fourth) = try await harness.captureSavedFile(at: 4, named: "d.png")
+        try FileManager.default.removeItem(at: second)
+        await harness.settle()
+        #expect(harness.state.items.count == 4)
+
+        harness.state.clear()
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values == [fourth, first])
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("one file the Trash refuses does not stop the rest of a clear")
+    func clearContinuesAfterARefusal() async throws {
+        let harness = try Harness(trashRefuses: ["b.png"])
+        let (_, first) = try await harness.captureSavedFile(at: 1, named: "a.png")
+        let (_, second) = try await harness.captureSavedFile(at: 2, named: "b.png")
+        let (_, third) = try await harness.captureSavedFile(at: 3, named: "c.png")
+
+        harness.state.clear()
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values == [third, second, first])
+        #expect(harness.reported.values == [.trashFailed("b.png")])
+    }
+
+    @Test("a damaged record is deleted without touching the file its note names")
+    func damagedRecordIsDeletedWithoutItsFile() async throws {
+        let harness = try Harness()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        let file = try harness.screenshotFile("damaged.png")
+        try await harness.store.add(RecentFixtures.record(id))
+        try await harness.store.recordSavedFile(file, for: id)
+        try FileManager.default.removeItem(
+            at: harness.store.root.appendingPathComponent(id).appendingPathComponent("meta.json"))
+        await harness.state.load()
+        #expect(harness.state.items.first?.isDamaged == true)
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values.isEmpty)
+    }
+
+    // MARK: - The screenshot file is saved after the record
+
+    @Test("the path of the screenshot file is noted in the record")
+    func fileSavedIsNoted() async throws {
+        let harness = try Harness()
+        let (id, _) = try await harness.captureSavedFile(at: 1, named: "one.png")
+
+        #expect(harness.noteExists(for: id))
+    }
+
+    @Test("a screenshot file saved before its record is written is noted all the same")
+    func fileSavedBeforeTheRecord() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        let file = try harness.screenshotFile("early.png")
+        // No settling in between: the record is still being written.
+        harness.state.fileSaved(id, file: file)
+        await harness.settle()
+
+        #expect(harness.noteExists(for: id))
+        harness.state.delete(id)
+        await harness.settle()
+        #expect(harness.trashed.values == [file])
+    }
+
+    @Test("a screenshot file that could not be saved is not noted")
+    func failedSaveIsNotNoted() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        harness.state.fileSaved(id, file: nil)
+        await harness.settle()
+
+        #expect(!harness.noteExists(for: id))
+        #expect(harness.state.items.map(\.id) == [id])
+    }
+
+    @Test("deleting before the screenshot file is saved moves the file once it is saved")
+    func deleteBeforeTheFileIsSaved() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        let file = try harness.screenshotFile("late.png")
+
+        harness.state.delete(id)
+        await harness.settle()
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.trashed.values.isEmpty)
+
+        harness.state.fileSaved(id, file: file)
+        await harness.settle()
+
+        #expect(harness.trashed.values == [file])
+        #expect(harness.recordsOnDisk.isEmpty)
+    }
+
+    @Test("deleting before the save finishes and the save failing leaves nothing to move")
+    func deleteThenFailedSave() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.delete(id)
+        await harness.settle()
+        harness.state.fileSaved(id, file: nil)
+        await harness.settle()
+
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a deletion that fails before the file is saved leaves the saved file alone as well")
+    func failedDeletionThenSavedFile() async throws {
+        let harness = try Harness(removeFails: true)
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        let file = try harness.screenshotFile("kept.png")
+
+        harness.state.delete(id)
+        await harness.settle()
+        // The folder could not be deleted, so the record is still in the list.
+        #expect(harness.state.items.map(\.id) == [id])
+
+        harness.state.fileSaved(id, file: file)
+        await harness.settle()
+
+        // And it is still the record of that file: the file is noted in it, and not trashed.
+        #expect(harness.trashed.values.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(harness.noteExists(for: id))
+    }
+
+    @Test("a file saved after its record was pushed out by newer ones is left alone")
+    func fileSavedAfterEviction() async throws {
+        let harness = try Harness()
+        let first = harness.capture(at: 1)
+        for second in 2...6 { harness.capture(at: TimeInterval(second)) }
+        await harness.settle()
+        #expect(!harness.state.items.contains { $0.id == first })
+        let file = try harness.screenshotFile("evicted.png")
+
+        harness.state.fileSaved(first, file: file)
+        await harness.settle()
+
+        #expect(harness.trashed.values.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    // MARK: - Copying
+
+    @Test("copying puts the original on the clipboard, with a TIFF, and shows a checkmark")
+    func copyPutsTheOriginalOnThePasteboard() async throws {
+        let harness = try Harness()
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+        let png = EncodedPNG(shot)
+        let original = try png.data()
+        let id = RecentFixtures.id()
+        harness.state.record(id, shot: shot, png: png)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        #expect(harness.pasteboard.data(forType: .png) == original)
+        #expect(offeredTypes(harness.pasteboard) == [.png, .tiff])
+        let tiff = try TestPNG.decode(try #require(harness.pasteboard.data(forType: .tiff)))
+        #expect(tiff.width == 300)
+        #expect(tiff.height == 200)
+        #expect(harness.state.copiedID == id)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("the pasted TIFF carries the size on screen, like the one of a fresh screenshot")
+    func copiedTIFFRecordsTheSizeOnScreen() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        // 300 x 200 pixels from a 2x display: 144 pixels per inch.
+        let data = try #require(harness.pasteboard.data(forType: .tiff))
+        let properties = try TestPNG.properties(of: data)
+        #expect(properties[kCGImagePropertyDPIWidth] as? Double == 144)
+    }
+
+    @Test("a screenshot with as many pixels as the limit is copied as PNG alone")
+    func copyOfALargeImageHasNoTIFF() async throws {
+        // 300 x 200 pixels: the number of pixels is the product, not the sum of the sides.
+        let harness = try Harness(tiffPixelLimit: 300 * 200)
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        #expect(offeredTypes(harness.pasteboard) == [.png])
+    }
+
+    @Test("the checkmark goes away by itself")
+    func checkmarkGoesAway() async throws {
+        let harness = try Harness(copiedFeedback: .milliseconds(30))
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+        #expect(harness.state.copiedID == id)
+
+        await harness.wait { harness.state.copiedID == nil }
+        #expect(harness.state.copiedID == nil)
+    }
+
+    @Test("a second copy keeps the checkmark for its own full time")
+    func secondCopyRestartsTheCheckmark() async throws {
+        let harness = try Harness(copiedFeedback: .milliseconds(500))
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+        try await Task.sleep(for: .milliseconds(300))
+        harness.state.copy(id)
+        await harness.settle()
+        // The first checkmark would be gone by now.
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(harness.state.copiedID == id)
+
+        await harness.wait { harness.state.copiedID == nil }
+        #expect(harness.state.copiedID == nil)
+    }
+
+    @Test("when the original cannot be read nothing is copied and the failure is reported")
+    func copyWhenTheOriginalIsGone() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        harness.pasteboard.setString("old text", forType: .string)
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: id))
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.originalUnreadable])
+        #expect(harness.pasteboard.string(forType: .string) == "old text")
+        #expect(harness.state.copiedID == nil)
+    }
+
+    @Test("when macOS does not take the image the failure is reported, without a checkmark")
+    func copyWhenThePasteboardRefuses() async throws {
+        let harness = try Harness(pasteboardRefuses: true)
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.clipboardFailed])
+        #expect(harness.state.copiedID == nil)
+    }
+
+    @Test("a record that is deleted no longer shows a checkmark")
+    func deleteTakesTheCheckmarkAway() async throws {
+        let harness = try Harness(copiedFeedback: .seconds(60))
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        harness.state.copy(id)
+        await harness.settle()
+        #expect(harness.state.copiedID == id)
+
+        harness.state.delete(id)
+        await harness.settle()
+
+        #expect(harness.state.copiedID == nil)
+    }
+
+    @Test("a damaged record can be neither copied nor dragged")
+    func damagedRecordHasNothingToCopy() async throws {
+        let harness = try Harness()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(id))
+        try FileManager.default.removeItem(
+            at: harness.store.root.appendingPathComponent(id).appendingPathComponent(
+                "thumbnail.png"))
+        await harness.state.load()
+        harness.pasteboard.setString("old text", forType: .string)
+
+        harness.state.copy(id)
+        await harness.settle()
+
+        #expect(harness.state.items.first?.isDamaged == true)
+        #expect(harness.state.dragPromise(for: id) == nil)
+        #expect(harness.pasteboard.string(forType: .string) == "old text")
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    // MARK: - Dragging
+
+    @Test("a drag carries the original, named after the capture time")
+    func dragPromiseCarriesTheOriginal() async throws {
+        let harness = try Harness()
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+        let png = EncodedPNG(shot)
+        let original = try png.data()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        harness.state.record(id, shot: shot, png: png)
+        await harness.settle()
+
+        let promise = try #require(harness.state.dragPromise(for: id))
+        let delegate = try #require(promise.delegate)
+
+        // 09:31:05 UTC plus the second the fixture adds.
+        #expect(
+            delegate.filePromiseProvider(promise, fileNameForType: "public.png")
+                == "Shot 2026-11-21 at 09.31.06.png")
+        let target = harness.folder.url.appendingPathComponent("dropped.png")
+        let error: Error? = await withCheckedContinuation { continuation in
+            delegate.filePromiseProvider(promise, writePromiseTo: target) {
+                continuation.resume(returning: $0)
+            }
+        }
+        #expect(error == nil)
+        #expect(try Data(contentsOf: target) == original)
+    }
+
+    @Test("a drag also carries the real file, written when the drag starts")
+    func dragCarriesTheRealFile() async throws {
+        let harness = try Harness()
+        let shot = Shot(image: TestImages.redBlue(width: 300, height: 200), scale: 2)
+        let png = EncodedPNG(shot)
+        let original = try png.data()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        harness.state.record(id, shot: shot, png: png)
+        await harness.settle()
+        let promise = try #require(harness.state.dragPromise(for: id))
+
+        #expect(promise.writableTypes(for: harness.pasteboard).contains(.fileURL))
+        let text = try #require(promise.pasteboardPropertyList(forType: .fileURL) as? String)
+        let file = try #require(URL(string: text))
+
+        #expect(file.lastPathComponent == "Shot 2026-11-21 at 09.31.06.png")
+        #expect(try Data(contentsOf: file) == original)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a drag whose original cannot be read reports the failure")
+    func dragWhenTheOriginalIsGone() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        // Gone before the drag starts, which is when the file is read.
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: id))
+        let promise = try #require(harness.state.dragPromise(for: id))
+
+        let types = promise.writableTypes(for: harness.pasteboard)
+
+        #expect(!types.contains(.fileURL))
+        #expect(harness.reported.values == [.dragFailed])
+    }
+
+    @Test("something that is not in the list cannot be dragged")
+    func unknownRecordHasNoPromise() async throws {
+        let harness = try Harness()
+        #expect(harness.state.dragPromise(for: RecentFixtures.id()) == nil)
+    }
+}
