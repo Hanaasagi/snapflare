@@ -215,7 +215,7 @@ final class ThumbnailController {
         let promise = ScreenshotFilePromise(
             png: request.png, capturedAt: request.capturedAt,
             template: String(localized: "file.screenshot.name", bundle: .snapflare),
-            onFailure: request.onDragFailure)
+            folder: .live, onFailure: request.onDragFailure)
         retainedPromise = promise
         return promise
     }

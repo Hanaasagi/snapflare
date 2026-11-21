@@ -123,7 +123,8 @@ final class CaptureCoordinator {
                 ThumbnailController.Request(
                     shot: shot, png: png, capturedAt: capturedAt, displayID: display.id,
                     onDragFailure: { [weak self] error in
-                        // The file promise reports from the queue that writes the file.
+                        // The promise reports from the queue that writes its file, the real file
+                        // from the thread that puts the drag item on the pasteboard.
                         Task { @MainActor in self?.reportDragFailure(error) }
                     }))
             saveInBackground(png)

@@ -30,7 +30,7 @@ struct ThumbnailContentViewTests {
         let shot = Shot(image: TestImages.redBlue(width: 1470, height: 956), scale: 1)
         let promise = ScreenshotFilePromise(
             png: EncodedPNG { Data("png".utf8) }, capturedAt: Date(),
-            template: "Screenshot %1$@ at %2$@", onFailure: { _ in })
+            template: "Screenshot %1$@ at %2$@", folder: .unused(), onFailure: { _ in })
         let reports = Reports()
         let view = ThumbnailContentView(shot: shot, makePromise: { promise })
         view.onHoverChanged = { reports.hover.append($0) }

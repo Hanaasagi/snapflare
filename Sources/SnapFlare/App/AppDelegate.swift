@@ -31,5 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let engine = engine
             Task { await engine.prewarm() }
         }
+
+        // What an earlier run left in the drag-out folder is of no use to anyone (ADR-013).
+        DragOutFolder.live.removeAll()
     }
 }

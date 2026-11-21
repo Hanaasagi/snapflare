@@ -5,10 +5,13 @@ import os
 
 @testable import SnapFlare
 
-/// The promise is all a drag out of the thumbnail carries. The handshake with a receiving app
-/// cannot be reproduced inside a test process (ADR-012), so these tests play the receiver: they
-/// ask the promise for its delegate and call it the way AppKit does, on the queue it asks for.
-/// AppKit asks for the file name and the queue on the main thread, so the suite runs there.
+/// A drag out of the thumbnail carries a promise of a file and, next to it, a real file (ADR-013).
+/// The handshake of the promise with a receiving app cannot be reproduced inside a test process
+/// (ADR-012), so these tests play the receiver: they ask the promise for its delegate and call it
+/// the way AppKit does, on the queue it asks for. The real file needs no handshake: it is written
+/// when the drag item is put on a pasteboard, and read back from a private one, the way a
+/// receiver reads files. AppKit asks for the file name, the queue and the file on the main
+/// thread, so the suite runs there.
 @MainActor
 @Suite("ScreenshotFilePromise")
 struct ScreenshotFilePromiseTests {
@@ -26,10 +29,12 @@ struct ScreenshotFilePromiseTests {
     private static func promise(
         png: EncodedPNG = EncodedPNG { Data("png bytes".utf8) },
         template: String = "Screenshot %1$@ at %2$@",
+        folder: DragOutFolder = .unused(),
         onFailure: @escaping @Sendable (Error) -> Void = { _ in }
     ) -> ScreenshotFilePromise {
         ScreenshotFilePromise(
-            png: png, capturedAt: moment, template: template, timeZone: zone, onFailure: onFailure)
+            png: png, capturedAt: moment, template: template, timeZone: zone, folder: folder,
+            onFailure: onFailure)
     }
 
     /// What a receiving app gets to work with: the delegate of the promise, and the queue the
@@ -243,10 +248,8 @@ struct ScreenshotFilePromiseTests {
         #expect(finishedInline)
     }
 
-    @Test(
-        "making the promise and putting it on a pasteboard neither waits for the encoding nor writes"
-    )
-    func startingADragIsFree() throws {
+    @Test("making the promise neither waits for the encoding nor writes anything")
+    func makingThePromiseIsFree() {
         let gate = DispatchSemaphore(value: 0)
         // Bounded, so a promise that does wait fails the test instead of hanging it.
         let png = EncodedPNG {
@@ -254,17 +257,277 @@ struct ScreenshotFilePromiseTests {
             return Data("late".utf8)
         }
         defer { gate.signal() }
-        let pasteboard = NSPasteboard(
-            name: NSPasteboard.Name("io.github.hanaasagi.snapflare.tests.\(UUID().uuidString)"))
-        defer { pasteboard.releaseGlobally() }
+        let folder = DragOutFolder.unused()
 
         let started = ContinuousClock.now
-        let promise = Self.promise(png: png)
-        pasteboard.clearContents()
-        let written = pasteboard.writeObjects([promise])
+        _ = Self.promise(png: png, folder: folder)
         let elapsed = ContinuousClock.now - started
 
-        #expect(written)
         #expect(elapsed < .seconds(2))
+        #expect(folder.exportedFiles().isEmpty)
+    }
+
+    // MARK: The real file next to the promise (ADR-013)
+
+    /// A private pasteboard, which stands in for the drag pasteboard.
+    private static func privatePasteboard() -> NSPasteboard {
+        NSPasteboard(
+            name: NSPasteboard.Name("io.github.hanaasagi.snapflare.tests.\(UUID().uuidString)"))
+    }
+
+    /// What a receiver that reads files gets: the file URLs on the pasteboard.
+    private static func fileURLs(on pasteboard: NSPasteboard) -> [URL] {
+        let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+        return urls as? [URL] ?? []
+    }
+
+    /// What an older receiver gets: a list of paths.
+    private static let legacyFilenames = NSPasteboard.PasteboardType("NSFilenamesPboardType")
+
+    private static func filenames(on pasteboard: NSPasteboard) -> [String] {
+        pasteboard.propertyList(forType: legacyFilenames) as? [String] ?? []
+    }
+
+    private static func promiseReceivers(on pasteboard: NSPasteboard) -> Int {
+        (pasteboard.readObjects(forClasses: [NSFilePromiseReceiver.self], options: nil) ?? [])
+            .count
+    }
+
+    /// What starting a drag does: puts the drag item on the pasteboard.
+    private static func put(_ promise: ScreenshotFilePromise, on pasteboard: NSPasteboard) {
+        pasteboard.clearContents()
+        #expect(pasteboard.writeObjects([promise]))
+    }
+
+    @Test("the drag item carries a real file next to the promise, and the promise is still there")
+    func offersARealFileNextToThePromise() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        Self.put(Self.promise(folder: .test(in: parent)), on: pasteboard)
+
+        let types = pasteboard.types ?? []
+        #expect(types.contains(.fileURL))
+        // The type AppKit adds for older receivers, such as chat apps that read paths.
+        #expect(types.contains(Self.legacyFilenames))
+        #expect(Self.promiseReceivers(on: pasteboard) == 1)
+    }
+
+    @Test("the real file is the screenshot, named like a saved one, readable by URL and by path")
+    func theRealFile() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        // Not an image at all: a promise that encoded anything itself would not produce it.
+        let handedOver = Data("bytes that no encoder would produce".utf8)
+
+        Self.put(
+            Self.promise(
+                png: EncodedPNG { handedOver }, template: try Self.template(in: "zh-Hans"),
+                folder: .test(in: parent)),
+            on: pasteboard)
+
+        let urls = Self.fileURLs(on: pasteboard)
+        let url = try #require(urls.first)
+        #expect(urls.count == 1)
+        #expect(url.lastPathComponent == "截屏2026-11-20 18.21.55.png")
+        #expect(try Data(contentsOf: url) == handedOver)
+        let paths = Self.filenames(on: pasteboard).map {
+            URL(fileURLWithPath: $0).resolvingSymlinksInPath().path
+        }
+        #expect(paths == [url.resolvingSymlinksInPath().path])
+    }
+
+    @Test("the real file lives in the folder the promise was given, in a folder of its own")
+    func theRealFileIsPrivate() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let folder = DragOutFolder.test(in: parent)
+
+        Self.put(Self.promise(folder: folder), on: pasteboard)
+
+        let url = try #require(Self.fileURLs(on: pasteboard).first)
+        let container = url.deletingLastPathComponent().deletingLastPathComponent()
+        #expect(
+            container.resolvingSymlinksInPath().path == folder.root.resolvingSymlinksInPath().path)
+    }
+
+    @Test("two promises with the same name and moment get files that do not collide")
+    func eachPromiseHasItsOwnFile() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let folder = DragOutFolder.test(in: parent)
+        let first = Self.privatePasteboard()
+        let second = Self.privatePasteboard()
+        defer {
+            first.releaseGlobally()
+            second.releaseGlobally()
+        }
+
+        Self.put(
+            Self.promise(png: EncodedPNG { Data("first".utf8) }, folder: folder), on: first)
+        Self.put(
+            Self.promise(png: EncodedPNG { Data("second".utf8) }, folder: folder), on: second)
+
+        let firstURL = try #require(Self.fileURLs(on: first).first)
+        let secondURL = try #require(Self.fileURLs(on: second).first)
+        #expect(firstURL != secondURL)
+        #expect(firstURL.lastPathComponent == secondURL.lastPathComponent)
+        #expect(try Data(contentsOf: firstURL) == Data("first".utf8))
+        #expect(try Data(contentsOf: secondURL) == Data("second".utf8))
+    }
+
+    @Test("the file URL goes onto the pasteboard with the item, not when a receiver asks")
+    func theFileURLIsNotPromisedLazily() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let promise = Self.promise(folder: .test(in: parent))
+
+        // Data that is only promised to the pasteboard could not be read by another process in
+        // the probes of ADR-013, and a test in this process cannot tell: it reads lazy data too.
+        #expect(promise.writingOptions(forType: .fileURL, pasteboard: pasteboard) == [])
+    }
+
+    @Test("the file is written when the drag item is put on a pasteboard, and only once")
+    func theFileIsWrittenOnceWhenTheDragStarts() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let folder = DragOutFolder.test(in: parent)
+        let first = Self.privatePasteboard()
+        let second = Self.privatePasteboard()
+        defer {
+            first.releaseGlobally()
+            second.releaseGlobally()
+        }
+        let encodings = OSAllocatedUnfairLock(initialState: 0)
+        let promise = Self.promise(
+            png: EncodedPNG {
+                encodings.withLock { $0 += 1 }
+                return Data("bytes".utf8)
+            }, folder: folder)
+        #expect(folder.exportedFiles().isEmpty)
+
+        Self.put(promise, on: first)
+        #expect(folder.exportedFiles().count == 1)
+        Self.put(promise, on: second)
+
+        #expect(folder.exportedFiles().count == 1)
+        #expect(Self.fileURLs(on: first) == Self.fileURLs(on: second))
+        #expect(encodings.withLock { $0 } == 1)
+    }
+
+    @Test("a screenshot that is still being encoded is waited for before the drag item is complete")
+    func startingADragWaitsForTheEncoding() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let failures = OSAllocatedUnfairLock<[Error]>(initialState: [])
+        let promise = Self.promise(
+            png: EncodedPNG {
+                Thread.sleep(forTimeInterval: 0.2)
+                return Data("slow bytes".utf8)
+            }, folder: .test(in: parent),
+            onFailure: { error in failures.withLock { $0.append(error) } })
+
+        Self.put(promise, on: pasteboard)
+
+        let url = try #require(Self.fileURLs(on: pasteboard).first)
+        #expect(try Data(contentsOf: url) == Data("slow bytes".utf8))
+        #expect(failures.withLock { $0.isEmpty })
+    }
+
+    @Test("a screenshot that cannot be encoded offers no real file, keeps the promise, tells once")
+    func encodingFailureOffersNoFile() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let folder = DragOutFolder.test(in: parent)
+        let failures = OSAllocatedUnfairLock<[Error]>(initialState: [])
+
+        Self.put(
+            Self.promise(
+                png: EncodedPNG { nil }, folder: folder,
+                onFailure: { error in failures.withLock { $0.append(error) } }),
+            on: pasteboard)
+
+        // Not even the type: one that is offered without data is read as an empty URL.
+        #expect(!(pasteboard.types ?? []).contains(.fileURL))
+        #expect(Self.fileURLs(on: pasteboard).isEmpty)
+        #expect(folder.exportedFiles().isEmpty)
+        #expect(Self.promiseReceivers(on: pasteboard) == 1)
+        let reported = failures.withLock { $0 }
+        #expect(reported.count == 1)
+        #expect(reported.first as? EncodedPNG.Failure == .encodingFailed)
+    }
+
+    @Test("a folder that cannot be written offers no real file, keeps the promise, tells once")
+    func unwritableFolderOffersNoFile() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let folder = DragOutFolder.test(in: parent)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o500], ofItemAtPath: parent.url.path)
+        let failures = OSAllocatedUnfairLock<[Error]>(initialState: [])
+
+        Self.put(
+            Self.promise(
+                folder: folder, onFailure: { error in failures.withLock { $0.append(error) } }),
+            on: pasteboard)
+
+        #expect(!(pasteboard.types ?? []).contains(.fileURL))
+        #expect(Self.fileURLs(on: pasteboard).isEmpty)
+        #expect(Self.promiseReceivers(on: pasteboard) == 1)
+        #expect(failures.withLock { $0.count } == 1)
+    }
+
+    @Test("a failure is told once, however often the drag item is put on a pasteboard")
+    func failureIsNotRepeated() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let first = Self.privatePasteboard()
+        let second = Self.privatePasteboard()
+        defer {
+            first.releaseGlobally()
+            second.releaseGlobally()
+        }
+        let failures = OSAllocatedUnfairLock<[Error]>(initialState: [])
+        let promise = Self.promise(
+            png: EncodedPNG { nil }, folder: .test(in: parent),
+            onFailure: { error in failures.withLock { $0.append(error) } })
+
+        Self.put(promise, on: first)
+        Self.put(promise, on: second)
+
+        #expect(failures.withLock { $0.count } == 1)
+    }
+
+    @Test("the owner hears nothing when the real file was written")
+    func writingTheRealFileIsNotAFailure() throws {
+        let parent = try TemporaryFolder()
+        defer { parent.remove() }
+        let pasteboard = Self.privatePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let failures = OSAllocatedUnfairLock<[Error]>(initialState: [])
+
+        Self.put(
+            Self.promise(
+                folder: .test(in: parent),
+                onFailure: { error in failures.withLock { $0.append(error) } }),
+            on: pasteboard)
+
+        #expect(!Self.fileURLs(on: pasteboard).isEmpty)
+        #expect(failures.withLock { $0.isEmpty })
     }
 }
