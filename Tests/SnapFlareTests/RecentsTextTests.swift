@@ -28,6 +28,17 @@ struct RecentsTextTests {
             RecentsText.emptyMessage(shortcut: "⌘⇧4", locale: english).contains("⌘⇧4"))
     }
 
+    @Test("with no shortcut set, the empty state sends the user to Settings")
+    func emptyMessageWithoutAShortcut() {
+        #expect(
+            RecentsText.emptyMessage(shortcut: nil, locale: english)
+                == "Set a shortcut for full-screen capture in Settings, and your screenshots will stay here."
+        )
+        #expect(
+            RecentsText.emptyMessage(shortcut: nil, locale: chinese)
+                == "在设置里为全屏截图设置一个快捷键，完成的截图会保留在这里。")
+    }
+
     @Test("the size is the pixel width and height, written the same in every language")
     func size() {
         #expect(RecentsText.size(width: 3024, height: 1964, locale: english) == "3024 × 1964")

@@ -2,8 +2,9 @@ import SwiftUI
 
 /// What the list shows when there is no screenshot yet.
 struct RecentsEmptyView: View {
-    /// The shortcut that takes a screenshot, as it is written for the user: "⌃⌥D".
-    let shortcut: String
+    /// The shortcut that takes a screenshot, as it is written for the user: "⌃⌥D". Nil when the
+    /// user has removed it.
+    let shortcut: String?
 
     @Environment(\.locale) private var locale
 
@@ -99,8 +100,9 @@ struct RecentShotsList<Tile: View>: View {
 /// The recent screenshots in the popover: the list, or the empty state. See F-010.
 struct RecentShotsView: View {
     @ObservedObject var state: RecentShotsState
-    /// How the shortcut that takes a screenshot is written, for the empty state.
-    let shortcut: String
+    /// How the shortcut that takes a screenshot is written, for the empty state. Nil when the
+    /// user has removed it.
+    let shortcut: String?
     /// The moment the times are counted from. Nil for the real one, which the times follow while
     /// the popover stays open; a fixed moment is for previews.
     var now: Date?
@@ -139,13 +141,15 @@ struct RecentShotsView: View {
 // MARK: - Previews
 
 /// The list as it is in the popover: 348 points wide, which is the popover without its padding.
-@MainActor private func list(_ items: [RecentItem]) -> some View {
-    RecentShotsView(state: .preview(items: items), shortcut: "⌃⌥D")
+@MainActor private func list(_ items: [RecentItem], shortcut: String? = "⌃⌥D") -> some View {
+    RecentShotsView(state: .preview(items: items), shortcut: shortcut)
         .frame(width: 348)
         .background(Color(nsColor: .windowBackgroundColor))
 }
 
 #Preview("Empty") { list([]) }
+
+#Preview("Empty, no shortcut set") { list([], shortcut: nil) }
 
 #Preview("1 screenshot") { list(PreviewRecents.items(1)) }
 
@@ -195,4 +199,12 @@ struct RecentShotsView: View {
 
 #Preview("Simplified Chinese, empty") {
     list([]).environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Simplified Chinese, empty, no shortcut set") {
+    list([], shortcut: nil).environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Empty, no shortcut set, dark") {
+    list([], shortcut: nil).preferredColorScheme(.dark)
 }

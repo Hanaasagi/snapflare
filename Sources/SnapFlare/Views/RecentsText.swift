@@ -10,9 +10,11 @@ enum RecentsText {
         String(format: string("recents.hint", locale: locale), limit)
     }
 
-    /// "Press ⌃⌥D to capture the whole screen. Finished screenshots stay here."
-    static func emptyMessage(shortcut: String, locale: Locale) -> String {
-        String(format: string("recents.empty.message", locale: locale), shortcut)
+    /// "Press ⌃⌥D to capture the whole screen. Finished screenshots stay here." With no shortcut
+    /// set, it sends the user to Settings to set one.
+    static func emptyMessage(shortcut: String?, locale: Locale) -> String {
+        guard let shortcut else { return string("recents.empty.messageUnset", locale: locale) }
+        return String(format: string("recents.empty.message", locale: locale), shortcut)
     }
 
     /// "3024 × 1964": the size of the original in pixels.
