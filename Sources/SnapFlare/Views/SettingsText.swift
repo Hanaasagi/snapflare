@@ -39,6 +39,29 @@ enum SettingsText {
             return String(
                 format: RecentsText.string("settings.shortcuts.error.refused", locale: locale),
                 shortcut(binding))
+        case .taken(let binding, let kind):
+            return String(
+                format: RecentsText.string("settings.shortcuts.notice.taken", locale: locale),
+                shortcut(binding), actionName(for: kind, locale: locale))
+        }
+    }
+
+    /// What a capture is called next to its shortcut: "Region capture".
+    static func actionName(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
+        RecentsText.string("settings.shortcuts.\(kind.rawValue).label", locale: locale)
+    }
+
+    /// What VoiceOver calls the recorder of a capture: "Region capture shortcut".
+    static func recorderLabel(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
+        switch kind {
+        case .region:
+            RecentsText.string(
+                "settings.shortcuts.recorder.accessibilityLabel.region", locale: locale)
+        case .window:
+            RecentsText.string(
+                "settings.shortcuts.recorder.accessibilityLabel.window", locale: locale)
+        case .fullScreen:
+            RecentsText.string("settings.shortcuts.recorder.accessibilityLabel", locale: locale)
         }
     }
 

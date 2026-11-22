@@ -10,8 +10,13 @@ import os
 /// lock, and `UserDefaults` itself is documented as safe to use from any thread, which is why the
 /// compiler is told to trust this type.
 final class AppPreferences: @unchecked Sendable {
-    static let captureShortcutKey = "captureShortcut"
     static let screenshotFolderKey = "screenshotFolder"
+
+    /// The key a shortcut is stored under: one for each action, so that a change to one never
+    /// touches another.
+    static func shortcutKey(for kind: ScreenshotCaptureKind) -> String {
+        "shortcut.\(kind.rawValue)"
+    }
 
     /// What is stored for a shortcut the user removed. Not the same as nothing stored, which
     /// means the default shortcut.
@@ -21,7 +26,8 @@ final class AppPreferences: @unchecked Sendable {
     private static let largestKeyCode: UInt32 = 127
 
     private struct Values: Sendable {
-        var captureShortcut: HotKeyBinding?
+        /// An action that has no entry has no shortcut: the user removed it.
+        var shortcuts: [ScreenshotCaptureKind: HotKeyBinding]
         var screenshotFolder: String?
     }
 
@@ -30,20 +36,28 @@ final class AppPreferences: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        var shortcuts: [ScreenshotCaptureKind: HotKeyBinding] = [:]
+        for kind in ScreenshotCaptureKind.allCases {
+            shortcuts[kind] = Self.shortcut(for: kind, in: defaults)
+        }
         values = OSAllocatedUnfairLock(
             initialState: Values(
-                captureShortcut: Self.shortcut(in: defaults),
-                screenshotFolder: Self.folder(in: defaults)))
+                shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults)))
     }
 
-    /// The shortcut for a full-screen capture; nil when the user removed it.
-    var captureShortcut: HotKeyBinding? {
-        values.withLock { $0.captureShortcut }
+    /// The shortcuts of the captures that have one.
+    var shortcuts: [ScreenshotCaptureKind: HotKeyBinding] {
+        values.withLock { $0.shortcuts }
     }
 
-    func setCaptureShortcut(_ binding: HotKeyBinding?) {
-        values.withLock { $0.captureShortcut = binding }
-        defaults.set(Self.stored(binding), forKey: Self.captureShortcutKey)
+    /// The shortcut of a capture; nil when the user removed it.
+    func shortcut(for kind: ScreenshotCaptureKind) -> HotKeyBinding? {
+        values.withLock { $0.shortcuts[kind] }
+    }
+
+    func setShortcut(_ binding: HotKeyBinding?, for kind: ScreenshotCaptureKind) {
+        values.withLock { $0.shortcuts[kind] = binding }
+        defaults.set(Self.stored(binding), forKey: Self.shortcutKey(for: kind))
     }
 
     /// The folder the user chose for screenshot files; nil means following the system.
@@ -68,18 +82,21 @@ final class AppPreferences: @unchecked Sendable {
         return "\(binding.keyCode):\(binding.modifiers.carbonMask)"
     }
 
-    /// Nothing stored, or something that cannot be used as a global shortcut, means the default.
-    private static func shortcut(in defaults: UserDefaults) -> HotKeyBinding? {
-        guard let text = defaults.object(forKey: captureShortcutKey) as? String else {
-            return .fullScreen
+    /// Nothing stored, or something that cannot be used as a global shortcut, means the default
+    /// of that action.
+    private static func shortcut(
+        for kind: ScreenshotCaptureKind, in defaults: UserDefaults
+    ) -> HotKeyBinding? {
+        guard let text = defaults.object(forKey: shortcutKey(for: kind)) as? String else {
+            return kind.defaultBinding
         }
         if text == unsetShortcut { return nil }
         let parts = text.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 2, let keyCode = UInt32(parts[0]), keyCode <= largestKeyCode,
             let mask = Int(parts[1])
-        else { return .fullScreen }
+        else { return kind.defaultBinding }
         let binding = HotKeyBinding(keyCode: keyCode, modifiers: .init(carbonMask: mask))
-        return binding.hasRequiredModifier ? binding : .fullScreen
+        return binding.hasRequiredModifier ? binding : kind.defaultBinding
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {

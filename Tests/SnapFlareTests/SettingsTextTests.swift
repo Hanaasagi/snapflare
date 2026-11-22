@@ -58,6 +58,55 @@ struct SettingsTextTests {
                 == "macOS 拒绝了 ⇧⌘G，原来的快捷键保持不变。")
     }
 
+    @Test("the notice about a taken combination names it, and the action that gave it up")
+    func takenNotice() {
+        let name: (HotKeyBinding) -> String = { $0.displayString }
+
+        #expect(
+            SettingsText.message(
+                for: .taken(.region, from: .region), shortcut: name, locale: english)
+                == "⌃⌥A was used by “Region capture”. “Region capture” now has no shortcut.")
+        #expect(
+            SettingsText.message(
+                for: .taken(.region, from: .region), shortcut: name, locale: chinese)
+                == "⌃⌥A 原来是“区域截图”的快捷键，现在“区域截图”没有快捷键了。")
+        #expect(
+            SettingsText.message(
+                for: .taken(.fullScreen, from: .fullScreen), shortcut: name, locale: english)
+                == "⌃⌥D was used by “Full-screen capture”. “Full-screen capture” now has no shortcut."
+        )
+    }
+
+    @Test("each action is called by its own name, in both languages")
+    func actionNames() {
+        let english = ScreenshotCaptureKind.allCases.map {
+            SettingsText.actionName(for: $0, locale: english)
+        }
+        let chinese = ScreenshotCaptureKind.allCases.map {
+            SettingsText.actionName(for: $0, locale: chinese)
+        }
+
+        #expect(english == ["Region capture", "Window capture", "Full-screen capture"])
+        #expect(chinese == ["区域截图", "窗口截图", "全屏截图"])
+    }
+
+    @Test("each recorder is named for VoiceOver after its action, in both languages")
+    func recorderLabels() {
+        let english = ScreenshotCaptureKind.allCases.map {
+            SettingsText.recorderLabel(for: $0, locale: english)
+        }
+        let chinese = ScreenshotCaptureKind.allCases.map {
+            SettingsText.recorderLabel(for: $0, locale: chinese)
+        }
+
+        #expect(
+            english == [
+                "Region capture shortcut", "Window capture shortcut",
+                "Full-screen capture shortcut",
+            ])
+        #expect(chinese == ["区域截图快捷键", "窗口截图快捷键", "全屏截图快捷键"])
+    }
+
     @Test("the warning for a shortcut that is not in effect names it")
     func notInEffect() {
         #expect(

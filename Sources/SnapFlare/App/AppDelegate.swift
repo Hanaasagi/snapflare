@@ -1,7 +1,7 @@
 import AppKit
 
 /// Owns what lives as long as the app: the permission state, the preferences and what Settings
-/// changes in them, the recent screenshots, the capture flow and the hot key.
+/// changes in them, the recent screenshots, the capture flow and the hot keys.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shared with every scene, so the popover and Settings always agree.
@@ -14,12 +14,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     })
     /// The General page: the folder screenshots are saved in.
     lazy var general = GeneralSettings.live(location: location, preferences: preferences)
-    /// The shortcut page: the shortcut of the full-screen capture. The popover names it too.
+    /// The shortcut page: the shortcuts of the three captures. The popover names the full-screen
+    /// one too.
     lazy var shortcuts = ShortcutSettings(
-        binding: preferences.captureShortcut,
-        register: { [hotKey] in try hotKey.register($0) },
-        unregister: { [hotKey] in hotKey.unregister() },
-        save: { [preferences] in preferences.setCaptureShortcut($0) }
+        bindings: preferences.shortcuts,
+        register: { [unowned self] in try registerHotKey($1, for: $0) },
+        unregister: { [unowned self] in hotKeys[$0]?.unregister() },
+        save: { [preferences] in preferences.setShortcut($1, for: $0) }
     )
 
     private let engine = CaptureEngine.live
@@ -52,17 +53,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         saver: .live(location: location),
         recents: .live(recents)
     )
-    private lazy var hotKey = HotKey { [coordinator] in
-        Task { await coordinator.captureFullScreen() }
-    }
+    /// One hot key for each capture, all of them started by the same flow.
+    private lazy var hotKeys: [ScreenshotCaptureKind: HotKey] = Dictionary(
+        uniqueKeysWithValues: ScreenshotCaptureKind.allCases.map { kind in
+            (kind, HotKey { [coordinator] in Task { await coordinator.capture(kind) } })
+        })
     private lazy var hotKeyController = HotKeyController(
-        register: { [hotKey] in try hotKey.register($0) }
+        register: { [unowned self] in try registerHotKey($1, for: $0) }
     )
+
+    private func registerHotKey(_ binding: HotKeyBinding, for kind: ScreenshotCaptureKind) throws {
+        try hotKeys[kind]?.register(binding)
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // A shortcut the user removed stays removed: nothing is registered and nothing is said.
-        if let binding = shortcuts.binding, !hotKeyController.apply(binding) {
-            shortcuts.registrationFailedAtLaunch()
+        for kind in hotKeyController.applyAtLaunch(shortcuts.bindings) {
+            shortcuts.registrationFailedAtLaunch(kind)
         }
 
         // Warm the capture path, but only when that cannot show a permission prompt.

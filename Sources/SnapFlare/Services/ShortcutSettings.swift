@@ -1,16 +1,22 @@
 import Combine
 import Foundation
 
-/// The state of the shortcut page of Settings (F-009): the saved shortcut, whether it is in
-/// effect, what the recorder is doing, and the notice under the control.
+/// The state of the shortcut page of Settings (F-009): the saved shortcut of each of the three
+/// captures, whether it is in effect, what the recorder is doing, and the notice under the row
+/// that was changed.
 ///
 /// It decides what each key press means while recording; reading the key presses is the job of the
-/// recorder control (`RecorderInput`). The hot key is paused while recording, so the combination
-/// being replaced can be pressed again without taking a screenshot, and every way out of recording
-/// puts things back as they were: a shortcut that was working works again.
+/// recorder control (`RecorderInput`). The hot keys are paused while recording, all of them, so
+/// that a combination in use can be pressed again without taking a screenshot, and every way out
+/// of recording puts things back as they were: a shortcut that was working works again.
+///
+/// No two captures hold the same combination. When one is recorded that another capture has, the
+/// capture that was recorded gets it, and the other one has no shortcut.
 @MainActor
 final class ShortcutSettings: ObservableObject {
-    /// What the user is told below the control.
+    typealias Kind = ScreenshotCaptureKind
+
+    /// What the user is told below a row.
     enum Notice: Equatable {
         /// A key was pressed without command, control or option.
         case needsModifier
@@ -18,106 +24,139 @@ final class ShortcutSettings: ObservableObject {
         case system(HotKeyBinding)
         /// macOS refused to register the combination; the shortcut stays as it was.
         case refused(HotKeyBinding)
+        /// The combination was the shortcut of another capture, which now has none.
+        case taken(HotKeyBinding, from: Kind)
     }
 
-    /// The saved shortcut; nil when the user removed it.
-    @Published private(set) var binding: HotKeyBinding?
-    /// True while the saved shortcut is not registered: macOS refused it and the user chose not
-    /// to try again, or putting it back after a cancelled recording failed.
-    @Published private(set) var notInEffect: Bool
-    @Published private(set) var isRecording = false
+    /// The saved shortcuts. A capture that has none, because the user removed it or another
+    /// capture took its combination, has no entry.
+    @Published private(set) var bindings: [Kind: HotKeyBinding]
+    /// The captures whose saved shortcut is not registered: macOS refused it and the user chose
+    /// not to try again, or putting it back after a cancelled recording failed.
+    @Published private(set) var notInEffect: Set<Kind> = []
+    /// The capture whose shortcut is being recorded. At most one at a time.
+    @Published private(set) var recording: Kind?
+    /// The notice of the page, and the row it goes under. There is at most one at a time.
     @Published private(set) var notice: Notice?
+    @Published private(set) var noticeKind: Kind?
 
-    private let register: @MainActor (HotKeyBinding) throws -> Void
-    private let unregister: @MainActor () -> Void
+    private let register: @MainActor (Kind, HotKeyBinding) throws -> Void
+    private let unregister: @MainActor (Kind) -> Void
     private let systemShortcuts: @MainActor () -> [HotKeyBinding]
-    private let save: @MainActor (HotKeyBinding?) -> Void
+    private let save: @MainActor (Kind, HotKeyBinding?) -> Void
 
     /// - Parameters:
-    ///   - binding: The saved shortcut, nil when the user removed it. It is taken to be in effect:
-    ///     the app registers it after this is made, and says so if that fails
-    ///     (`registrationFailedAtLaunch`).
-    ///   - register: Registers a combination, replacing the one in place.
-    ///   - unregister: Takes the registered combination away.
+    ///   - bindings: The saved shortcuts, none for a capture the user removed it from. They are
+    ///     taken to be in effect: the app registers them after this is made, and says so for each
+    ///     that fails (`registrationFailedAtLaunch`).
+    ///   - register: Registers a combination for a capture, replacing the one in place.
+    ///   - unregister: Takes the registered combination of a capture away.
     ///   - systemShortcuts: The macOS system shortcuts that are enabled now.
-    ///   - save: Stores the shortcut, or nil for none, in the preferences.
+    ///   - save: Stores the shortcut of a capture, or nil for none, in the preferences.
     init(
-        binding: HotKeyBinding?,
-        register: @escaping @MainActor (HotKeyBinding) throws -> Void,
-        unregister: @escaping @MainActor () -> Void,
+        bindings: [Kind: HotKeyBinding],
+        register: @escaping @MainActor (Kind, HotKeyBinding) throws -> Void,
+        unregister: @escaping @MainActor (Kind) -> Void,
         systemShortcuts: @escaping @MainActor () -> [HotKeyBinding] = { SystemShortcuts.enabled() },
-        save: @escaping @MainActor (HotKeyBinding?) -> Void
+        save: @escaping @MainActor (Kind, HotKeyBinding?) -> Void
     ) {
-        self.binding = binding
-        notInEffect = false
+        self.bindings = bindings
         self.register = register
         self.unregister = unregister
         self.systemShortcuts = systemShortcuts
         self.save = save
     }
 
-    /// Whether Restore Default has something to do: the shortcut is something else, or not set.
-    var canReset: Bool { binding != .fullScreen }
+    // MARK: - Reading
 
-    /// The saved shortcut could not be registered when the app started, and the user chose not to
-    /// try again. The page says so and offers `retry`.
-    func registrationFailedAtLaunch() {
-        notInEffect = binding != nil
+    func binding(for kind: Kind) -> HotKeyBinding? {
+        bindings[kind]
+    }
+
+    func isNotInEffect(_ kind: Kind) -> Bool {
+        notInEffect.contains(kind)
+    }
+
+    /// Whether any row is being recorded.
+    var isRecording: Bool { recording != nil }
+
+    func isRecording(_ kind: Kind) -> Bool {
+        recording == kind
+    }
+
+    /// Whether Restore Default has something to do for a capture: the shortcut is something else,
+    /// or not set.
+    func canReset(_ kind: Kind) -> Bool {
+        bindings[kind] != kind.defaultBinding
+    }
+
+    // MARK: - Launch
+
+    /// The saved shortcut of a capture could not be registered when the app started, and the user
+    /// chose not to try again. The page says so and offers `retry`.
+    func registrationFailedAtLaunch(_ kind: Kind) {
+        if bindings[kind] != nil { notInEffect.insert(kind) }
     }
 
     // MARK: - Recording
 
-    func beginRecording() {
-        guard !isRecording else { return }
-        notice = nil
-        isRecording = true
-        unregister()
+    /// Starts recording the shortcut of `kind`. When another row is recording, that one is given
+    /// up: nothing is put back, because the hot keys stay paused for the row that comes next.
+    func beginRecording(_ kind: Kind) {
+        guard recording != kind else { return }
+        clearNotice()
+        if recording == nil { pauseHotKeys() }
+        recording = kind
     }
 
     /// Acts on a key press. Does nothing when nothing is being recorded.
     func handle(_ input: RecorderInput) {
-        guard isRecording else { return }
+        guard let kind = recording else { return }
         switch input {
         case .cancel:
             cancelRecording()
         case .clear:
-            isRecording = false
-            binding = nil
-            notInEffect = false
-            notice = nil
-            save(nil)
+            recording = nil
+            bindings[kind] = nil
+            notInEffect.remove(kind)
+            clearNotice()
+            save(kind, nil)
+            restoreSavedShortcuts()
         case .needsModifier:
-            notice = .needsModifier
+            post(.needsModifier, under: kind)
         case .accept(let new):
-            isRecording = false
-            attempt(new)
+            recording = nil
+            attempt(kind, new)
         }
     }
 
-    /// Ends recording with the shortcut as it was. Also the way out when the user clicks away,
+    /// Ends recording with the shortcuts as they were. Also the way out when the user clicks away,
     /// switches the tab, closes the window or leaves the app.
     func cancelRecording() {
-        guard isRecording else { return }
-        isRecording = false
-        notice = nil
-        restoreSavedShortcut()
+        guard recording != nil else { return }
+        recording = nil
+        clearNotice()
+        restoreSavedShortcuts()
     }
 
-    // MARK: - Other ways to change the shortcut
+    // MARK: - Other ways to change a shortcut
 
-    /// Sets the default, through the same checks as a recorded combination.
-    func resetToDefault() {
-        guard canReset, !isRecording else { return }
-        attempt(.fullScreen)
+    /// Sets the default of a capture, through the same checks as a recorded combination.
+    func resetToDefault(_ kind: Kind) {
+        guard canReset(kind), recording == nil else { return }
+        pauseHotKeys()
+        attempt(kind, kind.defaultBinding)
     }
 
-    /// Registers the saved shortcut again, for when it is not in effect. Does nothing while
-    /// recording, so that the hot key stays paused until recording ends.
-    func retry() {
-        guard notInEffect, !isRecording, let binding else { return }
+    /// Registers the saved shortcut of a capture again, for when it is not in effect. Does nothing
+    /// while recording, so that the hot keys stay paused until recording ends.
+    func retry(_ kind: Kind) {
+        guard notInEffect.contains(kind), recording == nil, let binding = bindings[kind] else {
+            return
+        }
         do {
-            try register(binding)
-            notInEffect = false
+            try register(kind, binding)
+            notInEffect.remove(kind)
         } catch {
             // Still not in effect, and the page keeps saying so.
         }
@@ -125,41 +164,74 @@ final class ShortcutSettings: ObservableObject {
 
     func clearNotice() {
         notice = nil
+        noticeKind = nil
     }
 
     // MARK: - Private
 
-    /// Checks `new` and, when it passes, registers it and saves it. A combination that is
-    /// rejected leaves everything as it was.
-    private func attempt(_ new: HotKeyBinding) {
-        notice = nil
-        // The combination already in place was reported when the app started: it is not a
-        // conflict the user just chose.
-        if new != binding && systemShortcuts().contains(new) {
-            notice = .system(new)
-            restoreSavedShortcut()
-            return
-        }
-        do {
-            try register(new)
-        } catch {
-            notice = .refused(new)
-            restoreSavedShortcut()
-            return
-        }
-        if new != binding { save(new) }
-        binding = new
-        notInEffect = false
+    private func post(_ notice: Notice, under kind: Kind) {
+        self.notice = notice
+        noticeKind = kind
     }
 
-    /// Puts back the registration that was in place before a try. Nothing was in place when the
-    /// shortcut is not set or was not in effect.
-    private func restoreSavedShortcut() {
-        guard let binding, !notInEffect else { return }
+    /// Whether the hot key of a capture is registered, or would be but for a recording.
+    private func isRegistered(_ kind: Kind) -> Bool {
+        bindings[kind] != nil && !notInEffect.contains(kind)
+    }
+
+    private func pauseHotKeys() {
+        for kind in Kind.allCases where isRegistered(kind) {
+            unregister(kind)
+        }
+    }
+
+    /// Checks `new` for `kind` and, when it passes, registers it and saves it. A combination
+    /// that is rejected leaves everything as it was. The hot keys are all paused when this runs,
+    /// so the capture that has the combination now has let go of it, and the system accepts it
+    /// for `kind`.
+    private func attempt(_ kind: Kind, _ new: HotKeyBinding) {
+        clearNotice()
+        let old = bindings[kind]
+        // The combination already in place was reported when the app started: it is not a
+        // conflict the user just chose.
+        if new != old && systemShortcuts().contains(new) {
+            post(.system(new), under: kind)
+            restoreSavedShortcuts()
+            return
+        }
+        let previousOwner = Kind.allCases.first { $0 != kind && bindings[$0] == new }
         do {
-            try register(binding)
+            try register(kind, new)
         } catch {
-            notInEffect = true
+            post(.refused(new), under: kind)
+            restoreSavedShortcuts()
+            return
+        }
+        if new != old { save(kind, new) }
+        bindings[kind] = new
+        notInEffect.remove(kind)
+        // The conflict comes with the registration: it only counts when the system took the
+        // combination.
+        if let previousOwner {
+            bindings[previousOwner] = nil
+            notInEffect.remove(previousOwner)
+            save(previousOwner, nil)
+            post(.taken(new, from: previousOwner), under: kind)
+        }
+        restoreSavedShortcuts(except: kind)
+    }
+
+    /// Puts back the registrations that were in place before the hot keys were paused, except for
+    /// `skipped`, which was just registered. Nothing was in place for a capture that has no
+    /// shortcut or whose shortcut was not in effect.
+    private func restoreSavedShortcuts(except skipped: Kind? = nil) {
+        for kind in Kind.allCases where kind != skipped && isRegistered(kind) {
+            guard let binding = bindings[kind] else { continue }
+            do {
+                try register(kind, binding)
+            } catch {
+                notInEffect.insert(kind)
+            }
         }
     }
 }

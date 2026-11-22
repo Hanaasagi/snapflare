@@ -33,8 +33,8 @@ public struct SnapFlareApp: App {
     }
 }
 
-/// The popover, with the shortcut its empty state names following the one the user chose: this
-/// view observes the shortcut, which the scene itself does not.
+/// The popover, with the shortcut its empty state names following the one the user chose for the
+/// full-screen capture: this view observes the shortcuts, which the scene itself does not.
 private struct PopoverContent: View {
     let permission: PermissionState
     let recents: RecentShotsState
@@ -43,6 +43,8 @@ private struct PopoverContent: View {
     var body: some View {
         ContentView(
             permission: permission, recents: recents,
-            captureShortcut: shortcuts.binding.map { KeyNames.live.string(for: $0) })
+            captureShortcut: shortcuts.binding(for: .fullScreen).map {
+                KeyNames.live.string(for: $0)
+            })
     }
 }

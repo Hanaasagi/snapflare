@@ -16,13 +16,15 @@ private final class Fake {
     var unregistered = 0
     var saved: [HotKeyBinding?] = []
 
+    /// Settings with the full-screen action only: the other two are not set, so what happens to
+    /// them cannot get into the way of what these tests are about.
     func makeSettings(binding: HotKeyBinding? = .fullScreen) -> ShortcutSettings {
         ShortcutSettings(
-            binding: binding,
-            register: { [self] in registered.append($0) },
-            unregister: { [self] in unregistered += 1 },
+            bindings: binding.map { [.fullScreen: $0] } ?? [:],
+            register: { [self] _, binding in registered.append(binding) },
+            unregister: { [self] _ in unregistered += 1 },
             systemShortcuts: { [] },
-            save: { [self] in saved.append($0) })
+            save: { [self] _, binding in saved.append(binding) })
     }
 }
 
@@ -37,10 +39,10 @@ private struct Recorder {
 
     init(binding: HotKeyBinding? = .fullScreen) {
         settings = fake.makeSettings(binding: binding)
-        coordinator = ShortcutRecorderView.Coordinator(settings: settings)
+        coordinator = ShortcutRecorderView.Coordinator(settings: settings, kind: .fullScreen)
         field.frame = NSRect(origin: .zero, size: RecorderField.size)
         coordinator.field = field
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
     }
 
     func key(_ keyCode: Int, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
@@ -73,7 +75,8 @@ struct ShortcutRecorderTests {
     @Test("a saved shortcut is written as the layout names it, in the primary color")
     func lookOfAShortcut() {
         let look = RecorderLook(
-            binding: .fullScreen, isRecording: false, names: Self.names, locale: Self.english)
+            kind: .fullScreen, binding: .fullScreen, isRecording: false, names: Self.names,
+            locale: Self.english)
 
         #expect(look.text == "⌃⌥D")
         #expect(!look.isPlaceholder)
@@ -85,7 +88,8 @@ struct ShortcutRecorderTests {
     @Test("no shortcut reads 'Not set', in the secondary color")
     func lookOfNoShortcut() {
         let look = RecorderLook(
-            binding: nil, isRecording: false, names: Self.names, locale: Self.english)
+            kind: .fullScreen, binding: nil, isRecording: false, names: Self.names,
+            locale: Self.english)
 
         #expect(look.text == "Not set")
         #expect(look.isPlaceholder)
@@ -97,7 +101,8 @@ struct ShortcutRecorderTests {
     func lookWhileRecording() {
         for binding in [HotKeyBinding.fullScreen, nil] {
             let look = RecorderLook(
-                binding: binding, isRecording: true, names: Self.names, locale: Self.english)
+                kind: .fullScreen, binding: binding, isRecording: true, names: Self.names,
+                locale: Self.english)
 
             #expect(look.text == "Press a shortcut…")
             #expect(look.isPlaceholder)
@@ -108,13 +113,31 @@ struct ShortcutRecorderTests {
     @Test("the control speaks Simplified Chinese when asked to")
     func lookInChinese() {
         let unset = RecorderLook(
-            binding: nil, isRecording: false, names: Self.names, locale: Self.chinese)
+            kind: .fullScreen, binding: nil, isRecording: false, names: Self.names,
+            locale: Self.chinese)
         let recording = RecorderLook(
-            binding: nil, isRecording: true, names: Self.names, locale: Self.chinese)
+            kind: .fullScreen, binding: nil, isRecording: true, names: Self.names,
+            locale: Self.chinese)
 
         #expect(unset.text == "未设置")
         #expect(recording.text == "请按下快捷键…")
         #expect(unset.accessibilityLabel == "全屏截图快捷键")
+    }
+
+    @Test("each control is named after its own action, for VoiceOver")
+    func accessibilityLabelFollowsTheAction() {
+        func label(_ kind: ScreenshotCaptureKind, _ locale: Locale) -> String {
+            RecorderLook(
+                kind: kind, binding: nil, isRecording: false, names: Self.names, locale: locale
+            ).accessibilityLabel
+        }
+
+        #expect(label(.region, Self.english) == "Region capture shortcut")
+        #expect(label(.window, Self.english) == "Window capture shortcut")
+        #expect(label(.fullScreen, Self.english) == "Full-screen capture shortcut")
+        #expect(label(.region, Self.chinese) == "区域截图快捷键")
+        #expect(label(.window, Self.chinese) == "窗口截图快捷键")
+        #expect(label(.fullScreen, Self.chinese) == "全屏截图快捷键")
     }
 
     // MARK: - The control
@@ -132,7 +155,8 @@ struct ShortcutRecorderTests {
         let field = RecorderField()
 
         field.look = RecorderLook(
-            binding: .fullScreen, isRecording: false, names: Self.names, locale: Self.english)
+            kind: .fullScreen, binding: .fullScreen, isRecording: false, names: Self.names,
+            locale: Self.english)
 
         #expect(field.accessibilityLabel() == "Full-screen capture shortcut")
         #expect(field.accessibilityValue() as? String == "⌃⌥D")
@@ -168,7 +192,7 @@ struct ShortcutRecorderTests {
         let taken = recorder.coordinator.take(try recorder.key(kVK_ANSI_K, [.control, .option]))
 
         #expect(taken)
-        #expect(recorder.settings.binding == new)
+        #expect(recorder.settings.binding(for: .fullScreen) == new)
         #expect(!recorder.settings.isRecording)
         #expect(recorder.fake.saved == [new])
     }
@@ -184,7 +208,7 @@ struct ShortcutRecorderTests {
         // Taken means it goes no further: the window does not close, the app does not quit.
         #expect(taken)
         #expect(
-            recorder.settings.binding
+            recorder.settings.binding(for: .fullScreen)
                 == HotKeyBinding(keyCode: UInt32(keyCode), modifiers: [.command]))
     }
 
@@ -196,7 +220,7 @@ struct ShortcutRecorderTests {
 
         #expect(taken)
         #expect(!recorder.settings.isRecording)
-        #expect(recorder.settings.binding == .fullScreen)
+        #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
         // The hot key was paused for recording, and is back.
         #expect(recorder.fake.registered == [.fullScreen])
         #expect(recorder.fake.saved.isEmpty)
@@ -209,7 +233,7 @@ struct ShortcutRecorderTests {
         let taken = recorder.coordinator.take(try recorder.key(kVK_Delete))
 
         #expect(taken)
-        #expect(recorder.settings.binding == nil)
+        #expect(recorder.settings.binding(for: .fullScreen) == nil)
         #expect(recorder.fake.saved.count == 1)
         #expect(recorder.fake.saved.map { $0 == nil } == [true])
     }
@@ -223,7 +247,7 @@ struct ShortcutRecorderTests {
         #expect(taken)
         #expect(recorder.settings.notice == .needsModifier)
         #expect(recorder.settings.isRecording)
-        #expect(recorder.settings.binding == .fullScreen)
+        #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
     }
 
     // MARK: - The clicks
@@ -246,7 +270,7 @@ struct ShortcutRecorderTests {
 
         #expect(!taken)
         #expect(!recorder.settings.isRecording)
-        #expect(recorder.settings.binding == .fullScreen)
+        #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
         #expect(recorder.fake.registered == [.fullScreen])
     }
 
@@ -274,7 +298,7 @@ struct ShortcutRecorderTests {
             name: NSApplication.didResignActiveNotification, object: nil)
 
         #expect(!recorder.settings.isRecording)
-        #expect(recorder.settings.binding == .fullScreen)
+        #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
         // The hot key was paused for recording, and is back.
         #expect(recorder.fake.registered == [.fullScreen])
         recorder.coordinator.recordingChanged(to: false)
@@ -288,7 +312,7 @@ struct ShortcutRecorderTests {
         NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: nil)
 
         #expect(!recorder.settings.isRecording)
-        #expect(recorder.settings.binding == .fullScreen)
+        #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
         // The hot key was paused for recording, and is back.
         #expect(recorder.fake.registered == [.fullScreen])
         recorder.coordinator.recordingChanged(to: false)
@@ -308,11 +332,32 @@ struct ShortcutRecorderTests {
         #expect(recorder.fake.registered == [.fullScreen])
     }
 
+    @Test("taking down the control of one action does not end the recording of another")
+    func dismantlingAnotherRow() async {
+        let recorder = Recorder()
+        let region = ShortcutRecorderView.Coordinator(settings: recorder.settings, kind: .region)
+
+        ShortcutRecorderView.dismantleNSView(RecorderField(), coordinator: region)
+        await Task.yield()
+
+        #expect(recorder.settings.recording == .fullScreen)
+    }
+
+    @Test("the control that is taken down while its own action records ends that recording")
+    func dismantlingTheRecordingRow() async {
+        let recorder = Recorder()
+
+        ShortcutRecorderView.dismantleNSView(recorder.field, coordinator: recorder.coordinator)
+        await Task.yield()
+
+        #expect(recorder.settings.recording == nil)
+    }
+
     @Test("a page that is taken down while it records does not change the settings in the middle")
     func takingDownARecordingPage() async {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
 
         // The hosting view goes at the end of the pool. Changing the settings while it does used
         // to crash: the views observe them, and SwiftUI is taking those views down.
@@ -334,7 +379,7 @@ struct ShortcutRecorderTests {
         recorder.coordinator.recordingChanged(to: false)
         // A second recording, which this coordinator does not listen for.
         recorder.settings.cancelRecording()
-        recorder.settings.beginRecording()
+        recorder.settings.beginRecording(.fullScreen)
 
         NotificationCenter.default.post(
             name: NSApplication.didResignActiveNotification, object: nil)

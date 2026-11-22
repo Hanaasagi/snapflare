@@ -3,32 +3,68 @@ import Testing
 
 @testable import SnapFlare
 
-/// Stand-ins for the hot key, the system shortcut list and the preferences. Everything the state
+/// Stand-ins for the hot keys, the system shortcut list and the preferences. Everything the state
 /// does to them is written to `events`, in order. The closures keep the object alive on purpose:
 /// a test may not look at it again after it has set it up.
+///
+/// The hot keys behave like the real ones in the one way that matters here: the system does not
+/// register a combination twice, so asking for one that another action still holds is refused.
+/// `registered` is what is registered now.
 @MainActor
 private final class Fake {
+    typealias Kind = ScreenshotCaptureKind
+
+    static let defaults: [Kind: HotKeyBinding] = [
+        .region: .region, .window: .window, .fullScreen: .fullScreen,
+    ]
+
+    /// One try to register a combination for an action.
+    private struct Attempt: Hashable {
+        let kind: Kind
+        let binding: HotKeyBinding
+    }
+
     var events: [String] = []
     var systemShortcuts: [HotKeyBinding] = []
-    /// Combinations macOS refuses to register.
-    var refused: Set<HotKeyBinding> = []
+    private var refused: Set<Attempt> = []
+    private(set) var registered: [Kind: HotKeyBinding] = [:]
+    /// What the preferences were told to keep, as the settings left them.
+    private(set) var saved: [Kind: HotKeyBinding?] = [:]
 
-    /// The state as the app makes it. `registered: false` is a shortcut macOS refused at launch.
+    /// Makes macOS refuse to register `binding` for each of `kinds`, and for those only.
+    func refuse(_ binding: HotKeyBinding, for kinds: [Kind]) {
+        for kind in kinds { refused.insert(Attempt(kind: kind, binding: binding)) }
+    }
+
+    /// The state as the app makes it. Every shortcut is taken to be registered, except those in
+    /// `notInEffect`: shortcuts macOS refused at launch.
     func makeSettings(
-        binding: HotKeyBinding? = .fullScreen, registered: Bool = true
+        _ bindings: [Kind: HotKeyBinding] = Fake.defaults, notInEffect: Set<Kind> = []
     ) -> ShortcutSettings {
+        for (kind, binding) in bindings where !notInEffect.contains(kind) {
+            registered[kind] = binding
+        }
         let settings = ShortcutSettings(
-            binding: binding,
-            register: { [self] binding in
-                events.append("register(\(binding.displayString))")
-                if refused.contains(binding) { throw HotKey.Failure.registrationFailed(-9878) }
+            bindings: bindings,
+            register: { [self] kind, binding in
+                events.append("register(\(kind.rawValue) \(binding.displayString))")
+                if refused.contains(Attempt(kind: kind, binding: binding))
+                    || registered.contains(where: { $0.key != kind && $0.value == binding })
+                {
+                    throw HotKey.Failure.registrationFailed(-9878)
+                }
+                registered[kind] = binding
             },
-            unregister: { [self] in events.append("unregister") },
+            unregister: { [self] kind in
+                events.append("unregister(\(kind.rawValue))")
+                registered[kind] = nil
+            },
             systemShortcuts: { [self] in systemShortcuts },
-            save: { [self] binding in
-                events.append("save(\(binding?.displayString ?? "nil"))")
+            save: { [self] kind, binding in
+                events.append("save(\(kind.rawValue) \(binding?.displayString ?? "nil"))")
+                saved[kind] = .some(binding)
             })
-        if !registered { settings.registrationFailedAtLaunch() }
+        for kind in notInEffect { settings.registrationFailedAtLaunch(kind) }
         return settings
     }
 }
@@ -36,64 +72,124 @@ private final class Fake {
 @MainActor
 @Suite("ShortcutSettings")
 struct ShortcutSettingsTests {
-    private let current = HotKeyBinding.fullScreen
+    private typealias Kind = ScreenshotCaptureKind
+
     private let other = HotKeyBinding(
         keyCode: UInt32(kVK_ANSI_G), modifiers: [.command, .shift])
+    private let another = HotKeyBinding(
+        keyCode: UInt32(kVK_ANSI_H), modifiers: [.command, .shift])
+
+    /// What pausing the hot keys for recording does, when all three are registered.
+    private let pausing = ["unregister(region)", "unregister(window)", "unregister(fullScreen)"]
+    /// What putting all three back as they were does.
+    private let restoring = [
+        "register(region ⌃⌥A)", "register(window ⌃⌥S)", "register(fullScreen ⌃⌥D)",
+    ]
 
     // MARK: - Starting
 
-    @Test("starts with the saved shortcut in effect, and not recording")
+    @Test("starts with the saved shortcuts in effect, and not recording")
     func startsInEffect() {
         let settings = Fake().makeSettings()
 
-        #expect(settings.binding == current)
-        #expect(!settings.notInEffect)
+        #expect(settings.binding(for: .region) == .region)
+        #expect(settings.binding(for: .window) == .window)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.notInEffect.isEmpty)
+        #expect(settings.recording == nil)
         #expect(!settings.isRecording)
         #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
     }
 
-    @Test("a saved shortcut that macOS refused at launch is not in effect")
+    @Test("an action that has no saved shortcut starts unset")
+    func startsUnset() {
+        let settings = Fake().makeSettings([.region: .region, .fullScreen: .fullScreen])
+
+        #expect(settings.binding(for: .window) == nil)
+        #expect(settings.bindings == [.region: .region, .fullScreen: .fullScreen])
+    }
+
+    @Test("a shortcut that macOS refused at launch is not in effect, and the others are")
     func refusedAtLaunch() {
         let settings = Fake().makeSettings()
 
-        settings.registrationFailedAtLaunch()
+        settings.registrationFailedAtLaunch(.window)
 
-        #expect(settings.notInEffect)
-        #expect(settings.binding == current)
+        #expect(settings.isNotInEffect(.window))
+        #expect(!settings.isNotInEffect(.region))
+        #expect(!settings.isNotInEffect(.fullScreen))
+        #expect(settings.binding(for: .window) == .window)
     }
 
     @Test("with no shortcut there is nothing that could be out of effect")
     func refusedAtLaunchWithNoShortcut() {
-        let settings = Fake().makeSettings(binding: nil)
+        let settings = Fake().makeSettings([.region: .region])
 
-        settings.registrationFailedAtLaunch()
+        settings.registrationFailedAtLaunch(.window)
 
-        #expect(settings.binding == nil)
-        #expect(!settings.notInEffect)
+        #expect(settings.binding(for: .window) == nil)
+        #expect(!settings.isNotInEffect(.window))
     }
 
     // MARK: - Recording
 
-    @Test("recording pauses the hot key, so the combination in use can be pressed again")
-    func recordingPausesTheHotKey() {
+    @Test("recording pauses every hot key, so no combination in use can take a screenshot")
+    func recordingPausesAllHotKeys() {
         let fake = Fake()
         let settings = fake.makeSettings()
 
-        settings.beginRecording()
+        settings.beginRecording(.region)
 
         #expect(settings.isRecording)
-        #expect(fake.events == ["unregister"])
+        #expect(settings.recording == .region)
+        #expect(settings.isRecording(.region))
+        #expect(!settings.isRecording(.window))
+        #expect(!settings.isRecording(.fullScreen))
+        #expect(fake.events == pausing)
+        #expect(fake.registered.isEmpty)
     }
 
-    @Test("beginning to record twice pauses once")
+    @Test("only what is registered is paused: not an action with no shortcut or one not in effect")
+    func recordingPausesWhatIsRegistered() {
+        let fake = Fake()
+        let settings = fake.makeSettings(
+            [.region: .region, .window: .window], notInEffect: [.window])
+
+        settings.beginRecording(.fullScreen)
+
+        #expect(fake.events == ["unregister(region)"])
+    }
+
+    @Test("beginning to record the same action twice pauses once")
     func beginningTwice() {
         let fake = Fake()
         let settings = fake.makeSettings()
 
-        settings.beginRecording()
-        settings.beginRecording()
+        settings.beginRecording(.window)
+        settings.beginRecording(.window)
 
-        #expect(fake.events == ["unregister"])
+        #expect(fake.events == pausing)
+    }
+
+    @Test(
+        "starting on another action while recording moves recording there, with the hot keys paused"
+    )
+    func switchingRows() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording(.region)
+        settings.handle(.needsModifier)
+        #expect(settings.notice == .needsModifier)
+
+        settings.beginRecording(.window)
+
+        #expect(settings.recording == .window)
+        #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
+        // Nothing was put back and paused again in between.
+        #expect(fake.events == pausing)
     }
 
     @Test("a key press that arrives when nothing is recording changes nothing")
@@ -104,25 +200,51 @@ struct ShortcutSettingsTests {
         settings.handle(.accept(other))
         settings.handle(.clear)
         settings.handle(.cancel)
+        settings.handle(.needsModifier)
         settings.cancelRecording()
 
-        #expect(settings.binding == current)
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.notice == nil)
         #expect(fake.events.isEmpty)
     }
 
-    @Test("a new combination is registered, saved and shown")
+    // MARK: - Recording a combination
+
+    @Test("a new combination is registered, saved and shown, and the others are put back")
     func acceptsANewShortcut() {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == other)
-        #expect(!settings.isRecording)
-        #expect(!settings.notInEffect)
+        #expect(settings.binding(for: .fullScreen) == other)
+        #expect(settings.binding(for: .region) == .region)
+        #expect(settings.binding(for: .window) == .window)
+        #expect(settings.recording == nil)
+        #expect(settings.notInEffect.isEmpty)
         #expect(settings.notice == nil)
-        #expect(fake.events == ["unregister", "register(⇧⌘G)", "save(⇧⌘G)"])
+        #expect(
+            fake.events == pausing + [
+                "register(fullScreen ⇧⌘G)", "save(fullScreen ⇧⌘G)",
+                "register(region ⌃⌥A)", "register(window ⌃⌥S)",
+            ])
+        #expect(fake.registered == [.region: .region, .window: .window, .fullScreen: other])
+    }
+
+    @Test("each action can be recorded", arguments: ScreenshotCaptureKind.allCases)
+    func everyActionCanBeRecorded(kind: ScreenshotCaptureKind) {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording(kind)
+
+        settings.handle(.accept(other))
+
+        #expect(settings.binding(for: kind) == other)
+        #expect(fake.saved[kind] == .some(other))
+        #expect(fake.saved.count == 1)
+        #expect(fake.registered[kind] == other)
+        #expect(fake.registered.count == 3)
     }
 
     @Test("the same combination is registered again, with no check and no notice")
@@ -130,131 +252,169 @@ struct ShortcutSettingsTests {
         let fake = Fake()
         // The default may be one macOS uses itself; it was reported at launch, and the user
         // recording it again is not told off a second time.
-        fake.systemShortcuts = [current]
+        fake.systemShortcuts = [.fullScreen]
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
 
-        settings.handle(.accept(current))
+        settings.handle(.accept(.fullScreen))
 
-        #expect(settings.binding == current)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
         #expect(settings.notice == nil)
-        #expect(fake.events == ["unregister", "register(⌃⌥D)"])
+        #expect(
+            fake.events == pausing + [
+                "register(fullScreen ⌃⌥D)", "register(region ⌃⌥A)", "register(window ⌃⌥S)",
+            ])
     }
 
-    @Test("a macOS system shortcut is rejected, and the shortcut that was working works again")
+    @Test("a macOS system shortcut is rejected, and everything that was working works again")
     func rejectsASystemShortcut() {
         let fake = Fake()
         fake.systemShortcuts = [other]
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.window)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == current)
-        #expect(!settings.isRecording)
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.recording == nil)
         #expect(settings.notice == .system(other))
-        #expect(fake.events == ["unregister", "register(⌃⌥D)"])
+        #expect(settings.noticeKind == .window)
+        #expect(fake.events == pausing + restoring)
+        #expect(fake.registered == Fake.defaults)
     }
 
-    @Test("rejecting a system shortcut with no shortcut set leaves it unset")
+    @Test("rejecting a system shortcut for an action with none leaves it unset")
     func rejectsASystemShortcutWhenUnset() {
         let fake = Fake()
         fake.systemShortcuts = [other]
-        let settings = fake.makeSettings(binding: nil)
-        settings.beginRecording()
+        let settings = fake.makeSettings([.region: .region, .fullScreen: .fullScreen])
+        settings.beginRecording(.window)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == nil)
+        #expect(settings.binding(for: .window) == nil)
         #expect(settings.notice == .system(other))
-        #expect(fake.events == ["unregister"])
+        #expect(
+            fake.events == [
+                "unregister(region)", "unregister(fullScreen)",
+                "register(region ⌃⌥A)", "register(fullScreen ⌃⌥D)",
+            ])
     }
 
-    @Test("a combination macOS refuses is not saved, and the shortcut that was working is back")
+    @Test("a combination macOS refuses is not saved, and everything that was working is back")
     func rejectsARefusedShortcut() {
         let fake = Fake()
-        fake.refused = [other]
+        fake.refuse(other, for: [.fullScreen])
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == current)
-        #expect(!settings.notInEffect)
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.notInEffect.isEmpty)
         #expect(settings.notice == .refused(other))
-        #expect(fake.events == ["unregister", "register(⇧⌘G)", "register(⌃⌥D)"])
+        #expect(settings.noticeKind == .fullScreen)
+        #expect(fake.events == pausing + ["register(fullScreen ⇧⌘G)"] + restoring)
+        #expect(fake.saved.isEmpty)
+        #expect(fake.registered == Fake.defaults)
     }
 
-    @Test("a refused combination with no shortcut set leaves it unset")
+    @Test("a refused combination for an action with none leaves it unset")
     func rejectsARefusedShortcutWhenUnset() {
         let fake = Fake()
-        fake.refused = [other]
-        let settings = fake.makeSettings(binding: nil)
-        settings.beginRecording()
+        fake.refuse(other, for: [.window])
+        let settings = fake.makeSettings([.region: .region])
+        settings.beginRecording(.window)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == nil)
+        #expect(settings.binding(for: .window) == nil)
         #expect(settings.notice == .refused(other))
-        #expect(fake.events == ["unregister", "register(⇧⌘G)"])
+        #expect(
+            fake.events == [
+                "unregister(region)", "register(window ⇧⌘G)", "register(region ⌃⌥A)",
+            ])
     }
 
     @Test("a refused combination while the saved one is not in effect leaves it not in effect")
     func refusedWhileNotInEffect() {
         let fake = Fake()
-        fake.refused = [other]
-        let settings = fake.makeSettings(binding: current, registered: false)
-        settings.beginRecording()
+        fake.refuse(other, for: [.fullScreen])
+        let settings = fake.makeSettings(notInEffect: [.fullScreen])
+        settings.beginRecording(.fullScreen)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == current)
-        #expect(settings.notInEffect)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
+        #expect(settings.isNotInEffect(.fullScreen))
         #expect(settings.notice == .refused(other))
         // The saved one was not registered before, so it is not registered now.
-        #expect(fake.events == ["unregister", "register(⇧⌘G)"])
+        #expect(
+            fake.events == [
+                "unregister(region)", "unregister(window)", "register(fullScreen ⇧⌘G)",
+                "register(region ⌃⌥A)", "register(window ⌃⌥S)",
+            ])
     }
 
     @Test("a combination that works while the saved one is not in effect ends the warning")
     func successWhileNotInEffect() {
         let fake = Fake()
-        let settings = fake.makeSettings(binding: current, registered: false)
-        settings.beginRecording()
+        let settings = fake.makeSettings(notInEffect: [.window])
+        settings.beginRecording(.window)
 
         settings.handle(.accept(other))
 
-        #expect(settings.binding == other)
-        #expect(!settings.notInEffect)
+        #expect(settings.binding(for: .window) == other)
+        #expect(!settings.isNotInEffect(.window))
     }
 
-    @Test("a key without a modifier is explained, and recording goes on")
+    @Test("a key without a modifier is explained under that action, and recording goes on")
     func needsAModifier() {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.region)
 
         settings.handle(.needsModifier)
 
-        #expect(settings.isRecording)
+        #expect(settings.recording == .region)
         #expect(settings.notice == .needsModifier)
-        #expect(fake.events == ["unregister"])
+        #expect(settings.noticeKind == .region)
+        #expect(fake.events == pausing)
     }
+
+    // MARK: - Notices
 
     @Test("a later try replaces the explanation, and a successful one removes it")
     func noticeLastsUntilTheNextTry() {
         let fake = Fake()
         fake.systemShortcuts = [other]
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
         settings.handle(.accept(other))
         #expect(settings.notice == .system(other))
 
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
         #expect(settings.notice == nil)
         settings.handle(.needsModifier)
         #expect(settings.notice == .needsModifier)
         settings.handle(.accept(HotKeyBinding(keyCode: 0, modifiers: [.command])))
         #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
+    }
+
+    @Test("starting to record any action clears the notice of another one")
+    func recordingElsewhereClearsTheNotice() {
+        let fake = Fake()
+        fake.systemShortcuts = [other]
+        let settings = fake.makeSettings()
+        settings.beginRecording(.region)
+        settings.handle(.accept(other))
+        #expect(settings.noticeKind == .region)
+
+        settings.beginRecording(.window)
+
+        #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
     }
 
     @Test("leaving the page removes the notice")
@@ -262,34 +422,164 @@ struct ShortcutSettingsTests {
         let fake = Fake()
         fake.systemShortcuts = [other]
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.window)
         settings.handle(.accept(other))
 
         settings.clearNotice()
 
         #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
+    }
+
+    // MARK: - Another action's combination
+
+    @Test("recording the combination of another action takes it, and the other action has none")
+    func takesTheCombinationOfAnotherAction() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording(.window)
+
+        settings.handle(.accept(.region))
+
+        #expect(settings.binding(for: .window) == .region)
+        #expect(settings.binding(for: .region) == nil)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
+        #expect(settings.notice == .taken(.region, from: .region))
+        #expect(settings.noticeKind == .window)
+        #expect(
+            fake.events == pausing + [
+                "register(window ⌃⌥A)", "save(window ⌃⌥A)", "save(region nil)",
+                "register(fullScreen ⌃⌥D)",
+            ])
+        // The action that lost the combination has nothing registered: it can no longer take a
+        // screenshot, and the one that took it is the one that does.
+        #expect(fake.registered == [.window: .region, .fullScreen: .fullScreen])
+        #expect(fake.saved[.window] == .some(.region))
+        #expect(fake.saved[.region] == .some(nil))
+    }
+
+    @Test("every pair of actions can take the combination of the other")
+    func everyPairCanTake() {
+        for taker in Kind.allCases {
+            for loser in Kind.allCases where loser != taker {
+                let fake = Fake()
+                let settings = fake.makeSettings()
+                settings.beginRecording(taker)
+
+                settings.handle(.accept(loser.defaultBinding))
+
+                #expect(settings.binding(for: taker) == loser.defaultBinding)
+                #expect(settings.binding(for: loser) == nil)
+                #expect(settings.notice == .taken(loser.defaultBinding, from: loser))
+                #expect(settings.noticeKind == taker)
+                #expect(fake.registered[taker] == loser.defaultBinding)
+                #expect(fake.registered[loser] == nil)
+            }
+        }
+    }
+
+    @Test(
+        "an action whose shortcut is not in effect gives it up the same way, and its warning goes")
+    func takesTheCombinationOfAnActionNotInEffect() {
+        let fake = Fake()
+        let settings = fake.makeSettings(notInEffect: [.region])
+        settings.beginRecording(.window)
+
+        settings.handle(.accept(.region))
+
+        #expect(settings.binding(for: .window) == .region)
+        #expect(settings.binding(for: .region) == nil)
+        #expect(!settings.isNotInEffect(.region))
+        #expect(settings.notice == .taken(.region, from: .region))
+        #expect(fake.saved[.region] == .some(nil))
+    }
+
+    @Test("the combination is taken only if macOS accepts it: then the other action keeps it")
+    func refusalMeansNoTaking() {
+        let fake = Fake()
+        fake.refuse(.region, for: [.window])
+        let settings = fake.makeSettings()
+        settings.beginRecording(.window)
+
+        settings.handle(.accept(.region))
+
+        #expect(settings.bindings == Fake.defaults)
+        // Only the refusal is said, and nothing is saved.
+        #expect(settings.notice == .refused(.region))
+        #expect(settings.noticeKind == .window)
+        #expect(fake.saved.isEmpty)
+        #expect(fake.events == pausing + ["register(window ⌃⌥A)"] + restoring)
+    }
+
+    @Test("a combination that is macOS's own is rejected before it is taken from anyone")
+    func systemCheckComesFirst() {
+        let fake = Fake()
+        fake.systemShortcuts = [.region]
+        let settings = fake.makeSettings()
+        settings.beginRecording(.window)
+
+        settings.handle(.accept(.region))
+
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.notice == .system(.region))
+        #expect(fake.saved.isEmpty)
+    }
+
+    @Test("recording the combination an action already has is not a conflict with itself")
+    func ownCombinationIsNoConflict() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording(.region)
+
+        settings.handle(.accept(.region))
+
+        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.notice == nil)
+        #expect(fake.saved.isEmpty)
+    }
+
+    @Test("whatever is recorded, no two actions ever hold the same combination")
+    func combinationsStayDistinct() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        let pool = [HotKeyBinding.region, .window, .fullScreen, other, another]
+
+        for kind in [Kind.region, .window, .fullScreen, .window, .region, .fullScreen, .region] {
+            for combination in pool {
+                settings.beginRecording(kind)
+                settings.handle(.accept(combination))
+
+                let held = settings.bindings.values
+                #expect(Set(held).count == held.count)
+                // What is registered is what is saved: nothing was refused, so everything that
+                // is set is in effect.
+                #expect(fake.registered == settings.bindings)
+                #expect(settings.notInEffect.isEmpty)
+            }
+        }
     }
 
     // MARK: - Leaving without a new shortcut
 
-    @Test("Esc ends recording and the shortcut that was working works again")
+    @Test("Esc ends recording and everything that was working works again")
     func cancel() {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.window)
 
         settings.handle(.cancel)
 
         #expect(!settings.isRecording)
-        #expect(settings.binding == current)
-        #expect(fake.events == ["unregister", "register(⌃⌥D)"])
+        #expect(settings.bindings == Fake.defaults)
+        #expect(fake.events == pausing + restoring)
+        #expect(fake.registered == Fake.defaults)
     }
 
     @Test("every other way out of recording cancels it the same way")
     func cancelRecordingDirectly() {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.region)
         settings.handle(.needsModifier)
 
         settings.cancelRecording()
@@ -297,60 +587,85 @@ struct ShortcutSettingsTests {
         #expect(!settings.isRecording)
         // The explanation belonged to the try that was given up.
         #expect(settings.notice == nil)
-        #expect(fake.events == ["unregister", "register(⌃⌥D)"])
+        #expect(settings.noticeKind == nil)
+        #expect(fake.events == pausing + restoring)
     }
 
-    @Test("cancelling with no shortcut set, or one that was not in effect, registers nothing")
+    @Test("cancelling puts back only what was in effect")
     func cancelRegistersNothingWhenThereWasNothingInEffect() {
-        let unsetFake = Fake()
-        let unset = unsetFake.makeSettings(binding: nil)
-        unset.beginRecording()
-        unset.cancelRecording()
-        #expect(unsetFake.events == ["unregister"])
-
-        let idleFake = Fake()
-        let notInEffect = idleFake.makeSettings(binding: current, registered: false)
-        notInEffect.beginRecording()
-        notInEffect.cancelRecording()
-        #expect(idleFake.events == ["unregister"])
-        #expect(notInEffect.notInEffect)
-    }
-
-    @Test("if the shortcut cannot be put back after a cancel, it is shown as not in effect")
-    func cancelCannotRestore() {
         let fake = Fake()
-        let settings = fake.makeSettings()
-        settings.beginRecording()
-        fake.refused = [current]
+        let settings = fake.makeSettings(
+            [.window: .window, .fullScreen: .fullScreen], notInEffect: [.window])
+        settings.beginRecording(.region)
+        fake.events = []
 
         settings.cancelRecording()
 
-        #expect(settings.binding == current)
-        #expect(settings.notInEffect)
+        // The window shortcut was not registered before, and the region one is not set.
+        #expect(fake.events == ["register(fullScreen ⌃⌥D)"])
+        #expect(settings.isNotInEffect(.window))
     }
 
-    @Test("Delete removes the shortcut: nothing registered, and it is saved as not set")
+    @Test(
+        "if a shortcut cannot be put back after a cancel, only that one is shown as not in effect")
+    func cancelCannotRestore() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording(.region)
+        fake.refuse(.window, for: [.window])
+
+        settings.cancelRecording()
+
+        #expect(settings.isNotInEffect(.window))
+        #expect(!settings.isNotInEffect(.region))
+        #expect(!settings.isNotInEffect(.fullScreen))
+        #expect(settings.binding(for: .window) == .window)
+        #expect(fake.registered == [.region: .region, .fullScreen: .fullScreen])
+    }
+
+    // MARK: - Clearing
+
+    @Test("Delete removes the shortcut: it is saved as not set, and the others are put back")
     func clear() {
         let fake = Fake()
         let settings = fake.makeSettings()
-        settings.beginRecording()
+        settings.beginRecording(.fullScreen)
 
         settings.handle(.clear)
 
-        #expect(settings.binding == nil)
+        #expect(settings.binding(for: .fullScreen) == nil)
+        #expect(settings.binding(for: .region) == .region)
+        #expect(settings.binding(for: .window) == .window)
         #expect(!settings.isRecording)
-        #expect(!settings.notInEffect)
-        #expect(fake.events == ["unregister", "save(nil)"])
+        #expect(!settings.isNotInEffect(.fullScreen))
+        #expect(settings.notice == nil)
+        #expect(
+            fake.events == pausing + [
+                "save(fullScreen nil)", "register(region ⌃⌥A)", "register(window ⌃⌥S)",
+            ])
+        #expect(fake.registered == [.region: .region, .window: .window])
     }
 
     @Test("clearing a shortcut that was not in effect ends the warning")
     func clearWhileNotInEffect() {
-        let settings = Fake().makeSettings(binding: current, registered: false)
-        settings.beginRecording()
+        let settings = Fake().makeSettings(notInEffect: [.region])
+        settings.beginRecording(.region)
 
         settings.handle(.clear)
 
-        #expect(!settings.notInEffect)
+        #expect(!settings.isNotInEffect(.region))
+        #expect(settings.binding(for: .region) == nil)
+    }
+
+    @Test("clearing never takes anything from another action")
+    func clearIsNoConflict() {
+        let settings = Fake().makeSettings([.region: .region, .window: .window])
+        settings.beginRecording(.window)
+
+        settings.handle(.clear)
+
+        #expect(settings.bindings == [.region: .region])
+        #expect(settings.notice == nil)
     }
 
     // MARK: - Restore default
@@ -358,34 +673,92 @@ struct ShortcutSettingsTests {
     @Test("Restore Default goes through the same checks as a recorded shortcut")
     func resetToDefault() {
         let fake = Fake()
-        let settings = fake.makeSettings(binding: other)
-        #expect(settings.canReset)
+        let settings = fake.makeSettings([
+            .region: .region, .window: other, .fullScreen: .fullScreen,
+        ])
+        #expect(settings.canReset(.window))
 
-        settings.resetToDefault()
+        settings.resetToDefault(.window)
 
-        #expect(settings.binding == .fullScreen)
-        #expect(fake.events == ["register(⌃⌥D)", "save(⌃⌥D)"])
+        #expect(settings.binding(for: .window) == .window)
+        #expect(
+            fake.events == pausing + [
+                "register(window ⌃⌥S)", "save(window ⌃⌥S)", "register(region ⌃⌥A)",
+                "register(fullScreen ⌃⌥D)",
+            ])
+        #expect(fake.registered == Fake.defaults)
     }
 
     @Test("Restore Default does not change a shortcut that it cannot register")
     func resetIsRefused() {
         let fake = Fake()
-        fake.refused = [.fullScreen]
-        let settings = fake.makeSettings(binding: other)
+        fake.refuse(.window, for: [.window])
+        let settings = fake.makeSettings([
+            .region: .region, .window: other, .fullScreen: .fullScreen,
+        ])
 
-        settings.resetToDefault()
+        settings.resetToDefault(.window)
 
-        #expect(settings.binding == other)
-        #expect(settings.notice == .refused(.fullScreen))
-        // The shortcut in use is put back, in case the failed try took it away.
-        #expect(fake.events == ["register(⌃⌥D)", "register(⇧⌘G)"])
+        #expect(settings.binding(for: .window) == other)
+        #expect(settings.notice == .refused(.window))
+        #expect(settings.noticeKind == .window)
+        #expect(fake.registered == [.region: .region, .window: other, .fullScreen: .fullScreen])
+    }
+
+    @Test("Restore Default takes the default from the action that uses it now")
+    func resetTakesTheDefault() {
+        let fake = Fake()
+        // The region action was set to ⌃⌥S, the default of the window action, which has
+        // another combination now.
+        let settings = fake.makeSettings([
+            .region: .window, .window: other, .fullScreen: .fullScreen,
+        ])
+
+        settings.resetToDefault(.window)
+
+        #expect(settings.binding(for: .window) == .window)
+        #expect(settings.binding(for: .region) == nil)
+        #expect(settings.notice == .taken(.window, from: .region))
+        #expect(settings.noticeKind == .window)
+        #expect(fake.saved[.window] == .some(.window))
+        #expect(fake.saved[.region] == .some(nil))
+        #expect(fake.registered == [.window: .window, .fullScreen: .fullScreen])
     }
 
     @Test("Restore Default is for when the shortcut is something else, or not set")
     func canReset() {
-        #expect(!Fake().makeSettings(binding: .fullScreen).canReset)
-        #expect(Fake().makeSettings(binding: other).canReset)
-        #expect(Fake().makeSettings(binding: nil).canReset)
+        let fake = Fake()
+        #expect(!fake.makeSettings().canReset(.region))
+        #expect(!fake.makeSettings().canReset(.window))
+        #expect(!fake.makeSettings().canReset(.fullScreen))
+        #expect(fake.makeSettings([.region: other]).canReset(.region))
+        #expect(fake.makeSettings([:]).canReset(.fullScreen))
+    }
+
+    @Test("Restore Default does nothing when the shortcut is the default already")
+    func resetOfTheDefault() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+
+        settings.resetToDefault(.region)
+
+        #expect(fake.events.isEmpty)
+        #expect(settings.notice == nil)
+    }
+
+    @Test("Restore Default does nothing while another shortcut is being recorded")
+    func resetWhileRecording() {
+        let fake = Fake()
+        let settings = fake.makeSettings([
+            .region: other, .window: .window, .fullScreen: .fullScreen,
+        ])
+        settings.beginRecording(.window)
+        fake.events = []
+
+        settings.resetToDefault(.region)
+
+        #expect(fake.events.isEmpty)
+        #expect(settings.binding(for: .region) == other)
     }
 
     // MARK: - Try again
@@ -393,47 +766,49 @@ struct ShortcutSettingsTests {
     @Test("trying again registers the saved shortcut, and the warning goes when it works")
     func retryWorks() {
         let fake = Fake()
-        let settings = fake.makeSettings(binding: current, registered: false)
+        let settings = fake.makeSettings(notInEffect: [.window])
 
-        settings.retry()
+        settings.retry(.window)
 
-        #expect(!settings.notInEffect)
-        #expect(fake.events == ["register(⌃⌥D)"])
+        #expect(!settings.isNotInEffect(.window))
+        #expect(fake.events == ["register(window ⌃⌥S)"])
     }
 
-    @Test("the warning stays when trying again fails")
+    @Test("the warning stays when trying again fails, and the other actions are left alone")
     func retryFails() {
         let fake = Fake()
-        fake.refused = [current]
-        let settings = fake.makeSettings(binding: current, registered: false)
+        fake.refuse(.window, for: [.window])
+        let settings = fake.makeSettings(notInEffect: [.window])
 
-        settings.retry()
+        settings.retry(.window)
 
-        #expect(settings.notInEffect)
-        #expect(settings.binding == current)
+        #expect(settings.isNotInEffect(.window))
+        #expect(settings.binding(for: .window) == .window)
+        #expect(fake.events == ["register(window ⌃⌥S)"])
     }
 
     @Test("trying again does nothing when the shortcut is in effect, or not set")
     func retryHasNothingToDo() {
         let fake = Fake()
-        fake.makeSettings().retry()
-        fake.makeSettings(binding: nil).retry()
+        fake.makeSettings().retry(.region)
+        fake.makeSettings([.region: .region]).retry(.window)
 
         #expect(fake.events.isEmpty)
     }
 
-    @Test("trying again does nothing while recording: the hot key stays paused")
+    @Test("trying again does nothing while recording: the hot keys stay paused")
     func retryWhileRecording() {
         let fake = Fake()
-        let settings = fake.makeSettings(binding: current, registered: false)
-        settings.beginRecording()
+        let settings = fake.makeSettings(notInEffect: [.window])
+        settings.beginRecording(.region)
+        fake.events = []
 
-        settings.retry()
+        settings.retry(.window)
 
-        // Registering now would give the hot key back to the user who is pressing keys to record,
+        // Registering now would give a hot key back to the user who is pressing keys to record,
         // and pressing the combination in use would take a screenshot.
-        #expect(fake.events == ["unregister"])
+        #expect(fake.events.isEmpty)
         #expect(settings.isRecording)
-        #expect(settings.notInEffect)
+        #expect(settings.isNotInEffect(.window))
     }
 }

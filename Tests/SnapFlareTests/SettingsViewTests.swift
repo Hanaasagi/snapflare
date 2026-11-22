@@ -115,13 +115,46 @@ struct SettingsViewTests {
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
     }
 
-    @Test("the line for a shortcut that is not in effect makes the page taller")
+    @Test("the line for a shortcut that is not in effect makes the page taller, whichever row")
     func notInEffectAddsALine() {
+        for kind in ScreenshotCaptureKind.allCases {
+            let settings = ShortcutSettings.preview()
+            let before = size(of: ShortcutSettingsView(settings: settings))
+
+            settings.registrationFailedAtLaunch(kind)
+
+            #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
+        }
+    }
+
+    @Test("a second shortcut that is not in effect makes the page taller again")
+    func twoNotInEffect() {
         let settings = ShortcutSettings.preview()
+        settings.registrationFailedAtLaunch(.region)
+        let one = size(of: ShortcutSettingsView(settings: settings))
+
+        settings.registrationFailedAtLaunch(.window)
+
+        #expect(size(of: ShortcutSettingsView(settings: settings)).height > one.height)
+    }
+
+    @Test("the page holds a recorder for each of the three actions, one above the other")
+    func threeRows() {
+        let height = size(of: ShortcutSettingsView(settings: .preview())).height
+
+        // At least the three controls and the padding of the page, 20 points above and below.
+        #expect(height >= 3 * RecorderField.size.height + 2 * 20)
+    }
+
+    @Test("the notice about a combination that was taken makes the page taller")
+    func takenNoticeAddsALine() {
+        let settings = ShortcutSettings.preview()
+        settings.beginRecording(.window)
         let before = size(of: ShortcutSettingsView(settings: settings))
 
-        settings.registrationFailedAtLaunch()
+        settings.handle(.accept(.region))
 
+        #expect(settings.notice == .taken(.region, from: .region))
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
     }
 

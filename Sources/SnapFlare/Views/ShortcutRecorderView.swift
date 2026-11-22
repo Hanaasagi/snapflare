@@ -12,11 +12,15 @@ struct RecorderLook: Equatable {
     var accessibilityLabel: String
     var accessibilityValue: String
 
+    /// - Parameter kind: The capture whose shortcut the control holds, which is what VoiceOver
+    ///   calls the control.
     @MainActor
-    init(binding: HotKeyBinding?, isRecording: Bool, names: KeyNames, locale: Locale) {
+    init(
+        kind: ScreenshotCaptureKind, binding: HotKeyBinding?, isRecording: Bool, names: KeyNames,
+        locale: Locale
+    ) {
         self.isRecording = isRecording
-        accessibilityLabel = RecentsText.string(
-            "settings.shortcuts.recorder.accessibilityLabel", locale: locale)
+        accessibilityLabel = SettingsText.recorderLabel(for: kind, locale: locale)
         if isRecording {
             text = RecentsText.string("settings.shortcuts.recorder.prompt", locale: locale)
             isPlaceholder = true
@@ -44,7 +48,7 @@ final class RecorderField: NSView {
     var onPress: () -> Void = {}
 
     var look = RecorderLook(
-        binding: nil, isRecording: false, names: .live, locale: .current
+        kind: .fullScreen, binding: nil, isRecording: false, names: .live, locale: .current
     ) {
         didSet {
             guard look != oldValue else { return }
@@ -110,38 +114,45 @@ final class RecorderField: NSView {
     }
 }
 
-/// The shortcut recorder of the shortcut page: the control, and the reading of the keys while it
-/// records.
+/// The shortcut recorder of one row of the shortcut page: the control, and the reading of the keys
+/// while it records.
 struct ShortcutRecorderView: NSViewRepresentable {
     @ObservedObject var settings: ShortcutSettings
+    /// The capture whose shortcut this control holds.
+    let kind: ScreenshotCaptureKind
     var names: KeyNames = .live
     @Environment(\.locale) private var locale
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(settings: settings)
+        Coordinator(settings: settings, kind: kind)
     }
 
     func makeNSView(context: Context) -> RecorderField {
         let field = RecorderField()
-        field.onPress = { [settings] in settings.beginRecording() }
+        field.onPress = { [settings, kind] in settings.beginRecording(kind) }
         context.coordinator.field = field
         return field
     }
 
     func updateNSView(_ field: RecorderField, context: Context) {
+        let isRecording = settings.isRecording(kind)
         field.look = RecorderLook(
-            binding: settings.binding, isRecording: settings.isRecording, names: names,
-            locale: locale)
-        context.coordinator.recordingChanged(to: settings.isRecording)
+            kind: kind, binding: settings.binding(for: kind), isRecording: isRecording,
+            names: names, locale: locale)
+        context.coordinator.recordingChanged(to: isRecording)
     }
 
     static func dismantleNSView(_ field: RecorderField, coordinator: Coordinator) {
         coordinator.recordingChanged(to: false)
-        // The control is gone, and so is recording. The settings are not changed right now: this
-        // runs while SwiftUI takes its views down, and the views observe the settings, so changing
-        // them here is a change in the middle of that, which crashes.
+        // The control is gone, and so is its recording, if it was recording. The settings are not
+        // changed right now: this runs while SwiftUI takes its views down, and the views observe
+        // the settings, so changing them here is a change in the middle of that, which crashes.
         let settings = coordinator.settings
-        Task { @MainActor in settings.cancelRecording() }
+        let kind = coordinator.kind
+        Task { @MainActor in
+            // Another row may be recording: its control is not the one that went.
+            if settings.isRecording(kind) { settings.cancelRecording() }
+        }
     }
 
     /// Reads the key presses and the clicks of the app while the control records.
@@ -152,12 +163,14 @@ struct ShortcutRecorderView: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         let settings: ShortcutSettings
+        let kind: ScreenshotCaptureKind
         weak var field: RecorderField?
         private let monitor = RecordingEventMonitor()
         private var observers: [NSObjectProtocol] = []
 
-        init(settings: ShortcutSettings) {
+        init(settings: ShortcutSettings, kind: ScreenshotCaptureKind) {
             self.settings = settings
+            self.kind = kind
         }
 
         /// Whether the monitor is listening: while recording, and not otherwise.
@@ -219,18 +232,18 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
 #Preview("Recorder: set, unset, recording") {
     VStack(alignment: .leading, spacing: 12) {
-        ShortcutRecorderView(settings: .preview())
-        ShortcutRecorderView(settings: .preview(nil))
-        ShortcutRecorderView(settings: .previewRecording())
+        ShortcutRecorderView(settings: .preview(), kind: .region)
+        ShortcutRecorderView(settings: .preview([:]), kind: .region)
+        ShortcutRecorderView(settings: .previewRecording(.region), kind: .region)
     }
     .padding()
 }
 
 #Preview("Recorder, dark") {
     VStack(alignment: .leading, spacing: 12) {
-        ShortcutRecorderView(settings: .preview())
-        ShortcutRecorderView(settings: .preview(nil))
-        ShortcutRecorderView(settings: .previewRecording())
+        ShortcutRecorderView(settings: .preview(), kind: .region)
+        ShortcutRecorderView(settings: .preview([:]), kind: .region)
+        ShortcutRecorderView(settings: .previewRecording(.region), kind: .region)
     }
     .padding()
     .preferredColorScheme(.dark)
@@ -238,9 +251,9 @@ struct ShortcutRecorderView: NSViewRepresentable {
 
 #Preview("Recorder, Simplified Chinese") {
     VStack(alignment: .leading, spacing: 12) {
-        ShortcutRecorderView(settings: .preview())
-        ShortcutRecorderView(settings: .preview(nil))
-        ShortcutRecorderView(settings: .previewRecording())
+        ShortcutRecorderView(settings: .preview(), kind: .region)
+        ShortcutRecorderView(settings: .preview([:]), kind: .region)
+        ShortcutRecorderView(settings: .previewRecording(.region), kind: .region)
     }
     .padding()
     .environment(\.locale, Locale(identifier: "zh-Hans"))
