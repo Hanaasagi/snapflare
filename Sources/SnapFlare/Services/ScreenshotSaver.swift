@@ -12,10 +12,15 @@ struct ScreenshotSaver: Sendable {
 
 extension ScreenshotSaver {
     /// The real saver: the system screenshot folder and the app's language.
-    static let live = ScreenshotSaver.make(
-        location: .live,
-        template: { String(localized: "file.screenshot.name", bundle: .snapflare) }
-    )
+    static let live = ScreenshotSaver.live(location: .live)
+
+    /// The real saver around a given location, such as one that knows the folder the user chose
+    /// in Settings.
+    static func live(location: ScreenshotLocation) -> ScreenshotSaver {
+        make(
+            location: location,
+            template: { String(localized: "file.screenshot.name", bundle: .snapflare) })
+    }
 
     /// Builds a saver from its parts, so tests can decide the folder, the time and the wording.
     ///

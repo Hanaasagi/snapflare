@@ -94,9 +94,13 @@ private final class Harness {
         return id
     }
 
-    /// A regular file, the stand-in for a screenshot file the user can see.
-    func screenshotFile(_ name: String, content: String = "a screenshot") throws -> URL {
-        let url = folder.url.appendingPathComponent("Desktop", isDirectory: true)
+    /// A regular file, the stand-in for a screenshot file the user can see. `folderName` is the
+    /// folder it lives in: records made before and after the user changed the save location point
+    /// into different folders.
+    func screenshotFile(
+        _ name: String, in folderName: String = "Desktop", content: String = "a screenshot"
+    ) throws -> URL {
+        let url = folder.url.appendingPathComponent(folderName, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         let file = url.appendingPathComponent(name)
         try Data(content.utf8).write(to: file)
@@ -133,11 +137,13 @@ private final class Harness {
     }
 
     /// Takes the record of a screenshot with a note of its file, and settles.
-    func captureSavedFile(at seconds: TimeInterval, named name: String) async throws -> (
+    func captureSavedFile(
+        at seconds: TimeInterval, named name: String, in folderName: String = "Desktop"
+    ) async throws -> (
         id: String, file: URL
     ) {
         let id = capture(at: seconds)
-        let file = try screenshotFile(name)
+        let file = try screenshotFile(name, in: folderName)
         state.fileSaved(id, file: file)
         await settle()
         return (id, file)
@@ -518,6 +524,43 @@ struct RecentShotsStateTests {
         #expect(harness.recordsOnDisk.isEmpty)
         #expect(harness.trashed.values == [third, second, first])
         #expect(harness.reported.values == [.trashFailed("b.png")])
+    }
+
+    @Test("deleting a record moves the file where it was saved, in whichever folder that was")
+    func deleteFollowsTheNoteAfterTheSaveLocationChanged() async throws {
+        let harness = try Harness()
+        let (oldID, old) = try await harness.captureSavedFile(
+            at: 1, named: "old.png", in: "Desktop")
+        let (newID, new) = try await harness.captureSavedFile(at: 2, named: "new.png", in: "Shots")
+
+        harness.state.delete(oldID)
+        await harness.settle()
+        #expect(harness.trashed.values == [old])
+        #expect(harness.state.items.map(\.id) == [newID])
+
+        harness.state.delete(newID)
+        await harness.settle()
+        #expect(harness.trashed.values == [old, new])
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("clearing moves the files of every folder, as the save location may have changed")
+    func clearFollowsTheNotesAfterTheSaveLocationChanged() async throws {
+        let harness = try Harness()
+        let (_, old) = try await harness.captureSavedFile(at: 1, named: "old.png", in: "Desktop")
+        let (_, new) = try await harness.captureSavedFile(at: 2, named: "new.png", in: "Shots")
+        // A folder the user once chose and has since deleted: its file is simply not there.
+        let (_, lost) = try await harness.captureSavedFile(at: 3, named: "lost.png", in: "Lost")
+        try FileManager.default.removeItem(at: lost.deletingLastPathComponent())
+
+        harness.state.clear()
+        await harness.settle()
+
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        #expect(harness.trashed.values == [new, old])
+        #expect(harness.reported.values.isEmpty)
     }
 
     @Test("a damaged record is deleted without touching the file its note names")
