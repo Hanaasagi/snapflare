@@ -31,7 +31,11 @@ final class HotKeyController {
 
     /// Registers `binding`. Reports a system shortcut conflict first, then offers to try again for
     /// as long as registration fails. Declining leaves the app without this shortcut for now.
-    func apply(_ binding: HotKeyBinding) {
+    ///
+    /// - Returns: Whether the shortcut is registered. Settings shows a shortcut that is not as
+    ///   "not in effect", with a way to try again.
+    @discardableResult
+    func apply(_ binding: HotKeyBinding) -> Bool {
         // Still registered after the warning: it starts to work as soon as the user frees the
         // combination in System Settings.
         if systemShortcuts().contains(binding) {
@@ -40,17 +44,25 @@ final class HotKeyController {
         while true {
             do {
                 try register(binding)
-                return
+                return true
             } catch {
-                guard presenter.unavailable(binding) else { return }
+                guard presenter.unavailable(binding) else { return false }
             }
         }
     }
 }
 
 extension HotKeyController.Presenter {
+    /// The alerts of the system, naming the shortcut as the keyboard layout does: the user may
+    /// have chosen a key a US layout has no name for.
     static let live = HotKeyController.Presenter(
-        takenBySystem: { _ = CaptureAlert.hotKeyTakenBySystem($0).run() },
-        unavailable: { CaptureAlert.hotKeyUnavailable($0).run() == 0 }
+        takenBySystem: {
+            let shortcut = KeyNames.live.string(for: $0)
+            _ = CaptureAlert.hotKeyTakenBySystem($0, shortcut: shortcut).run()
+        },
+        unavailable: {
+            let shortcut = KeyNames.live.string(for: $0)
+            return CaptureAlert.hotKeyUnavailable($0, shortcut: shortcut).run() == 0
+        }
     )
 }

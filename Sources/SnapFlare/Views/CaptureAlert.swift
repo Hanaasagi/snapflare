@@ -26,10 +26,12 @@ enum CaptureAlert {
     case recentCopyFailed(Error)
     /// The screenshot file of a deleted recent screenshot could not be moved to the Trash.
     case trashFailed(file: URL, error: Error)
-    /// macOS refused to register the capture shortcut.
-    case hotKeyUnavailable(HotKeyBinding)
+    /// macOS refused to register the capture shortcut. `shortcut` is how the keyboard layout
+    /// writes it; without it the combination is written for a US layout.
+    case hotKeyUnavailable(HotKeyBinding, shortcut: String? = nil)
     /// The capture shortcut is also a macOS system shortcut, so the app never receives it.
-    case hotKeyTakenBySystem(HotKeyBinding)
+    /// `shortcut` is as above.
+    case hotKeyTakenBySystem(HotKeyBinding, shortcut: String? = nil)
 
     var content: Content {
         switch self {
@@ -76,16 +78,19 @@ enum CaptureAlert {
                     error.localizedDescription),
                 buttons: [Self.text("alert.button.ok")]
             )
-        case .hotKeyUnavailable(let binding):
+        case .hotKeyUnavailable(let binding, let shortcut):
             return Content(
                 title: String(
-                    format: Self.text("alert.hotKeyUnavailable.title"), binding.displayString),
+                    format: Self.text("alert.hotKeyUnavailable.title"),
+                    shortcut ?? binding.displayString),
                 message: Self.text("alert.hotKeyUnavailable.message"),
                 buttons: [Self.text("alert.button.tryAgain"), Self.text("alert.button.notNow")]
             )
-        case .hotKeyTakenBySystem(let binding):
+        case .hotKeyTakenBySystem(let binding, let shortcut):
             return Content(
-                title: String(format: Self.text("alert.hotKeyTaken.title"), binding.displayString),
+                title: String(
+                    format: Self.text("alert.hotKeyTaken.title"),
+                    shortcut ?? binding.displayString),
                 message: Self.text("alert.hotKeyTaken.message"),
                 buttons: [Self.text("alert.button.ok")]
             )

@@ -90,4 +90,29 @@ struct HotKeyControllerTests {
 
         #expect(recorder.events == ["register(⌃⌥D)", "alert.unavailable(⌃⌥D)"])
     }
+
+    @Test("apply says the shortcut is in place once it is registered")
+    func reportsARegisteredShortcut() {
+        let recorder = Recorder()
+
+        #expect(recorder.makeController().apply(.fullScreen))
+    }
+
+    @Test("apply says the shortcut is in place when a retry works")
+    func reportsARegisteredShortcutAfterARetry() {
+        let recorder = Recorder()
+        recorder.registrationFailures = [refused]
+        recorder.retryAnswers = [true]
+
+        #expect(recorder.makeController().apply(.fullScreen))
+    }
+
+    @Test("apply says the shortcut is not in place when the user declines to try again")
+    func reportsAShortcutThatIsNotInPlace() {
+        let recorder = Recorder()
+        recorder.registrationFailures = [refused]
+        recorder.retryAnswers = [false]
+
+        #expect(!recorder.makeController().apply(.fullScreen))
+    }
 }

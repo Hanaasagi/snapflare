@@ -111,6 +111,28 @@ struct CaptureAlertTests {
         #expect(content.buttons == [localized("alert.button.ok")])
     }
 
+    @Test("the shortcut in the hot key alerts is written as the keyboard layout does, when given")
+    func hotKeyAlertsUseTheLayoutName() {
+        // A key with no name in a US layout reads "Key 124" there: the user chose it in Settings.
+        let arrow = HotKeyBinding(keyCode: 124, modifiers: [.control, .option])
+
+        let unavailable = CaptureAlert.hotKeyUnavailable(arrow, shortcut: "⌃⌥→").content
+        let taken = CaptureAlert.hotKeyTakenBySystem(arrow, shortcut: "⌃⌥→").content
+
+        #expect(unavailable.title.contains("⌃⌥→"))
+        #expect(!unavailable.title.contains("Key 124"))
+        #expect(taken.title.contains("⌃⌥→"))
+        #expect(!taken.title.contains("Key 124"))
+    }
+
+    @Test("without a name from the layout the hot key alerts write the combination themselves")
+    func hotKeyAlertsFallBack() {
+        let arrow = HotKeyBinding(keyCode: 124, modifiers: [.control, .option])
+
+        #expect(CaptureAlert.hotKeyUnavailable(arrow).content.title.contains("Key 124"))
+        #expect(CaptureAlert.hotKeyTakenBySystem(arrow).content.title.contains("Key 124"))
+    }
+
     @Test("a failed drag-out gives the system's description of the error and needs only an OK")
     func dragFailed() {
         struct Boom: LocalizedError {
