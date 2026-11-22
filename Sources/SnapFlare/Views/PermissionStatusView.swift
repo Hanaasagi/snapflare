@@ -1,10 +1,27 @@
 import SwiftUI
 
+/// Which of the two buttons of the permission status is the main one (F-009).
+///
+/// "Request Permission" is the main one at first. The system's own prompt appears only once, so
+/// after the user has tried, which is when the restart hint appears, clicking it again shows
+/// nothing, and "Open System Settings…" is the button that helps.
+enum PermissionPrimaryAction: Equatable {
+    case request
+    case openSettings
+
+    static func current(showsRestartHint: Bool) -> PermissionPrimaryAction {
+        showsRestartHint ? .openSettings : .request
+    }
+}
+
 /// Shows the Screen Recording permission status and the actions that fix it.
 struct PermissionStatusView: View {
     @ObservedObject var state: PermissionState
 
     private var isGranted: Bool { state.status == .granted }
+    private var primary: PermissionPrimaryAction {
+        .current(showsRestartHint: state.showsRestartHint)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -38,11 +55,13 @@ struct PermissionStatusView: View {
                     } label: {
                         Text("permission.action.request", bundle: .snapflare)
                     }
+                    .emphasized(primary == .request)
                     Button {
                         state.openSystemSettings()
                     } label: {
                         Text("permission.action.openSettings", bundle: .snapflare)
                     }
+                    .emphasized(primary == .openSettings)
                 }
 
                 if state.showsRestartHint {
@@ -52,6 +71,17 @@ struct PermissionStatusView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+}
+
+extension View {
+    /// The look of the main button, or of the other one.
+    @ViewBuilder fileprivate func emphasized(_ isPrimary: Bool) -> some View {
+        if isPrimary {
+            buttonStyle(.borderedProminent)
+        } else {
+            buttonStyle(.bordered)
         }
     }
 }
