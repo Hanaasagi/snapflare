@@ -51,30 +51,4 @@ struct ContentViewTests {
         // The tile is the list without 4 points on each side: 348 - 8.
         #expect(tile.convert(tile.bounds, to: host).width == 340)
     }
-
-    /// The size the Settings content asks for, in the given state of the permission.
-    private func settingsSize(granted: Bool) -> CGSize {
-        let state = PermissionState(permission: .fixed(granted ? .granted : .denied))
-        return NSHostingView(rootView: SettingsView(permission: state)).fittingSize
-    }
-
-    @Test("Settings shows the status row when the permission is granted, not an empty window")
-    func settingsShowsTheStatusWhenGranted() {
-        // What the content would measure if the row were not there: only its padding.
-        let empty = NSHostingView(rootView: Color.clear.padding().frame(width: 320)).fittingSize
-
-        let granted = settingsSize(granted: true)
-
-        #expect(granted.width == 320)
-        #expect(granted.height > empty.height)
-    }
-
-    @Test("Settings shows more when the permission is missing: the explanation and the buttons")
-    func settingsShowsMoreWhenDenied() {
-        let granted = settingsSize(granted: true)
-        let denied = settingsSize(granted: false)
-
-        #expect(denied.width == 320)
-        #expect(denied.height > granted.height)
-    }
 }

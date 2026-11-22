@@ -8,9 +8,9 @@ public struct SnapFlareApp: App {
 
     public var body: some Scene {
         MenuBarExtra {
-            ContentView(
+            PopoverContent(
                 permission: appDelegate.permission, recents: appDelegate.recents,
-                captureShortcut: appDelegate.captureBinding.displayString)
+                shortcuts: appDelegate.shortcuts)
         } label: {
             Label {
                 Text("app.name", bundle: .snapflare)
@@ -25,7 +25,24 @@ public struct SnapFlareApp: App {
         .windowResizability(.contentSize)
 
         Settings {
-            SettingsView(permission: appDelegate.permission)
+            SettingsView(
+                permission: appDelegate.permission, shortcuts: appDelegate.shortcuts,
+                general: appDelegate.general, about: .live,
+                onClose: { SettingsLauncher.live.settingsClosed() })
         }
+    }
+}
+
+/// The popover, with the shortcut its empty state names following the one the user chose: this
+/// view observes the shortcut, which the scene itself does not.
+private struct PopoverContent: View {
+    let permission: PermissionState
+    let recents: RecentShotsState
+    @ObservedObject var shortcuts: ShortcutSettings
+
+    var body: some View {
+        ContentView(
+            permission: permission, recents: recents,
+            captureShortcut: shortcuts.binding.map { KeyNames.live.string(for: $0) })
     }
 }

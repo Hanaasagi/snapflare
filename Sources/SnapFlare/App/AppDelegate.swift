@@ -1,14 +1,26 @@
 import AppKit
 
-/// Owns what lives as long as the app: the permission state, the recent screenshots, the capture
-/// flow and the hot key.
+/// Owns what lives as long as the app: the permission state, the preferences and what Settings
+/// changes in them, the recent screenshots, the capture flow and the hot key.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shared with every scene, so the popover and Settings always agree.
     let permission = PermissionState()
-    /// The shortcut of the full-screen capture. The popover names it in its empty state.
-    // TODO(M1.4): the binding the user chose in Settings.
-    let captureBinding = HotKeyBinding.fullScreen
+    /// Read once, now: from then on the app's own values are the truth (F-009).
+    private let preferences = AppPreferences()
+    /// Where screenshot files go: the saver and the General page both ask it, so they agree.
+    private lazy var location = ScreenshotLocation.live(customFolder: { [preferences] in
+        preferences.screenshotFolder
+    })
+    /// The General page: the folder screenshots are saved in.
+    lazy var general = GeneralSettings.live(location: location, preferences: preferences)
+    /// The shortcut page: the shortcut of the full-screen capture. The popover names it too.
+    lazy var shortcuts = ShortcutSettings(
+        binding: preferences.captureShortcut,
+        register: { [hotKey] in try hotKey.register($0) },
+        unregister: { [hotKey] in hotKey.unregister() },
+        save: { [preferences] in preferences.setCaptureShortcut($0) }
+    )
 
     private let engine = CaptureEngine.live
     private let clipboard = ClipboardWriter()
@@ -37,7 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permission: permission,
         engine: engine,
         copyToClipboard: { [clipboard] in try clipboard.write($0, png: $1) },
-        saver: .live,
+        saver: .live(location: location),
         recents: .live(recents)
     )
     private lazy var hotKey = HotKey { [coordinator] in
@@ -48,7 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        hotKeyController.apply(captureBinding)
+        // A shortcut the user removed stays removed: nothing is registered and nothing is said.
+        if let binding = shortcuts.binding, !hotKeyController.apply(binding) {
+            shortcuts.registrationFailedAtLaunch()
+        }
 
         // Warm the capture path, but only when that cannot show a permission prompt.
         if permission.status == .granted {

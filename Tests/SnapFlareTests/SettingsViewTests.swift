@@ -1,0 +1,138 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import Testing
+
+@testable import SnapFlare
+
+/// What each page of the Settings window asks for. The window is as tall as the page it shows, so
+/// a page that reports the wrong height is a window that is the wrong height. Nothing here creates
+/// a window: the views are measured in a hosting view that is never shown.
+@MainActor
+@Suite("Settings pages")
+struct SettingsViewTests {
+    private func size(of view: some View) -> CGSize {
+        NSHostingView(rootView: view).fittingSize
+    }
+
+    private static let english = Locale(identifier: "en")
+    private static let chinese = Locale(identifier: "zh-Hans")
+
+    // MARK: - The tabs
+
+    @Test("the tabs are General, Shortcuts, Permission and About, in that order, with their icons")
+    func tabs() {
+        #expect(SettingsTab.allCases == [.general, .shortcuts, .permission, .about])
+        #expect(
+            SettingsTab.allCases.map(\.symbol) == [
+                "gearshape", "keyboard", "lock.shield", "info.circle",
+            ])
+    }
+
+    @Test("every tab has a name in English and in Simplified Chinese")
+    func tabNames() {
+        let english = SettingsTab.allCases.map {
+            RecentsText.string($0.titleKey, locale: Self.english)
+        }
+        let chinese = SettingsTab.allCases.map {
+            RecentsText.string($0.titleKey, locale: Self.chinese)
+        }
+
+        #expect(english == ["General", "Shortcuts", "Permission", "About"])
+        #expect(chinese == ["通用", "快捷键", "权限", "关于"])
+    }
+
+    // MARK: - Width
+
+    @Test("every page is 480 points wide, whatever state it is in")
+    func width() {
+        let denied = PermissionState(permission: .fixed(.denied))
+        let widths = [
+            size(of: GeneralSettingsView(settings: .preview())).width,
+            size(of: GeneralSettingsView(settings: .preview(custom: "/Gone", exists: false))).width,
+            size(of: ShortcutSettingsView(settings: .preview())).width,
+            size(of: ShortcutSettingsView(settings: .previewRecording())).width,
+            size(of: PermissionSettingsView(state: denied)).width,
+            size(
+                of: PermissionSettingsView(state: PermissionState(permission: .fixed(.granted)))
+            ).width,
+            size(of: AboutSettingsView(info: AboutInfo(infoDictionary: nil))).width,
+        ]
+
+        #expect(widths.allSatisfy { $0 == SettingsView.width })
+        #expect(SettingsView.width == 480)
+    }
+
+    // MARK: - Permission
+
+    @Test("the permission page shows the status when the permission is granted, not an empty page")
+    func permissionShowsTheStatusWhenGranted() {
+        // What the page would measure without the status row: only its padding.
+        let empty = size(of: Color.clear.padding(20).frame(width: SettingsView.width))
+        let granted = size(
+            of: PermissionSettingsView(state: PermissionState(permission: .fixed(.granted))))
+
+        #expect(granted.height > empty.height)
+    }
+
+    @Test("the permission page shows more when the permission is missing: the text and buttons")
+    func permissionShowsMoreWhenDenied() {
+        let granted = size(
+            of: PermissionSettingsView(state: PermissionState(permission: .fixed(.granted))))
+        let denied = size(
+            of: PermissionSettingsView(state: PermissionState(permission: .fixed(.denied))))
+
+        #expect(denied.height > granted.height)
+    }
+
+    @Test("the restart hint, which comes with the first try, makes the page taller")
+    func permissionRestartHint() {
+        let state = PermissionState(permission: .fixed(.denied))
+        let before = size(of: PermissionSettingsView(state: state))
+
+        state.requestAccess()
+
+        #expect(size(of: PermissionSettingsView(state: state)).height > before.height)
+    }
+
+    // MARK: - Shortcuts
+
+    @Test("recording adds the line that says how to cancel and clear")
+    func recordingAddsALine() {
+        let idle = size(of: ShortcutSettingsView(settings: .preview()))
+        let recording = size(of: ShortcutSettingsView(settings: .previewRecording()))
+
+        #expect(recording.height > idle.height)
+    }
+
+    @Test("a notice under the control makes the page taller")
+    func noticeAddsALine() {
+        let settings = ShortcutSettings.previewRecording()
+        let before = size(of: ShortcutSettingsView(settings: settings))
+
+        settings.handle(.needsModifier)
+
+        #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
+    }
+
+    @Test("the line for a shortcut that is not in effect makes the page taller")
+    func notInEffectAddsALine() {
+        let settings = ShortcutSettings.preview()
+        let before = size(of: ShortcutSettingsView(settings: settings))
+
+        settings.registrationFailedAtLaunch()
+
+        #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
+    }
+
+    // MARK: - General
+
+    @Test("a chosen folder that is gone adds the line that says where screenshots go instead")
+    func missingFolderAddsALine() {
+        let present = size(of: GeneralSettingsView(settings: .preview(custom: "/Somewhere")))
+        let gone = size(
+            of: GeneralSettingsView(settings: .preview(custom: "/Somewhere", exists: false)))
+
+        #expect(gone.height > present.height)
+    }
+}

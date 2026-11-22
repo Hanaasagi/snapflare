@@ -37,11 +37,13 @@ Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTIT
 
 ## Usage
 
-Press **⌃⌥D** to capture the display under the mouse. The screenshot goes to the clipboard, the display flashes white once, and a thumbnail slides in at the bottom right of that display. A PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
+Press **⌃⌥D** (or the shortcut you chose in Settings) to capture the display under the mouse. The screenshot goes to the clipboard, the display flashes white once, and a thumbnail slides in at the bottom right of that display. A PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), or into the folder you chose in SnapFlare's Settings, named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
 
 The thumbnail goes away after four seconds, and waits while the mouse is on it. Drag it into a Finder window, a note or a chat to drop a copy of the screenshot there; the file is only written when the place you drop it asks for it. The close button in its corner dismisses it at once.
 
 Click the menu bar icon to see the last five screenshots, the newest one large and the older ones in a strip below it. Point at one to copy it again or delete it, or drag it out as you can with the thumbnail. Delete removes the entry and moves the PNG file that SnapFlare saved for it to the Trash; Clear does the same for all of them. SnapFlare keeps the pictures of these entries in its own folder under `~/Library/Application Support/io.github.hanaasagi.snapflare/Recents`, so they are still there after a restart. It never deletes anything from your screenshot folder by itself.
+
+Click **Settings…** next to Quit in the menu (or press ⌘,) to open the Settings window. **General** shows the folder screenshots are saved in and lets you choose another one, or go back to the system's. **Shortcuts** records a new shortcut for the full-screen capture: click the field and press the combination, which needs ⌘, ⌃ or ⌥; Esc cancels, and Delete removes the shortcut. **Permission** shows the Screen Recording status and the buttons that fix it, and **About** the version.
 
 SnapFlare needs the Screen Recording permission and asks for it on the first capture. While the permission is missing, the menu also shows its status and the buttons that fix it. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
 

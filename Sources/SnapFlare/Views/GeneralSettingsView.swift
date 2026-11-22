@@ -1,0 +1,158 @@
+import SwiftUI
+
+/// The General tab of Settings: where screenshot files are saved (F-009).
+struct GeneralSettingsView: View {
+    @ObservedObject var settings: GeneralSettings
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        let location = settings.location
+        VStack(alignment: .leading, spacing: 12) {
+            Text("settings.general.location.title", bundle: .snapflare)
+                .font(.headline)
+
+            // The folder in use. A long path loses its middle, and the tooltip has all of it.
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .foregroundStyle(.secondary)
+                Text(location.path)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(location.path)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
+
+            Text(
+                location.source == .system
+                    ? LocalizedStringKey("settings.general.location.source.system")
+                    : LocalizedStringKey("settings.general.location.source.custom"),
+                bundle: .snapflare
+            )
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Button {
+                    settings.choose()
+                } label: {
+                    Text("settings.general.location.choose", bundle: .snapflare)
+                }
+                if location.source == .custom {
+                    Button {
+                        settings.useSystem()
+                    } label: {
+                        Text("settings.general.location.useSystem", bundle: .snapflare)
+                    }
+                }
+                if location.revealURL != nil {
+                    Button {
+                        settings.reveal()
+                    } label: {
+                        Text("settings.general.location.reveal", bundle: .snapflare)
+                    }
+                }
+            }
+
+            if let using = location.fallbackPath {
+                Label {
+                    Text(SettingsText.locationMissing(using: using, locale: locale))
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .font(.callout)
+                .foregroundStyle(.orange)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("settings.general.location.format", bundle: .snapflare)
+                Text("settings.general.location.protected", bundle: .snapflare)
+            }
+            .font(.footnote)
+            .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(20)
+        .frame(width: SettingsView.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        // A folder can be renamed, removed or put back, and the system setting can change, while
+        // another app is in front.
+        .onAppear { settings.refresh() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            settings.refresh()
+        }
+    }
+}
+
+extension GeneralSettings {
+    /// A page for previews: no real folder or preference is read or written.
+    ///
+    /// - Parameters:
+    ///   - custom: The folder the user chose, written as a path.
+    ///   - exists: Whether folders exist.
+    static func preview(custom: String? = nil, exists: Bool = true) -> GeneralSettings {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let state = PreviewFolder(custom: custom)
+        return GeneralSettings(
+            location: ScreenshotLocation(
+                preference: { nil },
+                desktop: { home.appendingPathComponent("Desktop", isDirectory: true) },
+                isFolder: { _ in exists }, custom: { state.custom }),
+            setFolder: { state.custom = $0 },
+            pickFolder: { nil }, reveal: { _ in })
+    }
+
+    /// The folder a preview page has chosen, which a button of the page can change.
+    private final class PreviewFolder: @unchecked Sendable {
+        var custom: String?
+        init(custom: String?) { self.custom = custom }
+    }
+}
+
+private let previewHome = FileManager.default.homeDirectoryForCurrentUser.path
+
+#Preview("General: follows the system") {
+    GeneralSettingsView(settings: .preview())
+}
+
+#Preview("General: a chosen folder") {
+    GeneralSettingsView(settings: .preview(custom: previewHome + "/Pictures/Screenshots"))
+}
+
+#Preview("General: a long path") {
+    GeneralSettingsView(
+        settings: .preview(
+            custom: previewHome
+                + "/Documents/Projects/Clients/A Client With A Very Long Name/Marketing/Website Screenshots For The Spring Campaign"
+        ))
+}
+
+#Preview("General: the chosen folder is gone") {
+    GeneralSettingsView(settings: .preview(custom: previewHome + "/Pictures/Gone", exists: false))
+}
+
+#Preview("General: dark") {
+    GeneralSettingsView(settings: .preview(custom: previewHome + "/Pictures/Screenshots"))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("General: the chosen folder is gone, dark") {
+    GeneralSettingsView(settings: .preview(custom: previewHome + "/Pictures/Gone", exists: false))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("General: follows the system, Simplified Chinese") {
+    GeneralSettingsView(settings: .preview())
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("General: the chosen folder is gone, Simplified Chinese") {
+    GeneralSettingsView(settings: .preview(custom: previewHome + "/Pictures/Gone", exists: false))
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
