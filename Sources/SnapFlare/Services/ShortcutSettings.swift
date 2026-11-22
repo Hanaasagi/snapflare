@@ -111,9 +111,10 @@ final class ShortcutSettings: ObservableObject {
         attempt(.fullScreen)
     }
 
-    /// Registers the saved shortcut again, for when it is not in effect.
+    /// Registers the saved shortcut again, for when it is not in effect. Does nothing while
+    /// recording, so that the hot key stays paused until recording ends.
     func retry() {
-        guard notInEffect, let binding else { return }
+        guard notInEffect, !isRecording, let binding else { return }
         do {
             try register(binding)
             notInEffect = false

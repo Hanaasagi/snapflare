@@ -275,10 +275,12 @@ struct ShortcutRecorderTests {
 
         #expect(!recorder.settings.isRecording)
         #expect(recorder.settings.binding == .fullScreen)
+        // The hot key was paused for recording, and is back.
+        #expect(recorder.fake.registered == [.fullScreen])
         recorder.coordinator.recordingChanged(to: false)
     }
 
-    @Test("the window closing stops recording")
+    @Test("the window closing stops recording with the shortcut as it was")
     func closingTheWindow() {
         let recorder = Recorder()
         recorder.coordinator.recordingChanged(to: true)
@@ -286,6 +288,9 @@ struct ShortcutRecorderTests {
         NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: nil)
 
         #expect(!recorder.settings.isRecording)
+        #expect(recorder.settings.binding == .fullScreen)
+        // The hot key was paused for recording, and is back.
+        #expect(recorder.fake.registered == [.fullScreen])
         recorder.coordinator.recordingChanged(to: false)
     }
 
@@ -305,7 +310,9 @@ struct ShortcutRecorderTests {
 
     @Test("a page that is taken down while it records does not change the settings in the middle")
     func takingDownARecordingPage() async {
-        let settings = ShortcutSettings.previewRecording()
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        settings.beginRecording()
 
         // The hosting view goes at the end of the pool. Changing the settings while it does used
         // to crash: the views observe them, and SwiftUI is taking those views down.
@@ -316,6 +323,8 @@ struct ShortcutRecorderTests {
 
         await Task.yield()
         #expect(!settings.isRecording)
+        // The hot key was paused for recording, and is back.
+        #expect(fake.registered == [.fullScreen])
     }
 
     @Test("once recording has ended, the app going to the background does not touch the settings")

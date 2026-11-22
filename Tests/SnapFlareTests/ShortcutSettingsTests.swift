@@ -421,4 +421,19 @@ struct ShortcutSettingsTests {
 
         #expect(fake.events.isEmpty)
     }
+
+    @Test("trying again does nothing while recording: the hot key stays paused")
+    func retryWhileRecording() {
+        let fake = Fake()
+        let settings = fake.makeSettings(binding: current, registered: false)
+        settings.beginRecording()
+
+        settings.retry()
+
+        // Registering now would give the hot key back to the user who is pressing keys to record,
+        // and pressing the combination in use would take a screenshot.
+        #expect(fake.events == ["unregister"])
+        #expect(settings.isRecording)
+        #expect(settings.notInEffect)
+    }
 }
