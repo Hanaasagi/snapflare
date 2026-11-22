@@ -1,0 +1,70 @@
+import Foundation
+import Testing
+
+@testable import SnapFlare
+
+@Suite("SettingsText")
+struct SettingsTextTests {
+    private let english = Locale(identifier: "en")
+    private let chinese = Locale(identifier: "zh-Hans")
+    private let other = HotKeyBinding(keyCode: 0x05, modifiers: [.command, .shift])
+
+    @Test("the version is written with the build number, and says so when it is unknown")
+    func version() {
+        let known = AboutInfo(infoDictionary: [
+            "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "7",
+        ])
+        let unknown = AboutInfo(infoDictionary: nil)
+
+        #expect(SettingsText.version(known, locale: english) == "Version 0.1.0 (7)")
+        #expect(SettingsText.version(known, locale: chinese) == "版本 0.1.0（7）")
+        #expect(SettingsText.version(unknown, locale: english) == "Version unknown")
+        #expect(SettingsText.version(unknown, locale: chinese) == "版本未知")
+    }
+
+    @Test("the missing folder warning names where the screenshots go")
+    func locationMissing() {
+        #expect(
+            SettingsText.locationMissing(using: "~/Desktop", locale: english)
+                == "The chosen folder doesn’t exist, so screenshots are saved to ~/Desktop for now."
+        )
+        #expect(
+            SettingsText.locationMissing(using: "~/Desktop", locale: chinese)
+                == "所选文件夹不存在，截图暂时保存到 ~/Desktop。")
+    }
+
+    @Test("the notices under the recorder name the combination they are about")
+    func notices() {
+        let name: (HotKeyBinding) -> String = { $0.displayString }
+
+        #expect(
+            SettingsText.message(for: .needsModifier, shortcut: name, locale: english)
+                == "A shortcut needs ⌘, ⌃ or ⌥.")
+        #expect(
+            SettingsText.message(for: .needsModifier, shortcut: name, locale: chinese)
+                == "快捷键需要包含 ⌘、⌃ 或 ⌥。")
+        #expect(
+            SettingsText.message(for: .system(other), shortcut: name, locale: english)
+                == "⇧⌘G is a macOS shortcut. Pick another one, or change it in System Settings › Keyboard › Keyboard Shortcuts."
+        )
+        #expect(
+            SettingsText.message(for: .system(other), shortcut: name, locale: chinese)
+                == "⇧⌘G 是 macOS 的系统快捷键。请换一个，或在“系统设置 › 键盘 › 键盘快捷键”里修改。")
+        #expect(
+            SettingsText.message(for: .refused(other), shortcut: name, locale: english)
+                == "macOS refused ⇧⌘G, so the shortcut stays as it was.")
+        #expect(
+            SettingsText.message(for: .refused(other), shortcut: name, locale: chinese)
+                == "macOS 拒绝了 ⇧⌘G，原来的快捷键保持不变。")
+    }
+
+    @Test("the warning for a shortcut that is not in effect names it")
+    func notInEffect() {
+        #expect(
+            SettingsText.notInEffect(shortcut: "⌃⌥D", locale: english)
+                == "⌃⌥D isn’t working right now: macOS refused to register it.")
+        #expect(
+            SettingsText.notInEffect(shortcut: "⌃⌥D", locale: chinese)
+                == "⌃⌥D 目前没有生效：macOS 拒绝了注册。")
+    }
+}

@@ -1,0 +1,130 @@
+import AppKit
+import Combine
+
+/// The state of the General page of Settings: where screenshot files are saved (F-009).
+///
+/// The page shows the folder that is in use and why; choosing a folder, going back to the
+/// system's, and showing the folder in Finder are actions on it. What is shown is worked out again
+/// on `refresh()`, so that a folder that went away, or came back, or a change in the system
+/// screenshot settings, is seen when the page is shown again.
+@MainActor
+final class GeneralSettings: ObservableObject {
+    /// What the page says about the save location.
+    struct Location: Equatable {
+        enum Source: Equatable {
+            /// Nothing is chosen in Settings: the system's folder, or the Desktop.
+            case system
+            /// The user chose a folder.
+            case custom
+        }
+
+        let source: Source
+        /// The folder the page names, with the home folder written as `~`. For a chosen folder
+        /// that cannot be used it is the chosen one, so the user sees what the choice was.
+        let path: String
+        /// For a chosen folder that cannot be used: where screenshots go instead.
+        let fallbackPath: String?
+        /// The folder "Show in Finder" opens; nil when there is no folder to open.
+        let revealURL: URL?
+    }
+
+    @Published private(set) var location: Location
+
+    private let resolver: ScreenshotLocation
+    private let setFolder: @MainActor (String?) -> Void
+    private let pickFolder: @MainActor () -> URL?
+    private let revealFolder: @MainActor (URL) -> Void
+
+    /// - Parameters:
+    ///   - location: Where screenshots go; the same one the saver uses.
+    ///   - setFolder: Stores the folder the user chose, or nil to follow the system.
+    ///   - pickFolder: Lets the user pick a folder; nil when they cancel.
+    ///   - reveal: Shows a folder in Finder.
+    init(
+        location resolver: ScreenshotLocation,
+        setFolder: @escaping @MainActor (String?) -> Void,
+        pickFolder: @escaping @MainActor () -> URL?,
+        reveal: @escaping @MainActor (URL) -> Void
+    ) {
+        self.resolver = resolver
+        self.setFolder = setFolder
+        self.pickFolder = pickFolder
+        revealFolder = reveal
+        location = Self.describe(resolver.resolution())
+    }
+
+    /// The "Choose…" button: the user picks a folder, which becomes the folder in use.
+    func choose() {
+        guard let folder = pickFolder() else { return }
+        setFolder(folder.path)
+        refresh()
+    }
+
+    /// The "Use the System Location" button: the chosen folder is forgotten.
+    func useSystem() {
+        setFolder(nil)
+        refresh()
+    }
+
+    /// The "Show in Finder" button.
+    func reveal() {
+        guard let url = location.revealURL else { return }
+        revealFolder(url)
+    }
+
+    func refresh() {
+        let current = Self.describe(resolver.resolution())
+        if current != location { location = current }
+    }
+
+    private static func describe(_ resolution: ScreenshotLocation.Resolution) -> Location {
+        switch resolution {
+        case .system(let folder):
+            Location(
+                source: .system, path: shown(folder.path), fallbackPath: nil, revealURL: folder)
+        case .custom(let folder):
+            Location(
+                source: .custom, path: shown(folder.path), fallbackPath: nil, revealURL: folder)
+        case .customUnavailable(let chosen, let using):
+            Location(
+                source: .custom, path: shown(chosen), fallbackPath: shown(using.path),
+                revealURL: nil)
+        }
+    }
+
+    private static func shown(_ path: String) -> String {
+        (path as NSString).abbreviatingWithTildeInPath
+    }
+}
+
+extension GeneralSettings {
+    /// The real preferences, folder panel and Finder.
+    ///
+    /// - Parameters:
+    ///   - location: Where screenshots go; the one the saver uses, so the page and the saved
+    ///     files agree.
+    ///   - preferences: Where the chosen folder is kept.
+    static func live(location: ScreenshotLocation, preferences: AppPreferences) -> GeneralSettings {
+        GeneralSettings(
+            location: location,
+            setFolder: { preferences.setScreenshotFolder($0) },
+            pickFolder: runFolderPanel,
+            reveal: { NSWorkspace.shared.open($0) })
+    }
+
+    /// The system's panel for choosing a folder; nil when the user cancels it. It only checks
+    /// that the choice is a folder: it does not write anything, so choosing a protected folder
+    /// does not ask for permission yet.
+    private static func runFolderPanel() -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = String(
+            localized: "settings.general.location.panel.message", bundle: .snapflare)
+        panel.prompt = String(
+            localized: "settings.general.location.panel.prompt", bundle: .snapflare)
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+}
