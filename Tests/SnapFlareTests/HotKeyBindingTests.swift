@@ -19,6 +19,14 @@ struct HotKeyBindingTests {
         #expect(binding.displayString == "⌃⌥⇧⌘A")
     }
 
+    @Test("the modifier symbols alone follow the same order, and no modifier is no symbols")
+    func modifierSymbols() {
+        #expect(HotKeyBinding.Modifiers([.command, .shift, .option, .control]).symbols == "⌃⌥⇧⌘")
+        #expect(HotKeyBinding.Modifiers([.command, .shift]).symbols == "⇧⌘")
+        #expect(HotKeyBinding.Modifiers([.option]).symbols == "⌥")
+        #expect(HotKeyBinding.Modifiers([]).symbols == "")
+    }
+
     @Test("every ANSI letter key has a name")
     func letterNames() {
         let codes: [Int] = [
@@ -45,6 +53,18 @@ struct HotKeyBindingTests {
             HotKeyBinding.Modifiers([.control, .option, .shift, .command]).carbonMask
                 == UInt32(controlKey | optionKey | shiftKey | cmdKey))
         #expect(HotKeyBinding.Modifiers([]).carbonMask == 0)
+    }
+
+    @Test("a global shortcut needs command, control or option; shift alone is not enough")
+    func requiredModifier() {
+        let key = UInt32(kVK_ANSI_D)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.command]).hasRequiredModifier)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.control]).hasRequiredModifier)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.option]).hasRequiredModifier)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.shift, .command]).hasRequiredModifier)
+        #expect(HotKeyBinding.fullScreen.hasRequiredModifier)
+        #expect(!HotKeyBinding(keyCode: key, modifiers: []).hasRequiredModifier)
+        #expect(!HotKeyBinding(keyCode: key, modifiers: [.shift]).hasRequiredModifier)
     }
 
     @Test("the Carbon mask converts back and ignores bits that are not modifiers")

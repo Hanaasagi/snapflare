@@ -19,22 +19,38 @@ struct HotKeyBinding: Hashable, Sendable {
 
     /// Full-screen capture: Control-Option-D.
     static let fullScreen = HotKeyBinding(keyCode: 0x02, modifiers: [.control, .option])
+
+    /// Whether the binding holds one of command, control and option. A global shortcut needs one
+    /// of them: with shift alone, or with nothing, it would fire on ordinary typing.
+    var hasRequiredModifier: Bool {
+        !modifiers.isDisjoint(with: [.command, .control, .option])
+    }
+}
+
+extension HotKeyBinding.Modifiers {
+    /// The modifier symbols in the order macOS writes them: control, option, shift, command.
+    /// Example: "⌃⌥".
+    var symbols: String {
+        var text = ""
+        if contains(.control) { text += "⌃" }
+        if contains(.option) { text += "⌥" }
+        if contains(.shift) { text += "⇧" }
+        if contains(.command) { text += "⌘" }
+        return text
+    }
 }
 
 extension HotKeyBinding {
-    /// The shortcut as macOS writes it, modifiers first in the order control, option, shift,
-    /// command. Example: "⌃⌥D".
+    /// The shortcut as macOS writes it, modifiers first. Example: "⌃⌥D".
+    ///
+    /// The key is named as on a US keyboard, so the text never depends on the machine; it is for
+    /// logs and tests. What the user reads on screen comes from `KeyNames`, which follows the
+    /// keyboard layout.
     var displayString: String {
-        var text = ""
-        if modifiers.contains(.control) { text += "⌃" }
-        if modifiers.contains(.option) { text += "⌥" }
-        if modifiers.contains(.shift) { text += "⇧" }
-        if modifiers.contains(.command) { text += "⌘" }
-        return text + (Self.letterNames[keyCode] ?? "Key \(keyCode)")
+        modifiers.symbols + (Self.letterNames[keyCode] ?? "Key \(keyCode)")
     }
 
-    /// Letter keys of the ANSI layout, keyed by virtual key code. Other keys show their code
-    /// until Settings can record them.
+    /// Letter keys of the ANSI layout, keyed by virtual key code. Other keys show their code.
     private static let letterNames: [UInt32: String] = [
         0x00: "A", 0x01: "S", 0x02: "D", 0x03: "F", 0x04: "H", 0x05: "G", 0x06: "Z", 0x07: "X",
         0x08: "C", 0x09: "V", 0x0B: "B", 0x0C: "Q", 0x0D: "W", 0x0E: "E", 0x0F: "R", 0x10: "Y",
