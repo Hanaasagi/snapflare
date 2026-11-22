@@ -12,6 +12,16 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.fullScreen.displayString == "⌃⌥D")
     }
 
+    @Test("the region shortcut is Control-Option-A and the window shortcut is Control-Option-S")
+    func regionAndWindowDefaults() {
+        #expect(HotKeyBinding.region.keyCode == UInt32(kVK_ANSI_A))
+        #expect(HotKeyBinding.region.modifiers == [.control, .option])
+        #expect(HotKeyBinding.region.displayString == "⌃⌥A")
+        #expect(HotKeyBinding.window.keyCode == UInt32(kVK_ANSI_S))
+        #expect(HotKeyBinding.window.modifiers == [.control, .option])
+        #expect(HotKeyBinding.window.displayString == "⌃⌥S")
+    }
+
     @Test("modifiers are written in the macOS order: control, option, shift, command")
     func modifierOrder() {
         let binding = HotKeyBinding(

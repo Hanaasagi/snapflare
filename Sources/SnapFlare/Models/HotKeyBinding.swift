@@ -17,6 +17,12 @@ struct HotKeyBinding: Hashable, Sendable {
     let keyCode: UInt32
     let modifiers: Modifiers
 
+    /// Region capture: Control-Option-A.
+    static let region = HotKeyBinding(keyCode: 0x00, modifiers: [.control, .option])
+
+    /// Window capture: Control-Option-S.
+    static let window = HotKeyBinding(keyCode: 0x01, modifiers: [.control, .option])
+
     /// Full-screen capture: Control-Option-D.
     static let fullScreen = HotKeyBinding(keyCode: 0x02, modifiers: [.control, .option])
 

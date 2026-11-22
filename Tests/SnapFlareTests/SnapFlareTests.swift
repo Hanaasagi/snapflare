@@ -17,6 +17,20 @@ struct ScreenshotCaptureKindTests {
         #expect(cases.contains(.window))
     }
 
+    @Test("the kinds come in the order of the shortcut rows: region, window, full screen")
+    func order() {
+        #expect(ScreenshotCaptureKind.allCases == [.region, .window, .fullScreen])
+    }
+
+    @Test("every kind has its own default shortcut")
+    func defaultBindings() {
+        #expect(ScreenshotCaptureKind.region.defaultBinding == .region)
+        #expect(ScreenshotCaptureKind.window.defaultBinding == .window)
+        #expect(ScreenshotCaptureKind.fullScreen.defaultBinding == .fullScreen)
+        let bindings = Set(ScreenshotCaptureKind.allCases.map(\.defaultBinding))
+        #expect(bindings.count == ScreenshotCaptureKind.allCases.count)
+    }
+
     @Test("round-trips through JSON coding", arguments: ScreenshotCaptureKind.allCases)
     func jsonCoding(kind: ScreenshotCaptureKind) throws {
         let data = try JSONEncoder().encode(kind)
