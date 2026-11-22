@@ -19,6 +19,10 @@ public struct SnapFlareApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+        // By default the popover window only ever grows: it keeps the tallest height the content
+        // has had, and a shorter content (the recent list was emptied) floats in the middle of it,
+        // away from the menu bar. `.contentSize` makes the window follow the content both ways.
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView(permission: appDelegate.permission)
