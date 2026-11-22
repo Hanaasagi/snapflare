@@ -103,6 +103,23 @@
         }
       }
     },
+    "alert.captureFailed.windowGone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The window is no longer available. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这个窗口已不可用，请重试。"
+          }
+        }
+      }
+    },
     "alert.clipboardFailed.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -868,6 +885,40 @@
         }
       }
     },
+    "selection.size" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$ld × %2$ld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$ld × %2$ld"
+          }
+        }
+      }
+    },
+    "selection.windowLabel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$ld × %3$ld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$ld × %3$ld"
+          }
+        }
+      }
+    },
     "settings.about.version" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1225,6 +1276,23 @@
         }
       }
     },
+    "settings.shortcuts.notice.taken" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ was used by “%2$@”. “%2$@” now has no shortcut."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ 原来是“%2$@”的快捷键，现在“%2$@”没有快捷键了。"
+          }
+        }
+      }
+    },
     "settings.shortcuts.recorder.accessibilityLabel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1238,6 +1306,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全屏截图快捷键"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.recorder.accessibilityLabel.region" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Region capture shortcut"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区域截图快捷键"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.recorder.accessibilityLabel.window" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window capture shortcut"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口截图快捷键"
           }
         }
       }
@@ -1293,6 +1395,23 @@
         }
       }
     },
+    "settings.shortcuts.region.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Region capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "区域截图"
+          }
+        }
+      }
+    },
     "settings.shortcuts.reset" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1323,6 +1442,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "按下后如果有别的应用同时响应，或没有反应，请更换组合。"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.window.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Window capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窗口截图"
           }
         }
       }
