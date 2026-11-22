@@ -23,15 +23,22 @@ extension View {
 }
 
 /// Menu bar popover content, from the top: the permission block, which is only there while the
-/// permission is missing, the recent screenshots, a divider and Quit. See F-007.
+/// permission is missing, the recent screenshots, a divider and one row with Settings and Quit.
+/// See F-007 and F-009.
 struct ContentView: View {
     /// The width of the popover.
     static let width: CGFloat = 360
 
     @ObservedObject var permission: PermissionState
     @ObservedObject var recents: RecentShotsState
-    /// How the shortcut that takes a screenshot is written, for the empty state.
-    let captureShortcut: String
+    /// How the shortcut that takes a screenshot is written, for the empty state; nil when the user
+    /// has removed it.
+    let captureShortcut: String?
+    /// Opens the Settings window and gives the keyboard back when it closes.
+    var launcher: SettingsLauncher = .live
+
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -44,12 +51,21 @@ struct ContentView: View {
             RecentShotsView(state: recents, shortcut: captureShortcut)
                 .padding(.horizontal, 6)
             Divider()
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                Text("menu.quit", bundle: .snapflare)
+            HStack {
+                Button {
+                    launcher.open(dismissPopover: { dismiss() }, openSettings: { openSettings() })
+                } label: {
+                    Text("menu.settings", bundle: .snapflare)
+                }
+                .keyboardShortcut(",")
+                Spacer()
+                Button {
+                    NSApplication.shared.terminate(nil)
+                } label: {
+                    Text("menu.quit", bundle: .snapflare)
+                }
+                .keyboardShortcut("q")
             }
-            .keyboardShortcut("q")
             .padding(.horizontal, 16)
             .padding(.vertical, 10)
         }
@@ -62,6 +78,12 @@ struct ContentView: View {
     ContentView(
         permission: PermissionState(permission: .fixed(.granted)),
         recents: .preview(items: []), captureShortcut: "⌃⌥D")
+}
+
+#Preview("Granted, no screenshots, no shortcut set") {
+    ContentView(
+        permission: PermissionState(permission: .fixed(.granted)),
+        recents: .preview(items: []), captureShortcut: nil)
 }
 
 #Preview("Granted, 1 screenshot") {
@@ -130,6 +152,14 @@ struct ContentView: View {
     ContentView(
         permission: PermissionState(permission: .fixed(.granted)),
         recents: .preview(items: PreviewRecents.items(5)), captureShortcut: "⌃⌥D"
+    )
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Simplified Chinese, no shortcut set") {
+    ContentView(
+        permission: PermissionState(permission: .fixed(.granted)),
+        recents: .preview(items: []), captureShortcut: nil
     )
     .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
