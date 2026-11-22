@@ -42,6 +42,15 @@ struct CaptureAlertTests {
         #expect(content.buttons == [localized("alert.button.ok")])
     }
 
+    @Test("a window that is gone gets its own explanation, under the same title")
+    func windowGone() {
+        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.windowNotFound).content
+        expectResolved(content)
+        #expect(content.title == localized("alert.captureFailed.title"))
+        #expect(content.message == localized("alert.captureFailed.windowGone"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
     @Test("a clipboard failure says the copy failed")
     func clipboardFailure() {
         let content = CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content

@@ -22,6 +22,9 @@ struct CapturePresenter {
     /// Reports that the screenshot file of a deleted recent screenshot could not be moved to the
     /// Trash.
     var showTrashFailure: @MainActor (URL, Error) -> Void
+    /// Takes the thumbnail of the previous screenshot off the screen at once, so it is not in the
+    /// way of a selection.
+    var dismissThumbnail: @MainActor () -> Void
 }
 
 extension CapturePresenter {
@@ -34,17 +37,21 @@ extension CapturePresenter {
         showDragFailure: { _ = CaptureAlert.dragFailed($0).run() },
         showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
-        showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() }
+        showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() },
+        dismissThumbnail: { ThumbnailController.shared.dismiss() }
     )
 }
 
-/// Runs one full-screen capture from the hot key to the clipboard and the screenshot folder.
+/// Runs one capture from the hot key to the clipboard and the screenshot folder: the whole
+/// display under the mouse, a region the user drags out, or a window the user clicks.
 ///
-/// Order of work: check the permission, capture the display under the mouse, put the image on the
-/// clipboard, flash, show the thumbnail, and only then record the screenshot in the recent ones and
-/// save the file in the background. Nothing before the clipboard write is slower than it has to
-/// be, a capture that fails never touches the clipboard, and a file that cannot be saved never
-/// takes the image off it.
+/// Order of work: check the permission; capture (for a region or a window, first freeze every
+/// display, run the selection session over the pictures, and cut the region from its picture or
+/// capture the window); put the image on the clipboard; flash (the full-screen capture only, the
+/// selection is the feedback of the other two); show the thumbnail; and only then record the
+/// screenshot in the recent ones and save the file in the background. Nothing before the
+/// clipboard write is slower than it has to be, a capture that fails never touches the
+/// clipboard, and a file that cannot be saved never takes the image off it.
 @MainActor
 final class CaptureCoordinator {
     private let permission: PermissionState
@@ -56,10 +63,18 @@ final class CaptureCoordinator {
     private let displays: @MainActor () -> [DisplayInfo]
     private let mouseLocation: @MainActor () -> CGPoint
     private let now: @MainActor () -> Date
+    private let selection: SelectionRunner
+    private let windowList: @MainActor () -> [WindowCandidate]
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
     private var isBusy = false
+
+    /// True while a selection session is under way, and until its screenshot is delivered. An
+    /// alert that is due then waits (`deferredAlerts`): it is modal, and would be on top of the
+    /// overlay, or in front of the screenshot of the user.
+    private var isSelecting = false
+    private var deferredAlerts: [@MainActor () -> Void] = []
 
     /// How many screenshot files are still being saved. Saving does not make the coordinator busy;
     /// the count exists so that tests can wait for it.
@@ -86,7 +101,9 @@ final class CaptureCoordinator {
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
-        now: @escaping @MainActor () -> Date = { Date() }
+        now: @escaping @MainActor () -> Date = { Date() },
+        selection: SelectionRunner = .live,
+        windowList: @escaping @MainActor () -> [WindowCandidate] = { WindowList.live() }
     ) {
         self.permission = permission
         self.engine = engine
@@ -97,6 +114,17 @@ final class CaptureCoordinator {
         self.displays = displays
         self.mouseLocation = mouseLocation
         self.now = now
+        self.selection = selection
+        self.windowList = windowList
+    }
+
+    /// Starts the capture that `kind` is the shortcut of.
+    func capture(_ kind: ScreenshotCaptureKind) async {
+        switch kind {
+        case .region: await captureRegion()
+        case .window: await captureWindow()
+        case .fullScreen: await captureFullScreen()
+        }
     }
 
     /// Captures the display under the mouse into the clipboard.
@@ -108,17 +136,7 @@ final class CaptureCoordinator {
         let clock = ContinuousClock()
         let start = clock.now
 
-        // Never trust an earlier "granted": macOS can take the permission back while we run.
-        permission.refresh()
-        guard permission.status == .granted else {
-            // The first time this shows the system prompt. Afterwards macOS stays silent, which
-            // is why the alert below always follows.
-            permission.requestAccess()
-            if presenter.showPermissionNeeded() {
-                permission.openSystemSettings()
-            }
-            return
-        }
+        guard hasPermission() else { return }
         let checked = clock.now
 
         guard
@@ -131,27 +149,7 @@ final class CaptureCoordinator {
         do {
             let shot = try await engine.captureDisplay(display.id)
             let captured = clock.now
-            let capturedAt = now()
-            // The one and only PNG encoding of this screenshot starts here, in the background. The
-            // clipboard, the file and a drag of the thumbnail wait for these same bytes instead of
-            // encoding their own.
-            let png = EncodedPNG(shot)
-            try copyToClipboard(shot, png)
-            let copied = clock.now
-            presenter.flash(display.id)
-            presenter.showThumbnail(
-                ThumbnailController.Request(
-                    shot: shot, png: png, capturedAt: capturedAt, displayID: display.id,
-                    onDragFailure: { [weak self] error in
-                        // The promise reports from the queue that writes its file, the real file
-                        // from the thread that puts the drag item on the pasteboard.
-                        Task { @MainActor in self?.reportDragFailure(error) }
-                    }))
-            // Neither of the two makes anybody wait: the record is written in the background, and
-            // so is the file. The id carries the capture time, and ties the file to the record.
-            let recordID = RecentID.make(capturedAt: capturedAt)
-            recents.record(recordID, shot, png)
-            saveInBackground(png, recordID: recordID)
+            let copied = try deliver(shot, capturedAt: now(), on: display.id, flashes: true)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
             // counted: the clipboard already holds the image when this is logged. Diagnostic
@@ -168,6 +166,198 @@ final class CaptureCoordinator {
         } catch {
             presenter.showFailure(error)
         }
+    }
+
+    /// Lets the user drag out a region over a frozen picture of the screen, and puts that
+    /// region on the clipboard (F-001).
+    func captureRegion() async {
+        await captureBySelection(.region)
+    }
+
+    /// Lets the user click a window over a frozen picture of the screen, and puts that window
+    /// on the clipboard (F-002).
+    func captureWindow() async {
+        await captureBySelection(.window)
+    }
+
+    // MARK: - Selection
+
+    /// The flow of a region or a window capture: permission, the frozen pictures, the session,
+    /// and what the session chose.
+    private func captureBySelection(_ mode: SelectionModel.Mode) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+
+        isSelecting = true
+        await captureChosen(by: mode)
+        showDeferredAlerts()
+    }
+
+    private func captureChosen(by mode: SelectionModel.Mode) async {
+        let clock = ContinuousClock()
+        let start = clock.now
+
+        guard hasPermission() else { return }
+        let checked = clock.now
+
+        // The windows are read before the pictures are taken, so the list is as close as it can
+        // be in time to what the pictures show.
+        let candidates = mode == .window ? windowList() : []
+        // The thumbnail of the last screenshot is on top of everything the overlay could show.
+        presenter.dismissThumbnail()
+
+        let frozen: [FrozenDisplay]
+        do {
+            frozen = try await freezeDisplays()
+        } catch {
+            presenter.showFailure(error)
+            return
+        }
+        let frozenAt = clock.now
+
+        // Dev builds only (ADR-011). The time the overlay takes to appear is logged by the
+        // overlay itself; together they are the 200 ms budget.
+        #if DEBUG
+            log.info(
+                """
+                \(String(describing: mode)) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
+                frozen \((frozenAt - checked).milliseconds, format: .fixed(precision: 1)) ms
+                """)
+        #endif
+
+        let outcome = await selection.run(mode, frozen, candidates)
+        let selected = clock.now
+
+        do {
+            let shot: Shot
+            switch outcome {
+            case .cancelled:
+                return
+            case .region(let display, let rect):
+                guard let source = frozen.first(where: { $0.id == display.id }),
+                    let cut = Self.crop(source, to: rect)
+                else { throw CaptureEngine.Failure.displayNotFound }
+                shot = cut
+            case .window(let candidate):
+                shot = try await engine.captureWindow(candidate.windowID)
+            }
+            let captured = clock.now
+            // The thumbnail goes to the display the mouse ended on, which is not necessarily
+            // the display of the selection.
+            guard
+                let target = CaptureGeometry.display(containing: mouseLocation(), in: displays())
+            else { throw CaptureEngine.Failure.displayNotFound }
+            let copied = try deliver(shot, capturedAt: now(), on: target.id, flashes: false)
+
+            #if DEBUG
+                log.info(
+                    """
+                    \(String(describing: mode)) capture: \
+                    cut \((captured - selected).milliseconds, format: .fixed(precision: 1)) ms, \
+                    clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
+                    from the click \((copied - selected).milliseconds, format: .fixed(precision: 1)) ms
+                    """)
+            #endif
+        } catch {
+            presenter.showFailure(error)
+        }
+    }
+
+    /// One picture of every display, taken at the same time. If one of them cannot be taken,
+    /// none is used.
+    private func freezeDisplays() async throws -> [FrozenDisplay] {
+        let infos = displays()
+        guard !infos.isEmpty else { throw CaptureEngine.Failure.displayNotFound }
+        let engine = engine
+        let frozen = try await withThrowingTaskGroup(of: FrozenDisplay.self) { group in
+            for info in infos {
+                group.addTask {
+                    FrozenDisplay(info: info, shot: try await engine.captureDisplay(info.id))
+                }
+            }
+            var all: [FrozenDisplay] = []
+            for try await display in group { all.append(display) }
+            return all
+        }
+        // In the order of the displays, whichever picture came first.
+        return infos.compactMap { info in frozen.first { $0.id == info.id } }
+    }
+
+    /// The part of the frozen picture that `rect`, in global points, covers. The picture it
+    /// returns shares the pixels of the whole picture: nothing is copied, and the whole picture
+    /// stays in memory for as long as the cut does.
+    private static func crop(_ source: FrozenDisplay, to rect: CGRect) -> Shot? {
+        let pixels = SelectionGeometry.cropRect(
+            of: rect, in: source.frame, scale: source.scale)
+        guard let image = source.shot.image.cropping(to: pixels) else { return nil }
+        return Shot(image: image, scale: source.scale)
+    }
+
+    /// Shows the alerts that were held back during the session, one after the other.
+    private func showDeferredAlerts() {
+        isSelecting = false
+        let alerts = deferredAlerts
+        deferredAlerts = []
+        for alert in alerts { alert() }
+    }
+
+    /// Runs `alert` now, or once the session and the delivery of its screenshot are over.
+    private func showWhenFree(_ alert: @escaping @MainActor () -> Void) {
+        if isSelecting {
+            deferredAlerts.append(alert)
+        } else {
+            alert()
+        }
+    }
+
+    // MARK: - Shared steps
+
+    /// Whether the app may capture the screen. If not, the user is guided: the first time with the
+    /// prompt of the system, then with an alert that leads to System Settings.
+    private func hasPermission() -> Bool {
+        // Never trust an earlier "granted": macOS can take the permission back while we run.
+        permission.refresh()
+        guard permission.status == .granted else {
+            // The first time this shows the system prompt. Afterwards macOS stays silent, which
+            // is why the alert below always follows.
+            permission.requestAccess()
+            if presenter.showPermissionNeeded() {
+                permission.openSystemSettings()
+            }
+            return false
+        }
+        return true
+    }
+
+    /// Puts `shot` on the clipboard, shows its thumbnail on display `displayID`, and records it.
+    /// The screenshot file is saved in the background. Returns the moment the clipboard had the
+    /// image, for the timing log.
+    @discardableResult
+    private func deliver(
+        _ shot: Shot, capturedAt: Date, on displayID: CGDirectDisplayID, flashes: Bool
+    ) throws -> ContinuousClock.Instant {
+        // The one and only PNG encoding of this screenshot starts here, in the background. The
+        // clipboard, the file and a drag of the thumbnail wait for these same bytes instead of
+        // encoding their own.
+        let png = EncodedPNG(shot)
+        try copyToClipboard(shot, png)
+        let copied = ContinuousClock.now
+        if flashes { presenter.flash(displayID) }
+        presenter.showThumbnail(
+            ThumbnailController.Request(
+                shot: shot, png: png, capturedAt: capturedAt, displayID: displayID,
+                onDragFailure: { [weak self] error in
+                    // The promise reports from the queue that writes its file, the real file
+                    // from the thread that puts the drag item on the pasteboard.
+                    Task { @MainActor in self?.reportDragFailure(error) }
+                }))
+        // Neither of the two makes anybody wait: the record is written in the background, and
+        // so is the file. The id carries the capture time, and ties the file to the record.
+        let recordID = RecentID.make(capturedAt: capturedAt)
+        recents.record(recordID, shot, png)
+        saveInBackground(png, recordID: recordID)
+        return copied
     }
 
     /// Saves the screenshot file without making anybody wait. The clipboard already holds the
@@ -197,6 +387,9 @@ final class CaptureCoordinator {
         }
     }
 
+    // The reports below are shown at once, or after the selection session when one is on screen
+    // (`showWhenFree`). The guard against a pile of alerts is checked when the alert would appear.
+
     /// Tells the user that a screenshot file could not be saved, unless an earlier failure is
     /// still on screen: the alert is modal, and a second one would only pile up behind it. A
     /// failure that is not shown is still logged.
@@ -204,10 +397,12 @@ final class CaptureCoordinator {
         log.error(
             "screenshot file not saved: \(failure.underlying.localizedDescription, privacy: .public)"
         )
-        guard !isShowingSaveFailure else { return }
-        isShowingSaveFailure = true
-        defer { isShowingSaveFailure = false }
-        presenter.showSaveFailure(failure)
+        showWhenFree { [self] in
+            guard !isShowingSaveFailure else { return }
+            isShowingSaveFailure = true
+            defer { isShowingSaveFailure = false }
+            presenter.showSaveFailure(failure)
+        }
     }
 
     /// Tells the user that dragging the thumbnail out did not deliver the file, unless an earlier
@@ -215,44 +410,54 @@ final class CaptureCoordinator {
     /// not shown is still logged.
     func reportDragFailure(_ error: Error) {
         log.error("thumbnail drag failed: \(error.localizedDescription, privacy: .public)")
-        guard !isShowingDragFailure else { return }
-        isShowingDragFailure = true
-        defer { isShowingDragFailure = false }
-        presenter.showDragFailure(error)
+        showWhenFree { [self] in
+            guard !isShowingDragFailure else { return }
+            isShowingDragFailure = true
+            defer { isShowingDragFailure = false }
+            presenter.showDragFailure(error)
+        }
     }
 
     /// Tells the user that a screenshot could not be added to the recent screenshots. The failure
     /// is logged by whoever found it; this only keeps alerts from piling up behind a modal one.
     func reportRecentFailure(_ error: Error) {
-        guard !isShowingRecentFailure else { return }
-        isShowingRecentFailure = true
-        defer { isShowingRecentFailure = false }
-        presenter.showRecentFailure(error)
+        showWhenFree { [self] in
+            guard !isShowingRecentFailure else { return }
+            isShowingRecentFailure = true
+            defer { isShowingRecentFailure = false }
+            presenter.showRecentFailure(error)
+        }
     }
 
     /// Tells the user that a copy from the popover failed: the original image could not be read.
     func reportCopyFailure(_ error: Error) {
-        guard !isShowingCopyFailure else { return }
-        isShowingCopyFailure = true
-        defer { isShowingCopyFailure = false }
-        presenter.showCopyFailure(error)
+        showWhenFree { [self] in
+            guard !isShowingCopyFailure else { return }
+            isShowingCopyFailure = true
+            defer { isShowingCopyFailure = false }
+            presenter.showCopyFailure(error)
+        }
     }
 
     /// Tells the user that a copy from the popover failed: macOS refused the image. It is the same
     /// alert as for a capture whose copy failed, and shares its guard with the other copy failure.
     func reportClipboardFailure(_ error: Error) {
-        guard !isShowingCopyFailure else { return }
-        isShowingCopyFailure = true
-        defer { isShowingCopyFailure = false }
-        presenter.showFailure(error)
+        showWhenFree { [self] in
+            guard !isShowingCopyFailure else { return }
+            isShowingCopyFailure = true
+            defer { isShowingCopyFailure = false }
+            presenter.showFailure(error)
+        }
     }
 
     /// Tells the user that the file of a deleted recent screenshot is still where it was saved.
     func reportTrashFailure(_ file: URL, _ error: Error) {
-        guard !isShowingTrashFailure else { return }
-        isShowingTrashFailure = true
-        defer { isShowingTrashFailure = false }
-        presenter.showTrashFailure(file, error)
+        showWhenFree { [self] in
+            guard !isShowingTrashFailure else { return }
+            isShowingTrashFailure = true
+            defer { isShowingTrashFailure = false }
+            presenter.showTrashFailure(file, error)
+        }
     }
 }
 

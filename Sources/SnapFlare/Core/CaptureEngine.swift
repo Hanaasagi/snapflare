@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-/// Captures one display.
+/// Captures a display or a window.
 ///
 /// A struct of closures, so the capture flow can be tested with a stand-in. `live` talks to
 /// ScreenCaptureKit and needs the Screen Recording permission; it has no automated tests and is
@@ -11,6 +11,8 @@ struct CaptureEngine: Sendable {
     enum Failure: Error, Equatable {
         /// The display was unplugged or changed between choosing it and capturing it.
         case displayNotFound
+        /// The window was closed or hidden between choosing it and capturing it.
+        case windowNotFound
     }
 
     /// Wakes ScreenCaptureKit up so the first real capture is not the slow one. Only call this
@@ -20,6 +22,11 @@ struct CaptureEngine: Sendable {
     /// Captures the whole display in native pixels, without the mouse cursor and without any
     /// window of this app.
     var captureDisplay: @Sendable (_ displayID: CGDirectDisplayID) async throws -> Shot
+
+    /// Captures one window by itself in native pixels: what is on top of it and behind it is not
+    /// in the picture, nor is its shadow or the mouse cursor, and its rounded corners stay
+    /// transparent.
+    var captureWindow: @Sendable (_ windowID: CGWindowID) async throws -> Shot
 }
 
 extension CaptureEngine {
@@ -50,6 +57,40 @@ extension CaptureEngine {
             let image = try await SCScreenshotManager.captureImage(
                 contentFilter: filter, configuration: configuration)
             return Shot(image: image, scale: scale)
+        },
+        captureWindow: { windowID in
+            // Only windows that are on screen: one that was minimized or closed since the
+            // selection is gone, whatever else the system still knows about it.
+            let content = try await SCShareableContent.excludingDesktopWindows(
+                true, onScreenWindowsOnly: true)
+            guard let window = content.windows.first(where: { $0.windowID == windowID }) else {
+                throw Failure.windowNotFound
+            }
+            let filter = SCContentFilter(desktopIndependentWindow: window)
+
+            let scale = CGFloat(filter.pointPixelScale)
+            let configuration = windowConfiguration(
+                contentSize: filter.contentRect.size, scale: scale)
+
+            let image = try await SCScreenshotManager.captureImage(
+                contentFilter: filter, configuration: configuration)
+            return Shot(image: image, scale: scale)
         }
     )
+
+    /// What a window capture asks of the system, for a window of `contentSize` points on a
+    /// display with `scale` pixels per point.
+    static func windowConfiguration(contentSize: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let pixels = CaptureGeometry.pixelSize(of: contentSize, scale: scale)
+        let configuration = SCStreamConfiguration()
+        configuration.width = pixels.width
+        configuration.height = pixels.height
+        configuration.showsCursor = false
+        // The window alone: without its shadow, with the corners left transparent instead of
+        // filled in, and whole even where it reaches past the edge of the screen.
+        configuration.ignoreShadowsSingleWindow = true
+        configuration.shouldBeOpaque = false
+        configuration.ignoreGlobalClipSingleWindow = true
+        return configuration
+    }
 }

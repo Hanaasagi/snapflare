@@ -64,7 +64,15 @@ private struct SavedFileNote {
 }
 
 private typealias CaptureStep = @Sendable (CGDirectDisplayID) async throws -> Shot
+private typealias CaptureWindowStep = @Sendable (CGWindowID) async throws -> Shot
 private typealias SaveStep = @Sendable (EncodedPNG) async -> Result<URL, SaveFailure>
+
+/// What the coordinator asked the selection session to do.
+private struct SelectionRequest {
+    let mode: SelectionModel.Mode
+    let displays: [FrozenDisplay]
+    let candidates: [WindowCandidate]
+}
 
 /// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
 @MainActor
@@ -73,6 +81,7 @@ private final class Harness {
     let shot: Shot
     let permission: PermissionDouble
     private let captureStep: OSAllocatedUnfairLock<CaptureStep>
+    private let captureWindowStep: OSAllocatedUnfairLock<CaptureWindowStep>
     private let saveStep: OSAllocatedUnfairLock<SaveStep>
     private let saved: OSAllocatedUnfairLock<[EncodedPNG]>
     private var coordinator: CaptureCoordinator?
@@ -83,8 +92,19 @@ private final class Harness {
     ]
     var mouse = CGPoint(x: 700, y: 400)
     var clipboardError: Error?
+    /// The windows on screen, front to back, as the system lists them when a window session
+    /// starts.
+    var windows: [WindowCandidate] = []
+    /// What the user does in a selection session. The default gives up.
+    var selection:
+        @MainActor (SelectionModel.Mode, [FrozenDisplay], [WindowCandidate]) async ->
+            SelectionOutcome = { _, _, _ in .cancelled }
+    /// The sessions the coordinator started, in order.
+    private(set) var selections: [SelectionRequest] = []
     /// The encoding each screenshot was handed to the clipboard with, in order.
     private(set) var copiedPNGs: [EncodedPNG] = []
+    /// The screenshots handed to the clipboard, in order.
+    private(set) var copiedShots: [Shot] = []
     var userOpensSettings = false
     /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
     var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
@@ -114,6 +134,12 @@ private final class Harness {
         set { captureStep.withLock { $0 = newValue } }
     }
 
+    /// What the engine does when asked to capture a window.
+    var captureWindow: CaptureWindowStep {
+        get { captureWindowStep.withLock { $0 } }
+        set { captureWindowStep.withLock { $0 = newValue } }
+    }
+
     /// What the saver does with the PNG of a screenshot. The default records it and succeeds.
     var save: SaveStep {
         get { saveStep.withLock { $0 } }
@@ -136,6 +162,11 @@ private final class Harness {
                 log.add("capture(\(id))")
                 return shot
             })
+        captureWindowStep = OSAllocatedUnfairLock<CaptureWindowStep>(
+            initialState: { id in
+                log.add("captureWindow(\(id))")
+                return shot
+            })
         saveStep = OSAllocatedUnfairLock<SaveStep>(
             initialState: { png in
                 log.add("save")
@@ -147,16 +178,19 @@ private final class Harness {
     func makeCoordinator() -> CaptureCoordinator {
         let log = log
         let captureStep = captureStep
+        let captureWindowStep = captureWindowStep
         let saveStep = saveStep
         let coordinator = CaptureCoordinator(
             permission: PermissionState(permission: permission.permission),
             engine: CaptureEngine(
                 prewarm: {},
-                captureDisplay: { id in try await captureStep.withLock { $0 }(id) }
+                captureDisplay: { id in try await captureStep.withLock { $0 }(id) },
+                captureWindow: { id in try await captureWindowStep.withLock { $0 }(id) }
             ),
-            copyToClipboard: { [unowned self] _, png in
+            copyToClipboard: { [unowned self] shot, png in
                 log.add("clipboard")
                 self.copiedPNGs.append(png)
+                self.copiedShots.append(shot)
                 if let error = self.clipboardError { throw error }
             },
             saver: ScreenshotSaver { png in await saveStep.withLock { $0 }(png) },
@@ -203,11 +237,22 @@ private final class Harness {
                 showTrashFailure: { [unowned self] file, _ in
                     log.add("alert.trashFailed(\(file.lastPathComponent))")
                     self.onTrashFailureShown?(file)
-                }
+                },
+                dismissThumbnail: { log.add("dismissThumbnail") }
             ),
             displays: { [unowned self] in self.displays },
             mouseLocation: { [unowned self] in self.mouse },
-            now: { [unowned self] in self.now }
+            now: { [unowned self] in self.now },
+            selection: SelectionRunner { [unowned self] mode, displays, candidates in
+                log.add("selection(\(mode))")
+                self.selections.append(
+                    SelectionRequest(mode: mode, displays: displays, candidates: candidates))
+                return await self.selection(mode, displays, candidates)
+            },
+            windowList: { [unowned self] in
+                log.add("windows")
+                return self.windows
+            }
         )
         self.coordinator = coordinator
         return coordinator
@@ -685,5 +730,478 @@ struct CaptureCoordinatorTests {
         coordinator.reportTrashFailure(second, SomeFailure())
         #expect(
             harness.log.all == ["alert.trashFailed(First.png)", "alert.trashFailed(Second.png)"])
+    }
+}
+
+/// The region and window flows: from the key press to the clipboard, with the selection session
+/// replaced by what the test says the user does.
+@MainActor
+@Suite("CaptureCoordinator, region and window")
+struct SelectionCaptureTests {
+    /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
+    /// red on the left half and blue on the right half.
+    private static let smallDisplay = DisplayInfo(
+        id: 1, frame: CGRect(x: 0, y: 0, width: 4, height: 2))
+    private static let secondSmallDisplay = DisplayInfo(
+        id: 2, frame: CGRect(x: -4, y: 0, width: 4, height: 2))
+
+    private let finder = WindowCandidate(
+        windowID: 77, ownerPID: 500, appName: "Finder",
+        frame: CGRect(x: 100, y: 100, width: 600, height: 400))
+
+    /// The log without the captures of the frozen pictures, which run side by side and so come in
+    /// any order.
+    private func steps(_ harness: Harness) -> [String] {
+        harness.log.all.filter { !$0.hasPrefix("capture(") }
+    }
+
+    private func start(_ mode: SelectionModel.Mode, _ coordinator: CaptureCoordinator) async {
+        switch mode {
+        case .region: await coordinator.captureRegion()
+        case .window: await coordinator.captureWindow()
+        }
+    }
+
+    @Test("each shortcut starts its own capture", arguments: ScreenshotCaptureKind.allCases)
+    func captureByKind(kind: ScreenshotCaptureKind) async {
+        let harness = Harness()
+
+        await harness.makeCoordinator().capture(kind)
+        await harness.settle()
+
+        switch kind {
+        case .region:
+            #expect(harness.selections.map(\.mode) == [.region])
+        case .window:
+            #expect(harness.selections.map(\.mode) == [.window])
+        case .fullScreen:
+            // Nothing is chosen: the display under the mouse is captured and flashes.
+            #expect(harness.selections.isEmpty)
+            #expect(harness.log.all.contains("flash(1)"))
+            #expect(harness.copiedShots.count == 1)
+        }
+    }
+
+    // MARK: Region
+
+    @Test("a region is cut from the frozen picture, copied and shown, with no flash")
+    func regionCompletes() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            harness.log.all == [
+                "dismissThumbnail", "capture(1)", "selection(region)", "clipboard",
+                "thumbnail(1)", "save",
+            ])
+        // The left half of the picture is red: 2 × 2 points are 4 × 4 pixels of it.
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 4)
+        #expect(copied.image.height == 4)
+        #expect(copied.scale == 2)
+        let pixels = RenderedImage(copied.image)
+        #expect(pixels.pixel(column: 0, row: 0).red == 255)
+        #expect(pixels.pixel(column: 3, row: 3).red == 255)
+        #expect(pixels.pixel(column: 3, row: 3).blue == 0)
+    }
+
+    @Test("the right half of the picture is blue, so the crop is not shifted")
+    func regionIsNotShifted() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 2, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        let pixels = RenderedImage(copied.image)
+        #expect(pixels.pixel(column: 0, row: 0).blue == 255)
+        #expect(pixels.pixel(column: 3, row: 3).blue == 255)
+        #expect(pixels.pixel(column: 0, row: 0).red == 0)
+    }
+
+    @Test(
+        "the thumbnail, the record and the file get the same cut, and the thumbnail is on the mouse's display"
+    )
+    func regionOutputs() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay, Self.secondSmallDisplay]
+        harness.selection = { [unowned harness] _, displays, _ in
+            // The user ends the drag with the mouse on the other display.
+            harness.mouse = CGPoint(x: -2, y: 1)
+            return .region(
+                display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        let request = try #require(harness.thumbnails.first)
+        #expect(request.displayID == 2)
+        #expect(request.shot.image === copied.image)
+        #expect(request.png === harness.copiedPNGs.first)
+        #expect(harness.recorded.count == 1)
+        #expect(harness.recorded.first?.shot.image === copied.image)
+        #expect(harness.recorded.first?.png === harness.copiedPNGs.first)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("the session is started with every display frozen, and no windows in region mode")
+    func regionSession() async throws {
+        let harness = Harness()
+        harness.windows = [finder]
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+
+        let request = try #require(harness.selections.first)
+        #expect(harness.selections.count == 1)
+        #expect(request.mode == .region)
+        #expect(request.displays.map(\.id).sorted() == [1, 2])
+        #expect(request.displays.allSatisfy { $0.shot.image === harness.shot.image })
+        #expect(request.displays.first { $0.id == 2 }?.frame == harness.displays[1].frame)
+        #expect(request.candidates.isEmpty)
+        #expect(harness.log.count("windows") == 0)
+    }
+
+    @Test("the previous thumbnail is put away before the pictures are taken")
+    func thumbnailIsDismissedFirst() async {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.log.all.first == "dismissThumbnail")
+        #expect(harness.log.all.last == "selection(region)")
+    }
+
+    @Test("giving up leaves everything as it was: no clipboard, no thumbnail, no record, no alert")
+    func cancelled() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+        await harness.settle()
+
+        #expect(steps(harness) == ["dismissThumbnail", "selection(region)"])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+        #expect(harness.savedPNGs.isEmpty)
+    }
+
+    @Test("a region on a display that was not frozen is reported and copies nothing")
+    func regionOnUnknownDisplay() async {
+        let harness = Harness()
+        harness.selection = { _, _, _ in
+            .region(
+                display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
+                rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "dismissThumbnail", "selection(region)", "alert.failure(displayNotFound)",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+    }
+
+    @Test("a region whose copy fails is reported, and nothing is shown or recorded")
+    func regionCopyFails() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        harness.clipboardError = ClipboardWriter.Failure.writeFailed
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "dismissThumbnail", "selection(region)", "clipboard",
+                "alert.failure(writeFailed)",
+            ])
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+    }
+
+    // MARK: Window
+
+    @Test("a window session gets the windows that were listed, before the pictures are taken")
+    func windowSession() async throws {
+        let harness = Harness()
+        harness.windows = [finder]
+
+        await harness.makeCoordinator().captureWindow()
+
+        let request = try #require(harness.selections.first)
+        #expect(request.mode == .window)
+        #expect(request.candidates == [finder])
+        #expect(request.displays.map(\.id).sorted() == [1, 2])
+        let log = harness.log.all
+        let listed = try #require(log.firstIndex(of: "windows"))
+        let firstPicture = try #require(log.firstIndex { $0.hasPrefix("capture(") })
+        #expect(listed < firstPicture)
+    }
+
+    @Test("a clicked window is captured by the system, copied and shown, with no flash")
+    func windowCompletes() async throws {
+        let harness = Harness()
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(window)", "captureWindow(77)",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+        // What the system captured goes on as it is: it is not cut from the frozen picture.
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image === harness.shot.image)
+        let request = try #require(harness.thumbnails.first)
+        #expect(request.shot.image === harness.shot.image)
+        #expect(harness.recorded.count == 1)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("a window that is gone when it is clicked is reported, and nothing is copied")
+    func windowGone() async {
+        let harness = Harness()
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.captureWindow = { _ in throw CaptureEngine.Failure.windowNotFound }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(window)",
+                "alert.failure(windowNotFound)",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+    }
+
+    @Test("a window capture that fails for another reason is reported with its own error")
+    func windowCaptureFails() async {
+        let harness = Harness()
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.captureWindow = { _ in throw SomeFailure() }
+
+        await harness.makeCoordinator().captureWindow()
+
+        #expect(steps(harness).last == "alert.failure(SomeFailure())")
+        #expect(harness.copiedShots.isEmpty)
+    }
+
+    @Test("a window whose copy fails is reported, and nothing is shown or recorded")
+    func windowCopyFails() async {
+        let harness = Harness()
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.clipboardError = ClipboardWriter.Failure.writeFailed
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(window)", "captureWindow(77)",
+                "clipboard", "alert.failure(writeFailed)",
+            ])
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+    }
+
+    // MARK: Both
+
+    @Test(
+        "without permission there is no session: the user is guided and nothing is captured",
+        arguments: [SelectionModel.Mode.region, .window])
+    func permissionDenied(mode: SelectionModel.Mode) async {
+        let harness = Harness(granted: false)
+
+        await start(mode, harness.makeCoordinator())
+
+        #expect(harness.log.all == ["alert.permission"])
+        #expect(harness.permission.requests == 1)
+        #expect(harness.selections.isEmpty)
+    }
+
+    @Test(
+        "permission is checked again before every session",
+        arguments: [SelectionModel.Mode.region, .window])
+    func permissionIsRechecked(mode: SelectionModel.Mode) async {
+        let harness = Harness(granted: true)
+        let coordinator = harness.makeCoordinator()
+
+        await start(mode, coordinator)
+        harness.permission.setGranted(false)
+        await start(mode, coordinator)
+
+        #expect(harness.selections.count == 1)
+        #expect(harness.log.count("alert.permission") == 1)
+    }
+
+    @Test(
+        "a picture that cannot be taken is reported, and no session starts",
+        arguments: [SelectionModel.Mode.region, .window])
+    func freezeFails(mode: SelectionModel.Mode) async {
+        let harness = Harness()
+        harness.capture = { id in
+            if id == 2 { throw SomeFailure() }
+            return Shot(image: TestImages.redBlue(width: 8, height: 4), scale: 2)
+        }
+
+        await start(mode, harness.makeCoordinator())
+
+        #expect(harness.selections.isEmpty)
+        #expect(harness.copiedShots.isEmpty)
+        #expect(steps(harness).last == "alert.failure(SomeFailure())")
+    }
+
+    @Test(
+        "with no display there is nothing to freeze, and the user is told",
+        arguments: [SelectionModel.Mode.region, .window])
+    func noDisplays(mode: SelectionModel.Mode) async {
+        let harness = Harness()
+        harness.displays = []
+
+        await start(mode, harness.makeCoordinator())
+
+        #expect(harness.selections.isEmpty)
+        #expect(steps(harness).last == "alert.failure(displayNotFound)")
+    }
+
+    @Test("a press of any capture shortcut while a session is on screen is ignored")
+    func busyDuringTheSession() async {
+        let harness = Harness()
+        let gate = Gate()
+        harness.selection = { _, _, _ in
+            await gate.wait()
+            return .cancelled
+        }
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+
+        let first = Task { await coordinator.captureRegion() }
+        await waitUntil { log.count("selection(region)") == 1 }
+        await coordinator.captureRegion()
+        await coordinator.captureWindow()
+        await coordinator.captureFullScreen()
+
+        // Nothing else started: neither a second session, nor a window session, nor a capture
+        // of the display under the mouse, whose picture would have the same name.
+        #expect(log.count("selection(region)") == 1)
+        #expect(log.count("selection(window)") == 0)
+        #expect(log.count("dismissThumbnail") == 1)
+        #expect(log.count("capture(1)") == 1)
+        #expect(log.count("flash(1)") == 0)
+
+        gate.open()
+        await first.value
+    }
+
+    @Test("the next session starts after one that was given up, and after one that failed")
+    func readyAgain() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+        harness.capture = { _ in throw SomeFailure() }
+        await coordinator.captureWindow()
+        harness.capture = { [shot = harness.shot] _ in shot }
+        await coordinator.captureWindow()
+
+        #expect(harness.selections.map(\.mode) == [.region, .window])
+    }
+
+    // MARK: Alerts during the session
+
+    @Test("an alert that is due during the session waits until it is over, and then appears once")
+    func alertsWaitForTheSession() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: SomeFailure())
+        var duringTheSession: [String] = []
+        harness.selection = { _, displays, _ in
+            coordinator.reportSaveFailure(failure)
+            coordinator.reportDragFailure(SomeFailure())
+            coordinator.reportTrashFailure(URL(fileURLWithPath: "/tmp/A.png"), SomeFailure())
+            duringTheSession = log.all
+            return .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await coordinator.captureRegion()
+        await harness.settle()
+
+        #expect(!duringTheSession.contains { $0.hasPrefix("alert.") })
+        let all = log.all
+        let thumbnail = try #require(all.firstIndex(of: "thumbnail(1)"))
+        let alerts = all.enumerated().filter { $0.element.hasPrefix("alert.") }
+        #expect(
+            alerts.map(\.element) == [
+                "alert.saveFailed(Shots)", "alert.dragFailed(SomeFailure())",
+                "alert.trashFailed(A.png)",
+            ])
+        // After the clipboard and the thumbnail: the alerts are modal and wait for the user.
+        #expect(alerts.allSatisfy { $0.offset > thumbnail })
+    }
+
+    @Test("an alert that is due during a session that is given up appears after it")
+    func alertsAfterACancel() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+        var duringTheSession: [String] = []
+        harness.selection = { _, _, _ in
+            coordinator.reportDragFailure(SomeFailure())
+            coordinator.reportDragFailure(SomeFailure())
+            duringTheSession = log.all
+            return .cancelled
+        }
+
+        await coordinator.captureWindow()
+
+        #expect(!duringTheSession.contains { $0.hasPrefix("alert.") })
+        // Each failure is shown once, one after the other.
+        #expect(log.count("alert.dragFailed(SomeFailure())") == 2)
+        #expect(log.all.last == "alert.dragFailed(SomeFailure())")
+    }
+
+    @Test("an alert after a session is not held back")
+    func alertsAreImmediateOutsideASession() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        await coordinator.captureRegion()
+
+        coordinator.reportDragFailure(SomeFailure())
+
+        #expect(harness.log.all.last == "alert.dragFailed(SomeFailure())")
     }
 }

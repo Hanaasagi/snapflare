@@ -104,6 +104,11 @@ enum CaptureAlert {
                 title: text("alert.captureFailed.title"),
                 message: text("alert.captureFailed.displayGone"), buttons: ok)
         }
+        if error as? CaptureEngine.Failure == .windowNotFound {
+            return Content(
+                title: text("alert.captureFailed.title"),
+                message: text("alert.captureFailed.windowGone"), buttons: ok)
+        }
         if error as? ClipboardWriter.Failure == .writeFailed {
             return Content(
                 title: text("alert.clipboardFailed.title"),
