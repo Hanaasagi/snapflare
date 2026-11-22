@@ -1,0 +1,271 @@
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+@Suite("SelectionGeometry")
+struct SelectionGeometryTests {
+    /// The built-in display of the development machine: 1470 × 956 points at 2×.
+    private let main = CGRect(x: 0, y: 0, width: 1470, height: 956)
+
+    // MARK: - Region
+
+    @Test(
+        "the region is the rectangle between the two points, whichever way the drag goes",
+        arguments: [
+            (CGPoint(x: 100, y: 100), CGPoint(x: 300, y: 250)),
+            (CGPoint(x: 300, y: 250), CGPoint(x: 100, y: 100)),
+            (CGPoint(x: 100, y: 250), CGPoint(x: 300, y: 100)),
+            (CGPoint(x: 300, y: 100), CGPoint(x: 100, y: 250)),
+        ])
+    func regionInEveryDirection(start: CGPoint, current: CGPoint) {
+        let rect = SelectionGeometry.region(from: start, to: current, in: main, scale: 2)
+        #expect(rect == CGRect(x: 100, y: 100, width: 200, height: 150))
+    }
+
+    @Test(
+        "the region is held inside the display the drag started on",
+        arguments: [
+            // Beyond the left, right, bottom and top edge, and beyond two edges at once.
+            (CGPoint(x: -50, y: 450), CGRect(x: 0, y: 400, width: 500, height: 50)),
+            (CGPoint(x: 2000, y: 450), CGRect(x: 500, y: 400, width: 970, height: 50)),
+            (CGPoint(x: 600, y: -80), CGRect(x: 500, y: 0, width: 100, height: 400)),
+            (CGPoint(x: 600, y: 2000), CGRect(x: 500, y: 400, width: 100, height: 556)),
+            (CGPoint(x: -50, y: 2000), CGRect(x: 0, y: 400, width: 500, height: 556)),
+            (CGPoint(x: 2000, y: -80), CGRect(x: 500, y: 0, width: 970, height: 400)),
+        ])
+    func regionIsClamped(current: CGPoint, expected: CGRect) {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 500, y: 400), to: current, in: main, scale: 2)
+        #expect(rect == expected)
+    }
+
+    @Test("every edge is rounded to the nearest device pixel of the display, 2×")
+    func regionRoundsToHalfPoints() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100.3, y: 100.6), to: CGPoint(x: 300.74, y: 250.2), in: main,
+            scale: 2)
+        #expect(rect == CGRect(x: 100.5, y: 100.5, width: 200, height: 149.5))
+    }
+
+    @Test("every edge is rounded to the nearest device pixel of the display, 1×")
+    func regionRoundsToWholePoints() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100.3, y: 100.6), to: CGPoint(x: 300.74, y: 250.2), in: main,
+            scale: 1)
+        #expect(rect == CGRect(x: 100, y: 101, width: 201, height: 149))
+    }
+
+    @Test("a half pixel is rounded up")
+    func regionRoundsHalfUp() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100.25, y: 10), to: CGPoint(x: 200.75, y: 60), in: main, scale: 2)
+        #expect(rect.minX == 100.5)
+        #expect(rect.maxX == 201)
+    }
+
+    @Test("pixels are counted from the origin of the display, so negative coordinates round alike")
+    func regionOnADisplayLeftOfTheMainOne() {
+        let left = CGRect(x: -1920, y: 0, width: 1920, height: 1080)
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: -1500.4, y: 300.6), to: CGPoint(x: -1000.5, y: 100.2), in: left,
+            scale: 1)
+        // Counted from the left edge of the display the edges are 419.6 and 919.5: 420 and 920.
+        #expect(rect == CGRect(x: -1500, y: 100, width: 500, height: 201))
+    }
+
+    @Test("a display above the main one, with a negative y, rounds from its own origin")
+    func regionOnADisplayAboveTheMainOne() {
+        let above = CGRect(x: 0, y: -1080, width: 1920, height: 1080)
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 10, y: -300.5), to: CGPoint(x: 110, y: -700.4), in: above, scale: 1)
+        #expect(rect == CGRect(x: 10, y: -700, width: 100, height: 400))
+    }
+
+    @Test("a selection narrower than two points after rounding is a mistouch")
+    func mistouch() {
+        #expect(SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 0, height: 0)))
+        #expect(SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 1.5, height: 100)))
+        #expect(SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 100, height: 1.5)))
+        #expect(SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 1, height: 1)))
+    }
+
+    @Test("a selection of exactly two points is not a mistouch")
+    func twoPointsIsEnough() {
+        #expect(!SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 2, height: 2)))
+        #expect(!SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 2, height: 500)))
+        #expect(!SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 500, height: 2)))
+        #expect(!SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 640, height: 480)))
+    }
+
+    // MARK: - Crop
+
+    @Test("the crop is the selection in pixels of the frozen image, counted from its top left, 2×")
+    func cropAtTwice() {
+        let crop = SelectionGeometry.cropRect(
+            of: CGRect(x: 100.5, y: 100.5, width: 200, height: 149.5), in: main, scale: 2)
+        // The image starts at the top: 956 - (100.5 + 149.5) = 706 points, 1412 pixels.
+        #expect(crop == CGRect(x: 201, y: 1412, width: 400, height: 299))
+    }
+
+    @Test("the crop on a display that does not start at the origin, 1×")
+    func cropOnASecondDisplay() {
+        let second = CGRect(x: 1470, y: 0, width: 1920, height: 1080)
+        let crop = SelectionGeometry.cropRect(
+            of: CGRect(x: 1500, y: 100, width: 300, height: 200), in: second, scale: 1)
+        #expect(crop == CGRect(x: 30, y: 780, width: 300, height: 200))
+    }
+
+    @Test("the crop of a selection at the top of a display with a negative origin")
+    func cropAtTheTop() {
+        let above = CGRect(x: 0, y: -1080, width: 1920, height: 1080)
+        let crop = SelectionGeometry.cropRect(
+            of: CGRect(x: 0, y: -100, width: 100, height: 100), in: above, scale: 1)
+        #expect(crop == CGRect(x: 0, y: 0, width: 100, height: 100))
+    }
+
+    @Test("the pixel size of the crop is the selection times the scale")
+    func cropSize() {
+        let selection = CGRect(x: 10.5, y: 20, width: 300.5, height: 200)
+        let crop = SelectionGeometry.cropRect(of: selection, in: main, scale: 2)
+        #expect(crop.width == 601)
+        #expect(crop.height == 400)
+    }
+
+    @Test("a crop never reaches beyond the image")
+    func cropStaysInside() {
+        let crop = SelectionGeometry.cropRect(
+            of: CGRect(x: 1400, y: 900, width: 200, height: 200), in: main, scale: 1)
+        #expect(crop == CGRect(x: 1400, y: 0, width: 70, height: 56))
+    }
+
+    // MARK: - Dimming
+
+    @Test("without a hole the whole display is dimmed")
+    func dimWithoutHole() {
+        #expect(SelectionGeometry.dimRects(in: main, excluding: nil) == [main])
+    }
+
+    @Test("the dimmed strips cover the display except the hole, with no gap and no overlap")
+    func dimCoversEverythingButTheHole() {
+        let holes = [
+            CGRect(x: 400, y: 300, width: 200, height: 100),
+            CGRect(x: 0, y: 300, width: 200, height: 100),
+            CGRect(x: 1270, y: 856, width: 200, height: 100),
+            CGRect(x: 0, y: 0, width: 1470, height: 100),
+            CGRect(x: 0, y: 0, width: 1470, height: 956),
+            CGRect(x: 600, y: 0, width: 2, height: 956),
+        ]
+        for hole in holes {
+            let strips = SelectionGeometry.dimRects(in: main, excluding: hole)
+            // A grid of points that sit between pixel edges, so no point lies on a border.
+            for x in stride(from: 3.25, to: main.width, by: 29.5) {
+                for y in stride(from: 3.25, to: main.height, by: 23.5) {
+                    let point = CGPoint(x: x, y: y)
+                    let covering = strips.filter { $0.contains(point) }.count
+                    #expect(covering == (hole.contains(point) ? 0 : 1), "\(point) for \(hole)")
+                }
+            }
+        }
+    }
+
+    @Test("the dimmed strips add up to the area of the display minus the hole")
+    func dimArea() {
+        let hole = CGRect(x: 400.5, y: 300, width: 200.5, height: 99.5)
+        let strips = SelectionGeometry.dimRects(in: main, excluding: hole)
+        let area = strips.reduce(0) { $0 + $1.width * $1.height }
+        #expect(area == main.width * main.height - hole.width * hole.height)
+    }
+
+    @Test("a hole that reaches beyond the display only takes out the part inside")
+    func dimClipsTheHole() {
+        let strips = SelectionGeometry.dimRects(
+            in: main, excluding: CGRect(x: 1400, y: 900, width: 200, height: 200))
+        let area = strips.reduce(0) { $0 + $1.width * $1.height }
+        #expect(area == main.width * main.height - 70 * 56)
+    }
+
+    // MARK: - Label of a region
+
+    private let labelSize = CGSize(width: 80, height: 20)
+
+    @Test("the label sits above the selection, its left edge on the left edge of the selection")
+    func labelAbove() {
+        let frame = SelectionGeometry.labelFrame(
+            for: CGRect(x: 100, y: 100, width: 200, height: 100), labelSize: labelSize, in: main)
+        #expect(frame == CGRect(x: 100, y: 200 + SelectionGeometry.labelGap, width: 80, height: 20))
+    }
+
+    @Test("the label goes below the selection when there is no room above")
+    func labelBelow() {
+        let frame = SelectionGeometry.labelFrame(
+            for: CGRect(x: 100, y: 800, width: 200, height: 140), labelSize: labelSize, in: main)
+        #expect(
+            frame == CGRect(x: 100, y: 800 - SelectionGeometry.labelGap - 20, width: 80, height: 20)
+        )
+    }
+
+    @Test("the label goes inside, at the top left, when there is no room above or below")
+    func labelInside() {
+        let inset = SelectionGeometry.labelGap
+        let frame = SelectionGeometry.labelFrame(
+            for: CGRect(x: 100, y: 10, width: 200, height: 930), labelSize: labelSize, in: main)
+        #expect(frame == CGRect(x: 100 + inset, y: 940 - inset - 20, width: 80, height: 20))
+    }
+
+    @Test("the label stays inside the display on the right")
+    func labelClampedOnTheRight() {
+        let frame = SelectionGeometry.labelFrame(
+            for: CGRect(x: 1450, y: 100, width: 20, height: 100), labelSize: labelSize, in: main)
+        #expect(frame.maxX == main.maxX)
+        #expect(frame.width == 80)
+    }
+
+    @Test("a selection narrower than the label does not limit the label")
+    func labelWiderThanTheSelection() {
+        let frame = SelectionGeometry.labelFrame(
+            for: CGRect(x: 100, y: 100, width: 4, height: 100), labelSize: labelSize, in: main)
+        #expect(frame.width == 80)
+        #expect(frame.minX == 100)
+    }
+
+    @Test("the label rules hold on a display that does not start at the origin")
+    func labelOnASecondDisplay() {
+        let second = CGRect(x: 1470, y: -200, width: 1920, height: 1080)
+        let above = SelectionGeometry.labelFrame(
+            for: CGRect(x: 1600, y: 0, width: 200, height: 100), labelSize: labelSize, in: second)
+        #expect(
+            above == CGRect(x: 1600, y: 100 + SelectionGeometry.labelGap, width: 80, height: 20))
+        let below = SelectionGeometry.labelFrame(
+            for: CGRect(x: 1600, y: 700, width: 200, height: 180), labelSize: labelSize, in: second)
+        #expect(below.maxY <= 700)
+        let clamped = SelectionGeometry.labelFrame(
+            for: CGRect(x: 3380, y: 0, width: 10, height: 100), labelSize: labelSize, in: second)
+        #expect(clamped.maxX == second.maxX)
+    }
+
+    // MARK: - Label of a window
+
+    @Test("the label of a window is centred on the visible part of the window")
+    func windowLabelCentered() {
+        let visible = CGRect(x: 200, y: 300, width: 400, height: 200)
+        let frame = SelectionGeometry.centeredLabelFrame(
+            in: visible, labelSize: labelSize, display: main)
+        #expect(frame == CGRect(x: 360, y: 390, width: 80, height: 20))
+    }
+
+    @Test("the label of a small window is wider than the window and still inside the display")
+    func windowLabelWiderThanTheWindow() {
+        let visible = CGRect(x: 0, y: 0, width: 30, height: 30)
+        let frame = SelectionGeometry.centeredLabelFrame(
+            in: visible, labelSize: labelSize, display: main)
+        #expect(frame.width > visible.width)
+        #expect(frame.minX == 0)
+        #expect(frame.minY == 5)
+        let far = CGRect(x: 1440, y: 926, width: 30, height: 30)
+        let farFrame = SelectionGeometry.centeredLabelFrame(
+            in: far, labelSize: labelSize, display: main)
+        #expect(farFrame.maxX == main.maxX)
+        #expect(farFrame.maxY <= main.maxY)
+    }
+}

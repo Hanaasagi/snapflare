@@ -1,0 +1,137 @@
+import CoreGraphics
+
+/// Pure geometry of the selection overlay (F-001, F-002), kept free of AppKit so it can be tested
+/// with plain data.
+///
+/// Unless a function says otherwise, rectangles and points are in AppKit's global coordinates:
+/// the origin is the bottom-left corner of the primary display and y grows upward, the space of
+/// `NSEvent.mouseLocation` and of `DisplayInfo.frame`.
+enum SelectionGeometry {
+    /// The shortest side a selection may have, in points, once it is rounded. A drag that ends
+    /// with less is taken for a mistouch.
+    static let minimumSide: CGFloat = 2
+
+    /// The gap between a selection and the label next to it, and the inset of a label that has to
+    /// sit inside the selection.
+    static let labelGap: CGFloat = 4
+
+    // MARK: - Region
+
+    /// The rectangle a drag from `start` to `current` selects on `display`, in any direction.
+    ///
+    /// Both points are held inside the display, so the selection never leaves the display the
+    /// drag started on. Each edge is then rounded to the nearest device pixel, counted from the
+    /// origin of the display: the selection drawn is the selection captured, and it comes out the
+    /// same on a display whose coordinates are negative.
+    static func region(
+        from start: CGPoint, to current: CGPoint, in display: CGRect, scale: CGFloat
+    ) -> CGRect {
+        let a = clamped(start, in: display)
+        let b = clamped(current, in: display)
+        let minX = snapped(min(a.x, b.x), origin: display.minX, scale: scale)
+        let maxX = snapped(max(a.x, b.x), origin: display.minX, scale: scale)
+        let minY = snapped(min(a.y, b.y), origin: display.minY, scale: scale)
+        let maxY = snapped(max(a.y, b.y), origin: display.minY, scale: scale)
+        let left = min(max(minX, display.minX), display.maxX)
+        let right = min(max(maxX, display.minX), display.maxX)
+        let bottom = min(max(minY, display.minY), display.maxY)
+        let top = min(max(maxY, display.minY), display.maxY)
+        return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
+    }
+
+    /// Whether a selection that is already rounded is too small to be one: a click, or a hand that
+    /// shook. Exactly `minimumSide` is enough.
+    static func isMistouch(_ selection: CGRect) -> Bool {
+        selection.width < minimumSide || selection.height < minimumSide
+    }
+
+    /// The pixels of `selection` in the frozen image of `display`, which has `scale` pixels per
+    /// point. The rectangle is counted from the top left of the image, the way an image is, and
+    /// never reaches beyond it.
+    static func cropRect(of selection: CGRect, in display: CGRect, scale: CGFloat) -> CGRect {
+        let width = (display.width * scale).rounded()
+        let height = (display.height * scale).rounded()
+        let left = clamp(((selection.minX - display.minX) * scale).rounded(), to: 0...width)
+        let right = clamp(((selection.maxX - display.minX) * scale).rounded(), to: 0...width)
+        let top = clamp(((display.maxY - selection.maxY) * scale).rounded(), to: 0...height)
+        let bottom = clamp(((display.maxY - selection.minY) * scale).rounded(), to: 0...height)
+        return CGRect(x: left, y: top, width: right - left, height: bottom - top)
+    }
+
+    // MARK: - Dimming
+
+    /// The rectangles that are dimmed: `bounds` without `hole`, as up to four strips that touch
+    /// but never overlap. Without a hole, or with one that has no area inside `bounds`, the whole
+    /// of `bounds`.
+    static func dimRects(in bounds: CGRect, excluding hole: CGRect?) -> [CGRect] {
+        guard let hole = hole?.intersection(bounds), !hole.isNull, hole.width > 0, hole.height > 0
+        else { return [bounds] }
+        let strips = [
+            CGRect(
+                x: bounds.minX, y: bounds.minY, width: bounds.width,
+                height: hole.minY - bounds.minY),
+            CGRect(
+                x: bounds.minX, y: hole.maxY, width: bounds.width,
+                height: bounds.maxY - hole.maxY),
+            CGRect(
+                x: bounds.minX, y: hole.minY, width: hole.minX - bounds.minX,
+                height: hole.height),
+            CGRect(
+                x: hole.maxX, y: hole.minY, width: bounds.maxX - hole.maxX, height: hole.height),
+        ]
+        return strips.filter { $0.width > 0 && $0.height > 0 }
+    }
+
+    // MARK: - Labels
+
+    /// Where the size label of a region goes: above the selection with its left edge on the left
+    /// edge of the selection; below it when there is no room above; inside, at the top left, when
+    /// there is no room below either. It never leaves the display on the left or the right, and a
+    /// selection narrower than the label does not limit it.
+    static func labelFrame(for selection: CGRect, labelSize: CGSize, in display: CGRect) -> CGRect {
+        var origin = CGPoint(x: selection.minX, y: selection.maxY + labelGap)
+        if origin.y + labelSize.height > display.maxY {
+            origin.y = selection.minY - labelGap - labelSize.height
+            if origin.y < display.minY {
+                origin = CGPoint(
+                    x: selection.minX + labelGap,
+                    y: selection.maxY - labelGap - labelSize.height)
+            }
+        }
+        origin.x = clamp(
+            origin.x, to: display.minX...max(display.minX, display.maxX - labelSize.width))
+        return CGRect(origin: origin, size: labelSize)
+    }
+
+    /// Where the label of a highlighted window goes: in the middle of the part of the window that
+    /// can be seen on the display, moved only as far as it takes to stay inside the display. A
+    /// window smaller than its label gets a label that is wider than it.
+    static func centeredLabelFrame(
+        in visible: CGRect, labelSize: CGSize, display: CGRect
+    ) -> CGRect {
+        let x = clamp(
+            visible.midX - labelSize.width / 2,
+            to: display.minX...max(display.minX, display.maxX - labelSize.width))
+        let y = clamp(
+            visible.midY - labelSize.height / 2,
+            to: display.minY...max(display.minY, display.maxY - labelSize.height))
+        return CGRect(origin: CGPoint(x: x, y: y), size: labelSize)
+    }
+
+    // MARK: - Helpers
+
+    private static func clamped(_ point: CGPoint, in rect: CGRect) -> CGPoint {
+        CGPoint(
+            x: clamp(point.x, to: rect.minX...rect.maxX),
+            y: clamp(point.y, to: rect.minY...rect.maxY))
+    }
+
+    private static func clamp(_ value: CGFloat, to range: ClosedRange<CGFloat>) -> CGFloat {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// `value` rounded to the nearest whole pixel counted from `origin`; a half goes up.
+    private static func snapped(_ value: CGFloat, origin: CGFloat, scale: CGFloat) -> CGFloat {
+        origin + ((value - origin) * scale).rounded() / scale
+    }
+}
