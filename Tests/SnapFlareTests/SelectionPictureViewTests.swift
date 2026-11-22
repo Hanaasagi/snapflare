@@ -1,0 +1,371 @@
+import AppKit
+import Testing
+
+@testable import SnapFlare
+
+/// The overlay picture of one display, drawn from its layers onto a synthetic frozen screen: red
+/// on the left half, blue on the right half, so the tests can tell what is lit, what is dimmed
+/// and where the lines are. No window or screen is involved.
+@MainActor
+@Suite("SelectionPictureView")
+struct SelectionPictureViewTests {
+    private static let size = CGSize(width: 400, height: 300)
+    private let english = Locale(identifier: "en_US")
+    private let chinese = Locale(identifier: "zh-Hans")
+
+    private func makeView(scale: CGFloat = 1, locale: Locale? = nil) -> SelectionPictureView {
+        SelectionPictureView(
+            picture: TestImages.redBlue(
+                width: Int(Self.size.width * scale), height: Int(Self.size.height * scale)),
+            size: Self.size, scale: scale, locale: locale ?? english)
+    }
+
+    private func region(_ rect: CGRect, label: CGSize? = nil) -> SelectionScene {
+        SelectionScene(
+            highlight: .init(kind: .region, rect: rect, label: .size(label ?? rect.size)))
+    }
+
+    private func window(
+        _ rect: CGRect, app: String = "Finder", size: CGSize = CGSize(width: 1186, height: 527)
+    ) -> SelectionScene {
+        SelectionScene(
+            highlight: .init(kind: .window, rect: rect, label: .window(app: app, size: size)))
+    }
+
+    private func render(_ view: SelectionPictureView, scale: CGFloat = 1) -> RenderedImage {
+        RenderedImage(layersOf: view, scale: scale)!
+    }
+
+    /// Whether a color is `red`, `green` and `blue` give or take a few levels of rounding.
+    private func isColor(
+        _ pixel: RenderedImage.Pixel, _ red: Int, _ green: Int, _ blue: Int, within: Int = 4
+    ) -> Bool {
+        abs(Int(pixel.red) - red) <= within && abs(Int(pixel.green) - green) <= within
+            && abs(Int(pixel.blue) - blue) <= within && pixel.alpha == 255
+    }
+
+    /// 35% black over 255 leaves 166.
+    private let dimmedFull = 166
+
+    // MARK: Dimming
+
+    @Test("without a highlight the whole screen is dimmed")
+    func noHighlight() {
+        let image = render(makeView())
+
+        #expect(isColor(image.pixel(x: 10, y: 10), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 389, y: 289), 0, 0, dimmedFull))
+        #expect(isColor(image.pixel(x: 199, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 200, y: 150), 0, 0, dimmedFull))
+    }
+
+    @Test("the picture is not stretched or moved: the red and the blue meet in the middle")
+    func pictureFillsTheView() {
+        let view = makeView()
+
+        #expect(view.frame == CGRect(origin: .zero, size: Self.size))
+        #expect(view.layer?.sublayers?.isEmpty == false)
+    }
+
+    // MARK: Region
+
+    @Test("a region is lit as it is and everything around it is dimmed")
+    func regionLit() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        #expect(isColor(image.pixel(x: 150, y: 150), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 250, y: 150), 0, 0, 255))
+        #expect(isColor(image.pixel(x: 50, y: 50), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 350, y: 250), 0, 0, dimmedFull))
+        #expect(isColor(image.pixel(x: 150, y: 250), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 150, y: 20), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 50, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 330, y: 150), 0, 0, dimmedFull))
+    }
+
+    @Test("a thin white line goes round the region on the outside and covers none of it")
+    func regionBorder() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        // The line is the strip one point wide just outside each edge, corners included.
+        for point in [(99, 150), (300, 150), (150, 99), (150, 200), (99, 99), (300, 200)] {
+            #expect(
+                image.pixel(x: point.0, y: point.1).isWhite, "white at \(point.0), \(point.1)")
+        }
+        // The first pixels inside are the picture, and the pixels beyond the line are dimmed.
+        #expect(isColor(image.pixel(x: 100, y: 150), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 299, y: 150), 0, 0, 255))
+        #expect(isColor(image.pixel(x: 150, y: 100), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 150, y: 199), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 98, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 301, y: 150), 0, 0, dimmedFull))
+    }
+
+    @Test("on a Retina display the line is a point wide, which is two pixels, outside the region")
+    func regionBorderAtTwoPixelsPerPoint() {
+        let view = makeView(scale: 2)
+        view.scene = region(CGRect(x: 100.5, y: 100, width: 100, height: 100))
+
+        let image = render(view, scale: 2)
+
+        // The region starts at pixel 201, so the line takes the pixels 199 and 200.
+        let row = image.height - 1 - 300
+        #expect(image.pixel(column: 199, row: row).isWhite)
+        #expect(image.pixel(column: 200, row: row).isWhite)
+        #expect(isColor(image.pixel(column: 201, row: row), 255, 0, 0))
+        #expect(isColor(image.pixel(column: 198, row: row), dimmedFull, 0, 0))
+    }
+
+    @Test("a region that fills the display leaves nothing dimmed")
+    func regionFillsTheDisplay() {
+        let view = makeView()
+        view.scene = region(CGRect(origin: .zero, size: Self.size))
+
+        let image = render(view)
+
+        #expect(isColor(image.pixel(x: 0, y: 0), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 399, y: 299), 0, 0, 255))
+        #expect(isColor(image.pixel(x: 5, y: 150), 255, 0, 0))
+    }
+
+    @Test("a highlight that is gone leaves nothing behind")
+    func highlightRemoved() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+        view.scene = SelectionScene()
+
+        let image = render(view)
+
+        #expect(isColor(image.pixel(x: 150, y: 150), dimmedFull, 0, 0))
+        #expect(!image.pixel(x: 99, y: 150).isWhite)
+        #expect(view.labelText == nil)
+        #expect(view.labelFrame == nil)
+    }
+
+    @Test("a highlight that is moved is not drawn in two places")
+    func highlightMoved() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 20, y: 20, width: 60, height: 60))
+        view.scene = region(CGRect(x: 300, y: 200, width: 60, height: 60))
+
+        let image = render(view)
+
+        #expect(isColor(image.pixel(x: 330, y: 230), 0, 0, 255))
+        #expect(isColor(image.pixel(x: 50, y: 50), dimmedFull, 0, 0))
+        #expect(!image.pixel(x: 19, y: 50).isWhite)
+    }
+
+    // MARK: Window
+
+    @Test("a window is lit under a light blue wash, with a blue outline inside its edges")
+    func windowLook() {
+        let view = makeView()
+        view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        // Lit, not dimmed, and a wash of blue over it: red is down a little, blue is up. The
+        // label is in the middle of the window, so the pixel is taken below it.
+        let inside = image.pixel(x: 150, y: 120)
+        #expect(inside.red > 170 && inside.red < 215)
+        #expect(inside.blue > 40 && inside.blue < 110)
+        // The outline is three points wide, inside the edge, and fully the system blue.
+        for point in [(100, 150), (102, 150), (297, 150), (299, 150), (150, 100), (150, 198)] {
+            let pixel = image.pixel(x: point.0, y: point.1)
+            #expect(
+                pixel.blue > 230 && pixel.red < 40 && pixel.green > 90,
+                "outline at \(point.0), \(point.1)")
+        }
+        #expect(image.pixel(x: 103, y: 150).blue < 120)
+        // Outside the edge the screen is dimmed, with no outline.
+        #expect(isColor(image.pixel(x: 99, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 300, y: 150), 0, 0, dimmedFull))
+    }
+
+    @Test("what lies outside the rounded corners of a window is dimmed, not lit")
+    func windowCorners() {
+        let view = makeView()
+        view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        // The corner pixels of the rectangle are outside the rounded outline.
+        #expect(isColor(image.pixel(x: 100, y: 100), dimmedFull, 0, 0, within: 6))
+        #expect(isColor(image.pixel(x: 100, y: 199), dimmedFull, 0, 0, within: 6))
+        #expect(isColor(image.pixel(x: 299, y: 100), 0, 0, dimmedFull, within: 6))
+        #expect(isColor(image.pixel(x: 299, y: 199), 0, 0, dimmedFull, within: 6))
+    }
+
+    @Test("a window smaller than its own corners gets rounder corners and is still drawn")
+    func tinyWindow() {
+        let view = makeView()
+        // No label: it would be laid over the window, which is smaller than it.
+        view.scene = SelectionScene(
+            highlight: .init(
+                kind: .window, rect: CGRect(x: 100, y: 100, width: 4, height: 4), label: nil))
+
+        let image = render(view)
+
+        // The middle of the window is lit, with the wash or the outline over it: not dimmed.
+        #expect(!isColor(image.pixel(x: 101, y: 101), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 90, y: 90), dimmedFull, 0, 0))
+    }
+
+    @Test("a window that sticks out of the display is cut at the display's edge")
+    func windowSticksOut() {
+        let view = makeView()
+        view.scene = window(CGRect(x: 350, y: 100, width: 150, height: 100))
+
+        let image = render(view)
+
+        // The outline runs along the edge of the display, and the dimmed part ends at the window.
+        // The label is in the middle of the visible part, so the pixels are taken below it.
+        let edge = image.pixel(x: 399, y: 120)
+        #expect(edge.blue > 230 && edge.red < 40)
+        #expect(isColor(image.pixel(x: 349, y: 120), 0, 0, dimmedFull))
+        #expect(image.pixel(x: 350, y: 120).blue > 230)
+    }
+
+    // MARK: Labels
+
+    @Test("a region is labelled with its size, rounded")
+    func regionLabelText() {
+        let view = makeView()
+        view.scene = region(
+            CGRect(x: 100, y: 100, width: 200, height: 100),
+            label: CGSize(width: 300.5, height: 200.4))
+
+        #expect(view.labelText == "301 × 200")
+    }
+
+    @Test("a window is labelled with the app and the size, in the language asked for")
+    func windowLabelText() {
+        let rect = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let size = CGSize(width: 1186, height: 527)
+
+        let inEnglish = makeView(locale: english)
+        inEnglish.scene = window(rect, app: "Finder", size: size)
+        let inChinese = makeView(locale: chinese)
+        inChinese.scene = window(rect, app: "访达", size: size)
+
+        #expect(inEnglish.labelText == "Finder · 1186 × 527")
+        #expect(inChinese.labelText == "访达 · 1186 × 527")
+    }
+
+    @Test("a window label without text is not shown: the other display of the window has it")
+    func windowWithoutLabel() {
+        let view = makeView()
+        view.scene = SelectionScene(
+            highlight: .init(
+                kind: .window, rect: CGRect(x: 100, y: 100, width: 200, height: 100), label: nil))
+
+        #expect(view.labelText == nil)
+        #expect(view.labelFrame == nil)
+    }
+
+    @Test("a long app name is shortened, so the label stays small")
+    func longAppName() {
+        let view = makeView()
+        view.scene = window(
+            CGRect(x: 100, y: 100, width: 200, height: 100),
+            app: "An Application With A Name That Goes On And On")
+
+        let text = view.labelText ?? ""
+        #expect(text.contains("…"))
+        #expect(text.hasSuffix(" · 1186 × 527"))
+        #expect((view.labelFrame?.width ?? .infinity) < 300)
+    }
+
+    @Test("the size label is above the region, at its left edge")
+    func regionLabelAbove() throws {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let frame = try #require(view.labelFrame)
+
+        #expect(frame.minX == 100)
+        #expect(frame.minY == 204)
+    }
+
+    @Test("with no room above the label goes below the region")
+    func regionLabelBelow() throws {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 250, width: 200, height: 45))
+
+        let frame = try #require(view.labelFrame)
+
+        #expect(frame.maxY == 246)
+        #expect(frame.minX == 100)
+    }
+
+    @Test("a region that fills the height has its label inside, at the top left")
+    func regionLabelInside() throws {
+        let view = makeView()
+        view.scene = region(CGRect(x: 2, y: 2, width: 396, height: 296))
+
+        let frame = try #require(view.labelFrame)
+
+        #expect(frame.minX == 6)
+        #expect(frame.maxY == 294)
+    }
+
+    @Test("a label stays inside the display on the right, and a narrow region does not limit it")
+    func regionLabelAtTheRightEdge() throws {
+        let view = makeView()
+        view.scene = region(CGRect(x: 380, y: 100, width: 20, height: 100))
+
+        let frame = try #require(view.labelFrame)
+
+        #expect(frame.maxX == 400)
+        #expect(frame.width > 20)
+    }
+
+    @Test("a window label is in the middle of the window, and wider than a small window")
+    func windowLabelCentered() throws {
+        let view = makeView()
+        view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
+        let normal = try #require(view.labelFrame)
+        #expect(abs(normal.midX - 200) <= 0.5)
+        #expect(abs(normal.midY - 150) <= 0.5)
+
+        view.scene = window(CGRect(x: 190, y: 140, width: 20, height: 20))
+        let small = try #require(view.labelFrame)
+        #expect(abs(small.midX - 200) <= 0.5)
+        #expect(small.width > 20)
+    }
+
+    @Test("the label is a dark box with white text on it")
+    func labelIsDrawn() throws {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+        let frame = try #require(view.labelFrame)
+
+        let image = render(view)
+
+        // Over the dimmed red, a box of 60% black is nearly black at its padding.
+        #expect(image.pixel(x: Int(frame.minX) + 1, y: Int(frame.midY)).isDark)
+        var whitePixels = 0
+        for y in Int(frame.minY)..<Int(frame.maxY) {
+            for x in Int(frame.minX)..<Int(frame.maxX) {
+                let pixel = image.pixel(x: x, y: y)
+                if pixel.red > 200 && pixel.green > 200 && pixel.blue > 200 { whitePixels += 1 }
+            }
+        }
+        #expect(whitePixels > 20)
+    }
+
+    // MARK: Events
+
+    @Test("the picture takes no mouse events: the view laid over it does")
+    func hitTestPassesThrough() {
+        let view = makeView()
+
+        #expect(view.hitTest(CGPoint(x: 200, y: 150)) == nil)
+    }
+}
