@@ -244,6 +244,51 @@ struct ThumbnailLifecycleTests {
                 == [.closeNow, .showStaged])
     }
 
+    @Test("a request to dismiss closes the thumbnail at once, without the slide-out")
+    func dismissRequested() {
+        var lifecycle = shown()
+        #expect(lifecycle.handle(.dismissRequested) == [.cancelTimer, .closeNow])
+        #expect(lifecycle.phase == .hidden)
+    }
+
+    @Test("a request to dismiss closes a sliding thumbnail at once")
+    func dismissRequestedWhileSliding() {
+        var lifecycle = shown()
+        _ = lifecycle.handle(.timerFired)
+        #expect(lifecycle.handle(.dismissRequested) == [.closeNow])
+        #expect(lifecycle.phase == .hidden)
+    }
+
+    @Test("a request to dismiss during a drag closes the thumbnail after the drag")
+    func dismissRequestedDuringDrag() {
+        var lifecycle = dragged()
+        #expect(lifecycle.handle(.dismissRequested) == [])
+        #expect(lifecycle.phase == .visible)
+        #expect(
+            lifecycle.handle(.dragEnded(accepted: false, cursorInside: true)) == [.closeNow])
+        #expect(lifecycle.phase == .hidden)
+    }
+
+    @Test("a request to dismiss with nothing on screen does nothing")
+    func dismissRequestedWhileHidden() {
+        var lifecycle = ThumbnailLifecycle()
+        #expect(lifecycle.handle(.dismissRequested) == [])
+        #expect(lifecycle.phase == .hidden)
+    }
+
+    @Test("a thumbnail that comes after a request to dismiss is an ordinary one")
+    func dismissRequestedLeavesNothingBehind() {
+        var lifecycle = dragged()
+        _ = lifecycle.handle(.dismissRequested)
+        _ = lifecycle.handle(.dragEnded(accepted: false, cursorInside: false))
+
+        _ = lifecycle.handle(.appeared(cursorInside: false))
+        _ = lifecycle.handle(.dragBegan)
+        #expect(
+            lifecycle.handle(.dragEnded(accepted: false, cursorInside: false)) == [.startTimer])
+        #expect(lifecycle.phase == .visible)
+    }
+
     @Test("what a replaced thumbnail left behind does not touch the next one")
     func nothingLeftBehindAfterAReplacement() {
         var lifecycle = dragged()

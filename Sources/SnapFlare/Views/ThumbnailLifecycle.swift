@@ -31,6 +31,9 @@ struct ThumbnailLifecycle {
         case shotStaged
         /// Displays were plugged, unplugged or reconfigured.
         case displaysChanged
+        /// Something wants the screen to itself, such as the selection overlay. The thumbnail
+        /// goes at once, with no slide-out.
+        case dismissRequested
     }
 
     enum Effect: Equatable {
@@ -53,8 +56,8 @@ struct ThumbnailLifecycle {
     private(set) var isDragging = false
     /// A screenshot was taken during the drag and waits for it to end.
     private var hasStagedShot = false
-    /// The displays changed during the drag; the thumbnail goes when the drag ends.
-    private var displaysChangedDuringDrag = false
+    /// The thumbnail has to go at once but a drag holds it; it goes when the drag ends.
+    private var closeAfterDrag = false
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
@@ -68,7 +71,7 @@ struct ThumbnailLifecycle {
         case .closeClicked: closeClicked()
         case .slideOutFinished: slideOutFinished()
         case .shotStaged: shotStaged()
-        case .displaysChanged: displaysChanged()
+        case .displaysChanged, .dismissRequested: closeAtOnce()
         }
     }
 
@@ -96,7 +99,7 @@ struct ThumbnailLifecycle {
     private mutating func dragEnded(accepted: Bool, cursorInside: Bool) -> [Effect] {
         guard phase == .visible else { return [] }
         let showsStaged = hasStagedShot
-        let closes = accepted || showsStaged || displaysChangedDuringDrag
+        let closes = accepted || showsStaged || closeAfterDrag
         isDragging = false
         isHovering = cursorInside
         guard closes else { return cursorInside ? [] : [.startTimer] }
@@ -139,12 +142,14 @@ struct ThumbnailLifecycle {
         }
     }
 
-    private mutating func displaysChanged() -> [Effect] {
+    /// A change of the displays and a request to dismiss end the same way: the thumbnail goes
+    /// without the slide-out, but only after a drag in progress.
+    private mutating func closeAtOnce() -> [Effect] {
         switch phase {
         case .hidden:
             return []
         case .visible where isDragging:
-            displaysChangedDuringDrag = true
+            closeAfterDrag = true
             return []
         case .visible:
             hide()
@@ -160,6 +165,6 @@ struct ThumbnailLifecycle {
         isHovering = false
         isDragging = false
         hasStagedShot = false
-        displaysChangedDuringDrag = false
+        closeAfterDrag = false
     }
 }

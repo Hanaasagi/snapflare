@@ -80,6 +80,13 @@ final class ThumbnailController {
         handle(.shotStaged)
     }
 
+    /// Takes the thumbnail off the screen at once, without the slide-out, for something that needs
+    /// the screen to itself. A drag in progress ends first. Does nothing when no thumbnail is on
+    /// screen.
+    func dismiss() {
+        handle(.dismissRequested)
+    }
+
     // MARK: - Lifecycle
 
     private func handle(_ event: ThumbnailLifecycle.Event) {
