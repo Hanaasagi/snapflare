@@ -1,0 +1,463 @@
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+/// A record of what the session did, in order, shared by all the stand-ins of a test.
+@MainActor
+private final class Log {
+    var entries: [String] = []
+    func add(_ entry: String) { entries.append(entry) }
+}
+
+@MainActor
+private final class FakeSurface: SelectionSurface {
+    let log: Log
+    private(set) var updates: [[CGDirectDisplayID: SelectionScene]] = []
+    private var onInput: (@MainActor (SelectionInput) -> Void)?
+
+    init(log: Log) { self.log = log }
+
+    func present(onInput: @escaping @MainActor (SelectionInput) -> Void) {
+        log.add("present")
+        self.onInput = onInput
+    }
+
+    func update(_ scenes: [CGDirectDisplayID: SelectionScene]) {
+        log.add("update")
+        updates.append(scenes)
+    }
+
+    func dismiss() {
+        log.add("dismiss")
+    }
+
+    /// What the mouse does on the overlay.
+    func send(_ input: SelectionInput) {
+        onInput?(input)
+    }
+}
+
+/// Everything the session depends on, as stand-ins that write into one log.
+@MainActor
+private final class Harness {
+    static let ownPID: pid_t = 900
+    static let main = FrozenDisplay(
+        info: DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956)),
+        shot: Shot(image: TestImages.redBlue(width: 2, height: 2), scale: 2))
+
+    let log = Log()
+    let surface: FakeSurface
+    let session: SelectionSession
+    private(set) var outcomes: [SelectionOutcome] = []
+
+    /// The app that is in front. Tests change it to play what the user does.
+    var frontmost: pid_t?
+    private var escapeHandler: (@MainActor () -> Void)?
+    private var triggerHandler: (@MainActor () -> Void)?
+
+    init(
+        mode: SelectionModel.Mode, candidates: [WindowCandidate] = [], frontmost: pid_t? = 500,
+        escapeAccepted: Bool = true, mouse: CGPoint = CGPoint(x: 200, y: 200)
+    ) {
+        let log = log
+        let surface = FakeSurface(log: log)
+        self.surface = surface
+        self.frontmost = frontmost
+        // The stand-ins need the harness, which does not exist yet: reach it through a box.
+        let box = Box()
+        session = SelectionSession(
+            mode: mode, displays: [Self.main], candidates: candidates, surface: surface,
+            escape: EscapeKey(
+                start: { handler in
+                    log.add("escape.start")
+                    box.harness?.escapeHandler = handler
+                    return escapeAccepted
+                },
+                stop: { log.add("escape.stop") }),
+            focus: SelectionFocus(
+                ownPID: Self.ownPID,
+                frontmostPID: {
+                    log.add("frontmost")
+                    return box.harness?.frontmost
+                },
+                activateSelf: {
+                    log.add("activateSelf")
+                    box.harness?.frontmost = Self.ownPID
+                },
+                activate: { pid in
+                    log.add("activate(\(pid))")
+                    box.harness?.frontmost = pid
+                }),
+            triggers: SelectionTriggers(
+                start: { handler in
+                    log.add("triggers.start")
+                    box.harness?.triggerHandler = handler
+                },
+                stop: { log.add("triggers.stop") }),
+            mouseLocation: { mouse })
+        box.harness = self
+    }
+
+    private final class Box {
+        weak var harness: Harness?
+    }
+
+    /// Starts the session. The log gets a "finish" entry at the moment the outcome is reported, so
+    /// that a test can tell what had been put back by then.
+    func start() {
+        session.start { [self] in
+            log.add("finish")
+            outcomes.append($0)
+        }
+    }
+
+    func pressEscape() { escapeHandler?() }
+    func fireTrigger() { triggerHandler?() }
+
+    /// A drag from (100, 100) to (300, 250) in region mode, up to but not including the release.
+    func dragRegion() {
+        surface.send(.mouseDown(CGPoint(x: 100, y: 100)))
+        surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
+    }
+}
+
+@MainActor
+@Suite("SelectionSession")
+struct SelectionSessionTests {
+    private let window = WindowCandidate(
+        windowID: 1, ownerPID: 500, appName: "Finder",
+        frame: CGRect(x: 100, y: 100, width: 400, height: 300))
+
+    // MARK: - Start
+
+    @Test("a region session shows the overlays, takes the front, and starts to listen")
+    func regionStart() {
+        let harness = Harness(mode: .region)
+        harness.start()
+
+        #expect(
+            harness.log.entries == [
+                "frontmost", "present", "update", "activateSelf", "escape.start",
+                "triggers.start",
+            ])
+    }
+
+    @Test("a window session does the same except that it never touches the front")
+    func windowStart() {
+        let harness = Harness(mode: .window)
+        harness.start()
+
+        #expect(
+            harness.log.entries == [
+                "present", "update", "escape.start", "triggers.start",
+            ])
+    }
+
+    @Test("a region session starts with nothing selected")
+    func regionStartsDimmed() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        #expect(harness.surface.updates == [[1: SelectionScene()]])
+    }
+
+    @Test("a window session highlights the window under the mouse from the first picture")
+    func windowStartsHighlighting() throws {
+        let harness = Harness(mode: .window, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        let first = try #require(harness.surface.updates.first)
+        #expect(first[1]?.highlight?.rect == window.frame)
+    }
+
+    @Test("starting a session twice does nothing the second time")
+    func startTwice() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        let entries = harness.log.entries
+        harness.start()
+        #expect(harness.log.entries == entries)
+    }
+
+    // MARK: - Mouse
+
+    @Test("what the mouse changes is drawn, and what it does not change is not drawn again")
+    func inputsAreDrawn() throws {
+        let harness = Harness(mode: .region)
+        harness.start()
+
+        // The press alone selects nothing, so there is nothing new to draw.
+        harness.surface.send(.mouseDown(CGPoint(x: 100, y: 100)))
+        #expect(harness.surface.updates.count == 1)
+
+        harness.surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
+        #expect(harness.surface.updates.count == 2)
+        let last = try #require(harness.surface.updates.last)
+        #expect(last[1]?.highlight?.rect == CGRect(x: 100, y: 100, width: 200, height: 150))
+
+        // The same position again.
+        harness.surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
+        #expect(harness.surface.updates.count == 2)
+        #expect(harness.outcomes.isEmpty)
+    }
+
+    @Test("letting go of a selection ends the session with it")
+    func regionCompletes() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(
+            harness.outcomes == [
+                .region(
+                    display: Harness.main.info,
+                    rect: CGRect(x: 100, y: 100, width: 200, height: 150))
+            ])
+    }
+
+    @Test("a mistouch clears the selection and the session goes on")
+    func regionMistouch() throws {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.surface.send(.mouseDown(CGPoint(x: 100, y: 100)))
+
+        harness.surface.send(.mouseUp(CGPoint(x: 100, y: 100)))
+
+        #expect(harness.outcomes.isEmpty)
+        #expect(!harness.log.entries.contains("dismiss"))
+        #expect(try #require(harness.surface.updates.last)[1] == SelectionScene())
+
+        // Ready for the next drag.
+        harness.dragRegion()
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+        #expect(harness.outcomes.count == 1)
+    }
+
+    @Test("a click on a window ends a window session with that window")
+    func windowCompletes() {
+        let harness = Harness(mode: .window, candidates: [window])
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(harness.outcomes == [.window(window)])
+    }
+
+    @Test("a click where there is no window changes nothing")
+    func windowClickOnNothing() {
+        let harness = Harness(mode: .window, candidates: [window])
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 900, y: 800)))
+        harness.surface.send(.mouseUp(CGPoint(x: 900, y: 800)))
+
+        #expect(harness.outcomes.isEmpty)
+        #expect(!harness.log.entries.contains("dismiss"))
+    }
+
+    // MARK: - Ending
+
+    @Test(
+        "completing stops listening, takes the overlays away, gives the front back, and only then reports"
+    )
+    func regionEndOrder() {
+        let harness = Harness(mode: .region, frontmost: 500)
+        harness.start()
+        harness.dragRegion()
+        let before = harness.log.entries.count
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "dismiss", "frontmost", "activate(500)", "finish",
+            ])
+    }
+
+    @Test("cancelling gives the front back too, before it reports")
+    func regionCancelGivesTheFrontBack() {
+        let harness = Harness(mode: .region, frontmost: 500)
+        harness.start()
+        let before = harness.log.entries.count
+
+        harness.pressEscape()
+
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "dismiss", "frontmost", "activate(500)", "finish",
+            ])
+        #expect(harness.outcomes == [.cancelled])
+    }
+
+    @Test(
+        "Esc, a right click and a trigger each cancel", arguments: ["escape", "right", "trigger"])
+    func cancels(how: String) {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.dragRegion()
+
+        switch how {
+        case "escape": harness.pressEscape()
+        case "right": harness.surface.send(.rightMouseDown)
+        default: harness.fireTrigger()
+        }
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+        #expect(harness.log.entries.filter { $0 == "escape.stop" }.count == 1)
+        #expect(harness.log.entries.filter { $0 == "triggers.stop" }.count == 1)
+    }
+
+    @Test("a window session is cancelled the same ways")
+    func windowCancels() {
+        let cancels: [(Harness) -> Void] = [
+            { $0.pressEscape() }, { $0.surface.send(.rightMouseDown) }, { $0.fireTrigger() },
+        ]
+        for cancel in cancels {
+            let harness = Harness(mode: .window, candidates: [window])
+            harness.start()
+            cancel(harness)
+            #expect(harness.outcomes == [.cancelled])
+        }
+    }
+
+    @Test("a session that is cancelled again and again is cancelled once")
+    func cancelOnce() {
+        let harness = Harness(mode: .region)
+        harness.start()
+
+        harness.pressEscape()
+        harness.pressEscape()
+        harness.fireTrigger()
+        harness.fireTrigger()
+        harness.surface.send(.rightMouseDown)
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+        #expect(harness.log.entries.filter { $0 == "activate(500)" }.count == 1)
+    }
+
+    @Test("once the session is over, the mouse is ignored")
+    func inputAfterTheEnd() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.pressEscape()
+        let entries = harness.log.entries
+
+        harness.dragRegion()
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.log.entries == entries)
+    }
+
+    @Test("a cancel after the selection was completed does not report a second outcome")
+    func cancelAfterCompleting() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.dragRegion()
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        harness.pressEscape()
+        harness.fireTrigger()
+
+        #expect(harness.outcomes.count == 1)
+        #expect(harness.outcomes != [.cancelled])
+    }
+
+    // MARK: - Focus
+
+    @Test("the front is given back only while this app still has it")
+    func frontIsNotTakenBackFromAnotherApp() {
+        let harness = Harness(mode: .region, frontmost: 500)
+        harness.start()
+        // The user switched to another app, which is also why the session ends.
+        harness.frontmost = 700
+
+        harness.fireTrigger()
+
+        #expect(!harness.log.entries.contains { $0.hasPrefix("activate(") })
+        #expect(harness.frontmost == 700)
+    }
+
+    @Test("with no other app in front at the start there is nothing to give back")
+    func noAppToGiveTheFrontBackTo() {
+        let harness = Harness(mode: .region, frontmost: Harness.ownPID)
+        harness.start()
+
+        harness.pressEscape()
+
+        #expect(!harness.log.entries.contains { $0.hasPrefix("activate(") })
+    }
+
+    @Test("with no app in front at all there is nothing to give back")
+    func noFrontAtAll() {
+        let harness = Harness(mode: .region, frontmost: nil)
+        harness.start()
+        harness.pressEscape()
+        #expect(!harness.log.entries.contains { $0.hasPrefix("activate(") })
+    }
+
+    @Test("a window session never touches the front")
+    func windowNeverTouchesTheFront() {
+        let harness = Harness(mode: .window, candidates: [window])
+        harness.start()
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(harness.outcomes == [.window(window)])
+        #expect(!harness.log.entries.contains("activateSelf"))
+        #expect(!harness.log.entries.contains { $0.hasPrefix("activate(") })
+    }
+
+    // MARK: - Esc
+
+    @Test("an Esc key that could not be registered does not stop the session")
+    func escapeRefused() {
+        let harness = Harness(mode: .region, escapeAccepted: false)
+        harness.start()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes.count == 1)
+        // It is let go in any case, whether or not it had been taken.
+        #expect(harness.log.entries.contains("escape.stop"))
+    }
+
+    @Test("an Esc key that could not be registered leaves the right click to cancel")
+    func escapeRefusedRightClick() {
+        let harness = Harness(mode: .window, escapeAccepted: false)
+        harness.start()
+        harness.surface.send(.rightMouseDown)
+        #expect(harness.outcomes == [.cancelled])
+    }
+
+    // MARK: - Async
+
+    @Test("run returns the outcome of the session")
+    func runReturnsTheOutcome() async {
+        let harness = Harness(mode: .region)
+        let outcome = await withCheckedContinuation { continuation in
+            harness.session.start { continuation.resume(returning: $0) }
+            harness.surface.send(.rightMouseDown)
+        }
+        #expect(outcome == .cancelled)
+    }
+
+    @Test("run suspends until the session is over")
+    func runWaits() async {
+        let harness = Harness(mode: .region)
+        let task = Task { await harness.session.run() }
+        // Let the task start the session.
+        while !harness.log.entries.contains("triggers.start") { await Task.yield() }
+        #expect(harness.outcomes.isEmpty)
+
+        harness.surface.send(.rightMouseDown)
+
+        #expect(await task.value == .cancelled)
+    }
+}
