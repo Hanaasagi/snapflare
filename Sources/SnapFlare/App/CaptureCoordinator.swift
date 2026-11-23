@@ -221,7 +221,7 @@ final class CaptureCoordinator {
         #if DEBUG
             log.info(
                 """
-                \(String(describing: mode)) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
+                \(String(describing: mode), privacy: .public) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
                 frozen \((frozenAt - checked).milliseconds, format: .fixed(precision: 1)) ms
                 """)
         #endif
@@ -260,7 +260,7 @@ final class CaptureCoordinator {
             #if DEBUG
                 log.info(
                     """
-                    \(String(describing: mode)) capture: \
+                    \(String(describing: mode), privacy: .public) capture: \
                     cut \((captured - selected).milliseconds, format: .fixed(precision: 1)) ms, \
                     clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
                     from the click \((copied - selected).milliseconds, format: .fixed(precision: 1)) ms

@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// What takes the screen away from a selection session without the user pressing Esc or the right
 /// button: another desktop space coming up, the displays changing, and another app coming to the
@@ -95,9 +96,64 @@ private final class Watcher {
     ) {
         let token = center.addObserver(forName: name, object: nil, queue: queue) { note in
             guard matches(note) else { return }
+            // Dev builds only (ADR-011): when a session ends without the user having done
+            // anything to it, this says what ended it and what the system looked like.
+            #if DEBUG
+                let what = describe(note)
+                let kind = note.name
+            #endif
             // The queue is the main queue, or the posting thread, which is the main one in tests.
-            MainActor.assumeIsolated { onTrigger() }
+            MainActor.assumeIsolated {
+                #if DEBUG
+                    let message = "\(what); \(describeSystem(whenHandling: kind))"
+                    log.info("session trigger: \(message, privacy: .public)")
+                #endif
+                onTrigger()
+            }
         }
         observers.append((center, token))
     }
 }
+
+#if DEBUG
+    private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
+
+    /// What a trigger's notification says: its name, and for an app coming to the front, which
+    /// app it is.
+    private func describe(_ note: Notification) -> String {
+        guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        else { return note.name.rawValue }
+        return "\(note.name.rawValue) \(describe(app))"
+    }
+
+    /// What the system looks like when a trigger comes: the front app, the owner of the menu bar,
+    /// and for a change of the displays where they are.
+    @MainActor
+    private func describeSystem(whenHandling name: Notification.Name) -> String {
+        let workspace = NSWorkspace.shared
+        var parts = [
+            "front \(workspace.frontmostApplication.map { describe($0) } ?? "none")",
+            "menu bar \(workspace.menuBarOwningApplication.map { describe($0) } ?? "none")",
+        ]
+        if name == NSApplication.didChangeScreenParametersNotification {
+            parts += NSScreen.screens.map { "screen \($0.frame) visible \($0.visibleFrame)" }
+        }
+        return parts.joined(separator: "; ")
+    }
+
+    /// An app by name, bundle identifier, process and kind (a menu bar app or a system agent is
+    /// not a regular one).
+    private func describe(_ app: NSRunningApplication) -> String {
+        let policy =
+            switch app.activationPolicy {
+            case .regular: "regular"
+            case .accessory: "accessory"
+            case .prohibited: "prohibited"
+            @unknown default: "unknown"
+            }
+        return """
+            \(app.localizedName ?? "?") \
+            (\(app.bundleIdentifier ?? "-"), pid \(app.processIdentifier), \(policy))
+            """
+    }
+#endif

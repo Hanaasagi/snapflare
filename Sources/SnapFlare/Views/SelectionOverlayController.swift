@@ -139,7 +139,21 @@ final class SelectionOverlayController: SelectionSurface {
             picture: display.shot.image, size: size, scale: display.scale, locale: locale)
         let events = SelectionEventView(
             size: size, displayOrigin: display.frame.origin, showsCrosshair: mode == .region)
-        events.onInput = onInput
+        // Dev builds only (ADR-011): which clicks reach the overlay is the first thing to look at
+        // when a session cannot be dragged. Moves and drags are too many to log.
+        #if DEBUG
+            events.onInput = { input in
+                switch input {
+                case .mouseDown, .mouseUp, .rightMouseDown:
+                    log.info("overlay input: \(String(describing: input), privacy: .public)")
+                case .mouseMoved, .mouseDragged:
+                    break
+                }
+                onInput(input)
+            }
+        #else
+            events.onInput = onInput
+        #endif
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.addSubview(picture)
         container.addSubview(events)
