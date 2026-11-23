@@ -7,11 +7,18 @@ struct WindowCandidate: Equatable, Sendable {
     let ownerPID: pid_t
     /// The name of the app that owns the window, as the label shows it.
     let appName: String
-    /// Where the window is, in AppKit's global coordinates (see `SelectionGeometry`).
+    /// Where the window is, in AppKit's global coordinates (see `SelectionGeometry`). For a
+    /// window that was joined with others, the frame that holds all of them.
     let frame: CGRect
+    /// The windows that were joined into this one: the title strip of a full-screen window is a
+    /// window of its own. Empty for an ordinary window. See `WindowList.joiningTitleStrips`.
+    var companionIDs: [CGWindowID] = []
 }
 
 extension WindowCandidate {
+    /// Whether the candidate is made of more than one window.
+    var isJoined: Bool { !companionIDs.isEmpty }
+
     /// The window under `point`: the first of `candidates`, which come front to back, that
     /// contains it. A window covered by others is therefore never found where it is covered,
     /// which is what the screen shows.

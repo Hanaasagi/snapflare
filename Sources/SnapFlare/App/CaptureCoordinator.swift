@@ -240,7 +240,14 @@ final class CaptureCoordinator {
                 else { throw CaptureEngine.Failure.displayNotFound }
                 shot = cut
             case .window(let candidate):
-                shot = try await engine.captureWindow(candidate.windowID)
+                // The system captures one window at a time, so a window joined with its title
+                // strip is cut from the frozen picture instead, which shows what the highlight
+                // showed. Only a window that no single display holds is left to the system.
+                if candidate.isJoined, let cut = Self.crop(window: candidate.frame, from: frozen) {
+                    shot = cut
+                } else {
+                    shot = try await engine.captureWindow(candidate.windowID)
+                }
             }
             let captured = clock.now
             // The thumbnail goes to the display the mouse ended on, which is not necessarily
@@ -282,6 +289,13 @@ final class CaptureCoordinator {
         }
         // In the order of the displays, whichever picture came first.
         return infos.compactMap { info in frozen.first { $0.id == info.id } }
+    }
+
+    /// The part of the frozen pictures that the window at `frame`, in global points, covers, if
+    /// one display holds all of it.
+    private static func crop(window frame: CGRect, from frozen: [FrozenDisplay]) -> Shot? {
+        guard let source = frozen.first(where: { $0.frame.contains(frame) }) else { return nil }
+        return crop(source, to: frame)
     }
 
     /// The part of the frozen picture that `rect`, in global points, covers. The picture it

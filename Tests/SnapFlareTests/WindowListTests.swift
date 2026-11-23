@@ -104,6 +104,131 @@ struct WindowListTests {
         #expect(candidates([damaged, info(id: 2)]).map(\.windowID) == [2])
     }
 
+    // MARK: - Title strips
+
+    /// What a native full-screen window with a toolbar looks like in the list of the system, as
+    /// measured on a Mac with a notch (macOS 26.6, a 1470 × 956 display): the title and the
+    /// toolbar are a window of their own, in front of the window, as wide as it, and 16 points of
+    /// it lie over the window's top edge. These are screen bounds, with the origin at the top.
+    private let titleStrip = CGRect(x: 0, y: 33, width: 1470, height: 68)
+    private let fullScreenWindow = CGRect(x: 0, y: 85, width: 1470, height: 871)
+
+    @Test("the title strip of a full-screen window and the window are one candidate")
+    func titleStripJoinsItsWindow() {
+        let list = candidates([
+            info(id: 20, pid: 100, bounds: titleStrip),
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+        ])
+
+        // The window's own number is the one that stays; the frame holds both, which is the
+        // strip at the top of the window (AppKit's y axis points up).
+        #expect(
+            list == [
+                WindowCandidate(
+                    windowID: 10, ownerPID: 100, appName: "Finder",
+                    frame: CGRect(x: 0, y: 0, width: 1470, height: 923), companionIDs: [20])
+            ])
+        #expect(list.first?.isJoined == true)
+    }
+
+    @Test("a window that was not joined has no companions")
+    func ordinaryWindowIsNotJoined() {
+        #expect(candidates([info(id: 1)]).first?.isJoined == false)
+    }
+
+    @Test("a point on the strip and a point on the window both find the joined candidate")
+    func joinedCandidateIsFoundOnBothParts() throws {
+        let list = candidates([
+            info(id: 20, pid: 100, bounds: titleStrip),
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+        ])
+
+        // 40 and 600 points below the top of the screen.
+        let onStrip = WindowCandidate.hit(at: CGPoint(x: 700, y: 956 - 40), in: list)
+        let onWindow = WindowCandidate.hit(at: CGPoint(x: 700, y: 956 - 600), in: list)
+        #expect(onStrip?.windowID == 10)
+        #expect(onWindow?.windowID == 10)
+    }
+
+    @Test("a window of another app in the same place is not joined")
+    func otherAppIsNotJoined() {
+        let list = candidates([
+            info(id: 20, pid: 200, bounds: titleStrip),
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+        ])
+        #expect(list.map(\.windowID) == [20, 10])
+        #expect(list.allSatisfy { !$0.isJoined })
+    }
+
+    @Test("a window that is not as wide, such as a sheet, is not joined")
+    func narrowerWindowIsNotJoined() {
+        let sheet = CGRect(x: 400, y: 33, width: 670, height: 120)
+        let list = candidates([
+            info(id: 20, pid: 100, bounds: sheet), info(id: 10, pid: 100, bounds: fullScreenWindow),
+        ])
+        #expect(list.map(\.windowID) == [20, 10])
+    }
+
+    @Test("two windows of an app that only touch, such as tiled halves, are not joined")
+    func touchingWindowsAreNotJoined() {
+        let top = CGRect(x: 0, y: 33, width: 1470, height: 450)
+        let bottom = CGRect(x: 0, y: 483, width: 1470, height: 473)
+        #expect(
+            candidates([info(id: 1, pid: 100, bounds: top), info(id: 2, pid: 100, bounds: bottom)])
+                .map(\.windowID) == [1, 2])
+        #expect(
+            candidates([info(id: 2, pid: 100, bounds: bottom), info(id: 1, pid: 100, bounds: top)])
+                .map(\.windowID) == [2, 1])
+    }
+
+    @Test("a window behind the other one is not its title strip")
+    func stripBehindTheWindowIsNotJoined() {
+        let list = candidates([
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+            info(id: 20, pid: 100, bounds: titleStrip),
+        ])
+        #expect(list.map(\.windowID) == [10, 20])
+        #expect(list.allSatisfy { !$0.isJoined })
+    }
+
+    @Test("a window that is as tall as the other one is not its title strip")
+    func tallWindowIsNotJoined() {
+        // In front, above and over the top of the window, but half as tall as it or more.
+        let front = CGRect(x: 0, y: 33, width: 1470, height: 450)
+        let back = CGRect(x: 0, y: 85, width: 1470, height: 871)
+        let list = candidates([
+            info(id: 1, pid: 100, bounds: front), info(id: 2, pid: 100, bounds: back),
+        ])
+        #expect(list.map(\.windowID) == [1, 2])
+    }
+
+    @Test("a joined candidate takes the place of the strip, and the windows between stay between")
+    func joinedCandidateKeepsTheOrder() {
+        let list = candidates([
+            info(id: 1, pid: 300, bounds: CGRect(x: 600, y: 300, width: 300, height: 200)),
+            info(id: 20, pid: 100, bounds: titleStrip),
+            info(id: 2, pid: 400, bounds: CGRect(x: 100, y: 200, width: 500, height: 400)),
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+            info(id: 3, pid: 500, bounds: CGRect(x: 0, y: 0, width: 200, height: 200)),
+        ])
+        #expect(list.map(\.windowID) == [1, 10, 2, 3])
+        #expect(list.map(\.companionIDs) == [[], [20], [], []])
+    }
+
+    @Test("each strip joins the window behind it that it fits, and every window joins once")
+    func twoFullScreenWindowsOfOneApp() {
+        // Two displays, each with a full-screen window of the app: the second one is to the right.
+        let strip2 = titleStrip.offsetBy(dx: 1470, dy: 0)
+        let window2 = fullScreenWindow.offsetBy(dx: 1470, dy: 0)
+        let list = candidates([
+            info(id: 20, pid: 100, bounds: titleStrip),
+            info(id: 10, pid: 100, bounds: fullScreenWindow),
+            info(id: 21, pid: 100, bounds: strip2), info(id: 11, pid: 100, bounds: window2),
+        ])
+        #expect(list.map(\.windowID) == [10, 11])
+        #expect(list.map(\.companionIDs) == [[20], [21]])
+    }
+
     // MARK: - Coordinates
 
     @Test("a frame is flipped between the top-left and the bottom-left origin")

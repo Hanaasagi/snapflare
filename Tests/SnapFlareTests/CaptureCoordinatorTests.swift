@@ -982,6 +982,55 @@ struct SelectionCaptureTests {
         #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
     }
 
+    @Test(
+        "a window joined with its title strip is cut from the frozen picture, not captured by the system"
+    )
+    func joinedWindowIsCut() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        // The left half of the picture, which is red, as the window and its strip.
+        let joined = WindowCandidate(
+            windowID: 77, ownerPID: 500, appName: "Safari",
+            frame: CGRect(x: 0, y: 0, width: 2, height: 2), companionIDs: [78])
+        harness.selection = { _, _, _ in .window(joined) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        // The system captures one window at a time, so it is not asked.
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(window)", "clipboard", "thumbnail(1)",
+                "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 4)
+        #expect(copied.image.height == 4)
+        #expect(copied.scale == 2)
+        let pixels = RenderedImage(copied.image)
+        #expect(pixels.pixel(column: 0, row: 0).red == 255)
+        #expect(pixels.pixel(column: 3, row: 3).blue == 0)
+    }
+
+    @Test(
+        "a joined window that no single display holds is captured by the system, without the strip")
+    func joinedWindowOnTwoDisplays() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay, Self.secondSmallDisplay]
+        // Across the edge between the two displays: no single frozen picture holds it.
+        let joined = WindowCandidate(
+            windowID: 77, ownerPID: 500, appName: "Safari",
+            frame: CGRect(x: -2, y: 0, width: 4, height: 2), companionIDs: [78])
+        harness.selection = { _, _, _ in .window(joined) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(steps(harness).contains("captureWindow(77)"))
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image === harness.shot.image)
+    }
+
     @Test("a window that is gone when it is clicked is reported, and nothing is copied")
     func windowGone() async {
         let harness = Harness()
