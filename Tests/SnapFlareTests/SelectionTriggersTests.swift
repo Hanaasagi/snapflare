@@ -13,15 +13,27 @@ struct SelectionTriggersTests {
     /// involved.
     @MainActor
     private final class Fixture {
+        /// What the triggers ask the system when an app comes to the front: who owns the menu bar
+        /// and whether the pointer is at the top edge of a display.
+        @MainActor
+        final class Surroundings {
+            var menuBarOwner: pid_t?
+            var pointerAtTopEdge = false
+        }
+
         let workspace = NotificationCenter()
         let app = NotificationCenter()
+        let surroundings = Surroundings()
         let triggers: SelectionTriggers
         var count = 0
 
         init(ownPID: pid_t) {
+            let surroundings = surroundings
             triggers = SelectionTriggers.notifications(
                 workspace: workspace, app: app, ownPID: ownPID, queue: nil,
-                activatedPID: { $0.userInfo?["pid"] as? pid_t })
+                activatedPID: { $0.userInfo?["pid"] as? pid_t },
+                menuBarOwnerPID: { surroundings.menuBarOwner },
+                isPointerAtTopEdge: { surroundings.pointerAtTopEdge })
         }
 
         func start() {
@@ -73,6 +85,71 @@ struct SelectionTriggersTests {
         fixture.activate(ownPID)
 
         #expect(fixture.count == 0)
+    }
+
+    @Test("the menu bar's owner coming to the front at the top edge is not a trigger")
+    func menuBarOwnerAtTheTopEdge() {
+        let fixture = Fixture(ownPID: ownPID)
+        fixture.start()
+        // The system brought the menu bar down over a full-screen app, and the app that owns it
+        // comes forward for that. Both facts are read when the notification arrives, not when the
+        // watching starts.
+        fixture.surroundings.menuBarOwner = 500
+        fixture.surroundings.pointerAtTopEdge = true
+
+        fixture.activate(500)
+
+        #expect(fixture.count == 0)
+    }
+
+    @Test("the menu bar's owner coming to the front elsewhere is a trigger")
+    func menuBarOwnerAwayFromTheTopEdge() {
+        let fixture = Fixture(ownPID: ownPID)
+        fixture.surroundings.menuBarOwner = 500
+        fixture.surroundings.pointerAtTopEdge = false
+        fixture.start()
+
+        // The user went to that app, with the keyboard or the Dock.
+        fixture.activate(500)
+
+        #expect(fixture.count == 1)
+    }
+
+    @Test("another app coming to the front at the top edge is a trigger")
+    func anotherAppAtTheTopEdge() {
+        let fixture = Fixture(ownPID: ownPID)
+        fixture.surroundings.menuBarOwner = 500
+        fixture.surroundings.pointerAtTopEdge = true
+        fixture.start()
+
+        fixture.activate(501)
+
+        #expect(fixture.count == 1)
+    }
+
+    @Test("with no owner of the menu bar, an app coming to the front at the top edge is a trigger")
+    func noMenuBarOwnerAtTheTopEdge() {
+        let fixture = Fixture(ownPID: ownPID)
+        fixture.surroundings.menuBarOwner = nil
+        fixture.surroundings.pointerAtTopEdge = true
+        fixture.start()
+
+        fixture.activate(500)
+
+        #expect(fixture.count == 1)
+    }
+
+    @Test("the top edge does not hide a change of space or of displays")
+    func topEdgeDoesNotHideOtherTriggers() {
+        let fixture = Fixture(ownPID: ownPID)
+        fixture.surroundings.menuBarOwner = 500
+        fixture.surroundings.pointerAtTopEdge = true
+        fixture.start()
+
+        fixture.workspace.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+        fixture.app.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+
+        #expect(fixture.count == 2)
     }
 
     @Test("an activation that names no app is not a trigger")

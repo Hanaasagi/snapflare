@@ -15,6 +15,24 @@ enum SelectionGeometry {
     /// sit inside the selection.
     static let labelGap: CGFloat = 4
 
+    // MARK: - Top edge
+
+    /// How far down from the top of a display the pointer still counts as being at its top edge,
+    /// in points. Over a full-screen app, the system brings the menu bar down when the pointer
+    /// rests at the very top. The menu bar is 24 points high, and 33 on the notched display of the
+    /// development machine; the band is deeper than both, so it holds the pointer while the bar is
+    /// coming down.
+    static let topEdgeBand: CGFloat = 40
+
+    /// Whether `point` is within `topEdgeBand` of the top of one of `displays`, the very top and
+    /// the sides included.
+    static func isAtTopEdge(_ point: CGPoint, of displays: [CGRect]) -> Bool {
+        displays.contains { display in
+            (display.minX...display.maxX).contains(point.x)
+                && (display.maxY - topEdgeBand...display.maxY).contains(point.y)
+        }
+    }
+
     // MARK: - Region
 
     /// The rectangle a drag from `start` to `current` selects on `display`, in any direction.

@@ -268,4 +268,49 @@ struct SelectionGeometryTests {
         #expect(farFrame.maxX == main.maxX)
         #expect(farFrame.maxY <= main.maxY)
     }
+
+    // MARK: - Top edge
+
+    @Test("the pointer at the very top of a display, corners included, is at its top edge")
+    func topEdgeAtTheTop() {
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: main.maxY), of: [main]))
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: main.minX, y: main.maxY), of: [main]))
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: main.maxX, y: main.maxY), of: [main]))
+    }
+
+    @Test("the pointer is at the top edge down to the depth of the band, and not below it")
+    func topEdgeBand() {
+        let band = SelectionGeometry.topEdgeBand
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: main.maxY - band), of: [main]))
+        #expect(
+            !SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: main.maxY - band - 1), of: [main]))
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: main.midY), of: [main]))
+    }
+
+    @Test("the band is deeper than the menu bar of the development machine, 33 points")
+    func bandIsDeeperThanTheMenuBar() {
+        #expect(SelectionGeometry.topEdgeBand > 33)
+    }
+
+    @Test("a pointer beside the display is not at its top edge")
+    func topEdgeBesideTheDisplay() {
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: -1, y: main.maxY), of: [main]))
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: main.maxX + 1, y: main.maxY), of: [main]))
+    }
+
+    @Test("with two displays the top edge of each counts, on its own coordinates")
+    func topEdgeOfEveryDisplay() {
+        let second = CGRect(x: 1470, y: -200, width: 1920, height: 1080)
+        let displays = [main, second]
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: main.maxY - 10), of: displays))
+        #expect(SelectionGeometry.isAtTopEdge(CGPoint(x: 2000, y: second.maxY - 10), of: displays))
+        // The height of the second display's top edge, but over the main display, which is taller.
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: 700, y: second.maxY - 10), of: displays))
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: 2000, y: second.midY), of: displays))
+    }
+
+    @Test("no displays, no top edge")
+    func topEdgeWithoutDisplays() {
+        #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: 0, y: 0), of: []))
+    }
 }
