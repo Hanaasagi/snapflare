@@ -126,6 +126,10 @@ final class SelectionOverlayController: SelectionSurface {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
+        // Without this the window server pops a full-screen panel in (a scale from 98 % with an
+        // overshoot, about 270 ms) and fades it out while it shrinks (about 250 ms). On a
+        // full-screen picture of the screen that is a visible jolt at both ends of a session.
+        panel.animationBehavior = .none
         panel.acceptsMouseMovedEvents = true
         panel.collectionBehavior = [
             .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle,
