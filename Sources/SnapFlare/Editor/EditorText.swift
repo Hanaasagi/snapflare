@@ -1,0 +1,31 @@
+import Foundation
+
+/// The texts of the editor that code puts together (F-005). The others are keys that the views
+/// look up themselves.
+enum EditorText {
+    /// What VoiceOver says for the canvas: its size in pixels, and how many annotations are on it
+    /// ("Screenshot, 3,024 × 1,964 pixels, 2 annotations"). English tells one annotation from
+    /// several; the key has a plural for it.
+    ///
+    /// - Parameters:
+    ///   - bundle: Where the text comes from. The app's own bundle chooses the language; a test
+    ///     passes the bundle of one language.
+    ///   - locale: How the numbers are written and which plural rules apply.
+    static func canvasAccessibilityLabel(
+        pixelWidth: Int, pixelHeight: Int, annotationCount: Int, bundle: Bundle = .snapflare,
+        locale: Locale = .current
+    ) -> String {
+        String(
+            localized: "editor.canvas.a11y",
+            defaultValue:
+                "Screenshot, \(pixelWidth) × \(pixelHeight) pixels, \(annotationCount) annotations",
+            bundle: bundle, locale: locale)
+    }
+
+    /// The zoom as a whole percent: "70%".
+    static func zoomPercent(for scale: CGFloat, locale: Locale) -> String {
+        String(
+            format: RecentsText.string("editor.zoom.percent", locale: locale),
+            Int((scale * 100).rounded()))
+    }
+}

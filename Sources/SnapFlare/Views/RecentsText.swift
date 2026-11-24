@@ -5,7 +5,7 @@ import Foundation
 /// Each text takes the locale to speak in. The app passes the user's, previews and tests ask for
 /// either language, and a language the app has no translation for gets English.
 enum RecentsText {
-    /// "Drag to another app · Keeps the last 5"
+    /// "Drag to another app · Click to edit · Keeps the last 5"
     static func hint(limit: Int, locale: Locale) -> String {
         String(format: string("recents.hint", locale: locale), limit)
     }

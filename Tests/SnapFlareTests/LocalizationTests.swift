@@ -5,8 +5,9 @@ import Testing
 
 private let requiredLanguages = ["en", "zh-Hans"]
 
-/// Minimal model of the `.xcstrings` JSON format. Only plain string units are supported; a key
-/// that uses plural or device variations fails the completeness test until this model grows.
+/// Minimal model of the `.xcstrings` JSON format. String units are supported, and so are
+/// substitutions that vary by plural (`%#@name@` in the value, one variant per plural category);
+/// a key that varies by device fails the completeness test until this model grows.
 private struct StringCatalog: Decodable {
     struct Entry: Decodable {
         struct Localization: Decodable {
@@ -15,7 +16,23 @@ private struct StringCatalog: Decodable {
                 let value: String
             }
 
+            /// One argument of the value that is written once for each plural category.
+            struct Substitution: Decodable {
+                struct Variants: Decodable {
+                    let plural: [String: Variant]
+                }
+
+                struct Variant: Decodable {
+                    let stringUnit: StringUnit
+                }
+
+                let argNum: Int
+                let formatSpecifier: String
+                let variations: Variants
+            }
+
             let stringUnit: StringUnit?
+            let substitutions: [String: Substitution]?
         }
 
         let localizations: [String: Localization]?
@@ -36,7 +53,20 @@ private func loadCatalog(file: StaticString = #filePath) throws -> StringCatalog
 }
 
 /// Printf-style placeholders such as `%@`, `%d`, `%1$@` or `%.2f`; the literal `%%` is ignored.
-private func placeholders(in text: String) throws -> [String] {
+///
+/// A substitution (`%3$#@name@`, or `%#@name@`) stands for the argument it varies, so it counts as
+/// the placeholder that argument would be written as: `%3$lld`.
+private func placeholders(
+    in text: String,
+    substitutions: [String: StringCatalog.Entry.Localization.Substitution] = [:]
+) throws -> [String] {
+    var text = text
+    for (name, substitution) in substitutions {
+        for marker in ["%\(substitution.argNum)$#@\(name)@", "%#@\(name)@"] {
+            text = text.replacingOccurrences(
+                of: marker, with: "%\(substitution.argNum)$\(substitution.formatSpecifier)")
+        }
+    }
     let pattern = #"%(?!%)(?:\d+\$)?[-+ 0#]*\d*(?:\.\d+)?(?:hh|h|ll|l)?[@dDiuUxXoOfeEgGcCsSp]"#
     let regex = try NSRegularExpression(pattern: pattern)
     let range = NSRange(text.startIndex..., in: text)
@@ -56,9 +86,26 @@ struct LocalizationTests {
 
         for (key, entry) in catalog.strings {
             for language in requiredLanguages {
-                let unit = entry.localizations?[language]?.stringUnit
+                let localization = entry.localizations?[language]
+                let unit = localization?.stringUnit
                 #expect(unit?.state == "translated", "\(key) is not translated for \(language)")
                 #expect(unit?.value.isEmpty == false, "\(key) is empty for \(language)")
+
+                // Every plural category that is written must be complete, and "other" must be
+                // there: it is the one a language falls back to.
+                for (name, substitution) in localization?.substitutions ?? [:] {
+                    let variants = substitution.variations.plural
+                    #expect(
+                        variants["other"] != nil, "\(key).\(name) has no \"other\" for \(language)")
+                    for (category, variant) in variants {
+                        let location = "\(key).\(name).\(category) for \(language)"
+                        #expect(
+                            variant.stringUnit.state == "translated",
+                            "\(location) is not translated")
+                        #expect(
+                            variant.stringUnit.value.contains("%arg"), "\(location) has no %arg")
+                    }
+                }
             }
         }
     }
@@ -68,14 +115,32 @@ struct LocalizationTests {
         let catalog = try loadCatalog()
 
         for (key, entry) in catalog.strings {
-            let english = try placeholders(in: entry.localizations?["en"]?.stringUnit?.value ?? "")
+            let english = try placeholders(
+                in: entry.localizations?["en"]?.stringUnit?.value ?? "",
+                substitutions: entry.localizations?["en"]?.substitutions ?? [:])
             for language in requiredLanguages where language != "en" {
-                let value = entry.localizations?[language]?.stringUnit?.value ?? ""
+                let localization = entry.localizations?[language]
+                let value = localization?.stringUnit?.value ?? ""
                 #expect(
-                    try placeholders(in: value) == english,
+                    try placeholders(in: value, substitutions: localization?.substitutions ?? [:])
+                        == english,
                     "\(key) has different placeholders in \(language)")
             }
         }
+    }
+
+    @Test("a substitution that varies by plural counts as the argument it varies")
+    func substitutionsCountAsTheirArgument() throws {
+        let substitution = StringCatalog.Entry.Localization.Substitution(
+            argNum: 3, formatSpecifier: "lld",
+            variations: .init(plural: [:]))
+        let value = "Size %1$lld × %2$lld, %3$#@annotations@"
+
+        #expect(
+            try placeholders(in: value, substitutions: ["annotations": substitution])
+                == ["%1$lld", "%2$lld", "%3$lld"])
+        // Without the substitution, the marker is only a marker, and does not match.
+        #expect(try placeholders(in: value) != ["%1$lld", "%2$lld", "%3$lld"])
     }
 
     @Test(

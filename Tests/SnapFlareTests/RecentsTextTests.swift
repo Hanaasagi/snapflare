@@ -12,8 +12,10 @@ struct RecentsTextTests {
     func hint() {
         #expect(
             RecentsText.hint(limit: 5, locale: english)
-                == "Drag to another app · Keeps the last 5")
-        #expect(RecentsText.hint(limit: 5, locale: chinese) == "拖动到其他 App · 仅保留最近 5 张")
+                == "Drag to another app · Click to edit · Keeps the last 5")
+        #expect(
+            RecentsText.hint(limit: 5, locale: chinese)
+                == "拖动到其他 App · 单击编辑 · 仅保留最近 5 张")
     }
 
     @Test("the empty state names the shortcut it was given")
@@ -63,7 +65,8 @@ struct RecentsTextTests {
     func unknownLanguageFallsBackToEnglish() {
         let french = Locale(identifier: "fr_FR")
         #expect(
-            RecentsText.hint(limit: 5, locale: french) == "Drag to another app · Keeps the last 5")
+            RecentsText.hint(limit: 5, locale: french)
+                == "Drag to another app · Click to edit · Keeps the last 5")
         #expect(RecentsText.justNow(locale: french) == "Just now")
     }
 
