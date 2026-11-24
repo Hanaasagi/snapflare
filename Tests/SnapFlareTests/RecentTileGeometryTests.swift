@@ -29,7 +29,7 @@ struct RecentTileGeometryTests {
         #expect(abs(frame.maxY - (84 - 3)) < 0.0001)
     }
 
-    @Test("the buttons sit in the top right corner of the tile, Delete in the corner")
+    @Test("the buttons sit in the top right corner of the tile: Edit, Copy, Delete in the corner")
     func buttonFrames() {
         #expect(
             RecentTileGeometry.deleteButtonFrame(for: .hero, in: hero)
@@ -38,77 +38,108 @@ struct RecentTileGeometryTests {
             RecentTileGeometry.copyButtonFrame(for: .hero, in: hero)
                 == CGRect(x: 340 - 8 - 22 - 4 - 22, y: 196 - 8 - 22, width: 22, height: 22))
         #expect(
+            RecentTileGeometry.editButtonFrame(for: .hero, in: hero)
+                == CGRect(
+                    x: 340 - 8 - 22 - 4 - 22 - 4 - 22, y: 196 - 8 - 22, width: 22, height: 22))
+        #expect(
             RecentTileGeometry.deleteButtonFrame(for: .cell, in: cell)
                 == CGRect(x: 82 - 5 - 18, y: 84 - 5 - 18, width: 18, height: 18))
         #expect(
             RecentTileGeometry.copyButtonFrame(for: .cell, in: cell)
                 == CGRect(x: 82 - 5 - 18 - 3 - 18, y: 84 - 5 - 18, width: 18, height: 18))
+        #expect(
+            RecentTileGeometry.editButtonFrame(for: .cell, in: cell)
+                == CGRect(x: 82 - 5 - 18 - 3 - 18 - 3 - 18, y: 84 - 5 - 18, width: 18, height: 18))
     }
 
-    @Test("both buttons lie inside the tile and on its picture, for both styles")
+    @Test("the three buttons lie inside the tile and on its picture, for both styles")
     func buttonsAreOnThePicture() {
         for (style, bounds) in [(RecentTileGeometry.Style.hero, hero), (.cell, cell)] {
             let picture = RecentTileGeometry.pictureFrame(for: style, in: bounds)
+            let edit = RecentTileGeometry.editButtonFrame(for: style, in: bounds)
             let copy = RecentTileGeometry.copyButtonFrame(for: style, in: bounds)
             let delete = RecentTileGeometry.deleteButtonFrame(for: style, in: bounds)
 
-            #expect(bounds.contains(copy))
-            #expect(bounds.contains(delete))
-            #expect(picture.contains(copy))
-            #expect(picture.contains(delete))
+            for frame in [edit, copy, delete] {
+                #expect(bounds.contains(frame))
+                #expect(picture.contains(frame))
+            }
+            #expect(!edit.intersects(copy))
             #expect(!copy.intersects(delete))
+            #expect(!edit.intersects(delete))
         }
     }
 
-    @Test("the hit areas of the two buttons never overlap")
+    @Test("the hit areas of the three buttons never overlap")
     func hitAreasAreApart() {
         for (style, bounds) in [(RecentTileGeometry.Style.hero, hero), (.cell, cell)] {
             let slop = RecentTileGeometry.buttonHitSlop
+            let edit = RecentTileGeometry.editButtonFrame(for: style, in: bounds)
+                .insetBy(dx: -slop, dy: -slop)
             let copy = RecentTileGeometry.copyButtonFrame(for: style, in: bounds)
                 .insetBy(dx: -slop, dy: -slop)
             let delete = RecentTileGeometry.deleteButtonFrame(for: style, in: bounds)
                 .insetBy(dx: -slop, dy: -slop)
 
+            #expect(!edit.intersects(copy))
             #expect(!copy.intersects(delete))
+            #expect(!edit.intersects(delete))
         }
     }
 
     @Test("a press on a shown button hits it")
     func hitsShownButtons() {
-        let both: RecentTileGeometry.Buttons = [.copy, .delete]
+        let all: RecentTileGeometry.Buttons = [.edit, .copy, .delete]
+        let edit = RecentTileGeometry.editButtonFrame(for: .hero, in: hero)
         let copy = RecentTileGeometry.copyButtonFrame(for: .hero, in: hero)
         let delete = RecentTileGeometry.deleteButtonFrame(for: .hero, in: hero)
 
         #expect(
             RecentTileGeometry.target(
-                at: CGPoint(x: copy.midX, y: copy.midY), style: .hero, in: hero, buttons: both)
+                at: CGPoint(x: edit.midX, y: edit.midY), style: .hero, in: hero, buttons: all)
+                == .edit)
+        #expect(
+            RecentTileGeometry.target(
+                at: CGPoint(x: copy.midX, y: copy.midY), style: .hero, in: hero, buttons: all)
                 == .copy)
         #expect(
             RecentTileGeometry.target(
-                at: CGPoint(x: delete.midX, y: delete.midY), style: .hero, in: hero, buttons: both)
+                at: CGPoint(x: delete.midX, y: delete.midY), style: .hero, in: hero, buttons: all)
                 == .delete)
     }
 
     @Test("a button that is not shown is not there: the press hits the body")
     func hiddenButtonsAreBody() {
+        let edit = RecentTileGeometry.editButtonFrame(for: .cell, in: cell)
         let copy = RecentTileGeometry.copyButtonFrame(for: .cell, in: cell)
         let delete = RecentTileGeometry.deleteButtonFrame(for: .cell, in: cell)
+        let overEdit = CGPoint(x: edit.midX, y: edit.midY)
         let overCopy = CGPoint(x: copy.midX, y: copy.midY)
         let overDelete = CGPoint(x: delete.midX, y: delete.midY)
 
+        for point in [overEdit, overCopy, overDelete] {
+            #expect(
+                RecentTileGeometry.target(at: point, style: .cell, in: cell, buttons: []) == .body)
+        }
+        // A damaged tile only has Delete; where Edit and Copy would be is body.
         #expect(
-            RecentTileGeometry.target(at: overCopy, style: .cell, in: cell, buttons: [])
+            RecentTileGeometry.target(at: overEdit, style: .cell, in: cell, buttons: [.delete])
                 == .body)
-        #expect(
-            RecentTileGeometry.target(at: overDelete, style: .cell, in: cell, buttons: [])
-                == .body)
-        // A damaged tile only has Delete; where Copy would be is body.
         #expect(
             RecentTileGeometry.target(at: overCopy, style: .cell, in: cell, buttons: [.delete])
                 == .body)
         #expect(
             RecentTileGeometry.target(at: overDelete, style: .cell, in: cell, buttons: [.delete])
                 == .delete)
+        // The buttons are shown one by one: a missing one leaves the others where they are.
+        #expect(
+            RecentTileGeometry.target(
+                at: overEdit, style: .cell, in: cell, buttons: [.copy, .delete])
+                == .body)
+        #expect(
+            RecentTileGeometry.target(
+                at: overCopy, style: .cell, in: cell, buttons: [.edit, .delete])
+                == .body)
     }
 
     @Test(
@@ -128,21 +159,21 @@ struct RecentTileGeometryTests {
 
     @Test("a point outside the tile hits nothing")
     func outside() {
-        let both: RecentTileGeometry.Buttons = [.copy, .delete]
+        let all: RecentTileGeometry.Buttons = [.edit, .copy, .delete]
 
         #expect(
             RecentTileGeometry.target(
-                at: CGPoint(x: -1, y: 10), style: .hero, in: hero, buttons: both) == nil)
+                at: CGPoint(x: -1, y: 10), style: .hero, in: hero, buttons: all) == nil)
         #expect(
             RecentTileGeometry.target(
-                at: CGPoint(x: 10, y: 196.5), style: .hero, in: hero, buttons: both) == nil)
+                at: CGPoint(x: 10, y: 196.5), style: .hero, in: hero, buttons: all) == nil)
     }
 
     @Test("the middle of the picture is the body")
     func body() {
         #expect(
             RecentTileGeometry.target(
-                at: CGPoint(x: 170, y: 100), style: .hero, in: hero, buttons: [.copy, .delete])
-                == .body)
+                at: CGPoint(x: 170, y: 100), style: .hero, in: hero,
+                buttons: [.edit, .copy, .delete]) == .body)
     }
 }

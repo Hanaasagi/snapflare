@@ -4,7 +4,7 @@ import Testing
 
 @testable import SnapFlare
 
-/// The drawing of a tile against the geometry the mouse handling uses. The picture and the two
+/// The drawing of a tile against the geometry the mouse handling uses. The picture and the three
 /// buttons are drawn by SwiftUI and clicked by AppKit, so where each is drawn has to be where
 /// `RecentTileGeometry` says it is. These tests render the tile and look at its pixels.
 @MainActor
@@ -47,24 +47,61 @@ struct RecentTileContentTests {
     // MARK: Buttons
 
     @Test(
-        "a hovered tile draws both buttons where the geometry puts them",
+        "a hovered tile draws its three buttons where the geometry puts them",
         arguments: [
             RecentTileGeometry.Style.hero, .cell,
         ])
     func hoveredButtons(style: RecentTileGeometry.Style) throws {
         let (rendering, bounds) = try render(whiteItem(), style: style, hovering: true)
 
+        let edit = RecentTileGeometry.editButtonFrame(for: style, in: bounds)
         let copy = RecentTileGeometry.copyButtonFrame(for: style, in: bounds)
         let delete = RecentTileGeometry.deleteButtonFrame(for: style, in: bounds)
 
+        #expect(rendering.pixel(at: insideEdge(of: edit)).isDark)
         #expect(rendering.pixel(at: insideEdge(of: copy)).isDark)
         #expect(rendering.pixel(at: insideEdge(of: delete)).isDark)
-        // Between the buttons, and on both sides of the pair, it is the picture.
-        let gap = CGPoint(x: (copy.maxX + delete.minX) / 2, y: copy.midY)
-        #expect(rendering.pixel(at: gap).isWhite)
-        #expect(rendering.pixel(at: CGPoint(x: copy.minX - 3, y: copy.midY)).isWhite)
+        // Between the buttons, and on both sides of the three, it is the picture.
+        let editGap = CGPoint(x: (edit.maxX + copy.minX) / 2, y: edit.midY)
+        let copyGap = CGPoint(x: (copy.maxX + delete.minX) / 2, y: copy.midY)
+        #expect(rendering.pixel(at: editGap).isWhite)
+        #expect(rendering.pixel(at: copyGap).isWhite)
+        #expect(rendering.pixel(at: CGPoint(x: edit.minX - 3, y: edit.midY)).isWhite)
         #expect(rendering.pixel(at: CGPoint(x: delete.maxX + 0.5, y: delete.midY)).isWhite)
         #expect(rendering.pixel(at: CGPoint(x: copy.midX, y: copy.minY - 3)).isWhite)
+    }
+
+    /// How many pixels in the middle of a button are light: its symbol, which is white on the
+    /// dark button.
+    private func symbolPixels(in rendering: RenderedImage, of frame: CGRect) -> Int {
+        let inner = frame.insetBy(dx: 4, dy: 4)
+        let firstRow = rendering.height - Int(inner.maxY.rounded(.up))
+        let lastRow = rendering.height - Int(inner.minY.rounded(.down))
+        let columns = Int(inner.minX.rounded(.down))..<Int(inner.maxX.rounded(.up))
+        var count = 0
+        for row in firstRow..<lastRow {
+            for column in columns where rendering.pixel(column: column, row: row).red > 200 {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    @Test(
+        "each of the three buttons has a symbol on it, so that the Edit button is not an empty one",
+        arguments: [
+            RecentTileGeometry.Style.hero, .cell,
+        ])
+    func symbols(style: RecentTileGeometry.Style) throws {
+        let (rendering, bounds) = try render(whiteItem(), style: style, hovering: true)
+
+        for frame in [
+            RecentTileGeometry.editButtonFrame(for: style, in: bounds),
+            RecentTileGeometry.copyButtonFrame(for: style, in: bounds),
+            RecentTileGeometry.deleteButtonFrame(for: style, in: bounds),
+        ] {
+            #expect(symbolPixels(in: rendering, of: frame) > 5)
+        }
     }
 
     @Test(
@@ -75,9 +112,11 @@ struct RecentTileContentTests {
     func restingTile(style: RecentTileGeometry.Style) throws {
         let (rendering, bounds) = try render(whiteItem(), style: style)
 
+        let edit = RecentTileGeometry.editButtonFrame(for: style, in: bounds)
         let copy = RecentTileGeometry.copyButtonFrame(for: style, in: bounds)
         let delete = RecentTileGeometry.deleteButtonFrame(for: style, in: bounds)
 
+        #expect(rendering.pixel(at: insideEdge(of: edit)).isWhite)
         #expect(rendering.pixel(at: insideEdge(of: copy)).isWhite)
         #expect(rendering.pixel(at: insideEdge(of: delete)).isWhite)
     }
@@ -118,16 +157,18 @@ struct RecentTileContentTests {
     }
 
     @Test(
-        "a damaged tile draws Delete whether it is hovered or not, and has no Copy",
+        "a damaged tile draws Delete whether it is hovered or not, and has no Edit and no Copy",
         arguments: [RecentTileGeometry.Style.hero, .cell], [false, true])
     func damagedButtons(style: RecentTileGeometry.Style, hovering: Bool) throws {
         let (rendering, bounds) = try render(damagedItem, style: style, hovering: hovering)
 
+        let edit = RecentTileGeometry.editButtonFrame(for: style, in: bounds)
         let copy = RecentTileGeometry.copyButtonFrame(for: style, in: bounds)
         let delete = RecentTileGeometry.deleteButtonFrame(for: style, in: bounds)
 
         #expect(rendering.pixel(at: insideEdge(of: delete)).isDark)
         #expect(!rendering.pixel(at: insideEdge(of: copy)).isDark)
+        #expect(!rendering.pixel(at: insideEdge(of: edit)).isDark)
     }
 
     // MARK: Picture

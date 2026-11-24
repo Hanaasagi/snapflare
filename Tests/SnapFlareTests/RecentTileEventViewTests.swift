@@ -13,6 +13,7 @@ struct RecentTileEventViewTests {
     private final class Reports {
         var hover: [Bool] = []
         var clicks = 0
+        var edits = 0
         var copies = 0
         var deletes = 0
         var dragStarts: [NSEvent] = []
@@ -27,7 +28,8 @@ struct RecentTileEventViewTests {
 
     private static let texts = RecentTileEventView.Texts(
         label: "2 minutes ago, 3024 by 1964 pixels", tooltip: "2 minutes ago · 3024 × 1964",
-        copy: "Copy", delete: "Delete", deleteTooltip: "Delete and move the file to the Trash")
+        edit: "Edit", copy: "Copy", delete: "Delete",
+        deleteTooltip: "Delete and move the file to the Trash")
 
     /// The hero of a popover: 340 x 196 points.
     private let heroBounds = NSRect(x: 0, y: 0, width: 340, height: 196)
@@ -43,6 +45,7 @@ struct RecentTileEventViewTests {
         var handlers = RecentTileEventView.Handlers()
         handlers.hoverChanged = { reports.hover.append($0) }
         handlers.click = { reports.clicks += 1 }
+        handlers.edit = { reports.edits += 1 }
         handlers.copy = { reports.copies += 1 }
         handlers.delete = { reports.deletes += 1 }
         handlers.makePromise = { promise }
@@ -82,6 +85,9 @@ struct RecentTileEventViewTests {
         NSPoint(x: frame.midX, y: frame.midY)
     }
 
+    private var editPoint: NSPoint {
+        center(RecentTileGeometry.editButtonFrame(for: .hero, in: heroBounds))
+    }
     private var copyPoint: NSPoint {
         center(RecentTileGeometry.copyButtonFrame(for: .hero, in: heroBounds))
     }
@@ -98,7 +104,7 @@ struct RecentTileEventViewTests {
         #expect(h.view.shownButtons.isEmpty)
         h.view.mouseEntered(with: crossing(.mouseEntered))
         #expect(h.view.isHovering)
-        #expect(h.view.shownButtons == [.copy, .delete])
+        #expect(h.view.shownButtons == [.edit, .copy, .delete])
         h.view.mouseExited(with: crossing(.mouseExited))
         #expect(!h.view.isHovering)
         #expect(h.view.shownButtons.isEmpty)
@@ -147,13 +153,14 @@ struct RecentTileEventViewTests {
 
     // MARK: Click and buttons
 
-    @Test("pressing and releasing on the picture is a click, which the app does nothing with yet")
+    @Test("pressing and releasing on the picture is a click on the tile")
     func click() {
         let h = harness()
 
         click(h, at: body)
 
         #expect(h.reports.clicks == 1)
+        #expect(h.reports.edits == 0)
         #expect(h.reports.copies == 0)
         #expect(h.reports.deletes == 0)
         #expect(h.reports.dragStarts.isEmpty)
@@ -171,6 +178,18 @@ struct RecentTileEventViewTests {
         #expect(h.reports.clicks == 1)
     }
 
+    @Test("on a hovered tile, a press on Edit edits and is not a click")
+    func editButton() {
+        let h = harness(hovering: true)
+
+        click(h, at: editPoint)
+
+        #expect(h.reports.edits == 1)
+        #expect(h.reports.copies == 0)
+        #expect(h.reports.deletes == 0)
+        #expect(h.reports.clicks == 0)
+    }
+
     @Test("on a hovered tile, a press on Copy copies and is not a click")
     func copyButton() {
         let h = harness(hovering: true)
@@ -178,6 +197,7 @@ struct RecentTileEventViewTests {
         click(h, at: copyPoint)
 
         #expect(h.reports.copies == 1)
+        #expect(h.reports.edits == 0)
         #expect(h.reports.deletes == 0)
         #expect(h.reports.clicks == 0)
     }
@@ -190,6 +210,7 @@ struct RecentTileEventViewTests {
 
         #expect(h.reports.deletes == 1)
         #expect(h.reports.copies == 0)
+        #expect(h.reports.edits == 0)
         #expect(h.reports.clicks == 0)
     }
 
@@ -197,9 +218,11 @@ struct RecentTileEventViewTests {
     func buttonsInACell() {
         let h = harness(style: .cell, hovering: true)
 
+        click(h, at: center(RecentTileGeometry.editButtonFrame(for: .cell, in: cellBounds)))
         click(h, at: center(RecentTileGeometry.copyButtonFrame(for: .cell, in: cellBounds)))
         click(h, at: center(RecentTileGeometry.deleteButtonFrame(for: .cell, in: cellBounds)))
 
+        #expect(h.reports.edits == 1)
         #expect(h.reports.copies == 1)
         #expect(h.reports.deletes == 1)
     }
@@ -208,12 +231,14 @@ struct RecentTileEventViewTests {
     func hiddenButtonsAreNotThere() {
         let h = harness()
 
+        click(h, at: editPoint)
         click(h, at: copyPoint)
         click(h, at: deletePoint)
 
+        #expect(h.reports.edits == 0)
         #expect(h.reports.copies == 0)
         #expect(h.reports.deletes == 0)
-        #expect(h.reports.clicks == 2)
+        #expect(h.reports.clicks == 3)
     }
 
     @Test("letting go away from the button that was pressed cancels the press")
@@ -237,6 +262,7 @@ struct RecentTileEventViewTests {
 
         #expect(h.reports.dragStarts.isEmpty)
         #expect(h.reports.copies == 0)
+        #expect(h.reports.edits == 0)
     }
 
     // MARK: Drag
@@ -316,13 +342,17 @@ struct RecentTileEventViewTests {
         #expect(h.reports.clicks == 0)
     }
 
-    @Test("a damaged tile has no Copy: where it would be is the body, which does nothing")
-    func damagedHasNoCopy() {
+    @Test(
+        "a damaged tile has no Edit and no Copy: where they would be is the body, which does nothing"
+    )
+    func damagedHasNoEditOrCopy() {
         let h = harness(damaged: true, hovering: true)
 
+        click(h, at: editPoint)
         click(h, at: copyPoint)
         click(h, at: body)
 
+        #expect(h.reports.edits == 0)
         #expect(h.reports.copies == 0)
         #expect(h.reports.clicks == 0)
     }
@@ -343,6 +373,7 @@ struct RecentTileEventViewTests {
     func tooltips() {
         let h = harness(hovering: true)
 
+        #expect(h.view.toolTip(at: editPoint) == "Edit")
         #expect(h.view.toolTip(at: copyPoint) == "Copy")
         #expect(h.view.toolTip(at: deletePoint) == "Delete and move the file to the Trash")
         #expect(h.view.toolTip(at: body) == "2 minutes ago · 3024 × 1964")
@@ -355,19 +386,20 @@ struct RecentTileEventViewTests {
         #expect(h.view.toolTip(at: deletePoint) == "2 minutes ago · 3024 × 1964")
     }
 
-    @Test("VoiceOver reads the tile with its time and size, and finds Copy and Delete in it")
+    @Test("VoiceOver reads the tile with its time and size, and finds Edit, Copy and Delete in it")
     func accessibility() throws {
         let h = harness()
 
         #expect(h.view.isAccessibilityElement())
-        // A group, because it holds two buttons: an image could not.
+        // A group, because it holds three buttons: an image could not.
         #expect(h.view.accessibilityRole() == .group)
         #expect(h.view.accessibilityLabel() == "2 minutes ago, 3024 by 1964 pixels")
         let buttons = try #require(h.view.accessibilityChildren() as? [NSAccessibilityElement])
-        #expect(buttons.map { $0.accessibilityLabel() } == ["Copy", "Delete"])
-        #expect(buttons.map { $0.accessibilityRole() } == [.button, .button])
+        #expect(buttons.map { $0.accessibilityLabel() } == ["Edit", "Copy", "Delete"])
+        #expect(buttons.map { $0.accessibilityRole() } == [.button, .button, .button])
         #expect(
             buttons.map { $0.accessibilityFrameInParentSpace() } == [
+                RecentTileGeometry.editButtonFrame(for: .hero, in: heroBounds),
                 RecentTileGeometry.copyButtonFrame(for: .hero, in: heroBounds),
                 RecentTileGeometry.deleteButtonFrame(for: .hero, in: heroBounds),
             ])
@@ -380,7 +412,9 @@ struct RecentTileEventViewTests {
 
         #expect(buttons[0].accessibilityPerformPress())
         #expect(buttons[1].accessibilityPerformPress())
+        #expect(buttons[2].accessibilityPerformPress())
 
+        #expect(h.reports.edits == 1)
         #expect(h.reports.copies == 1)
         #expect(h.reports.deletes == 1)
     }

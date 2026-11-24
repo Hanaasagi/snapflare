@@ -107,6 +107,9 @@ struct RecentShotsView: View {
     /// the popover stays open; a fixed moment is for previews.
     var now: Date?
 
+    /// Closes the popover, which has done its job once a screenshot is opened in the editor.
+    @Environment(\.dismiss) private var dismiss
+
     var body: some View {
         if state.items.isEmpty {
             RecentsEmptyView(shortcut: shortcut)
@@ -127,6 +130,12 @@ struct RecentShotsView: View {
                 RecentTile(
                     item: item, style: style, now: now, isCopied: state.copiedID == item.id,
                     actions: RecentTile.Actions(
+                        edit: {
+                            // The editor opens when the original is read, in a moment; the
+                            // popover does not wait for it.
+                            dismiss()
+                            state.edit(item.id)
+                        },
                         copy: { state.copy(item.id) },
                         delete: { state.delete(item.id) },
                         makePromise: { state.dragPromise(for: item.id) })
