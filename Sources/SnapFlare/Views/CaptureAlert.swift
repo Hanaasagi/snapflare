@@ -26,6 +26,13 @@ enum CaptureAlert {
     case recentCopyFailed(Error)
     /// The screenshot file of a deleted recent screenshot could not be moved to the Trash.
     case trashFailed(file: URL, error: Error)
+    /// The edited image could not be drawn (F-005).
+    case renderFailed
+    /// The edited image could not be saved to the file the user chose in the editor. Unlike
+    /// `saveFailed`, nothing of it is on the clipboard.
+    case editorSaveFailed(SaveFailure)
+    /// A screenshot could not be opened in the editor: its original image could not be read.
+    case editFailed(Error)
     /// macOS refused to register the capture shortcut. `shortcut` is how the keyboard layout
     /// writes it; without it the combination is written for a US layout.
     case hotKeyUnavailable(HotKeyBinding, shortcut: String? = nil)
@@ -78,6 +85,22 @@ enum CaptureAlert {
                     error.localizedDescription),
                 buttons: [Self.text("alert.button.ok")]
             )
+        case .renderFailed:
+            return Content(
+                title: Self.text("alert.renderFailed.title"),
+                message: Self.text("alert.renderFailed.message"),
+                buttons: [Self.text("alert.button.ok")]
+            )
+        case .editorSaveFailed(let failure):
+            return Self.saveFailureContent(for: failure, message: "editor.saveFailed.message")
+        case .editFailed(let error):
+            return Content(
+                title: Self.text("alert.editFailed.title"),
+                message: String(
+                    format: Self.text("alert.recentCopyFailed.message"),
+                    error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
         case .hotKeyUnavailable(let binding, let shortcut):
             return Content(
                 title: String(
@@ -119,10 +142,14 @@ enum CaptureAlert {
             buttons: ok)
     }
 
-    private static func saveFailureContent(for failure: SaveFailure) -> Content {
+    /// What a failed save says: the folder, the reason from the system and, when the system
+    /// refused to write there, how to allow it. `message` is the key of the text, which differs
+    /// in whether the screenshot is on the clipboard.
+    private static func saveFailureContent(
+        for failure: SaveFailure, message key: String.LocalizationValue = "alert.saveFailed.message"
+    ) -> Content {
         var message = String(
-            format: text("alert.saveFailed.message"), failure.folderName,
-            failure.underlying.localizedDescription)
+            format: text(key), failure.folderName, failure.underlying.localizedDescription)
         if failure.isPermissionDenied {
             message += "\n\n" + text("alert.saveFailed.permissionHint")
         }

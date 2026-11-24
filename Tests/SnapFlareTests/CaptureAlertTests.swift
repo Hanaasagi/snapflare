@@ -18,6 +18,7 @@ struct CaptureAlertTests {
             #expect(!text.isEmpty)
             #expect(!text.hasPrefix("alert."), "unresolved key: \(text)")
             #expect(!text.hasPrefix("permission."), "unresolved key: \(text)")
+            #expect(!text.hasPrefix("editor."), "unresolved key: \(text)")
         }
     }
 
@@ -212,6 +213,64 @@ struct CaptureAlertTests {
         // A message whose key is missing would be the key itself, without the name.
         #expect(content.message.contains("Shot 1.png"))
         #expect(content.message.contains("boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("an image that cannot be drawn says so, and that trying again may work")
+    func renderFailed() {
+        let content = CaptureAlert.renderFailed.content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.renderFailed.title"))
+        #expect(content.message == localized("alert.renderFailed.message"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a save from the editor names the folder, and does not say anything is on the clipboard")
+    func editorSaveFailed() {
+        let cause = CocoaError(.fileWriteOutOfSpace)
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: cause)
+
+        let content = CaptureAlert.editorSaveFailed(failure).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.saveFailed.title"))
+        #expect(
+            content.message
+                == String(
+                    format: localized("editor.saveFailed.message"), "Shots",
+                    cause.localizedDescription))
+        #expect(!content.message.contains(localized("alert.saveFailed.permissionHint")))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a save from the editor that was refused also says how to allow access")
+    func editorSaveFailedPermission() {
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: CocoaError(.fileWriteNoPermission))
+
+        let content = CaptureAlert.editorSaveFailed(failure).content
+
+        expectResolved(content)
+        #expect(content.message.hasSuffix(localized("alert.saveFailed.permissionHint")))
+    }
+
+    @Test("a screenshot that cannot be opened in the editor gives the reason")
+    func editFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.editFailed(Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.editFailed.title"))
+        #expect(
+            content.message
+                == String(format: localized("alert.recentCopyFailed.message"), "boom happened"))
         #expect(content.buttons == [localized("alert.button.ok")])
     }
 }
