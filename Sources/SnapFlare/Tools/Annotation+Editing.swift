@@ -1,0 +1,114 @@
+import CoreGraphics
+
+/// Moving an annotation and changing its shape with a handle (F-005). Both give a new annotation
+/// from the one the drag started with, so the same call serves every step of the drag, and
+/// cancelling it is putting the original back.
+extension Annotation {
+    /// The annotation moved by `delta`, but not out of `bounds`: it stops at the edge of the
+    /// image.
+    func moved(by delta: CGSize, within bounds: CGRect) -> Annotation {
+        let box = box
+        let dx = min(max(delta.width, bounds.minX - box.minX), bounds.maxX - box.maxX)
+        let dy = min(max(delta.height, bounds.minY - box.minY), bounds.maxY - box.maxY)
+        var moved = self
+        moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
+        moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
+        return moved
+    }
+
+    /// The annotation with the part of it that `handle` stands for moved to `point`, inside
+    /// `bounds`.
+    ///
+    /// A corner moves two edges of a rectangle or an ellipse and a middle moves one. Taken past
+    /// the opposite edge, the shape turns over, so there is no "wrong side". An arrow is no
+    /// shorter than a drag has to be to make one.
+    func resized(_ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect)
+        -> Annotation
+    {
+        switch kind {
+        case .arrow:
+            return resizedArrow(handle, to: point, within: bounds)
+        case .rectangle, .ellipse:
+            return resizedBox(handle, to: point, within: bounds)
+        }
+    }
+
+    private func resizedArrow(
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect
+    ) -> Annotation {
+        guard handle == .start || handle == .end else { return self }
+        let fixed = handle == .start ? end : start
+        let loose = handle == .start ? start : end
+
+        var target = AnnotationCreation.clamped(point, to: bounds)
+        var dx = target.x - fixed.x
+        var dy = target.y - fixed.y
+        let length = hypot(dx, dy)
+        if length < AnnotationCreation.minimumDrag {
+            // The shortest arrow, towards the mouse; right on the other end, the way it went.
+            if length > 0 {
+                dx /= length
+                dy /= length
+            } else {
+                let original = hypot(loose.x - fixed.x, loose.y - fixed.y)
+                dx = (loose.x - fixed.x) / original
+                dy = (loose.y - fixed.y) / original
+            }
+            target = CGPoint(
+                x: fixed.x + dx * AnnotationCreation.minimumDrag,
+                y: fixed.y + dy * AnnotationCreation.minimumDrag)
+            // At the edge of the image there may be no room for it.
+            guard bounds.contains(target) else { return self }
+        }
+
+        var resized = self
+        if handle == .start {
+            resized.start = target
+        } else {
+            resized.end = target
+        }
+        return resized
+    }
+
+    private func resizedBox(
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect
+    ) -> Annotation {
+        // `.start` and `.end` are the handles of an arrow.
+        guard handle != .start, handle != .end else { return self }
+        let box = box
+        var minX = box.minX
+        var maxX = box.maxX
+        var minY = box.minY
+        var maxY = box.maxY
+
+        switch handle {
+        case .topLeft, .left, .bottomLeft:
+            let x = AnnotationSpan.end(
+                moving: point.x, anchor: box.maxX, within: bounds.minX...bounds.maxX, direction: -1)
+            (minX, maxX) = (min(x, box.maxX), max(x, box.maxX))
+        case .topRight, .right, .bottomRight:
+            let x = AnnotationSpan.end(
+                moving: point.x, anchor: box.minX, within: bounds.minX...bounds.maxX, direction: 1)
+            (minX, maxX) = (min(x, box.minX), max(x, box.minX))
+        default:
+            break
+        }
+        switch handle {
+        case .topLeft, .top, .topRight:
+            let y = AnnotationSpan.end(
+                moving: point.y, anchor: box.maxY, within: bounds.minY...bounds.maxY, direction: -1)
+            (minY, maxY) = (min(y, box.maxY), max(y, box.maxY))
+        case .bottomLeft, .bottom, .bottomRight:
+            let y = AnnotationSpan.end(
+                moving: point.y, anchor: box.minY, within: bounds.minY...bounds.maxY, direction: 1)
+            (minY, maxY) = (min(y, box.minY), max(y, box.minY))
+        default:
+            break
+        }
+
+        var resized = self
+        resized.start = CGPoint(x: minX, y: minY)
+        resized.end = CGPoint(x: maxX, y: maxY)
+        return resized
+    }
+}
