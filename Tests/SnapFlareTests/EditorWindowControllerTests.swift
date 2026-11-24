@@ -19,4 +19,16 @@ struct EditorWindowControllerTests {
         // The zoom light is the one `.resizable` turns on.
         #expect(mask.contains(.resizable))
     }
+
+    @Test("the green light takes the window full screen, which is what it does in other apps")
+    func fullScreen() {
+        let behavior = EditorWindowController.collectionBehavior
+
+        // A window that can go full screen has the full screen glyph on its green light; one that
+        // cannot has a plus, which no other window on the screen has.
+        #expect(behavior.contains(.fullScreenPrimary))
+        // These two of the same group take the full screen away from the window again.
+        #expect(!behavior.contains(.fullScreenAuxiliary))
+        #expect(!behavior.contains(.fullScreenNone))
+    }
 }

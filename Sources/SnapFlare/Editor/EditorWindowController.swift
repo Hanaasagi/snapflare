@@ -16,6 +16,13 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     /// drawn grey and does nothing, which looked like a missing light (L4, 2026-11-24).
     static let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
+    /// The window can go full screen, as most windows can: the green light then has the full
+    /// screen glyph and takes the window full screen. Without this the light zooms the window and
+    /// shows a plus, which no other window on the screen has (L4, 2026-11-24). Only the full
+    /// screen part of the behavior is set; where the window shows up among the desktops is left
+    /// as it was.
+    static let collectionBehavior: NSWindow.CollectionBehavior = [.fullScreenPrimary]
+
     private let window: EditorWindow
     private let session: EditorSession
     private var onClose: (() -> Void)?
@@ -75,6 +82,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.tabbingMode = .disallowed
+        window.collectionBehavior = Self.collectionBehavior
         window.contentView = EditorContentView(
             shot: shot, state: state,
             onSave: { [session] in session.save() }, onCopy: { [session] in session.copy() })
