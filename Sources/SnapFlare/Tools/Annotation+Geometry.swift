@@ -1,0 +1,172 @@
+import CoreGraphics
+
+/// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
+/// image points.
+extension Annotation {
+    /// The box through the two points: the shape of a rectangle and of an ellipse, and the box
+    /// around the line of an arrow.
+    var box: CGRect {
+        CGRect(
+            x: min(start.x, end.x), y: min(start.y, end.y),
+            width: abs(end.x - start.x), height: abs(end.y - start.y))
+    }
+
+    /// The head of an arrow; nil for the other kinds, and for an arrow of no length.
+    var arrowHead: ArrowHead? {
+        guard kind == .arrow else { return nil }
+        return ArrowHead(from: start, to: end, lineWidth: style.width.points)
+    }
+
+    /// The smallest rectangle around all that is painted of the annotation: the line with half its
+    /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
+    /// line. The outline of a selection is drawn around it.
+    var paintedBounds: CGRect {
+        let half = style.width.points / 2
+        guard let head = arrowHead else { return box.insetBy(dx: -half, dy: -half) }
+        let xs = [start.x, head.tip.x, head.first.x, head.second.x]
+        let ys = [start.y, head.tip.y, head.first.y, head.second.y]
+        let minX = xs.min() ?? start.x
+        let minY = ys.min() ?? start.y
+        return CGRect(
+            x: minX - half, y: minY - half,
+            width: (xs.max() ?? minX) - minX + 2 * half,
+            height: (ys.max() ?? minY) - minY + 2 * half)
+    }
+
+    // MARK: Hitting
+
+    /// How far `point` is from what is painted of the annotation, 0 on it. For an outline that is
+    /// the line, half its width to each side of the edge; for a filled shape, the inside as well.
+    ///
+    /// The distance to an ellipse is a first-order estimate that is closest to the truth near the
+    /// edge, where the mouse is when it hits.
+    func distance(to point: CGPoint) -> CGFloat {
+        let half = style.width.points / 2
+        switch kind {
+        case .arrow:
+            guard let head = arrowHead else {
+                return max(0, Plane.distance(from: point, to: start) - half)
+            }
+            let line = Plane.distance(from: point, toSegmentFrom: start, to: head.base)
+            let triangle = Plane.distance(
+                from: point, toTriangle: head.tip, head.first, head.second)
+            return max(0, min(line - half, triangle))
+        case .rectangle:
+            return painted(signedDistance: Plane.signedDistance(from: point, toRectangle: box))
+        case .ellipse:
+            return painted(signedDistance: Plane.signedDistance(from: point, toEllipseIn: box))
+        }
+    }
+
+    /// Whether `point` is on the annotation, give or take `tolerance`: the reach of the mouse,
+    /// which is a few points of the screen and so fewer points of the image when zoomed in.
+    func isHit(at point: CGPoint, tolerance: CGFloat) -> Bool {
+        distance(to: point) <= tolerance
+    }
+
+    private func painted(signedDistance signed: CGFloat) -> CGFloat {
+        let half = style.width.points / 2
+        return style.isFilled ? max(0, signed - half) : max(0, abs(signed) - half)
+    }
+
+    // MARK: Handles
+
+    /// The handles of the annotation and where they are. When two are at the same distance from
+    /// the mouse the first wins: the corners before the middles of the edges, and the tip before
+    /// the start of an arrow.
+    var handlePositions: [(handle: AnnotationHandle, position: CGPoint)] {
+        switch kind {
+        case .arrow:
+            return [(.end, end), (.start, start)]
+        case .rectangle, .ellipse:
+            let box = box
+            return [
+                (.topLeft, CGPoint(x: box.minX, y: box.minY)),
+                (.topRight, CGPoint(x: box.maxX, y: box.minY)),
+                (.bottomRight, CGPoint(x: box.maxX, y: box.maxY)),
+                (.bottomLeft, CGPoint(x: box.minX, y: box.maxY)),
+                (.top, CGPoint(x: box.midX, y: box.minY)),
+                (.right, CGPoint(x: box.maxX, y: box.midY)),
+                (.bottom, CGPoint(x: box.midX, y: box.maxY)),
+                (.left, CGPoint(x: box.minX, y: box.midY)),
+            ]
+        }
+    }
+
+    /// The handle within `radius` of `point`, the nearest one when there are several.
+    func handle(at point: CGPoint, radius: CGFloat) -> AnnotationHandle? {
+        var nearest: (handle: AnnotationHandle, distance: CGFloat)?
+        for (handle, position) in handlePositions {
+            let distance = hypot(point.x - position.x, point.y - position.y)
+            guard distance <= radius else { continue }
+            if let current = nearest, current.distance <= distance { continue }
+            nearest = (handle, distance)
+        }
+        return nearest?.handle
+    }
+}
+
+/// Distances in the plane. A negative distance is inside.
+private enum Plane {
+    static func distance(from point: CGPoint, to other: CGPoint) -> CGFloat {
+        hypot(point.x - other.x, point.y - other.y)
+    }
+
+    static func distance(
+        from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint
+    ) -> CGFloat {
+        let dx = end.x - start.x
+        let dy = end.y - start.y
+        let lengthSquared = dx * dx + dy * dy
+        guard lengthSquared > 0 else { return distance(from: point, to: start) }
+        // How far along the segment the point is closest to it, kept on the segment.
+        let along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared
+        let t = min(max(along, 0), 1)
+        return distance(from: point, to: CGPoint(x: start.x + t * dx, y: start.y + t * dy))
+    }
+
+    /// 0 inside the triangle, the distance to its nearest edge outside.
+    static func distance(
+        from point: CGPoint, toTriangle a: CGPoint, _ b: CGPoint, _ c: CGPoint
+    ) -> CGFloat {
+        let first = side(point, a, b)
+        let second = side(point, b, c)
+        let third = side(point, c, a)
+        let hasNegative = first < 0 || second < 0 || third < 0
+        let hasPositive = first > 0 || second > 0 || third > 0
+        if !(hasNegative && hasPositive) { return 0 }
+        return min(
+            distance(from: point, toSegmentFrom: a, to: b),
+            distance(from: point, toSegmentFrom: b, to: c),
+            distance(from: point, toSegmentFrom: c, to: a))
+    }
+
+    /// Which side of the line from `q` to `r` the point `p` is on.
+    private static func side(_ p: CGPoint, _ q: CGPoint, _ r: CGPoint) -> CGFloat {
+        (p.x - r.x) * (q.y - r.y) - (q.x - r.x) * (p.y - r.y)
+    }
+
+    /// Negative inside the rectangle (how far from the nearest edge), positive outside.
+    static func signedDistance(from point: CGPoint, toRectangle rect: CGRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, point.y - rect.maxY)
+        if dx <= 0 && dy <= 0 { return max(dx, dy) }
+        return hypot(max(dx, 0), max(dy, 0))
+    }
+
+    /// The same for the ellipse inside `box`: f ÷ |∇f| for f = (x/a)² + (y/b)² − 1, which is the
+    /// distance to the edge to first order. Inside it is not more than the radius of the
+    /// largest circle that fits, so the middle of a flat ellipse is not "far" from its edge.
+    static func signedDistance(from point: CGPoint, toEllipseIn box: CGRect) -> CGFloat {
+        let a = box.width / 2
+        let b = box.height / 2
+        guard a > 0, b > 0 else { return signedDistance(from: point, toRectangle: box) }
+        let x = point.x - box.midX
+        let y = point.y - box.midY
+        let f = (x * x) / (a * a) + (y * y) / (b * b) - 1
+        let gradient = hypot(2 * x / (a * a), 2 * y / (b * b))
+        let deepest = -min(a, b)
+        guard gradient > 1e-9 else { return deepest }
+        return max(f / gradient, deepest)
+    }
+}
