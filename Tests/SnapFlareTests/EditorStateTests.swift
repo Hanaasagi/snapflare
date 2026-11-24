@@ -483,6 +483,198 @@ struct EditorStateTests {
         #expect(state.annotations.isEmpty)
     }
 
+    // MARK: Copy and paste of annotations
+
+    /// How far the first paste is from the annotation it copies, in x and in y.
+    private let step = EditorState.pasteOffset
+
+    @Test("copying changes nothing on the canvas, and is not a step of the history")
+    func copyingChangesNothing() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        let before = state.annotations
+
+        state.copySelection()
+
+        #expect(state.canPaste)
+        #expect(state.annotations == before)
+        #expect(state.selection == before.first?.id)
+        // The one step there is, is the drawing.
+        state.undo()
+        #expect(state.annotations.isEmpty)
+        #expect(!state.canUndo)
+    }
+
+    @Test("with nothing selected there is nothing to copy, and then nothing to paste")
+    func copyingNothing() {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.escape()
+
+        state.copySelection()
+        state.paste()
+
+        #expect(!state.canPaste)
+        #expect(state.annotations.count == 1)
+    }
+
+    @Test("a copy from before is kept when a later copy finds nothing selected")
+    func copyingNothingKeepsTheEarlierCopy() {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.escape()
+
+        state.copySelection()
+
+        #expect(state.canPaste)
+        state.paste()
+        #expect(state.annotations.count == 2)
+    }
+
+    @Test("paste adds a copy a step down and to the right, selected, and undo takes it away")
+    func pasting() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        let original = try #require(state.annotations.first)
+        state.copySelection()
+
+        state.paste()
+
+        #expect(state.annotations.count == 2)
+        let pasted = try #require(state.annotations.last)
+        #expect(pasted.id != original.id)
+        #expect(pasted.kind == original.kind)
+        #expect(pasted.style == original.style)
+        #expect(pasted.start == point(50 + step, 50 + step))
+        #expect(pasted.end == point(150 + step, 100 + step))
+        // The original has not moved; the copy is what is selected.
+        #expect(state.annotations.first == original)
+        #expect(state.selection == pasted.id)
+        #expect(state.hasAnnotations)
+
+        state.undo()
+        #expect(state.annotations == [original])
+        #expect(state.selection == nil)
+        state.redo()
+        #expect(state.annotations.last == pasted)
+    }
+
+    @Test("each paste is a step further from the annotation that was copied")
+    func pastesCascade() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+
+        state.paste()
+        state.paste()
+
+        try #require(state.annotations.count == 3)
+        #expect(Set(state.annotations.map(\.id)).count == 3)
+        #expect(state.annotations[1].start == point(50 + step, 50 + step))
+        #expect(state.annotations[2].start == point(50 + 2 * step, 50 + 2 * step))
+        // Two pastes are two steps.
+        state.undo()
+        #expect(state.annotations.count == 2)
+        state.undo()
+        #expect(state.annotations.count == 1)
+    }
+
+    @Test("a paste stays inside the image, by giving up part of the step")
+    func pasteStaysInside() throws {
+        let state = state()
+        state.selectTool(.rectangle)
+        // 10 points from the bottom right corner of the 400 × 300 image.
+        drag(state, from: point(300, 200), to: point(390, 290))
+        state.copySelection()
+
+        state.paste()
+
+        let pasted = try #require(state.annotations.last)
+        #expect(pasted.start == point(310, 210))
+        #expect(pasted.end == point(400, 300))
+    }
+
+    @Test("what is pasted is the annotation as it was copied, not as it is now")
+    func copyIsASnapshot() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.setColor(.blue)
+        #expect(state.annotations.first?.style.color == .blue)
+
+        state.paste()
+
+        let pasted = try #require(state.annotations.last)
+        #expect(pasted.style.color == .red)
+    }
+
+    @Test("an annotation that was deleted can still be pasted")
+    func pasteAfterDeleting() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.deleteSelection()
+        #expect(state.annotations.isEmpty)
+
+        state.paste()
+
+        #expect(state.annotations.count == 1)
+        #expect(state.annotations.first?.start == point(50 + step, 50 + step))
+    }
+
+    @Test("copying another annotation starts the steps over")
+    func copyingAgainStartsOver() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.paste()
+        state.paste()
+        // The arrow tool is still on: this draws another one, which is selected.
+        drag(state, from: point(200, 200), to: point(300, 250))
+        state.copySelection()
+
+        state.paste()
+
+        let pasted = try #require(state.annotations.last)
+        #expect(pasted.start == point(200 + step, 200 + step))
+    }
+
+    @Test("copy and paste do nothing while an export is under way")
+    func copyAndPasteWhileBusy() {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+
+        state.beginExport()
+        state.copySelection()
+        state.endExport()
+        #expect(!state.canPaste)
+
+        state.copySelection()
+        state.beginExport()
+        state.paste()
+        #expect(state.annotations.count == 1)
+        state.endExport()
+        state.paste()
+        #expect(state.annotations.count == 2)
+    }
+
+    @Test("copy and paste do nothing while the mouse is down")
+    func copyAndPasteDuringADrag() {
+        let state = state()
+        state.selectTool(.rectangle)
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.selectTool(.select)
+        state.pointerDown(at: point(100, 50))
+        state.pointerDragged(to: point(120, 70), constrained: false)
+
+        state.paste()
+        #expect(state.annotations.count == 1)
+        state.pointerUp(at: point(120, 70), constrained: false)
+        #expect(state.annotations.count == 1)
+    }
+
     // MARK: Attributes
 
     @Test("a change of look hits the selected annotation, can be undone, and is the new default")

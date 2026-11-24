@@ -36,8 +36,8 @@ struct EditorStringsTests {
         Row(key: "editor.action.copy", english: "Copy", chinese: "复制"),
         Row(
             key: "editor.action.copy.help",
-            english: "Copy the image to the clipboard and close (⌘C)",
-            chinese: "把图片复制到剪贴板并关闭（⌘C）"),
+            english: "Copy the image to the clipboard and close (⌘C with nothing selected)",
+            chinese: "把图片复制到剪贴板并关闭（未选中标注时按 ⌘C）"),
         Row(key: "editor.action.save", english: "Save", chinese: "保存"),
         Row(
             key: "editor.action.save.help",

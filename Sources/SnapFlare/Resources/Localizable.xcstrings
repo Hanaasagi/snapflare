@@ -500,13 +500,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Copy the image to the clipboard and close (⌘C)"
+            "value" : "Copy the image to the clipboard and close (⌘C with nothing selected)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把图片复制到剪贴板并关闭（⌘C）"
+            "value" : "把图片复制到剪贴板并关闭（未选中标注时按 ⌘C）"
           }
         }
       }

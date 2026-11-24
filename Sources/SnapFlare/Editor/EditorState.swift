@@ -59,6 +59,8 @@ final class EditorState: ObservableObject {
 
     private var viewport: CGSize
     private var nextID: Annotation.ID = 1
+    /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
+    private var copied: Copied?
     private var drag: Drag?
     /// The annotations when the drag began: the history gets them if the drag changed anything,
     /// and Esc puts them back.
@@ -226,6 +228,47 @@ final class EditorState: ObservableObject {
         record(annotations)
         annotations.removeAll { $0.id == selected.id }
         selection = nil
+    }
+
+    // MARK: Copy and paste of annotations
+
+    /// ⌘C on a selected annotation keeps it for ⌘V. The annotation is kept as it was then, and
+    /// `pasted` counts what has been made from it since.
+    private struct Copied {
+        let annotation: Annotation
+        var pasted = 0
+    }
+
+    /// How far, in image points, a paste is from the annotation that was copied, towards the
+    /// bottom right. Each paste after the first is one more step.
+    static let pasteOffset: CGFloat = 20
+
+    var canPaste: Bool { copied != nil }
+
+    /// Keeps the selected annotation for `paste()`. The canvas and the history do not change, and
+    /// nothing goes on the system clipboard. With nothing selected it does nothing, and what was
+    /// copied before stays.
+    func copySelection() {
+        guard !isBusy, drag == nil, let selected = selectedAnnotation else { return }
+        copied = Copied(annotation: selected)
+    }
+
+    /// Adds a copy of what was copied, one more step towards the bottom right than the paste
+    /// before, as far as the image allows, and selects it. One step of the history.
+    func paste() {
+        guard !isBusy, drag == nil, var copy = copied else { return }
+        copy.pasted += 1
+        copied = copy
+        let offset = Self.pasteOffset * CGFloat(copy.pasted)
+        let shifted = copy.annotation.moved(
+            by: CGSize(width: offset, height: offset), within: imageBounds)
+        let pasted = Annotation(
+            id: nextID, kind: shifted.kind, start: shifted.start, end: shifted.end,
+            style: shifted.style)
+        record(annotations)
+        annotations.append(pasted)
+        nextID += 1
+        selection = pasted.id
     }
 
     // MARK: Attributes

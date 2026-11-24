@@ -17,7 +17,15 @@ struct EditorCommands {
         switch action {
         case .undo: state.undo()
         case .redo: state.redo()
-        case .copy: copy()
+        case .copy:
+            // With an annotation selected, ⌘C is for the annotation, so that it can be pasted;
+            // with nothing selected it is the picture. The Copy button is always the picture.
+            if state.selectedAnnotation != nil {
+                state.copySelection()
+            } else {
+                copy()
+            }
+        case .paste: state.paste()
         case .save: save()
         case .close: close()
         case .zoomIn: state.zoomIn()

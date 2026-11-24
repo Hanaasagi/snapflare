@@ -2,7 +2,11 @@
 enum EditorAction: Equatable, Sendable {
     case undo
     case redo
+    /// ⌘C: copies the selected annotation, or with none selected the picture, which closes the
+    /// window. The Copy button always does the latter.
     case copy
+    /// ⌘V: pastes the annotation that was copied.
+    case paste
     case save
     case close
     case zoomIn
@@ -63,6 +67,7 @@ enum EditorKeyMap {
         case ("z", false): return .undo
         case ("z", true): return .redo
         case ("c", false): return .copy
+        case ("v", false): return .paste
         case ("s", false): return .save
         case ("w", false): return .close
         // ⌘+ is ⇧⌘= on most keyboards; with ⌘= it is a zoom in as well.

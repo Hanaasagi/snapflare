@@ -423,6 +423,9 @@ struct EditorSessionTests {
     func shortcuts() async throws {
         let h = try harness(drawn: true)
         defer { h.tearDown() }
+        // The annotation that was drawn is selected, and ⌘C would copy that; with nothing
+        // selected, ⌘C copies the picture.
+        h.state.escape()
 
         #expect(h.session.commands.handle(key("w", code: 13)))
         #expect(h.window.performCloses == 1)
@@ -433,6 +436,26 @@ struct EditorSessionTests {
         #expect(h.session.commands.handle(key("c", code: 8)))
         await h.session.exportTask?.value
         #expect(h.window.closed == 1)
+    }
+
+    @Test("⌘C with an annotation selected copies the annotation: nothing is exported or closed")
+    func copyShortcutWithASelection() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        #expect(h.state.selection != nil)
+
+        #expect(h.session.commands.handle(key("c", code: 8)))
+        await h.session.exportTask?.value
+
+        #expect(h.session.exportTask == nil)
+        #expect(h.window.closed == 0)
+        #expect(!h.state.isBusy)
+        #expect(h.state.canPaste)
+
+        // ⌘V puts it on the canvas, again with nothing exported.
+        #expect(h.session.commands.handle(key("v", code: 9)))
+        #expect(h.state.annotations.count == 2)
+        #expect(h.window.closed == 0)
     }
 
     @Test("with a sheet on the window the shortcuts do nothing")

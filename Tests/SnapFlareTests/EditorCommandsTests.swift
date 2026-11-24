@@ -107,6 +107,9 @@ struct EditorCommandsTests {
         #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
 
         fixture.state.endExport()
+        // The arrow is still selected, which ⌘C would copy as an annotation; with nothing selected
+        // it is the picture.
+        fixture.commands.perform(.escape)
         fixture.commands.perform(.copy)
         #expect(fixture.window.copies == 1)
     }
@@ -135,10 +138,16 @@ struct EditorCommandsTests {
     func handling() {
         let fixture = Fixture()
         fixture.draw()
+        // Nothing selected, so that ⌘C copies the picture.
+        fixture.state.escape()
 
         #expect(fixture.commands.handle(key(8, "c", [.command])))
         #expect(fixture.window.copies == 1)
         #expect(fixture.commands.handle(key(6, "z", [.command])))
+        #expect(fixture.state.annotations.isEmpty)
+
+        // Taken, though there is nothing copied to paste.
+        #expect(fixture.commands.handle(key(9, "v", [.command])))
         #expect(fixture.state.annotations.isEmpty)
 
         // Not a shortcut: not taken, so the system gets it.
@@ -154,6 +163,77 @@ struct EditorCommandsTests {
         fixture.window.hasSheet = true
         #expect(fixture.commands.handle(key(8, "c", [.command])))
         #expect(fixture.window.copies == 1)
+    }
+
+    // MARK: Copy and paste of annotations
+
+    @Test("⌘C with an annotation selected copies that annotation, not the picture")
+    func copyWithASelection() {
+        let fixture = Fixture()
+        fixture.draw()
+        #expect(fixture.state.selection != nil)
+
+        fixture.commands.perform(.copy)
+
+        // Nothing was exported and nothing closed; the annotation can be pasted.
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+        #expect(fixture.state.canPaste)
+        #expect(fixture.state.annotations.count == 1)
+    }
+
+    @Test("⌘C with nothing selected copies the picture, as the Copy button does")
+    func copyWithoutASelection() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.commands.perform(.escape)
+
+        fixture.commands.perform(.copy)
+
+        #expect(fixture.window.copies == 1)
+        // The picture was copied, so no annotation is kept for pasting.
+        #expect(!fixture.state.canPaste)
+    }
+
+    @Test("⌘V pastes the copied annotation, and does nothing when none was copied")
+    func paste() {
+        let fixture = Fixture()
+        fixture.draw()
+
+        fixture.commands.perform(.paste)
+        #expect(fixture.state.annotations.count == 1)
+
+        fixture.commands.perform(.copy)
+        fixture.commands.perform(.paste)
+        #expect(fixture.state.annotations.count == 2)
+        #expect(fixture.state.selection == fixture.state.annotations.last?.id)
+        #expect(fixture.window.copies == 0)
+    }
+
+    @Test("while an export is under way or a sheet is on the window, copy and paste do nothing")
+    func copyAndPasteWhileBlocked() {
+        let fixture = Fixture()
+        fixture.draw()
+
+        fixture.window.hasSheet = true
+        fixture.commands.perform(.copy)
+        #expect(!fixture.state.canPaste)
+
+        fixture.window.hasSheet = false
+        fixture.commands.perform(.copy)
+        #expect(fixture.state.canPaste)
+
+        fixture.window.hasSheet = true
+        fixture.commands.perform(.paste)
+        #expect(fixture.state.annotations.count == 1)
+
+        fixture.window.hasSheet = false
+        fixture.state.beginExport()
+        fixture.commands.perform(.paste)
+        #expect(fixture.state.annotations.count == 1)
+
+        fixture.state.endExport()
+        fixture.commands.perform(.paste)
+        #expect(fixture.state.annotations.count == 2)
     }
 
     @Test("Esc cancels a drag in progress, and with none takes the selection off")
