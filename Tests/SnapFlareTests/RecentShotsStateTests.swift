@@ -9,6 +9,7 @@ private enum Reported: Equatable, Sendable {
     case recordFailed
     case originalUnreadable
     case clipboardFailed
+    case editFailed
     case trashFailed(String)
     case dragFailed
 }
@@ -26,6 +27,10 @@ private final class Harness {
     nonisolated(unsafe) let pasteboard: NSPasteboard
     let trashed: CallLog<URL>
     let reported: CallLog<Reported>
+    /// What the editor was asked to open, in order.
+    let opened: CallLog<Shot>
+    /// The text of each failure to open, as the alert would show it.
+    let editMessages: CallLog<String>
     let state: RecentShotsState
 
     /// - Parameters:
@@ -52,11 +57,15 @@ private final class Harness {
         let writer = ClipboardWriter(pasteboard: pasteboard, tiffPixelLimit: tiffPixelLimit)
         let trashed = CallLog<URL>()
         let reported = CallLog<Reported>()
+        let opened = CallLog<Shot>()
+        let editMessages = CallLog<String>()
         self.folder = folder
         self.store = store
         self.pasteboard = pasteboard
         self.trashed = trashed
         self.reported = reported
+        self.opened = opened
+        self.editMessages = editMessages
         state = RecentShotsState(
             store: store,
             trash: SavedFileTrash { url in
@@ -67,10 +76,15 @@ private final class Harness {
                 if pasteboardRefuses { throw ClipboardWriter.Failure.writeFailed }
                 try writer.write(png: png, pixelCount: pixelCount, tiff: tiff)
             },
+            openEditor: { opened.append($0) },
             reporter: RecentShotsState.Reporter(
                 recordFailed: { _ in reported.append(.recordFailed) },
                 originalUnreadable: { _ in reported.append(.originalUnreadable) },
                 clipboardFailed: { _ in reported.append(.clipboardFailed) },
+                editFailed: { error in
+                    reported.append(.editFailed)
+                    editMessages.append(error.localizedDescription)
+                },
                 trashFailed: { file, _ in reported.append(.trashFailed(file.lastPathComponent)) },
                 dragFailed: { _ in reported.append(.dragFailed) }),
             dragFolder: .test(in: folder),
@@ -87,9 +101,14 @@ private final class Harness {
     /// Takes a screenshot `seconds` after the fixed moment, the way the capture flow does: its
     /// PNG is encoded once and handed over. Returns the name of the record.
     @discardableResult
-    func capture(at seconds: TimeInterval, width: Int = 300, height: Int = 200) -> String {
+    func capture(
+        at seconds: TimeInterval, width: Int = 300, height: Int = 200, scale: CGFloat = 2,
+        displayP3: Bool = false
+    ) -> String {
         let id = RecentFixtures.id(secondsAfter: seconds)
-        let shot = Shot(image: TestImages.redBlue(width: width, height: height), scale: 2)
+        let shot = Shot(
+            image: TestImages.redBlue(width: width, height: height, displayP3: displayP3),
+            scale: scale)
         state.record(id, shot: shot, png: EncodedPNG(shot))
         return id
     }
@@ -838,6 +857,130 @@ struct RecentShotsStateTests {
         #expect(harness.state.dragPromise(for: id) == nil)
         #expect(harness.pasteboard.string(forType: .string) == "old text")
         #expect(harness.reported.values.isEmpty)
+    }
+
+    // MARK: - Editing
+
+    @Test(
+        "editing hands the original, decoded and with the scale of the record, to the editor",
+        arguments: [1.0, 2.0])
+    func editOpensTheOriginal(scale: CGFloat) async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, width: 300, height: 200, scale: scale)
+        await harness.settle()
+        #expect(harness.opened.values.isEmpty)
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        let shot = try #require(harness.opened.values.first)
+        #expect(harness.opened.values.count == 1)
+        #expect(shot.image.width == 300)
+        #expect(shot.image.height == 200)
+        #expect(shot.scale == scale)
+        // The picture itself: red on the left, blue on the right.
+        let pixels = RenderedImage(shot.image)
+        #expect(pixels.pixel(column: 10, row: 100).red > 200)
+        #expect(pixels.pixel(column: 290, row: 100).blue > 200)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("editing opens the record that was asked for, not the first one of the list")
+    func editOpensTheRecordThatWasAskedFor() async throws {
+        let harness = try Harness()
+        // Different in size and in scale, so that nothing of the other one can be mistaken for it.
+        let older = harness.capture(at: 1, width: 300, height: 200, scale: 1)
+        let newer = harness.capture(at: 2, width: 120, height: 80, scale: 2)
+        await harness.settle()
+        #expect(harness.state.items.map(\.id) == [newer, older])
+
+        harness.state.edit(older)
+        await harness.settle()
+        harness.state.edit(newer)
+        await harness.settle()
+
+        let opened = harness.opened.values.map { [$0.image.width, $0.image.height, Int($0.scale)] }
+        #expect(opened == [[300, 200, 1], [120, 80, 2]])
+    }
+
+    @Test("editing keeps the color profile of the screenshot")
+    func editKeepsTheColorProfile() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, displayP3: true)
+        await harness.settle()
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        let shot = try #require(harness.opened.values.first)
+        #expect(shot.image.colorSpace?.name as String? == CGColorSpace.displayP3 as String)
+    }
+
+    @Test("editing leaves the record, the list and the clipboard as they are")
+    func editChangesNothingElse() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        harness.pasteboard.setString("old text", forType: .string)
+        let before = harness.state.items.map(\.id)
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == before)
+        #expect(harness.state.copiedID == nil)
+        #expect(harness.recordsOnDisk == [id])
+        #expect(harness.pasteboard.string(forType: .string) == "old text")
+    }
+
+    @Test("a damaged record, or one that is not in the list, has nothing to edit")
+    func damagedRecordHasNothingToEdit() async throws {
+        let harness = try Harness()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(id))
+        try FileManager.default.removeItem(
+            at: harness.store.root.appendingPathComponent(id).appendingPathComponent(
+                "thumbnail.png"))
+        await harness.state.load()
+
+        harness.state.edit(id)
+        harness.state.edit(RecentFixtures.id(secondsAfter: 99))
+        await harness.settle()
+
+        #expect(harness.state.items.first?.isDamaged == true)
+        #expect(harness.opened.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("when the original cannot be read nothing opens and the failure is reported")
+    func editWhenTheOriginalIsGone() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: id))
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.editFailed])
+        #expect(harness.opened.values.isEmpty)
+    }
+
+    @Test("when the original is not an image nothing opens, and the failure names the file")
+    func editWhenTheOriginalIsNotAnImage() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        let original = harness.store.originalURL(for: id)
+        try Data("not a PNG".utf8).write(to: original)
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.editFailed])
+        #expect(harness.opened.values.isEmpty)
+        let message = try #require(harness.editMessages.values.first)
+        #expect(message.contains(original.lastPathComponent))
     }
 
     // MARK: - Dragging

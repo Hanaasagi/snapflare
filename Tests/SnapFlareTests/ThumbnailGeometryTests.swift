@@ -102,4 +102,16 @@ struct ThumbnailGeometryTests {
         #expect(ThumbnailGeometry.isDrag(from: start, to: CGPoint(x: 100, y: 44)))
         #expect(ThumbnailGeometry.isDrag(from: start, to: CGPoint(x: 103, y: 53)))
     }
+
+    @Test(
+        "the hint to click to edit needs 120 × 80 points, or it runs into the badge or the button")
+    func editHint() {
+        #expect(ThumbnailGeometry.showsEditHint(in: CGSize(width: 200, height: 130)))
+        #expect(ThumbnailGeometry.showsEditHint(in: CGSize(width: 120, height: 80)))
+        #expect(!ThumbnailGeometry.showsEditHint(in: CGSize(width: 119, height: 130)))
+        #expect(!ThumbnailGeometry.showsEditHint(in: CGSize(width: 200, height: 79)))
+        // The widest thumbnail is 56 points high, and the smallest one is 56 × 56.
+        #expect(!ThumbnailGeometry.showsEditHint(in: CGSize(width: 200, height: 56)))
+        #expect(!ThumbnailGeometry.showsEditHint(in: CGSize(width: 56, height: 56)))
+    }
 }

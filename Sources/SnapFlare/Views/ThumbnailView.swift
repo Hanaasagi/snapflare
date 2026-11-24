@@ -26,7 +26,7 @@ struct ThumbnailPicture: View {
 }
 
 /// What the thumbnail looks like: the screenshot, the "Copied" badge, and on hover a dimmed image
-/// with a close button.
+/// with a close button and the hint to click to edit.
 ///
 /// It only draws. Hover, press, drag and the clicks on the close button belong to AppKit
 /// (`ThumbnailContentView`), because the thumbnail lives in a panel that never becomes key, where
@@ -53,6 +53,7 @@ struct ThumbnailView: View {
             Color.black.opacity(isHovering ? 0.3 : 0)
             badge(boxWidth: box.width)
             closeButton
+            editHint(in: box)
         }
         .frame(width: box.width, height: box.height)
         .clipShape(ThumbnailPicture.shape)
@@ -87,6 +88,23 @@ struct ThumbnailView: View {
                 )
                 .background(Circle().fill(Color.black.opacity(Self.chromeOpacity)))
                 .padding(Self.badgeInset)
+        }
+    }
+
+    /// "Click to Edit" in the middle, while the cursor is on the thumbnail: it is what a click
+    /// does. A thumbnail without room for it does not have it.
+    @ViewBuilder
+    private func editHint(in box: CGSize) -> some View {
+        if isHovering && ThumbnailGeometry.showsEditHint(in: box) {
+            Text("thumbnail.edit", bundle: .snapflare)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(Color.black.opacity(Self.chromeOpacity)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
     }
 
@@ -171,6 +189,16 @@ private struct PreviewStage<Content: View>: View {
 #Preview("Hovering: dimmed, with the close button") {
     PreviewStage {
         ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
+    }
+}
+
+#Preview("Hovering: the hint, on a thumbnail with just enough room and on one without") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.desktop(width: 120, height: 80), isHovering: true)
+            ThumbnailView(shot: PreviewShots.desktop(width: 119, height: 80), isHovering: true)
+            ThumbnailView(shot: PreviewShots.desktop(width: 5120, height: 1440), isHovering: true)
+        }
     }
 }
 

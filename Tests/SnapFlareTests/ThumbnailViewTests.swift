@@ -278,6 +278,41 @@ struct ThumbnailViewTests {
         #expect(below == 0)
     }
 
+    @Test("a hovered thumbnail says to click to edit in its middle, in the language of the app")
+    func editHint() throws {
+        let shot = Self.solid(1)
+        let english = try render(shot, hovering: true, language: "en")
+        let chinese = try render(shot, hovering: true, language: "zh-Hans")
+        let atRest = try render(shot, language: "en")
+        let atRestChinese = try render(shot, language: "zh-Hans")
+
+        // Below the badge and the close button, which are in the top 30 points.
+        let below = (x: 0..<english.width, y: 30..<english.height)
+        #expect(english.differingPixels(from: chinese, x: below.x, y: below.y) > 20)
+        #expect(atRest.differingPixels(from: atRestChinese, x: below.x, y: below.y) == 0)
+        // On a pill that is dark on the dimmed white image, with white text on it.
+        let middle = (x: (english.width / 2 - 25)...(english.width / 2 + 25), y: 55...75)
+        let range = english.luminanceRange(x: middle.x, y: middle.y)
+        #expect(range.min < 0.5)
+        #expect(range.max > 0.9)
+    }
+
+    @Test(
+        "the hint is only there when the thumbnail is 120 × 80 points or more",
+        arguments: [
+            (200, 130, true), (120, 80, true), (119, 80, false), (120, 79, false),
+            (200, 56, false), (56, 56, false),
+        ])
+    func editHintNeedsRoom(width: Int, height: Int, shown: Bool) throws {
+        let shot = Self.solid(1, width: width, height: height, scale: 1)
+        let english = try render(shot, hovering: true, language: "en")
+        let chinese = try render(shot, hovering: true, language: "zh-Hans")
+
+        let differing = english.differingPixels(
+            from: chinese, x: 0..<english.width, y: 30..<english.height)
+        #expect(shown ? differing > 20 : differing == 0)
+    }
+
     /// A portrait screenshot (85 points wide) and the smallest one (56 points wide).
     private static let narrowShots: [(width: Int, height: Int)] = [(956, 1470), (20, 20)]
 

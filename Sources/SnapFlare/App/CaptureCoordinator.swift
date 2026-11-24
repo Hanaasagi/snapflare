@@ -19,6 +19,8 @@ struct CapturePresenter {
     var showRecentFailure: @MainActor (Error) -> Void
     /// Reports that the original of a recent screenshot could not be read to copy it.
     var showCopyFailure: @MainActor (Error) -> Void
+    /// Reports that a recent screenshot could not be opened in the editor.
+    var showEditFailure: @MainActor (Error) -> Void
     /// Reports that the screenshot file of a deleted recent screenshot could not be moved to the
     /// Trash.
     var showTrashFailure: @MainActor (URL, Error) -> Void
@@ -37,6 +39,7 @@ extension CapturePresenter {
         showDragFailure: { _ = CaptureAlert.dragFailed($0).run() },
         showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
+        showEditFailure: { _ = CaptureAlert.editFailed($0).run() },
         showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() },
         dismissThumbnail: { ThumbnailController.shared.dismiss() }
     )
@@ -59,6 +62,7 @@ final class CaptureCoordinator {
     private let copyToClipboard: @MainActor (Shot, EncodedPNG) throws -> Void
     private let saver: ScreenshotSaver
     private let recents: RecentsRecorder
+    private let openEditor: @MainActor (Shot) -> Void
     private let presenter: CapturePresenter
     private let displays: @MainActor () -> [DisplayInfo]
     private let mouseLocation: @MainActor () -> CGPoint
@@ -83,6 +87,7 @@ final class CaptureCoordinator {
     private var isShowingDragFailure = false
     private var isShowingRecentFailure = false
     private var isShowingCopyFailure = false
+    private var isShowingEditFailure = false
     private var isShowingTrashFailure = false
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
@@ -92,12 +97,15 @@ final class CaptureCoordinator {
     ///     into the real screenshot folder.
     ///   - recents: Has no default either, so that a test cannot write into the real Application
     ///     Support folder.
+    ///   - openEditor: Opens a screenshot in the editor. It is what a click on the thumbnail of
+    ///     that screenshot does. Has no default, so that a test cannot open a window.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
         copyToClipboard: @escaping @MainActor (Shot, EncodedPNG) throws -> Void,
         saver: ScreenshotSaver,
         recents: RecentsRecorder,
+        openEditor: @escaping @MainActor (Shot) -> Void,
         presenter: CapturePresenter = .live,
         displays: @escaping @MainActor () -> [DisplayInfo] = { NSScreen.displayInfos },
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
@@ -110,6 +118,7 @@ final class CaptureCoordinator {
         self.copyToClipboard = copyToClipboard
         self.saver = saver
         self.recents = recents
+        self.openEditor = openEditor
         self.presenter = presenter
         self.displays = displays
         self.mouseLocation = mouseLocation
@@ -365,7 +374,10 @@ final class CaptureCoordinator {
                     // The promise reports from the queue that writes its file, the real file
                     // from the thread that puts the drag item on the pasteboard.
                     Task { @MainActor in self?.reportDragFailure(error) }
-                }))
+                },
+                // The editor opens the screenshot as it is in memory, not the file: the file
+                // may still be on its way, and the user may have moved it.
+                onEdit: { [openEditor] in openEditor(shot) }))
         // Neither of the two makes anybody wait: the record is written in the background, and
         // so is the file. The id carries the capture time, and ties the file to the record.
         let recordID = RecentID.make(capturedAt: capturedAt)
@@ -461,6 +473,17 @@ final class CaptureCoordinator {
             isShowingCopyFailure = true
             defer { isShowingCopyFailure = false }
             presenter.showFailure(error)
+        }
+    }
+
+    /// Tells the user that a recent screenshot did not open in the editor: its original could not
+    /// be read or decoded. The failure is logged by whoever found it.
+    func reportEditFailure(_ error: Error) {
+        showWhenFree { [self] in
+            guard !isShowingEditFailure else { return }
+            isShowingEditFailure = true
+            defer { isShowingEditFailure = false }
+            presenter.showEditFailure(error)
         }
     }
 

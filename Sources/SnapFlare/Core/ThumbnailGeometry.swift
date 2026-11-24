@@ -57,6 +57,16 @@ enum ThumbnailGeometry {
         closeButtonFrame(in: bounds).insetBy(dx: -closeButtonHitSlop, dy: -closeButtonHitSlop)
     }
 
+    /// The least a thumbnail has to be for the hint to click to edit in its middle: wide enough
+    /// for the words, and high enough for the pill to be below the badge and the close button,
+    /// which take the top 28 points.
+    static let editHintMinimumSize = CGSize(width: 120, height: 80)
+
+    /// Whether a thumbnail of `size` has room for the hint to click to edit.
+    static func showsEditHint(in size: CGSize) -> Bool {
+        size.width >= editHintMinimumSize.width && size.height >= editHintMinimumSize.height
+    }
+
     /// Whether a press that began at `start` and is now at `current` has become a drag.
     static func isDrag(from start: CGPoint, to current: CGPoint) -> Bool {
         let dx = current.x - start.x

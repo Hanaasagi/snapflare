@@ -12,10 +12,8 @@ final class ThumbnailContentView: NSView, NSDraggingSource {
     var onHoverChanged: (Bool) -> Void = { _ in }
     /// The close button was clicked.
     var onClose: () -> Void = {}
-    /// The thumbnail was clicked. A click is meant to open the editor.
-    var onClick: () -> Void = {
-        // TODO(M3): open the editor with this screenshot. A click does nothing until it exists.
-    }
+    /// The thumbnail was clicked: a press and a release on it, with no drag in between.
+    var onClick: () -> Void = {}
     /// The drag session began.
     var onDragBegan: () -> Void = {}
     /// The drag session ended. `accepted`: the destination took the copy. `cursorInside`: the

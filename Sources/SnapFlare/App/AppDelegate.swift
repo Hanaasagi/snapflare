@@ -34,10 +34,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         copyToClipboard: { [clipboard] png, pixelCount, tiff in
             try clipboard.write(png: png, pixelCount: pixelCount, tiff: tiff)
         },
+        openEditor: { [unowned self] in editor.open($0) },
         reporter: RecentShotsState.Reporter(
             recordFailed: { [unowned self] in coordinator.reportRecentFailure($0) },
             originalUnreadable: { [unowned self] in coordinator.reportCopyFailure($0) },
             clipboardFailed: { [unowned self] in coordinator.reportClipboardFailure($0) },
+            editFailed: { [unowned self] in coordinator.reportEditFailure($0) },
             trashFailed: { [unowned self] in coordinator.reportTrashFailure($0, $1) },
             dragFailed: { [weak self] error in
                 // Reported from the queue that writes the file, or from the main thread.
@@ -46,12 +48,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
     )
 
+    /// The editor windows. A click on a thumbnail or on a recent screenshot opens one (F-005).
+    private lazy var editor = EditorLauncher.live {
+        [clipboard, location] shot, openCount, onClose in
+        EditorWindowController(
+            shot: shot, openCount: openCount,
+            exporter: EditorExporter(clipboard: clipboard, location: location), onClose: onClose)
+    }
+
     private lazy var coordinator: CaptureCoordinator = CaptureCoordinator(
         permission: permission,
         engine: engine,
         copyToClipboard: { [clipboard] in try clipboard.write($0, png: $1) },
         saver: .live(location: location),
-        recents: .live(recents)
+        recents: .live(recents),
+        openEditor: { [unowned self] in editor.open($0) }
     )
     /// One hot key for each capture, all of them started by the same flow.
     private lazy var hotKeys: [ScreenshotCaptureKind: HotKey] = Dictionary(

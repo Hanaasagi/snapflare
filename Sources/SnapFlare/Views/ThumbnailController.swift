@@ -19,6 +19,9 @@ final class ThumbnailController {
         let displayID: CGDirectDisplayID
         /// Called, on any thread, when a drag could not deliver the file.
         let onDragFailure: @Sendable (Error) -> Void
+        /// Called when the thumbnail is clicked, which opens the screenshot in the editor. The
+        /// thumbnail slides out as it does when it is closed.
+        let onEdit: @MainActor () -> Void
     }
 
     /// How the thumbnail stays on screen while the user slides between desktops, and the only
@@ -155,6 +158,11 @@ final class ThumbnailController {
             self?.handle(hovering ? .cursorEntered : .cursorExited, from: generation)
         }
         view.onClose = { [weak self] in self?.handle(.closeClicked, from: generation) }
+        view.onClick = { [weak self] in
+            // The thumbnail has done its job: it goes the way it goes when it is closed.
+            self?.handle(.closeClicked, from: generation)
+            request.onEdit()
+        }
         view.onDragBegan = { [weak self] in self?.handle(.dragBegan, from: generation) }
         view.onDragEnded = { [weak self] accepted, cursorInside in
             self?.handle(

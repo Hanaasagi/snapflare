@@ -21,7 +21,7 @@ extension RecentsRecorder {
 }
 
 /// The list of recent screenshots as the popover shows it, and what the user can do with it:
-/// copy, drag out, delete, clear. See F-010.
+/// edit, copy, drag out, delete, clear. See F-010.
 ///
 /// The list lives in memory. It is read from disk once, at launch, and after that only changes
 /// through what the app itself does, so opening the popover never touches the disk. The slow
@@ -37,6 +37,8 @@ final class RecentShotsState: ObservableObject {
         var originalUnreadable: @MainActor (any Error) -> Void
         /// macOS did not take the image onto the pasteboard.
         var clipboardFailed: @MainActor (any Error) -> Void
+        /// The original of a screenshot could not be read or decoded, so the editor did not open.
+        var editFailed: @MainActor (any Error) -> Void
         /// The screenshot file of a deleted record could not be moved to the Trash.
         var trashFailed: @MainActor (_ file: URL, _ error: any Error) -> Void
         /// A drag could not deliver its file. Called on whatever thread notices.
@@ -45,7 +47,7 @@ final class RecentShotsState: ObservableObject {
         /// Reports nothing. For previews.
         static let silent = Reporter(
             recordFailed: { _ in }, originalUnreadable: { _ in }, clipboardFailed: { _ in },
-            trashFailed: { _, _ in }, dragFailed: { _ in })
+            editFailed: { _ in }, trashFailed: { _, _ in }, dragFailed: { _ in })
     }
 
     enum Failure: LocalizedError {
@@ -67,6 +69,7 @@ final class RecentShotsState: ObservableObject {
     private let trash: SavedFileTrash
     private let copyToClipboard:
         @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void
+    private let openEditor: @MainActor (Shot) -> Void
     private let reporter: Reporter
     private let dragFolder: DragOutFolder
     private let fileNameTemplate: @Sendable () -> String
@@ -96,6 +99,8 @@ final class RecentShotsState: ObservableObject {
     ///     forgot to pass one must not move files into the real Trash.
     ///   - copyToClipboard: Puts an image on the pasteboard: its PNG, its number of pixels and a
     ///     way to make its TIFF. See `ClipboardWriter`.
+    ///   - openEditor: Opens a screenshot in the editor. Has no default, so that the app cannot
+    ///     forget to say what Edit does.
     ///   - dragFolder: Where the real file of a drag goes.
     ///   - fileNameTemplate: The template of the name of a dragged file, see `ScreenshotNaming`.
     ///   - timeZone: The time zone the name of a dragged file shows.
@@ -105,6 +110,7 @@ final class RecentShotsState: ObservableObject {
         trash: SavedFileTrash,
         copyToClipboard:
             @escaping @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void,
+        openEditor: @escaping @MainActor (Shot) -> Void,
         reporter: Reporter,
         dragFolder: DragOutFolder = .live,
         fileNameTemplate: @escaping @Sendable () -> String = {
@@ -116,6 +122,7 @@ final class RecentShotsState: ObservableObject {
         self.store = store
         self.trash = trash
         self.copyToClipboard = copyToClipboard
+        self.openEditor = openEditor
         self.reporter = reporter
         self.dragFolder = dragFolder
         self.fileNameTemplate = fileNameTemplate
@@ -132,6 +139,7 @@ final class RecentShotsState: ObservableObject {
                     .appendingPathComponent("snapflare-preview-\(UUID().uuidString)")),
             trash: SavedFileTrash { _ in },
             copyToClipboard: { _, _, _ in },
+            openEditor: { _ in },
             reporter: .silent)
         state.items = items
         state.copiedID = copiedID
@@ -408,6 +416,57 @@ final class RecentShotsState: ObservableObject {
                 copiedID = nil
             }
         }
+    }
+
+    // MARK: - Editing
+
+    /// Opens the original of a record in the editor, which is not the screenshot file: that may
+    /// have been moved, and the editor never writes to the record. The original is read and
+    /// decoded off the main thread, and the editor opens when that is done. A record that is
+    /// damaged, or is not in the list, does nothing. When the original cannot be read or decoded
+    /// nothing opens and the failure is reported.
+    func edit(_ id: String) {
+        guard let item = items.first(where: { $0.id == id }), let details = item.details else {
+            return
+        }
+        let url = store.originalURL(for: id)
+        let scale = CGFloat(details.scale)
+        operations += 1
+        #if DEBUG
+            let started = ContinuousClock.now
+        #endif
+        Task {
+            defer { operations -= 1 }
+            do {
+                let image = try await Task.detached(priority: .userInitiated) {
+                    try Self.decodeOriginal(at: url)
+                }.value
+                openEditor(Shot(image: image, scale: scale))
+                #if DEBUG
+                    log.info(
+                        "original of \(id, privacy: .public) decoded for the editor in \((ContinuousClock.now - started).milliseconds, format: .fixed(precision: 1)) ms"
+                    )
+                #endif
+            } catch {
+                log.error(
+                    "original of \(id, privacy: .public) not opened: \(error.localizedDescription, privacy: .public)"
+                )
+                reporter.editFailed(error)
+            }
+        }
+    }
+
+    /// The picture of an original, in its own pixels and color space. It is decoded here, not
+    /// when it is first drawn, so the editor does not wait for it on the main thread.
+    private nonisolated static func decodeOriginal(at url: URL) throws -> CGImage {
+        let data = try Data(contentsOf: url)
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+            let image = CGImageSourceCreateImageAtIndex(
+                source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
+        else {
+            throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
+        }
+        return image
     }
 
     // MARK: - Dragging

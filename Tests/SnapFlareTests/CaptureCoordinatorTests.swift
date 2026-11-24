@@ -112,6 +112,8 @@ private final class Harness {
     var onDragFailureShown: (@MainActor (Error) -> Void)?
     /// What the thumbnail was asked to show, in order.
     private(set) var thumbnails: [ThumbnailController.Request] = []
+    /// The screenshots the editor was asked to open, in order.
+    private(set) var editedShots: [Shot] = []
     /// What the recent screenshots were handed, in order. Kept out of `log` on purpose: the log
     /// is the order of what the user sees.
     private(set) var recorded: [RecordedShot] = []
@@ -124,6 +126,7 @@ private final class Harness {
     /// Runs while an alert about the recent screenshots is "on screen".
     var onRecentFailureShown: (@MainActor (Error) -> Void)?
     var onCopyFailureShown: (@MainActor (Error) -> Void)?
+    var onEditFailureShown: (@MainActor (Error) -> Void)?
     var onTrashFailureShown: (@MainActor (URL) -> Void)?
     /// The clock of the coordinator. A screenshot is named after the moment it was taken.
     var now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -204,6 +207,7 @@ private final class Harness {
                 fileSaved: { [weak self] id, file in
                     self?.savedFileNotes.append(SavedFileNote(id: id, file: file))
                 }),
+            openEditor: { [weak self] in self?.editedShots.append($0) },
             presenter: CapturePresenter(
                 flash: { log.add("flash(\($0))") },
                 showPermissionNeeded: { [unowned self] in
@@ -233,6 +237,10 @@ private final class Harness {
                 showCopyFailure: { [unowned self] error in
                     log.add("alert.copyFailed(\(error))")
                     self.onCopyFailureShown?(error)
+                },
+                showEditFailure: { [unowned self] error in
+                    log.add("alert.editFailed(\(error))")
+                    self.onEditFailureShown?(error)
                 },
                 showTrashFailure: { [unowned self] file, _ in
                     log.add("alert.trashFailed(\(file.lastPathComponent))")
@@ -325,6 +333,44 @@ struct CaptureCoordinatorTests {
         #expect(request.capturedAt == harness.now)
         // A drag carries the same encoding as the clipboard and the file, not a fourth one.
         #expect(request.png === harness.copiedPNGs.first)
+    }
+
+    @Test("a click on the thumbnail opens the editor with the screenshot of that thumbnail")
+    func thumbnailOpensTheEditor() async throws {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+        let request = try #require(harness.thumbnails.first)
+        // Nothing opens by itself.
+        #expect(harness.editedShots.isEmpty)
+
+        request.onEdit()
+
+        #expect(harness.editedShots.count == 1)
+        #expect(harness.editedShots.first?.image === harness.shot.image)
+    }
+
+    @Test("each thumbnail opens the editor with its own screenshot")
+    func eachThumbnailOpensItsOwn() async throws {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureFullScreen()
+        await harness.settle()
+        let second = Shot(image: TestImages.redBlue(width: 30, height: 20), scale: 1)
+        harness.capture = { _ in second }
+        await coordinator.captureFullScreen()
+        await harness.settle()
+        #expect(harness.thumbnails.count == 2)
+
+        harness.thumbnails[0].onEdit()
+        #expect(harness.editedShots.count == 1)
+        #expect(harness.editedShots[0].image === harness.shot.image)
+
+        harness.thumbnails[1].onEdit()
+        #expect(harness.editedShots.count == 2)
+        #expect(harness.editedShots[1].image === second.image)
     }
 
     @Test("a drag that fails on the writing queue is reported to the user once")
@@ -688,6 +734,27 @@ struct CaptureCoordinatorTests {
         #expect(
             harness.log.all == [
                 "alert.copyFailed(NumberedFailure(number: 1))", "alert.failure(writeFailed)",
+            ])
+    }
+
+    @Test("only one alert about a screenshot that does not open is on screen at a time")
+    func oneEditAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        harness.onEditFailureShown = { error in
+            if (error as? NumberedFailure)?.number == 1 {
+                coordinator.reportEditFailure(NumberedFailure(number: 2))
+            }
+        }
+
+        coordinator.reportEditFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.editFailed(NumberedFailure(number: 1))"])
+
+        coordinator.reportEditFailure(NumberedFailure(number: 3))
+        #expect(
+            harness.log.all == [
+                "alert.editFailed(NumberedFailure(number: 1))",
+                "alert.editFailed(NumberedFailure(number: 3))",
             ])
     }
 
@@ -1202,6 +1269,7 @@ struct SelectionCaptureTests {
             coordinator.reportSaveFailure(failure)
             coordinator.reportDragFailure(SomeFailure())
             coordinator.reportTrashFailure(URL(fileURLWithPath: "/tmp/A.png"), SomeFailure())
+            coordinator.reportEditFailure(SomeFailure())
             duringTheSession = log.all
             return .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
         }
@@ -1216,7 +1284,7 @@ struct SelectionCaptureTests {
         #expect(
             alerts.map(\.element) == [
                 "alert.saveFailed(Shots)", "alert.dragFailed(SomeFailure())",
-                "alert.trashFailed(A.png)",
+                "alert.trashFailed(A.png)", "alert.editFailed(SomeFailure())",
             ])
         // After the clipboard and the thumbnail: the alerts are modal and wait for the user.
         #expect(alerts.allSatisfy { $0.offset > thumbnail })
