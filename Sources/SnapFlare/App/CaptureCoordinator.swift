@@ -68,7 +68,8 @@ final class CaptureCoordinator {
     private let mouseLocation: @MainActor () -> CGPoint
     private let now: @MainActor () -> Date
     private let selection: SelectionRunner
-    private let windowList: @MainActor () -> [WindowCandidate]
+    private let keptWindows: @MainActor () -> Set<CGWindowID>
+    private let windowList: @MainActor (Set<CGWindowID>) -> [WindowCandidate]
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
@@ -111,7 +112,12 @@ final class CaptureCoordinator {
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
         now: @escaping @MainActor () -> Date = { Date() },
         selection: SelectionRunner = .live,
-        windowList: @escaping @MainActor () -> [WindowCandidate] = { WindowList.live() }
+        keptWindows: @escaping @MainActor () -> Set<CGWindowID> = {
+            EditorWindow.onScreenWindowIDs()
+        },
+        windowList: @escaping @MainActor (Set<CGWindowID>) -> [WindowCandidate] = {
+            WindowList.live(keeping: $0)
+        }
     ) {
         self.permission = permission
         self.engine = engine
@@ -124,6 +130,7 @@ final class CaptureCoordinator {
         self.mouseLocation = mouseLocation
         self.now = now
         self.selection = selection
+        self.keptWindows = keptWindows
         self.windowList = windowList
     }
 
@@ -156,7 +163,7 @@ final class CaptureCoordinator {
         }
 
         do {
-            let shot = try await engine.captureDisplay(display.id)
+            let shot = try await engine.captureDisplay(display.id, keptWindows())
             let captured = clock.now
             let copied = try deliver(shot, capturedAt: now(), on: display.id, flashes: true)
 
@@ -210,15 +217,17 @@ final class CaptureCoordinator {
         guard hasPermission() else { return }
         let checked = clock.now
 
-        // The windows are read before the pictures are taken, so the list is as close as it can
-        // be in time to what the pictures show.
-        let candidates = mode == .window ? windowList() : []
+        // The editor windows are looked up now, for this capture: they open and close. The
+        // windows are read before the pictures are taken, so the list is as close as it can be in
+        // time to what the pictures show.
+        let kept = keptWindows()
+        let candidates = mode == .window ? windowList(kept) : []
         // The thumbnail of the last screenshot is on top of everything the overlay could show.
         presenter.dismissThumbnail()
 
         let frozen: [FrozenDisplay]
         do {
-            frozen = try await freezeDisplays()
+            frozen = try await freezeDisplays(keeping: kept)
         } catch {
             presenter.showFailure(error)
             return
@@ -281,15 +290,15 @@ final class CaptureCoordinator {
     }
 
     /// One picture of every display, taken at the same time. If one of them cannot be taken,
-    /// none is used.
-    private func freezeDisplays() async throws -> [FrozenDisplay] {
+    /// none is used. The windows in `keeping`, which are the app's own, are in the pictures.
+    private func freezeDisplays(keeping kept: Set<CGWindowID>) async throws -> [FrozenDisplay] {
         let infos = displays()
         guard !infos.isEmpty else { throw CaptureEngine.Failure.displayNotFound }
         let engine = engine
         let frozen = try await withThrowingTaskGroup(of: FrozenDisplay.self) { group in
             for info in infos {
                 group.addTask {
-                    FrozenDisplay(info: info, shot: try await engine.captureDisplay(info.id))
+                    FrozenDisplay(info: info, shot: try await engine.captureDisplay(info.id, kept))
                 }
             }
             var all: [FrozenDisplay] = []

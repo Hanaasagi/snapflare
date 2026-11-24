@@ -8,12 +8,13 @@ enum WindowList {
     static let minimumSide: CGFloat = 40
 
     /// The candidates on screen now, front to back. Needs no permission.
-    static func live() -> [WindowCandidate] {
+    /// - Parameter keeping: The windows of this app that are candidates too (see `candidates`).
+    static func live(keeping: Set<CGWindowID> = []) -> [WindowCandidate] {
         let infos =
             CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]]
         return candidates(
             from: infos ?? [], primaryHeight: CGDisplayBounds(CGMainDisplayID()).height,
-            ownPID: ProcessInfo.processInfo.processIdentifier)
+            ownPID: ProcessInfo.processInfo.processIdentifier, keeping: keeping)
     }
 
     /// The candidates among `infos`, the entries of `CGWindowListCopyWindowInfo`, in the order of
@@ -25,8 +26,12 @@ enum WindowList {
     /// title strip of a full-screen window is joined with its window (`joiningTitleStrips`).
     /// - Parameter primaryHeight: The height of the primary display, to turn the coordinates of
     ///   the system, which start at the top left, into AppKit's.
+    /// - Parameter keeping: The numbers of windows of `ownPID` that are candidates all the same:
+    ///   the editor windows, which the user may want a picture of. The flash, the thumbnail and
+    ///   the other panels of the app are not asked for, so they stay out.
     static func candidates(
-        from infos: [[String: Any]], primaryHeight: CGFloat, ownPID: pid_t
+        from infos: [[String: Any]], primaryHeight: CGFloat, ownPID: pid_t,
+        keeping: Set<CGWindowID> = []
     ) -> [WindowCandidate] {
         let windows: [WindowCandidate] = infos.compactMap { info in
             guard
@@ -39,7 +44,8 @@ enum WindowList {
                 let bounds = CGRect(dictionaryRepresentation: boundsInfo as CFDictionary)
             else { return nil }
             guard
-                layer == Int(CGWindowLevelForKey(.normalWindow)), pid != ownPID, alpha > 0,
+                layer == Int(CGWindowLevelForKey(.normalWindow)),
+                pid != ownPID || keeping.contains(number), alpha > 0,
                 bounds.width >= minimumSide, bounds.height >= minimumSide
             else { return nil }
             return WindowCandidate(

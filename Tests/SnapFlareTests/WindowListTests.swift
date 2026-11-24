@@ -24,8 +24,11 @@ struct WindowListTests {
         return info
     }
 
-    private func candidates(_ infos: [[String: Any]], ownPID: Int32 = 999) -> [WindowCandidate] {
-        WindowList.candidates(from: infos, primaryHeight: primaryHeight, ownPID: ownPID)
+    private func candidates(
+        _ infos: [[String: Any]], ownPID: Int32 = 999, keeping: Set<CGWindowID> = []
+    ) -> [WindowCandidate] {
+        WindowList.candidates(
+            from: infos, primaryHeight: primaryHeight, ownPID: ownPID, keeping: keeping)
     }
 
     @Test("an ordinary window is a candidate, with its owner, id and a frame in AppKit coordinates")
@@ -59,6 +62,33 @@ struct WindowListTests {
     func ownWindows() {
         let list = candidates([info(id: 1, pid: 999), info(id: 2, pid: 100)], ownPID: 999)
         #expect(list.map(\.windowID) == [2])
+    }
+
+    /// The editor is a window of this app that the user may want a picture of (F-005).
+    @Test("a window of this app that is asked for stays, and keeps its place in the order")
+    func keptOwnWindows() {
+        let list = candidates(
+            [info(id: 1, pid: 999), info(id: 2, pid: 100), info(id: 3, pid: 999)],
+            ownPID: 999, keeping: [3])
+        #expect(list.map(\.windowID) == [2, 3])
+    }
+
+    @Test("asking for a window of this app does not bring back the others, nor a hidden one")
+    func keptOwnWindowsAreStillFiltered() {
+        let list = candidates(
+            [
+                info(id: 1, pid: 999), info(id: 2, pid: 999, alpha: 0),
+                info(id: 3, pid: 999, layer: 25),
+                info(id: 4, pid: 999, bounds: CGRect(x: 0, y: 0, width: 39, height: 100)),
+            ],
+            ownPID: 999, keeping: [2, 3, 4])
+        #expect(list.isEmpty)
+    }
+
+    @Test("a window that is asked for but belongs to another app is just a candidate")
+    func keptWindowsOfOthers() {
+        let list = candidates([info(id: 1, pid: 100)], ownPID: 999, keeping: [1])
+        #expect(list.map(\.windowID) == [1])
     }
 
     @Test("a window that cannot be seen is left out, a faint one is not")

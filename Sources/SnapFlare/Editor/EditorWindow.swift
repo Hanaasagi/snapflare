@@ -27,3 +27,18 @@ final class EditorWindow: NSWindow {
         return commands().handle(EditorKeyEvent(event))
     }
 }
+
+extension EditorWindow {
+    /// The system's numbers of the editor windows that are on screen. A capture keeps them where
+    /// it leaves out the other windows of the app: the user may want a picture of an editor
+    /// (F-005). A minimized window is not on screen, and so not in it.
+    static func onScreenWindowIDs() -> Set<CGWindowID> {
+        Set(
+            NSApplication.shared.windows.compactMap { window in
+                guard window is EditorWindow, window.isVisible, window.windowNumber > 0 else {
+                    return nil
+                }
+                return CGWindowID(window.windowNumber)
+            })
+    }
+}

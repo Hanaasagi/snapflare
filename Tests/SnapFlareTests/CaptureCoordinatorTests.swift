@@ -95,6 +95,13 @@ private final class Harness {
     /// The windows on screen, front to back, as the system lists them when a window session
     /// starts.
     var windows: [WindowCandidate] = []
+    /// The windows of the app that stay in a capture: the editor windows that are on screen.
+    var keptWindows: Set<CGWindowID> = []
+    /// What the engine was told to keep, with each picture of a display it took, in order.
+    var keptForDisplays: [Set<CGWindowID>] { keptForDisplaysLock.withLock { $0 } }
+    /// What the list of windows was told to keep, with each reading, in order.
+    private(set) var keptForWindowList: [Set<CGWindowID>] = []
+    private let keptForDisplaysLock = OSAllocatedUnfairLock<[Set<CGWindowID>]>(initialState: [])
     /// What the user does in a selection session. The default gives up.
     var selection:
         @MainActor (SelectionModel.Mode, [FrozenDisplay], [WindowCandidate]) async ->
@@ -183,11 +190,15 @@ private final class Harness {
         let captureStep = captureStep
         let captureWindowStep = captureWindowStep
         let saveStep = saveStep
+        let keptForDisplaysLock = keptForDisplaysLock
         let coordinator = CaptureCoordinator(
             permission: PermissionState(permission: permission.permission),
             engine: CaptureEngine(
                 prewarm: {},
-                captureDisplay: { id in try await captureStep.withLock { $0 }(id) },
+                captureDisplay: { id, kept in
+                    keptForDisplaysLock.withLock { $0.append(kept) }
+                    return try await captureStep.withLock { $0 }(id)
+                },
                 captureWindow: { id in try await captureWindowStep.withLock { $0 }(id) }
             ),
             copyToClipboard: { [unowned self] shot, png in
@@ -257,8 +268,10 @@ private final class Harness {
                     SelectionRequest(mode: mode, displays: displays, candidates: candidates))
                 return await self.selection(mode, displays, candidates)
             },
-            windowList: { [unowned self] in
+            keptWindows: { [unowned self] in self.keptWindows },
+            windowList: { [unowned self] kept in
                 log.add("windows")
+                self.keptForWindowList.append(kept)
                 return self.windows
             }
         )
@@ -1004,6 +1017,58 @@ struct SelectionCaptureTests {
             ])
         #expect(harness.thumbnails.isEmpty)
         #expect(harness.recorded.isEmpty)
+    }
+
+    // MARK: Editor windows
+
+    /// The engine leaves out every window of the app: the flash, the thumbnail, the overlay. The
+    /// editor is the one the user may want a picture of, so the coordinator says which editor
+    /// windows are on screen and the engine keeps them (L4, 2026-11-24: with an editor open, a
+    /// capture could not show it).
+    @Test("a full-screen capture asks the engine to keep the editor windows")
+    func fullScreenKeepsEditors() async {
+        let harness = Harness()
+        harness.keptWindows = [41, 42]
+
+        await harness.makeCoordinator().captureFullScreen()
+
+        #expect(harness.keptForDisplays == [[41, 42]])
+    }
+
+    @Test("a region capture keeps them in the picture of every display")
+    func regionKeepsEditors() async {
+        let harness = Harness()
+        harness.keptWindows = [41]
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.keptForDisplays == [[41], [41]])
+    }
+
+    @Test("a window capture lists them as candidates, and keeps them in the frozen pictures")
+    func windowCaptureKeepsEditors() async {
+        let harness = Harness()
+        harness.keptWindows = [41, 42]
+
+        await harness.makeCoordinator().captureWindow()
+
+        #expect(harness.keptForWindowList == [[41, 42]])
+        #expect(harness.keptForDisplays == [[41, 42], [41, 42]])
+    }
+
+    @Test("the editor windows are looked up for each capture, not once")
+    func editorsAreLookedUpEachTime() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+
+        harness.keptWindows = [41]
+        await coordinator.captureFullScreen()
+        harness.keptWindows = [42, 43]
+        await coordinator.captureFullScreen()
+        harness.keptWindows = []
+        await coordinator.captureFullScreen()
+
+        #expect(harness.keptForDisplays == [[41], [42, 43], []])
     }
 
     // MARK: Window

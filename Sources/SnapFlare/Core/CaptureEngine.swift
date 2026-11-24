@@ -20,8 +20,10 @@ struct CaptureEngine: Sendable {
     var prewarm: @Sendable () async -> Void
 
     /// Captures the whole display in native pixels, without the mouse cursor and without any
-    /// window of this app.
-    var captureDisplay: @Sendable (_ displayID: CGDirectDisplayID) async throws -> Shot
+    /// window of this app, except those in `keeping`: the editor windows, which the user may want
+    /// a picture of. The flash, the thumbnail and the overlay are never in the picture.
+    var captureDisplay:
+        @Sendable (_ displayID: CGDirectDisplayID, _ keeping: Set<CGWindowID>) async throws -> Shot
 
     /// Captures one window by itself in native pixels: what is on top of it and behind it is not
     /// in the picture, nor is its shadow or the mouse cursor, and its rounded corners stay
@@ -35,7 +37,7 @@ extension CaptureEngine {
             _ = try? await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: true)
         },
-        captureDisplay: { displayID in
+        captureDisplay: { displayID, keeping in
             let content = try await SCShareableContent.excludingDesktopWindows(
                 true, onScreenWindowsOnly: true)
             guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
@@ -44,8 +46,10 @@ extension CaptureEngine {
             let ownApps = content.applications.filter {
                 $0.processID == ProcessInfo.processInfo.processIdentifier
             }
+            // The windows of an excluded app that are in the picture all the same.
+            let kept = content.windows.filter { keeping.contains($0.windowID) }
             let filter = SCContentFilter(
-                display: display, excludingApplications: ownApps, exceptingWindows: [])
+                display: display, excludingApplications: ownApps, exceptingWindows: kept)
 
             let scale = CGFloat(filter.pointPixelScale)
             let pixels = CaptureGeometry.pixelSize(of: filter.contentRect.size, scale: scale)
