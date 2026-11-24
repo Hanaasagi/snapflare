@@ -1,0 +1,77 @@
+import AppKit
+
+/// The transparent layer over the canvas that takes the mouse (F-005). It turns the events into
+/// points of the image for `EditorState`, which decides what they do, and it sets the cursor.
+///
+/// Keys are not its business: the window handles them itself, with whatever has the focus.
+final class EditorCanvasEventView: NSView {
+    private let state: EditorState
+    private var tracking: NSTrackingArea?
+
+    init(state: EditorState) {
+        self.state = state
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The same geometry as the canvas under it: the origin at the top left.
+    override var isFlipped: Bool { true }
+
+    /// A click on a window that is not the front one is a click on the canvas as well.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: The mouse
+
+    override func mouseDown(with event: NSEvent) {
+        state.pointerDown(at: imagePoint(of: event))
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        state.pointerDragged(to: imagePoint(of: event), constrained: isConstraining(event))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        state.pointerUp(at: imagePoint(of: event), constrained: isConstraining(event))
+    }
+
+    /// Shift keeps an arrow on a multiple of 45° and a shape square.
+    private func isConstraining(_ event: NSEvent) -> Bool {
+        event.modifierFlags.contains(.shift)
+    }
+
+    /// Where the mouse is, in image points: the canvas has a border around the image.
+    private func imagePoint(of event: NSEvent) -> CGPoint {
+        let point = convert(event.locationInWindow, from: nil)
+        return CGPoint(
+            x: point.x - EditorGeometry.canvasPadding, y: point.y - EditorGeometry.canvasPadding)
+    }
+
+    // MARK: The cursor
+
+    /// The cursor for where `event` is.
+    func cursor(for event: NSEvent) -> EditorCursor {
+        EditorCursor.at(imagePoint(of: event), in: state)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        cursor(for: event).cursor.set()
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        cursor(for: event).cursor.set()
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
+            owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+}

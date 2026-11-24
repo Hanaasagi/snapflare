@@ -1,0 +1,132 @@
+import AppKit
+import Combine
+
+/// The canvas of the editor window (F-005): the screenshot with a border of 24 points, the
+/// annotations on it, and the outline and the handles of the selected one.
+///
+/// It only draws. The mouse is taken by the layer on top of it, `EditorCanvasEventView`, and the
+/// zoom is the scroll view's: the canvas is as large as the image is at 100%, and the picture is
+/// the same at every zoom. The annotations are drawn by the same function that draws the picture
+/// that is copied or saved, so what is on the screen is what comes out.
+final class EditorCanvasView: NSView {
+    /// The side of a handle on the screen, in points.
+    private static let handleSide: CGFloat = 8
+
+    private let shot: Shot
+    private let state: EditorState
+    private var changes: AnyCancellable?
+
+    init(shot: Shot, state: EditorState) {
+        self.shot = shot
+        self.state = state
+        let padding = EditorGeometry.canvasPadding
+        super.init(
+            frame: CGRect(
+                x: 0, y: 0, width: state.imageSize.width + 2 * padding,
+                height: state.imageSize.height + 2 * padding))
+
+        let layer = EditorCanvasEventView(state: state)
+        layer.frame = bounds
+        layer.autoresizingMask = [.width, .height]
+        addSubview(layer)
+
+        // Something of the editor is about to change: a tool, an annotation, the selection, the
+        // zoom. The picture follows it all.
+        changes = state.objectWillChange.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.needsDisplay = true }
+        }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// The origin is at the top left, as for the points of the annotations.
+    override var isFlipped: Bool { true }
+
+    /// The border is left empty: the scroll view paints the color of the page behind the canvas,
+    /// and behind the empty part of the window, so that the two are the same color by
+    /// construction. That color is translucent, which a view that says it is opaque cannot paint.
+    override var isOpaque: Bool { false }
+
+    // MARK: Drawing
+
+    /// How many points of the screen one point of the canvas is. In a scroll view that is its
+    /// magnification, which is ahead of the state while a pinch is going on.
+    private var magnification: CGFloat {
+        enclosingScrollView?.magnification ?? state.zoom.scale
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        let padding = EditorGeometry.canvasPadding
+        let imageBounds = CGRect(origin: .zero, size: state.imageSize)
+
+        context.saveGState()
+        context.translateBy(x: padding, y: padding)
+        drawScreenshot(in: context, bounds: imageBounds)
+        // The same clip as the picture that is saved, which has nothing outside the image.
+        context.clip(to: imageBounds)
+        Renderer.draw(state.annotations, in: context)
+        if let draft = state.draft { Renderer.draw(draft, in: context) }
+        context.restoreGState()
+
+        if let selected = state.selectedAnnotation {
+            context.saveGState()
+            context.translateBy(x: padding, y: padding)
+            drawSelection(of: selected, in: context)
+            context.restoreGState()
+        }
+    }
+
+    /// The screenshot, upright: the context is flipped, and an image is drawn the other way up.
+    private func drawScreenshot(in context: CGContext, bounds: CGRect) {
+        context.saveGState()
+        context.interpolationQuality = .high
+        context.translateBy(x: bounds.minX, y: bounds.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(shot.image, in: CGRect(origin: .zero, size: bounds.size))
+        context.restoreGState()
+    }
+
+    /// A light line round the annotation, and its handles. They are as large on the screen at
+    /// every zoom, so what is drawn is in units of `1 / magnification`.
+    private func drawSelection(of annotation: Annotation, in context: CGContext) {
+        let unit = 1 / magnification
+        let accent = NSColor.controlAccentColor.cgColor
+        let white = CGColor(gray: 1, alpha: 1)
+
+        // A white line under the colored one, so that the outline shows on any screenshot.
+        let outline = annotation.paintedBounds.insetBy(dx: -3 * unit, dy: -3 * unit)
+        context.setStrokeColor(CGColor(gray: 1, alpha: 0.8))
+        context.setLineWidth(3 * unit)
+        context.stroke(outline)
+        context.setStrokeColor(accent)
+        context.setLineWidth(unit)
+        context.stroke(outline)
+
+        let side = Self.handleSide * unit
+        context.setFillColor(white)
+        context.setStrokeColor(accent)
+        context.setLineWidth(1.5 * unit)
+        for (_, position) in annotation.handlePositions {
+            let square = CGRect(
+                x: position.x - side / 2, y: position.y - side / 2, width: side, height: side)
+            context.fill(square)
+            context.stroke(square)
+        }
+    }
+
+    // MARK: Accessibility
+
+    override func isAccessibilityElement() -> Bool { true }
+
+    override func accessibilityRole() -> NSAccessibility.Role? { .image }
+
+    override func accessibilityLabel() -> String? {
+        EditorText.canvasAccessibilityLabel(
+            pixelWidth: shot.image.width, pixelHeight: shot.image.height,
+            annotationCount: state.annotations.count)
+    }
+}

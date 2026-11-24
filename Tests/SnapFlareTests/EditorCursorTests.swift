@@ -1,0 +1,128 @@
+import AppKit
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+/// Which cursor the canvas shows where the mouse is. Setting it on the screen is for L4.
+@MainActor
+@Suite("EditorCursor")
+struct EditorCursorTests {
+    private func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+    private func state(tool: EditorTool) -> EditorState {
+        let state = EditorState(
+            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 900, height: 600))
+        state.selectTool(tool)
+        return state
+    }
+
+    /// A rectangle from (100, 100) to (300, 200), just drawn: it is selected and the tool is
+    /// still the rectangle.
+    private func stateWithDrawnRectangle() -> EditorState {
+        let state = state(tool: .rectangle)
+        state.pointerDown(at: point(100, 100))
+        state.pointerDragged(to: point(300, 200), constrained: false)
+        state.pointerUp(at: point(300, 200), constrained: false)
+        return state
+    }
+
+    /// The same rectangle, selected with the select tool.
+    private func stateWithSelectedRectangle(zoom: CGFloat? = nil) -> EditorState {
+        let state = stateWithDrawnRectangle()
+        state.selectTool(.select)
+        // On the edge of the outline: a click selects what is there.
+        state.pointerDown(at: point(200, 100))
+        state.pointerUp(at: point(200, 100), constrained: false)
+        if let zoom { state.userZoomed(to: zoom) }
+        return state
+    }
+
+    @Test(
+        "with no handle in reach the cursor is the arrow for the select tool, the cross for a pen")
+    func tools() {
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .select)) == .arrow)
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .arrow)) == .crosshair)
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .rectangle)) == .crosshair)
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .ellipse)) == .crosshair)
+    }
+
+    @Test("each cursor is the system cursor it is named after")
+    func systemCursors() {
+        // Compared first and reported as a flag: describing an `NSCursor` in a failure message
+        // takes the test process down in a process with no window server.
+        let arrow = EditorCursor.arrow.cursor === NSCursor.arrow
+        let crosshair = EditorCursor.crosshair.cursor === NSCursor.crosshair
+        let horizontal = EditorCursor.resizeHorizontal.cursor === NSCursor.resizeLeftRight
+        let vertical = EditorCursor.resizeVertical.cursor === NSCursor.resizeUpDown
+        #expect(arrow)
+        #expect(crosshair)
+        #expect(horizontal)
+        #expect(vertical)
+    }
+
+    @Test("on the handles of the selected annotation the cursor says which way they pull")
+    func handles() {
+        let state = stateWithSelectedRectangle()
+        #expect(state.selection != nil)
+        #expect(state.tool == .select)
+
+        #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(200, 200), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(100, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal)
+        // The corners have no public diagonal cursor on macOS 14.
+        #expect(EditorCursor.at(point(100, 100), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .crosshair)
+        // Not on a handle: the middle, and a stretch of the edge between two handles.
+        #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
+        #expect(EditorCursor.at(point(150, 100), in: state) == .arrow)
+    }
+
+    @Test("the handles of what is selected come before the tool, and go with the selection")
+    func handlesBeforeTheTool() {
+        let state = stateWithDrawnRectangle()
+        #expect(state.tool == .rectangle)
+        #expect(state.selection != nil)
+        #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .crosshair)
+
+        // Another tool lets go of the selection, and with it the handles.
+        state.selectTool(.ellipse)
+        #expect(EditorCursor.at(point(200, 100), in: state) == .crosshair)
+    }
+
+    @Test("a handle is 7 points of the screen wide, which is more image when zoomed out")
+    func reachFollowsTheZoom() {
+        // The handle in the middle of the left edge is at (100, 150).
+        let zoomedOut = stateWithSelectedRectangle(zoom: 0.5)
+        // 7 points of the screen are 14 points of the image at 50%.
+        #expect(EditorCursor.at(point(100, 164), in: zoomedOut) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(100, 166), in: zoomedOut) == .arrow)
+
+        // and 3.5 at 200%.
+        let zoomedIn = stateWithSelectedRectangle(zoom: 2)
+        #expect(EditorCursor.at(point(100, 153), in: zoomedIn) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(100, 154), in: zoomedIn) == .arrow)
+    }
+
+    @Test("an arrow has its two ends")
+    func arrowEnds() {
+        let state = state(tool: .arrow)
+        state.pointerDown(at: point(100, 100))
+        state.pointerDragged(to: point(300, 200), constrained: false)
+        state.pointerUp(at: point(300, 200), constrained: false)
+
+        // Nothing is selected once another tool is chosen, so there is no handle...
+        state.selectTool(.select)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .arrow)
+
+        // ...until a click on the line selects the arrow again.
+        state.pointerDown(at: point(200, 150))
+        state.pointerUp(at: point(200, 150), constrained: false)
+        #expect(state.selection != nil)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(103, 99), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
+    }
+}

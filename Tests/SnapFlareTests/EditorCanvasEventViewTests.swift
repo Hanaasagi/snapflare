@@ -1,0 +1,184 @@
+import AppKit
+import Testing
+
+@testable import SnapFlare
+
+/// The mouse handling of the canvas, with synthesized events on a view that is in no window: a
+/// window would make the test process a foreground app. What these tests cannot reach, the
+/// cursor on the screen and the events a real mouse sends, is for the L4 steps of F-005.
+@MainActor
+@Suite("EditorCanvasEventView")
+struct EditorCanvasEventViewTests {
+    private static let padding = EditorGeometry.canvasPadding
+
+    private struct Harness {
+        let state: EditorState
+        let canvas: EditorCanvasView
+        let layer: EditorCanvasEventView
+    }
+
+    private func harness(tool: EditorTool = .arrow) -> Harness {
+        let state = EditorState(
+            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 900, height: 600))
+        state.selectTool(tool)
+        let shot = Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1)
+        let canvas = EditorCanvasView(shot: shot, state: state)
+        let layer = canvas.subviews.compactMap { $0 as? EditorCanvasEventView }.first!
+        return Harness(state: state, canvas: canvas, layer: layer)
+    }
+
+    /// The event of a mouse that is at `point` of the image, which the canvas has 24 points in
+    /// from its own edge.
+    private func mouse(
+        _ type: NSEvent.EventType, at point: CGPoint, in harness: Harness, shift: Bool = false
+    ) -> NSEvent {
+        let onCanvas = CGPoint(x: point.x + Self.padding, y: point.y + Self.padding)
+        return NSEvent.mouseEvent(
+            with: type, location: harness.canvas.convert(onCanvas, to: nil),
+            modifierFlags: shift ? [.shift] : [], timestamp: 0, windowNumber: 0, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    private func drag(
+        _ h: Harness, from: CGPoint, to: CGPoint, shift: Bool = false, release: Bool = true
+    ) {
+        h.layer.mouseDown(with: mouse(.leftMouseDown, at: from, in: h, shift: shift))
+        h.layer.mouseDragged(with: mouse(.leftMouseDragged, at: to, in: h, shift: shift))
+        if release {
+            h.layer.mouseUp(with: mouse(.leftMouseUp, at: to, in: h, shift: shift))
+        }
+    }
+
+    private func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+    @Test("a drag with a tool makes an annotation at the points of the image, not of the canvas")
+    func drawing() throws {
+        let h = harness()
+        drag(h, from: point(100, 100), to: point(300, 200))
+
+        let annotation = try #require(h.state.annotations.first)
+        #expect(annotation.kind == .arrow)
+        #expect(abs(annotation.start.x - 100) < 0.001 && abs(annotation.start.y - 100) < 0.001)
+        #expect(abs(annotation.end.x - 300) < 0.001 && abs(annotation.end.y - 200) < 0.001)
+        #expect(h.state.draft == nil)
+    }
+
+    @Test("what is being dragged is the draft until the mouse is up")
+    func draft() {
+        let h = harness(tool: .rectangle)
+        drag(h, from: point(100, 100), to: point(300, 200), release: false)
+        #expect(h.state.draft?.kind == .rectangle)
+        #expect(h.state.annotations.isEmpty)
+
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point(300, 200), in: h))
+        #expect(h.state.draft == nil)
+        #expect(h.state.annotations.count == 1)
+    }
+
+    @Test("holding shift makes the rectangle a square")
+    func shift() throws {
+        let h = harness(tool: .rectangle)
+        drag(h, from: point(100, 100), to: point(300, 150), shift: true)
+
+        let box = try #require(h.state.annotations.first).box
+        #expect(abs(box.width - box.height) < 0.001)
+        #expect(box.width > 0)
+    }
+
+    @Test("holding shift shows the square while the mouse is still down")
+    func shiftWhileDragging() throws {
+        let h = harness(tool: .rectangle)
+        drag(h, from: point(100, 100), to: point(300, 150), shift: true, release: false)
+
+        let box = try #require(h.state.draft).box
+        #expect(abs(box.width - box.height) < 0.001)
+        #expect(box.width > 0)
+    }
+
+    @Test("a click without a drag makes nothing")
+    func click() {
+        let h = harness()
+        h.layer.mouseDown(with: mouse(.leftMouseDown, at: point(100, 100), in: h))
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point(100, 100), in: h))
+        #expect(h.state.annotations.isEmpty)
+    }
+
+    @Test("a drag that starts in the border is held to the image")
+    func border() throws {
+        let h = harness()
+        drag(h, from: point(-10, -10), to: point(100, 100))
+
+        let annotation = try #require(h.state.annotations.first)
+        #expect(annotation.start == CGPoint(x: 0, y: 0))
+    }
+
+    @Test("with the select tool a click selects what is under it, and a click on nothing lets go")
+    func selecting() throws {
+        let h = harness(tool: .rectangle)
+        drag(h, from: point(100, 100), to: point(300, 200))
+        h.state.selectTool(.select)
+        #expect(h.state.selection == nil)
+
+        h.layer.mouseDown(with: mouse(.leftMouseDown, at: point(200, 100), in: h))
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point(200, 100), in: h))
+        #expect(h.state.selection == h.state.annotations.first?.id)
+
+        h.layer.mouseDown(with: mouse(.leftMouseDown, at: point(600, 400), in: h))
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point(600, 400), in: h))
+        #expect(h.state.selection == nil)
+    }
+
+    @Test("a drag with the select tool moves what it started on")
+    func moving() throws {
+        let h = harness(tool: .rectangle)
+        drag(h, from: point(100, 100), to: point(300, 200))
+        h.state.selectTool(.select)
+        drag(h, from: point(200, 100), to: point(250, 160))
+
+        let annotation = try #require(h.state.annotations.first)
+        #expect(abs(annotation.box.minX - 150) < 0.001)
+        #expect(abs(annotation.box.minY - 160) < 0.001)
+        #expect(h.state.annotations.count == 1)
+    }
+
+    @Test("Escape in the middle of a drag takes the drag back, and the rest of it does nothing")
+    func escapeInTheMiddle() {
+        let h = harness()
+        drag(h, from: point(100, 100), to: point(300, 200), release: false)
+        h.state.escape()
+        h.layer.mouseDragged(with: mouse(.leftMouseDragged, at: point(400, 300), in: h))
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point(400, 300), in: h))
+
+        #expect(h.state.annotations.isEmpty)
+        #expect(h.state.draft == nil)
+    }
+
+    @Test("while a copy or a save is going on the mouse does nothing")
+    func busy() {
+        let h = harness()
+        h.state.beginExport()
+        drag(h, from: point(100, 100), to: point(300, 200))
+        #expect(h.state.annotations.isEmpty)
+    }
+
+    @Test("the first click on a window that is not the front one is already a click on the canvas")
+    func firstMouse() {
+        #expect(harness().layer.acceptsFirstMouse(for: nil))
+    }
+
+    @Test("the cursor under the mouse follows the tool and the handles")
+    func cursor() {
+        let h = harness(tool: .rectangle)
+        #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .crosshair)
+
+        drag(h, from: point(100, 100), to: point(300, 200))
+        #expect(
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(200, 100), in: h)) == .resizeVertical)
+        #expect(
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(100, 150), in: h))
+                == .resizeHorizontal)
+
+        h.state.selectTool(.select)
+        #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .arrow)
+    }
+}
