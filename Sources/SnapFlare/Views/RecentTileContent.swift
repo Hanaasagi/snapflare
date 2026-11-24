@@ -171,13 +171,12 @@ struct RecentTileContent: View {
 
     // MARK: Buttons
 
-    /// What the tile shows in its corner: nothing at rest, Edit, Copy and Delete on hover, and
-    /// only Delete on a damaged one, always.
+    /// What the tile shows in its corner: nothing at rest, Copy and Delete on hover, and only
+    /// Delete on a damaged one, always.
     @ViewBuilder private var buttons: some View {
         let inset = RecentTileGeometry.buttonInset(for: style)
         HStack(spacing: RecentTileGeometry.buttonSpacing(for: style)) {
             if !item.isDamaged && isHovering {
-                button("pencil")
                 button(isCopied ? "checkmark" : "doc.on.doc")
             }
             if item.isDamaged || isHovering {

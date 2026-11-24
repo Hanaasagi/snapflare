@@ -4,7 +4,7 @@ import SwiftUI
 /// The AppKit side of a tile in the list of recent screenshots: a transparent view that lies on
 /// top of the tile and handles everything the mouse does, and what VoiceOver and the tooltips say.
 ///
-/// `RecentTileContent` underneath only draws. Hover, the three buttons, a click and the drag out are
+/// `RecentTileContent` underneath only draws. Hover, the two buttons, a click and the drag out are
 /// taken here, with the same tracking area, hit areas and drag session as the thumbnail
 /// (`ThumbnailContentView`), instead of relying on what SwiftUI's own hover and buttons do in the
 /// window of a menu bar popover. Where the buttons are comes from `RecentTileGeometry`, the same
@@ -17,7 +17,8 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
         var label: String
         /// The tooltip of the tile: its whole text, which does not always fit.
         var tooltip: String
-        /// The name of the Edit button, for VoiceOver and its tooltip.
+        /// The name of Edit for VoiceOver. It is not a button on screen: a click on the picture
+        /// edits. VoiceOver cannot click, so it is offered one.
         var edit: String
         /// The name of the Copy button, for VoiceOver and its tooltip. "Copied" for a moment after
         /// a copy.
@@ -32,12 +33,10 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
     struct Handlers {
         /// The cursor entered or left the tile, or a drag took it away.
         var hoverChanged: @MainActor (Bool) -> Void = { _ in }
-        /// The Edit button was pressed.
-        var edit: @MainActor () -> Void = {}
         var copy: @MainActor () -> Void = {}
         var delete: @MainActor () -> Void = {}
-        /// The tile was clicked, anywhere but on a button. The owner opens the editor, as it does
-        /// for Edit.
+        /// The tile was clicked, anywhere but on a button, or VoiceOver pressed its Edit. The owner
+        /// opens the editor.
         var click: @MainActor () -> Void = {}
         /// What a drag carries: the promise of the file. Nil when the record is gone.
         var makePromise: @MainActor () -> NSFilePromiseProvider? = { nil }
@@ -91,7 +90,7 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
     /// The buttons the tile shows, and so the only ones a press can hit.
     var shownButtons: RecentTileGeometry.Buttons {
         if isDamaged { return [.delete] }
-        return isHovering ? [.edit, .copy, .delete] : []
+        return isHovering ? [.copy, .delete] : []
     }
 
     /// Changes how the tile looks and tells the owner, so the buttons come and go with it.
@@ -163,7 +162,6 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
         // Released where it was pressed, so moving off a button before letting go cancels it.
         guard target(at: convert(event.locationInWindow, from: nil)) == pressed else { return }
         switch pressed {
-        case .edit: handlers.edit()
         case .copy: handlers.copy()
         case .delete: handlers.delete()
         // There is nothing to open from a damaged record.
@@ -182,10 +180,6 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
     override func resetCursorRects() {
         guard !isDamaged else { return }
         addCursorRect(bounds, cursor: .openHand)
-        if shownButtons.contains(.edit) {
-            addCursorRect(
-                RecentTileGeometry.editButtonFrame(for: style, in: bounds), cursor: .arrow)
-        }
         if shownButtons.contains(.copy) {
             addCursorRect(
                 RecentTileGeometry.copyButtonFrame(for: style, in: bounds), cursor: .arrow)
@@ -217,7 +211,6 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
     /// The tooltip for what is under the cursor: a button, or else the whole tile.
     func toolTip(at point: NSPoint) -> String {
         switch target(at: point) {
-        case .edit: return texts.edit
         case .copy: return texts.copy
         case .delete: return texts.deleteTooltip
         case .body, nil: return texts.tooltip
@@ -234,7 +227,7 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
     // MARK: Accessibility
 
     /// A button of the tile for VoiceOver. VoiceOver finds the buttons without hovering, and
-    /// presses them.
+    /// presses them. Edit is the picture itself: it is the one that is not a button on screen.
     private final class ButtonElement: NSAccessibilityElement {
         var press: () -> Void = {}
 
@@ -266,10 +259,12 @@ final class RecentTileEventView: NSView, NSDraggingSource, NSViewToolTipOwner {
         }
         var elements: [ButtonElement] = []
         if !isDamaged {
+            // First, so that Copy and Delete, which lie on the picture, are the ones found where
+            // they are.
             elements.append(
                 element(
-                    texts.edit, frame: RecentTileGeometry.editButtonFrame(for: style, in: bounds)
-                ) { [weak self] in self?.handlers.edit() })
+                    texts.edit, frame: RecentTileGeometry.pictureFrame(for: style, in: bounds)
+                ) { [weak self] in self?.handlers.click() })
             elements.append(
                 element(
                     texts.copy, frame: RecentTileGeometry.copyButtonFrame(for: style, in: bounds)

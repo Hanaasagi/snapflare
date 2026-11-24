@@ -52,10 +52,9 @@ struct RecentTile: View {
         let style = style
         return RecentTileEventView.Handlers(
             hoverChanged: { hovering.wrappedValue = $0 },
-            edit: { actions.edit() },
             copy: { actions.copy() },
             delete: { actions.delete() },
-            // A click on the picture does what the Edit button does.
+            // A click on the picture opens the editor; there is no Edit button.
             click: { actions.edit() },
             makePromise: { actions.makePromise() },
             makeDragImage: { size, scale in
