@@ -12,7 +12,9 @@ private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "
 /// Whoever opened the window keeps the controller, and drops it when `onClose` is called.
 @MainActor
 final class EditorWindowController: NSObject, NSWindowDelegate {
-    private static let styleMask: NSWindow.StyleMask = [.titled, .closable, .resizable]
+    /// A title bar with all three traffic lights. Without `.miniaturizable` the yellow one is
+    /// drawn grey and does nothing, which looked like a missing light (L4, 2026-11-24).
+    static let styleMask: NSWindow.StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
     private let window: EditorWindow
     private let session: EditorSession
