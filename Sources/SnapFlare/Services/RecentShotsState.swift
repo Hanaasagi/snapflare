@@ -69,7 +69,9 @@ final class RecentShotsState: ObservableObject {
     private let trash: SavedFileTrash
     private let copyToClipboard:
         @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void
+    private let beginOpeningEditor: @MainActor () -> Void
     private let openEditor: @MainActor (Shot) -> Void
+    private let abandonOpeningEditor: @MainActor () -> Void
     private let reporter: Reporter
     private let dragFolder: DragOutFolder
     private let fileNameTemplate: @Sendable () -> String
@@ -99,8 +101,14 @@ final class RecentShotsState: ObservableObject {
     ///     forgot to pass one must not move files into the real Trash.
     ///   - copyToClipboard: Puts an image on the pasteboard: its PNG, its number of pixels and a
     ///     way to make its TIFF. See `ClipboardWriter`.
+    ///   - beginOpeningEditor: Called when an edit starts, before the original is read, while the
+    ///     click is still being handled. The editor comes forward then, because the system does
+    ///     not bring an app forward for what happens a moment after a click. No default, so that
+    ///     the app cannot forget it.
     ///   - openEditor: Opens a screenshot in the editor. Has no default, so that the app cannot
     ///     forget to say what Edit does.
+    ///   - abandonOpeningEditor: Called when the original could not be read, so `openEditor` will
+    ///     not be called after all.
     ///   - dragFolder: Where the real file of a drag goes.
     ///   - fileNameTemplate: The template of the name of a dragged file, see `ScreenshotNaming`.
     ///   - timeZone: The time zone the name of a dragged file shows.
@@ -110,7 +118,9 @@ final class RecentShotsState: ObservableObject {
         trash: SavedFileTrash,
         copyToClipboard:
             @escaping @MainActor (EncodedPNG, Int, @escaping @Sendable () -> Data?) throws -> Void,
+        beginOpeningEditor: @escaping @MainActor () -> Void,
         openEditor: @escaping @MainActor (Shot) -> Void,
+        abandonOpeningEditor: @escaping @MainActor () -> Void,
         reporter: Reporter,
         dragFolder: DragOutFolder = .live,
         fileNameTemplate: @escaping @Sendable () -> String = {
@@ -122,7 +132,9 @@ final class RecentShotsState: ObservableObject {
         self.store = store
         self.trash = trash
         self.copyToClipboard = copyToClipboard
+        self.beginOpeningEditor = beginOpeningEditor
         self.openEditor = openEditor
+        self.abandonOpeningEditor = abandonOpeningEditor
         self.reporter = reporter
         self.dragFolder = dragFolder
         self.fileNameTemplate = fileNameTemplate
@@ -139,7 +151,9 @@ final class RecentShotsState: ObservableObject {
                     .appendingPathComponent("snapflare-preview-\(UUID().uuidString)")),
             trash: SavedFileTrash { _ in },
             copyToClipboard: { _, _, _ in },
+            beginOpeningEditor: {},
             openEditor: { _ in },
+            abandonOpeningEditor: {},
             reporter: .silent)
         state.items = items
         state.copiedID = copiedID
@@ -424,7 +438,8 @@ final class RecentShotsState: ObservableObject {
     /// have been moved, and the editor never writes to the record. The original is read and
     /// decoded off the main thread, and the editor opens when that is done. A record that is
     /// damaged, or is not in the list, does nothing. When the original cannot be read or decoded
-    /// nothing opens and the failure is reported.
+    /// nothing opens and the failure is reported. The editor is told at once, before the reading
+    /// starts, so that it comes forward during the click (`beginOpeningEditor`).
     func edit(_ id: String) {
         guard let item = items.first(where: { $0.id == id }), let details = item.details else {
             return
@@ -435,6 +450,10 @@ final class RecentShotsState: ObservableObject {
         #if DEBUG
             let started = ContinuousClock.now
         #endif
+        // Before anything is read, while the click is still being handled: the system brings an
+        // app forward for a click, not for what the app does when the original has been read a
+        // moment later.
+        beginOpeningEditor()
         Task {
             defer { operations -= 1 }
             do {
@@ -451,7 +470,9 @@ final class RecentShotsState: ObservableObject {
                 log.error(
                     "original of \(id, privacy: .public) not opened: \(error.localizedDescription, privacy: .public)"
                 )
+                // The alert first: the app is in front for it, and the focus goes back after.
                 reporter.editFailed(error)
+                abandonOpeningEditor()
             }
         }
     }

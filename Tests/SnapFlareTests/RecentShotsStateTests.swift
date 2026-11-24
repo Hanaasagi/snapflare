@@ -29,6 +29,10 @@ private final class Harness {
     let reported: CallLog<Reported>
     /// What the editor was asked to open, in order.
     let opened: CallLog<Shot>
+    /// What the state asked of the editor and of the alert, in order: "begin" when an edit
+    /// starts, "open" when the editor gets the screenshot, "alert" when the failure is reported,
+    /// "abandon" when the editor is told it will not open.
+    let editorSteps: CallLog<String>
     /// The text of each failure to open, as the alert would show it.
     let editMessages: CallLog<String>
     let state: RecentShotsState
@@ -58,6 +62,7 @@ private final class Harness {
         let trashed = CallLog<URL>()
         let reported = CallLog<Reported>()
         let opened = CallLog<Shot>()
+        let editorSteps = CallLog<String>()
         let editMessages = CallLog<String>()
         self.folder = folder
         self.store = store
@@ -65,6 +70,7 @@ private final class Harness {
         self.trashed = trashed
         self.reported = reported
         self.opened = opened
+        self.editorSteps = editorSteps
         self.editMessages = editMessages
         state = RecentShotsState(
             store: store,
@@ -76,13 +82,19 @@ private final class Harness {
                 if pasteboardRefuses { throw ClipboardWriter.Failure.writeFailed }
                 try writer.write(png: png, pixelCount: pixelCount, tiff: tiff)
             },
-            openEditor: { opened.append($0) },
+            beginOpeningEditor: { editorSteps.append("begin") },
+            openEditor: {
+                opened.append($0)
+                editorSteps.append("open")
+            },
+            abandonOpeningEditor: { editorSteps.append("abandon") },
             reporter: RecentShotsState.Reporter(
                 recordFailed: { _ in reported.append(.recordFailed) },
                 originalUnreadable: { _ in reported.append(.originalUnreadable) },
                 clipboardFailed: { _ in reported.append(.clipboardFailed) },
                 editFailed: { error in
                     reported.append(.editFailed)
+                    editorSteps.append("alert")
                     editMessages.append(error.localizedDescription)
                 },
                 trashFailed: { file, _ in reported.append(.trashFailed(file.lastPathComponent)) },
@@ -933,6 +945,39 @@ struct RecentShotsStateTests {
         #expect(harness.pasteboard.string(forType: .string) == "old text")
     }
 
+    /// The system brings an app forward for a click, not for what the app does a moment later. The
+    /// original is read in the background, so the app has to be told about the edit before that,
+    /// while the click is still being handled (L4, 2026-11-24: an editor opened from the popover
+    /// stayed behind the other windows).
+    @Test("an edit tells the editor to come forward before the original is read")
+    func editBeginsAtOnce() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        harness.state.edit(id)
+        // Nothing has been awaited: this is still the click.
+        #expect(harness.editorSteps.values == ["begin"])
+        #expect(harness.opened.values.isEmpty)
+
+        await harness.settle()
+        #expect(harness.editorSteps.values == ["begin", "open"])
+    }
+
+    @Test("a failed edit tells the editor, after the alert, that nothing will open")
+    func editFailureAbandons() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: id))
+
+        harness.state.edit(id)
+        await harness.settle()
+
+        // The alert first: the app is in front for it, and the focus goes back when it is gone.
+        #expect(harness.editorSteps.values == ["begin", "alert", "abandon"])
+    }
+
     @Test("a damaged record, or one that is not in the list, has nothing to edit")
     func damagedRecordHasNothingToEdit() async throws {
         let harness = try Harness()
@@ -950,6 +995,8 @@ struct RecentShotsStateTests {
         #expect(harness.state.items.first?.isDamaged == true)
         #expect(harness.opened.values.isEmpty)
         #expect(harness.reported.values.isEmpty)
+        // Nothing is going to open, so the app does not come forward for it either.
+        #expect(harness.editorSteps.values.isEmpty)
     }
 
     @Test("when the original cannot be read nothing opens and the failure is reported")

@@ -34,7 +34,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         copyToClipboard: { [clipboard] png, pixelCount, tiff in
             try clipboard.write(png: png, pixelCount: pixelCount, tiff: tiff)
         },
+        beginOpeningEditor: { [unowned self] in editor.beginOpening() },
         openEditor: { [unowned self] in editor.open($0) },
+        abandonOpeningEditor: { [unowned self] in editor.abandonOpening() },
         reporter: RecentShotsState.Reporter(
             recordFailed: { [unowned self] in coordinator.reportRecentFailure($0) },
             originalUnreadable: { [unowned self] in coordinator.reportCopyFailure($0) },

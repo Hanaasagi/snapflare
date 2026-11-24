@@ -235,6 +235,162 @@ struct EditorLauncherTests {
         #expect(window == nil)
     }
 
+    // MARK: An editor whose screenshot has to be read first
+
+    /// The system brings an app forward for a click, not for what the app does a moment after
+    /// one. A screenshot that is read in the background would find the click long over, so the app
+    /// comes forward when the click is handled (L4, 2026-11-24: an editor opened from the popover
+    /// stayed behind the other windows).
+    @Test("an editor that waits for its screenshot comes forward at once, after looking")
+    func beginningComesForwardAtOnce() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+
+        fake.makeLauncher().beginOpening()
+
+        #expect(fake.events == ["frontmost", "activateSelf"])
+    }
+
+    @Test("the window that opens afterwards gives back to the application in front when it began")
+    func beginningRemembersTheApplication() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        // SnapFlare is in front by the time the screenshot has been read.
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        launcher.open(fake.shot())
+        fake.events.removeAll()
+
+        fake.windows[0].onClose()
+
+        #expect(fake.events == ["activate(Safari)"])
+    }
+
+    @Test("the window asks to come forward again when it opens, and does not look who is in front")
+    func openingAfterBeginningActivatesAgain() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        fake.events.removeAll()
+
+        launcher.open(fake.shot())
+
+        #expect(fake.events == ["openWindow", "activateSelf"])
+    }
+
+    @Test("an opening that fails gives the focus back to the application the user came from")
+    func abandoningGivesFocusBack() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        fake.events.removeAll()
+
+        launcher.abandonOpening()
+
+        #expect(fake.events == ["activate(Safari)"])
+    }
+
+    @Test("it does not take the focus from an application the user has gone to since")
+    func abandoningWhenTheUserLeft() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        fake.events.removeAll()
+        fake.isSelfActive = false
+
+        launcher.abandonOpening()
+
+        #expect(fake.events.isEmpty)
+    }
+
+    @Test("an application that has quit is not woken by an opening that fails")
+    func abandoningWhenItQuit() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        fake.events.removeAll()
+        fake.quit = ["Safari"]
+
+        launcher.abandonOpening()
+
+        #expect(fake.events.isEmpty)
+    }
+
+    @Test("an opening that fails takes nothing from an editor that is open")
+    func abandoningWithAnEditorOpen() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.open(fake.shot())
+        // SnapFlare is in front, because the first editor is.
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        launcher.beginOpening()
+        fake.events.removeAll()
+
+        launcher.abandonOpening()
+
+        #expect(fake.events.isEmpty)
+        // The first editor still gives back to where it came from.
+        fake.windows[0].onClose()
+        #expect(fake.events == ["activate(Safari)"])
+    }
+
+    @Test("with two editors on their way, the failure of one gives nothing back")
+    func abandoningWithAnotherOnItsWay() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.beginOpening()
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        launcher.beginOpening()
+        fake.events.removeAll()
+
+        launcher.abandonOpening()
+        #expect(fake.events.isEmpty)
+
+        // The other one opens, and still came from Safari, though the second click saw SnapFlare.
+        launcher.open(fake.shot())
+        fake.events.removeAll()
+        fake.windows[0].onClose()
+        #expect(fake.events == ["activate(Safari)"])
+    }
+
+    @Test("closing the last editor gives nothing back while another one is on its way")
+    func closingWhileAnotherIsOnItsWay() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+        launcher.open(fake.shot())
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        launcher.beginOpening()
+        fake.events.removeAll()
+
+        fake.windows[0].onClose()
+
+        #expect(fake.events.isEmpty)
+        // When it opens and closes, the focus goes back to where the first one came from.
+        launcher.open(fake.shot())
+        fake.events.removeAll()
+        fake.windows[1].onClose()
+        #expect(fake.events == ["activate(Safari)"])
+    }
+
+    @Test("abandoning when nothing was begun does nothing")
+    func abandoningWithoutBeginning() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Safari")
+        let launcher = fake.makeLauncher()
+
+        launcher.abandonOpening()
+
+        #expect(fake.events.isEmpty)
+    }
+
     @Test("it and the launcher of the Settings window do not disturb each other")
     func apartFromSettings() {
         let fake = Fake()
