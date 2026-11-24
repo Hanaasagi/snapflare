@@ -454,6 +454,9 @@ final class RecentShotsState: ObservableObject {
         // app forward for a click, not for what the app does when the original has been read a
         // moment later.
         beginOpeningEditor()
+        #if DEBUG
+            let announced = ContinuousClock.now
+        #endif
         Task {
             defer { operations -= 1 }
             do {
@@ -468,16 +471,19 @@ final class RecentShotsState: ObservableObject {
                 #endif
                 openEditor(Shot(image: image, scale: scale))
                 #if DEBUG
-                    // Three times that are not the same: the reading and decoding, the opening of
-                    // the editor after it, and all of it from the click, which also holds telling
-                    // the editor and waiting for the reading to be started.
+                    // The time from the click to the editor, and the four stretches it is made
+                    // of, which add up to it: no part of the total is left without a name. The
+                    // wait for the reading to start is what the main thread does between
+                    // announcing the editor and getting to this task.
                     let opened = ContinuousClock.now
                     log.info(
                         """
-                        original of \(id, privacy: .public): read and decoded in \
-                        \((decoded - reading).milliseconds, format: .fixed(precision: 1)) ms, \
-                        editor opened \((opened - decoded).milliseconds, format: .fixed(precision: 1)) ms later, \
-                        \((opened - clicked).milliseconds, format: .fixed(precision: 1)) ms after the click
+                        original of \(id, privacy: .public): editor opened \
+                        \((opened - clicked).milliseconds, format: .fixed(precision: 1)) ms after the click = \
+                        \((announced - clicked).milliseconds, format: .fixed(precision: 1)) ms announcing the editor + \
+                        \((reading - announced).milliseconds, format: .fixed(precision: 1)) ms waiting for the reading to start + \
+                        \((decoded - reading).milliseconds, format: .fixed(precision: 1)) ms reading and decoding + \
+                        \((opened - decoded).milliseconds, format: .fixed(precision: 1)) ms opening the editor
                         """)
                 #endif
             } catch {
