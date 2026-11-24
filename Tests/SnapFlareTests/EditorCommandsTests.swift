@@ -1,0 +1,178 @@
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+@MainActor
+@Suite("EditorCommands")
+struct EditorCommandsTests {
+    /// The three things only the window can do, counted, and a sheet that can be put up.
+    @MainActor
+    private final class Window {
+        var copies = 0
+        var saves = 0
+        var closes = 0
+        var hasSheet = false
+    }
+
+    @MainActor
+    private struct Fixture {
+        let state = EditorState(
+            imageSize: CGSize(width: 400, height: 300), viewport: CGSize(width: 800, height: 600))
+        let window = Window()
+        let commands: EditorCommands
+
+        init() {
+            let state = state
+            let window = window
+            commands = EditorCommands(
+                state: state, hasSheet: { window.hasSheet },
+                copy: { window.copies += 1 }, save: { window.saves += 1 },
+                close: { window.closes += 1 })
+        }
+
+        /// One arrow, selected.
+        func draw() {
+            state.pointerDown(at: CGPoint(x: 50, y: 50))
+            state.pointerDragged(to: CGPoint(x: 150, y: 100), constrained: false)
+            state.pointerUp(at: CGPoint(x: 150, y: 100), constrained: false)
+        }
+    }
+
+    private func key(_ keyCode: UInt16, _ characters: String, _ modifiers: EditorKeyEvent.Modifiers)
+        -> EditorKeyEvent
+    {
+        EditorKeyEvent(keyCode: keyCode, characters: characters, modifiers: modifiers)
+    }
+
+    @Test("each action reaches what it is for")
+    func actions() {
+        let fixture = Fixture()
+        fixture.draw()
+        #expect(fixture.state.annotations.count == 1)
+
+        fixture.commands.perform(.undo)
+        #expect(fixture.state.annotations.isEmpty)
+        fixture.commands.perform(.redo)
+        #expect(fixture.state.annotations.count == 1)
+
+        // The selection tool takes hold of the arrow with a click on its line.
+        fixture.state.selectTool(.select)
+        fixture.state.pointerDown(at: CGPoint(x: 100, y: 75))
+        fixture.state.pointerUp(at: CGPoint(x: 100, y: 75), constrained: false)
+        #expect(fixture.state.selection != nil)
+        fixture.commands.perform(.escape)
+        #expect(fixture.state.selection == nil)
+        fixture.state.pointerDown(at: CGPoint(x: 100, y: 75))
+        fixture.state.pointerUp(at: CGPoint(x: 100, y: 75), constrained: false)
+        fixture.commands.perform(.deleteSelection)
+        #expect(fixture.state.annotations.isEmpty)
+
+        fixture.commands.perform(.copy)
+        fixture.commands.perform(.save)
+        fixture.commands.perform(.close)
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (1, 1, 1))
+    }
+
+    @Test("the zoom actions zoom")
+    func zoom() {
+        let fixture = Fixture()
+        #expect(fixture.state.zoom.mode == .fit)
+        fixture.commands.perform(.zoomIn)
+        #expect(fixture.state.zoom == .fixed(1.25))
+        fixture.commands.perform(.zoomOut)
+        fixture.commands.perform(.zoomOut)
+        #expect(fixture.state.zoom == .fixed(0.8))
+        fixture.commands.perform(.zoomToActualSize)
+        #expect(fixture.state.zoom == .actualSize)
+        fixture.commands.perform(.zoomToFit)
+        #expect(fixture.state.zoom.mode == .fit)
+    }
+
+    @Test("while an export is under way the shortcuts do nothing")
+    func busy() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.state.beginExport()
+
+        for action in [
+            EditorAction.undo, .redo, .copy, .save, .close, .zoomIn, .zoomOut, .zoomToFit,
+            .zoomToActualSize, .deleteSelection, .escape,
+        ] {
+            fixture.commands.perform(action)
+        }
+        #expect(fixture.state.annotations.count == 1)
+        #expect(fixture.state.selection != nil)
+        #expect(fixture.state.zoom.mode == .fit)
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+
+        fixture.state.endExport()
+        fixture.commands.perform(.copy)
+        #expect(fixture.window.copies == 1)
+    }
+
+    @Test("while a sheet is on the window the shortcuts do nothing")
+    func sheet() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.window.hasSheet = true
+
+        for action in [EditorAction.undo, .copy, .save, .close, .zoomIn, .deleteSelection, .escape]
+        {
+            fixture.commands.perform(action)
+        }
+        #expect(fixture.state.annotations.count == 1)
+        #expect(fixture.state.selection != nil)
+        #expect(fixture.state.zoom.mode == .fit)
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+
+        fixture.window.hasSheet = false
+        fixture.commands.perform(.undo)
+        #expect(fixture.state.annotations.isEmpty)
+    }
+
+    @Test("a key press is taken when it is a shortcut, also when nothing is done with it")
+    func handling() {
+        let fixture = Fixture()
+        fixture.draw()
+
+        #expect(fixture.commands.handle(key(8, "c", [.command])))
+        #expect(fixture.window.copies == 1)
+        #expect(fixture.commands.handle(key(6, "z", [.command])))
+        #expect(fixture.state.annotations.isEmpty)
+
+        // Not a shortcut: not taken, so the system gets it.
+        #expect(!fixture.commands.handle(key(12, "q", [.command])))
+        #expect(!fixture.commands.handle(key(6, "z", [.command, .option])))
+        #expect(!fixture.commands.handle(key(9, "v", [])))
+
+        // While busy and while a sheet is up it is taken, and does nothing.
+        fixture.state.beginExport()
+        #expect(fixture.commands.handle(key(8, "c", [.command])))
+        #expect(fixture.window.copies == 1)
+        fixture.state.endExport()
+        fixture.window.hasSheet = true
+        #expect(fixture.commands.handle(key(8, "c", [.command])))
+        #expect(fixture.window.copies == 1)
+    }
+
+    @Test("Esc cancels a drag in progress, and with none takes the selection off")
+    func escape() {
+        let fixture = Fixture()
+        fixture.state.pointerDown(at: CGPoint(x: 50, y: 50))
+        fixture.state.pointerDragged(to: CGPoint(x: 150, y: 100), constrained: false)
+        #expect(fixture.state.draft != nil)
+
+        #expect(fixture.commands.handle(key(53, "\u{1B}", [])))
+        #expect(fixture.state.draft == nil)
+        fixture.state.pointerUp(at: CGPoint(x: 150, y: 100), constrained: false)
+        #expect(fixture.state.annotations.isEmpty)
+
+        fixture.draw()
+        #expect(fixture.state.selection != nil)
+        #expect(fixture.commands.handle(key(53, "\u{1B}", [])))
+        #expect(fixture.state.selection == nil)
+        // The window is not closed by it.
+        #expect(fixture.window.closes == 0)
+    }
+}
