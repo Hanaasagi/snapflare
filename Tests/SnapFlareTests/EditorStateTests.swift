@@ -613,6 +613,23 @@ struct EditorStateTests {
         #expect(state.annotations.isEmpty)
     }
 
+    @Test("undoing a paste does not bring the old tool back: the tool is not a step of the history")
+    func undoingAPasteKeepsTheTool() {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        #expect(state.tool == .arrow)
+        state.paste()
+
+        state.undo()
+        #expect(state.annotations.count == 1)
+        #expect(state.tool == .select)
+
+        state.redo()
+        #expect(state.annotations.count == 2)
+        #expect(state.tool == .select)
+    }
+
     @Test("each paste is a step further from the annotation that was copied")
     func pastesCascade() throws {
         let state = state()
