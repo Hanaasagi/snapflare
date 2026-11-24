@@ -255,6 +255,10 @@ final class EditorState: ObservableObject {
 
     /// Adds a copy of what was copied, one more step towards the bottom right than the paste
     /// before, as far as the image allows, and selects it. One step of the history.
+    ///
+    /// The select tool comes on with it: a pasted copy is there to be put in its place, and with
+    /// a drawing tool on, a drag on it would draw another annotation instead of moving it. The
+    /// tool is not a step of the history, so undoing the paste does not bring the old tool back.
     func paste() {
         guard !isBusy, drag == nil, var copy = copied else { return }
         copy.pasted += 1
@@ -269,6 +273,7 @@ final class EditorState: ObservableObject {
         annotations.append(pasted)
         nextID += 1
         selection = pasted.id
+        tool = .select
     }
 
     // MARK: Attributes

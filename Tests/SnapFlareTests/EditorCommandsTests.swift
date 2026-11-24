@@ -207,6 +207,8 @@ struct EditorCommandsTests {
         #expect(fixture.state.annotations.count == 2)
         #expect(fixture.state.selection == fixture.state.annotations.last?.id)
         #expect(fixture.window.copies == 0)
+        // The copy can be dragged at once: the select tool is on.
+        #expect(fixture.state.tool == .select)
     }
 
     @Test("while an export is under way or a sheet is on the window, copy and paste do nothing")

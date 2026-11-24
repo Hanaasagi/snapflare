@@ -560,6 +560,59 @@ struct EditorStateTests {
         #expect(state.annotations.last == pasted)
     }
 
+    @Test("a paste switches to the select tool, as what comes next is moving the copy")
+    func pasteSwitchesToTheSelectTool() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        #expect(state.tool == .arrow)
+
+        state.paste()
+
+        let pasted = try #require(state.annotations.last)
+        #expect(state.tool == .select)
+        // The copy is still what is selected, and the attribute bar shows its look.
+        #expect(state.selection == pasted.id)
+        #expect(state.attributes == .controls(kind: .arrow, style: pasted.style))
+
+        // Another paste finds the select tool on, and leaves it on.
+        state.paste()
+        #expect(state.tool == .select)
+        #expect(state.annotations.count == 3)
+    }
+
+    @Test("after a paste a drag on the copy moves it, and does not draw another annotation")
+    func pasteThenMove() throws {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+        state.paste()
+        let pasted = try #require(state.annotations.last)
+
+        // From the middle of the copy, 30 points to the right and 20 down.
+        let middle = point(100 + step, 75 + step)
+        drag(state, from: middle, to: point(middle.x + 30, middle.y + 20))
+
+        #expect(state.annotations.count == 2)
+        let moved = try #require(state.annotations.last)
+        #expect(moved.id == pasted.id)
+        #expect(moved.start == point(pasted.start.x + 30, pasted.start.y + 20))
+        #expect(moved.end == point(pasted.end.x + 30, pasted.end.y + 20))
+        #expect(state.selection == moved.id)
+    }
+
+    @Test("the tool stays where it was when a paste does nothing")
+    func pasteThatDoesNothingKeepsTheTool() {
+        let state = state()
+        state.selectTool(.rectangle)
+
+        // Nothing was copied.
+        state.paste()
+
+        #expect(state.tool == .rectangle)
+        #expect(state.annotations.isEmpty)
+    }
+
     @Test("each paste is a step further from the annotation that was copied")
     func pastesCascade() throws {
         let state = state()
@@ -630,7 +683,9 @@ struct EditorStateTests {
         state.copySelection()
         state.paste()
         state.paste()
-        // The arrow tool is still on: this draws another one, which is selected.
+        // The paste left the select tool on; with the arrow tool this draws another one, which
+        // is selected.
+        state.selectTool(.arrow)
         drag(state, from: point(200, 200), to: point(300, 250))
         state.copySelection()
 
@@ -673,6 +728,27 @@ struct EditorStateTests {
         #expect(state.annotations.count == 1)
         state.pointerUp(at: point(120, 70), constrained: false)
         #expect(state.annotations.count == 1)
+    }
+
+    @Test("a paste that is refused leaves the tool as it is")
+    func refusedPasteKeepsTheTool() {
+        let state = state()
+        drag(state, from: point(50, 50), to: point(150, 100))
+        state.copySelection()
+
+        // With the mouse down, drawing another arrow.
+        state.pointerDown(at: point(200, 200))
+        state.pointerDragged(to: point(260, 240), constrained: false)
+        state.paste()
+        #expect(state.tool == .arrow)
+        state.pointerUp(at: point(260, 240), constrained: false)
+
+        // While an export is under way.
+        state.beginExport()
+        state.paste()
+        #expect(state.tool == .arrow)
+        state.endExport()
+        #expect(state.annotations.count == 2)
     }
 
     // MARK: Attributes
