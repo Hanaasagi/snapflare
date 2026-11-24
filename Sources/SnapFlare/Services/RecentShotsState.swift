@@ -448,7 +448,7 @@ final class RecentShotsState: ObservableObject {
         let scale = CGFloat(details.scale)
         operations += 1
         #if DEBUG
-            let started = ContinuousClock.now
+            let clicked = ContinuousClock.now
         #endif
         // Before anything is read, while the click is still being handled: the system brings an
         // app forward for a click, not for what the app does when the original has been read a
@@ -457,14 +457,28 @@ final class RecentShotsState: ObservableObject {
         Task {
             defer { operations -= 1 }
             do {
+                #if DEBUG
+                    let reading = ContinuousClock.now
+                #endif
                 let image = try await Task.detached(priority: .userInitiated) {
                     try Self.decodeOriginal(at: url)
                 }.value
+                #if DEBUG
+                    let decoded = ContinuousClock.now
+                #endif
                 openEditor(Shot(image: image, scale: scale))
                 #if DEBUG
+                    // Three times that are not the same: the reading and decoding, the opening of
+                    // the editor after it, and all of it from the click, which also holds telling
+                    // the editor and waiting for the reading to be started.
+                    let opened = ContinuousClock.now
                     log.info(
-                        "original of \(id, privacy: .public) decoded for the editor in \((ContinuousClock.now - started).milliseconds, format: .fixed(precision: 1)) ms"
-                    )
+                        """
+                        original of \(id, privacy: .public): read and decoded in \
+                        \((decoded - reading).milliseconds, format: .fixed(precision: 1)) ms, \
+                        editor opened \((opened - decoded).milliseconds, format: .fixed(precision: 1)) ms later, \
+                        \((opened - clicked).milliseconds, format: .fixed(precision: 1)) ms after the click
+                        """)
                 #endif
             } catch {
                 log.error(
