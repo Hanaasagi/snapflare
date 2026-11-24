@@ -35,6 +35,8 @@ open .build/app/SnapFlare.app
 
 Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild.
 
+On macOS 26 and later, a build by SwiftPM records the minimum macOS version where Xcode would record the SDK version, and macOS draws such an app in the compatibility look it keeps for older apps: smaller window buttons, a shorter title bar. `SNAPFLARE_LINK_SDK=1 make app` records the SDK the app was built with, so its windows look like those of an app built in Xcode.
+
 ## Usage
 
 SnapFlare has three captures, each with a shortcut you can change in Settings:

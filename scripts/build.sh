@@ -4,6 +4,8 @@
 #   scripts/build.sh                              debug build, signed with the local identity
 #   CONFIG=release scripts/build.sh               release build
 #   SNAPFLARE_SIGN_IDENTITY=- scripts/build.sh    ad-hoc signature, for structure checks only
+#   SNAPFLARE_LINK_SDK=1 scripts/build.sh         record the SDK the app was built with, so that
+#                                                 macOS draws it in its current look (see below)
 #
 # macOS ties the Screen Recording permission to the code-signing identity. An ad-hoc signature
 # changes with every build, so macOS forgets the permission each time. Day-to-day builds must use
@@ -32,6 +34,27 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SnapFlare" "$APP/Contents/MacOS/SnapFlare"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$BIN_DIR/$RESOURCE_BUNDLE" "$APP/Contents/Resources/$RESOURCE_BUNDLE"
+
+# SwiftPM links with the deployment target as the SDK version (sdk 14.0 although the SDK is a
+# newer one), and macOS 26 and later draw a binary like that in the compatibility look they keep
+# for apps built before them: smaller traffic lights, a shorter title bar, older controls.
+# SNAPFLARE_LINK_SDK=1 records the SDK the binary was really built with, which is what linking in
+# Xcode does, so the app is drawn like one built there. It has to come before the signing, which
+# covers the executable (vtool warns that the old signature is invalid; the signing below
+# replaces it).
+if [[ "${SNAPFLARE_LINK_SDK:-0}" == "1" ]]; then
+    EXECUTABLE="$APP/Contents/MacOS/SnapFlare"
+    MIN_OS="$(vtool -show-build "$EXECUTABLE" | awk '$1 == "minos" { print $2 }')"
+    SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
+    if [[ -z "$MIN_OS" || -z "$SDK_VERSION" ]]; then
+        echo "error: could not read the minimum macOS version or the SDK version." >&2
+        exit 1
+    fi
+    vtool -set-build-version macos "$MIN_OS" "$SDK_VERSION" -replace \
+        -output "$EXECUTABLE.stamped" "$EXECUTABLE"
+    mv "$EXECUTABLE.stamped" "$EXECUTABLE"
+    echo "Recorded SDK $SDK_VERSION (minimum macOS $MIN_OS) in the executable."
+fi
 
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
 
