@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// The cursor of the pen and the mosaic (F-005): a ring as wide as the line or the brush is on
-/// the screen, so that the user sees what a press will cover, and a dot in the middle of the larger
-/// ones to say where the middle is. The inside of the ring is empty, so that what is under the
-/// cursor stays in sight. A light ring is drawn under a dark one, which is seen on any picture.
+/// the screen, so that the user sees what a press will cover, and nothing else. The inside of the
+/// ring is empty, the middle too, so that what is under the cursor stays in sight; the ring alone
+/// says where the cursor is. A light ring is drawn under a dark one, which is seen on any picture.
 ///
 /// The cursor is an image the system shows, so how it looks on the screen is for L4; what is
 /// here is the size, the picture and the hot spot.
@@ -15,8 +15,6 @@ enum BrushCursor {
     /// And never wider than this: the system does not show a cursor of more than 128 points
     /// reliably, and the halo needs a little room.
     static let maximumDiameter = 120
-    /// From this diameter on there is a dot in the middle; a smaller ring shows its middle itself.
-    static let dotFrom = 14
     /// The room round the ring for its halo, in points.
     static let margin = 3
 
@@ -53,15 +51,6 @@ enum BrushCursor {
             context.setLineWidth(width)
             context.strokeEllipse(in: ring)
         }
-        if diameter >= dotFrom {
-            for (color, dotRadius) in [(light, 2.0), (dark, 1.0)] {
-                context.setFillColor(color)
-                context.fillEllipse(
-                    in: CGRect(
-                        x: middle - dotRadius, y: middle - dotRadius, width: 2 * dotRadius,
-                        height: 2 * dotRadius))
-            }
-        }
         return context.makeImage()
     }
 
@@ -90,7 +79,7 @@ enum BrushCursor {
 
 /// The rings at the sizes the pen and the mosaic have them, at the size they have on the screen.
 private struct RingsPreview: View {
-    private static let diameters = [8, 14, 16, 28, 48, 96, 120]
+    private static let diameters = [8, 12, 16, 28, 48, 96, 120]
 
     let background: Color
 

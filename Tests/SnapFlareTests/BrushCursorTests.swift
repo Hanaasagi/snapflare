@@ -74,16 +74,13 @@ struct BrushCursorTests {
         #expect(image.width == 92 && image.height == 92)
     }
 
-    @Test("a ring of 40: dark on a light halo, a dot in the middle, and nothing in between")
+    @Test("a ring of 40: dark on a light halo, and nothing else, not even in the middle")
     func ring() throws {
         let image = try #require(BrushCursor.image(diameter: 40))
         let picture = try pixels(of: image)
         // The middle of the image is (23, 23) points and the ring is 20 points from it.
         let middle: CGFloat = 23
 
-        // The dot is dark, and opaque enough to be seen.
-        let dot = pixel(picture, middle, middle)
-        #expect(dot.alpha > 200 && dot.red < 80)
         // The ring, to the right of the middle and above it: dark.
         let right = pixel(picture, middle + 20.25, middle)
         #expect(right.alpha > 200 && right.red < 80)
@@ -92,23 +89,34 @@ struct BrushCursorTests {
         // Just outside the dark line is the light halo.
         let halo = pixel(picture, middle + 21.25, middle)
         #expect(halo.alpha > 150 && halo.red > 200)
-        // Inside the ring, away from the dot, and outside the halo: nothing, so what is under
-        // the cursor can be seen.
+        // Inside the ring, the middle too, and outside the halo: nothing, so what is under the
+        // cursor can be seen.
+        #expect(pixel(picture, middle, middle).alpha == 0)
         #expect(pixel(picture, middle + 10, middle).alpha == 0)
         #expect(pixel(picture, middle + 10, middle + 10).alpha == 0)
         #expect(pixel(picture, 0.25, 0.25).alpha == 0)
         #expect(pixel(picture, 45.5, 45.5).alpha == 0)
     }
 
-    @Test("a ring under 14 points has no dot: it is small enough to show its own middle")
-    func smallRing() throws {
-        let small = try pixels(of: try #require(BrushCursor.image(diameter: 8)))
-        let middleOfSmall = CGFloat(BrushCursor.side(forDiameter: 8)) / 2
-        #expect(pixel(small, middleOfSmall, middleOfSmall).alpha == 0)
-
-        let larger = try pixels(of: try #require(BrushCursor.image(diameter: 14)))
-        let middleOfLarger = CGFloat(BrushCursor.side(forDiameter: 14)) / 2
-        #expect(pixel(larger, middleOfLarger, middleOfLarger).alpha > 200)
+    @Test("no ring has a dot in the middle, large or small: the ring alone shows where it is")
+    func noDot() throws {
+        // The sizes the pen and the mosaic have, from the least to the most, and the one at which
+        // a dot used to be added.
+        for diameter in [8, 13, 14, 16, 28, 56, 120] {
+            let picture = try pixels(of: try #require(BrushCursor.image(diameter: diameter)))
+            let middle = CGFloat(BrushCursor.side(forDiameter: diameter)) / 2
+            // The middle and the points round it, where a dot of 2 points would have been. The
+            // halo of the smallest ring starts 2.5 points from its middle; a pixel is half a
+            // point wide, so the pixels of these points are all inside it.
+            let offsets: [(CGFloat, CGFloat)] = [
+                (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1),
+            ]
+            for (dx, dy) in offsets {
+                #expect(
+                    pixel(picture, middle + dx, middle + dy).alpha == 0,
+                    "a ring of \(diameter) has ink at (\(dx), \(dy)) from its middle")
+            }
+        }
     }
 
     // MARK: The cursor
