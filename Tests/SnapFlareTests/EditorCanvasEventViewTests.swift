@@ -30,13 +30,23 @@ struct EditorCanvasEventViewTests {
     /// The event of a mouse that is at `point` of the image, which the canvas has 24 points in
     /// from its own edge.
     private func mouse(
-        _ type: NSEvent.EventType, at point: CGPoint, in harness: Harness, shift: Bool = false
+        _ type: NSEvent.EventType, at point: CGPoint, in harness: Harness, shift: Bool = false,
+        clickCount: Int = 1
     ) -> NSEvent {
         let onCanvas = CGPoint(x: point.x + Self.padding, y: point.y + Self.padding)
         return NSEvent.mouseEvent(
             with: type, location: harness.canvas.convert(onCanvas, to: nil),
             modifierFlags: shift ? [.shift] : [], timestamp: 0, windowNumber: 0, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: 1)!
+            eventNumber: 0, clickCount: clickCount, pressure: 1)!
+    }
+
+    private func click(_ h: Harness, at point: CGPoint, clickCount: Int = 1) {
+        h.layer.mouseDown(with: mouse(.leftMouseDown, at: point, in: h, clickCount: clickCount))
+        h.layer.mouseUp(with: mouse(.leftMouseUp, at: point, in: h, clickCount: clickCount))
+    }
+
+    private func textViews(_ h: Harness) -> [EditorTextView] {
+        h.canvas.subviews.compactMap { $0 as? EditorTextView }
     }
 
     private func drag(
@@ -186,5 +196,55 @@ struct EditorCanvasEventViewTests {
         #expect(
             h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h))
                 == .brush(diameter: 8))
+
+        h.state.selectTool(.text)
+        #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .iBeam)
+    }
+
+    // MARK: Text
+
+    @Test("a click with the text tool begins a text where it is, and the canvas shows its view")
+    func beginningAText() throws {
+        let h = harness(tool: .text)
+        click(h, at: point(100, 80))
+
+        #expect(h.state.isEditingText)
+        #expect(h.state.annotations.isEmpty)
+        let view = try #require(textViews(h).first)
+        let box = try #require(h.state.textEditing).annotation.box
+        #expect(box.origin == point(100, 80))
+        #expect(view.frame == box.offsetBy(dx: Self.padding, dy: Self.padding))
+    }
+
+    @Test("the first click of a double click is not a double click, the second one is")
+    func doubleClick() throws {
+        let h = harness(tool: .text)
+        click(h, at: point(100, 80))
+        h.state.textChanged(to: "Hello")
+        h.state.endTextEditing()
+        h.state.selectTool(.select)
+
+        // Taken for a click: it selects the text.
+        click(h, at: point(110, 90))
+        #expect(!h.state.isEditingText)
+        #expect(h.state.selection == h.state.annotations.first?.id)
+
+        click(h, at: point(110, 90), clickCount: 2)
+        #expect(h.state.isEditingText)
+        #expect(textViews(h).first?.string == "Hello")
+    }
+
+    @Test("a click outside the text view ends the typing, and is a click on the canvas")
+    func clickingOutside() {
+        let h = harness(tool: .text)
+        click(h, at: point(100, 80))
+        h.state.textChanged(to: "First")
+
+        click(h, at: point(500, 300))
+
+        // The first text stays, and the click began another.
+        #expect(h.state.annotations.map(\.text) == ["First"])
+        #expect(h.state.textEditing?.annotation.start == point(500, 300))
+        #expect(textViews(h).count == 1)
     }
 }

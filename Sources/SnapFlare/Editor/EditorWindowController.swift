@@ -74,7 +74,10 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                     guard let window else { return completion(false) }
                     EditorCloseAlert.present(on: window, completion: completion)
                 },
-                hasSheet: { [weak window] in window?.attachedSheet != nil }))
+                hasSheet: { [weak window] in window?.attachedSheet != nil },
+                isComposing: { [weak window] in
+                    (window?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
+                }))
         super.init()
 
         window.title = String(localized: "editor.window.title", bundle: .snapflare)

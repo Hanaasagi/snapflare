@@ -13,6 +13,8 @@ struct EditorCommandsTests {
         var saves = 0
         var closes = 0
         var hasSheet = false
+        /// Whether an input method is composing in the text view.
+        var isComposing = false
     }
 
     @MainActor
@@ -28,7 +30,14 @@ struct EditorCommandsTests {
             commands = EditorCommands(
                 state: state, hasSheet: { window.hasSheet },
                 copy: { window.copies += 1 }, save: { window.saves += 1 },
-                close: { window.closes += 1 })
+                close: { window.closes += 1 }, isComposing: { window.isComposing })
+        }
+
+        /// A text that is being typed: the text tool pressed at (50, 50), with `words` in it.
+        func type(_ words: String = "Hi") {
+            state.selectTool(.text)
+            state.pointerDown(at: CGPoint(x: 50, y: 50))
+            state.textChanged(to: words)
         }
 
         /// One arrow, selected.
@@ -272,5 +281,98 @@ struct EditorCommandsTests {
         #expect(fixture.state.selection == nil)
         // The window is not closed by it.
         #expect(fixture.window.closes == 0)
+    }
+
+    // MARK: While a text is typed
+
+    @Test(
+        "while a text is typed the keys of editing are the text view's, and the window leaves them")
+    func typingLeavesTheKeysOfEditing() {
+        let fixture = Fixture()
+        fixture.draw()
+        let annotations = fixture.state.annotations
+        fixture.type("Hi")
+
+        let left: [(String, EditorKeyEvent)] = [
+            ("⌘Z", key(6, "z", [.command])), ("⇧⌘Z", key(6, "z", [.command, .shift])),
+            ("⌘C", key(8, "c", [.command])), ("⌘V", key(9, "v", [.command])),
+            ("Delete", key(51, "\u{7F}", [])), ("Forward delete", key(117, "\u{F728}", [])),
+            ("Esc", key(53, "\u{1B}", [])),
+        ]
+        for (name, event) in left {
+            #expect(!fixture.commands.handle(event), "\(name)")
+        }
+
+        // Nothing was done: the typing goes on, with its words, and the annotations are as they were.
+        #expect(fixture.state.isEditingText)
+        #expect(fixture.state.textEditing?.annotation.text == "Hi")
+        #expect(fixture.state.annotations == annotations)
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+        #expect(!fixture.state.canPaste)
+    }
+
+    @Test("while a text is typed the window keeps ⌘S, ⌘W and the zoom")
+    func typingKeepsTheWindowKeys() {
+        let fixture = Fixture()
+        fixture.type()
+
+        #expect(fixture.commands.handle(key(1, "s", [.command])))
+        #expect(fixture.commands.handle(key(13, "w", [.command])))
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 1, 1))
+
+        #expect(fixture.commands.handle(key(24, "=", [.command])))
+        #expect(fixture.state.zoom == .fixed(1.25))
+        #expect(fixture.commands.handle(key(27, "-", [.command])))
+        #expect(fixture.commands.handle(key(27, "-", [.command])))
+        #expect(fixture.state.zoom == .fixed(0.8))
+        #expect(fixture.commands.handle(key(18, "1", [.command])))
+        #expect(fixture.state.zoom == .actualSize)
+        #expect(fixture.commands.handle(key(29, "0", [.command])))
+        #expect(fixture.state.zoom.mode == .fit)
+
+        // The zoom does not end the typing; only what the closures do could.
+        #expect(fixture.state.isEditingText)
+        #expect(fixture.state.textEditing?.annotation.text == "Hi")
+    }
+
+    @Test("while an input method is composing the window takes no key at all")
+    func composingTakesNothing() {
+        let fixture = Fixture()
+        fixture.type()
+        fixture.window.isComposing = true
+
+        let keys: [EditorKeyEvent] = [
+            key(1, "s", [.command]), key(13, "w", [.command]), key(24, "=", [.command]),
+            key(29, "0", [.command]), key(6, "z", [.command]), key(53, "\u{1B}", []),
+            key(51, "\u{7F}", []),
+        ]
+        for event in keys {
+            #expect(!fixture.commands.handle(event), "\(event)")
+        }
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+        #expect(fixture.state.zoom.mode == .fit)
+        #expect(fixture.state.textEditing?.annotation.text == "Hi")
+
+        // Once the words are in, the window has its keys again.
+        fixture.window.isComposing = false
+        #expect(fixture.commands.handle(key(1, "s", [.command])))
+        #expect(fixture.window.saves == 1)
+    }
+
+    @Test("once the typing is over the keys are the window's again, as they were before")
+    func afterTheTyping() {
+        let fixture = Fixture()
+        fixture.type("Hi")
+        fixture.state.endTextEditing()
+        #expect(fixture.state.annotations.count == 1)
+
+        // The text is selected: Delete deletes it, ⌘C copies it, Esc lets go of it.
+        #expect(fixture.commands.handle(key(8, "c", [.command])))
+        #expect(fixture.state.canPaste)
+        #expect(fixture.window.copies == 0)
+        #expect(fixture.commands.handle(key(53, "\u{1B}", [])))
+        #expect(fixture.state.selection == nil)
+        #expect(fixture.commands.handle(key(6, "z", [.command])))
+        #expect(fixture.state.annotations.isEmpty)
     }
 }

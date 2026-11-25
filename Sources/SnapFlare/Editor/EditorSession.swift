@@ -37,6 +37,8 @@ final class EditorSession {
         var confirmDiscard: (_ completion: @escaping (_ discard: Bool) -> Void) -> Void
         /// Whether a sheet is on the window now.
         var hasSheet: () -> Bool
+        /// Whether an input method is composing in the text view that has the keyboard.
+        var isComposing: () -> Bool = { false }
     }
 
     let state: EditorState
@@ -60,13 +62,15 @@ final class EditorSession {
             state: state, hasSheet: hooks.hasSheet,
             copy: { [weak self] in self?.copy() },
             save: { [weak self] in self?.save() },
-            close: { [weak self] in self?.hooks.performClose() })
+            close: { [weak self] in self?.hooks.performClose() },
+            isComposing: hooks.isComposing)
     }
 
     // MARK: Copy and save
 
     /// The Copy button: the picture with the annotations goes on the clipboard, and the window
-    /// closes. Does nothing while another copy or save is under way, or a sheet is open.
+    /// closes. Does nothing while another copy or save is under way, or a sheet is open. A text
+    /// that is being typed is part of the picture: the export ends the typing first.
     func copy() {
         guard !state.isBusy, !hooks.hasSheet() else { return }
         export { exporter, shot, annotations in
@@ -75,9 +79,11 @@ final class EditorSession {
     }
 
     /// The Save button: asks where, as a sheet, and then writes the picture there as a PNG file
-    /// and closes the window. Cancelling the panel changes nothing.
+    /// and closes the window. Cancelling the panel changes nothing. A text that is being typed
+    /// is over before the panel is asked: the words stay, as they do when the user clicks away.
     func save() {
         guard !state.isBusy, !hooks.hasSheet() else { return }
+        state.endTextEditing()
         hooks.chooseFile(exporter.suggestedFileName, exporter.suggestedFolder) { [weak self] url in
             guard let self, let url, !self.state.isBusy else { return }
             self.export { exporter, shot, annotations in
@@ -119,9 +125,12 @@ final class EditorSession {
     /// now. With annotations that were not copied or saved it asks first, and closes by itself
     /// when the answer is to discard them.
     ///
-    /// A copy or a save under way, or a sheet already open, keeps the window as it is.
+    /// A copy or a save under way, or a sheet already open, keeps the window as it is. A text
+    /// that is being typed is over first, so that the words that were typed are annotations that
+    /// can be lost, and an empty one is nothing.
     func windowShouldClose() -> Bool {
         guard !state.isBusy, !hooks.hasSheet() else { return false }
+        state.endTextEditing()
         guard state.hasAnnotations else { return true }
         hooks.confirmDiscard { [weak self] discard in
             if discard { self?.hooks.closeWindow() }

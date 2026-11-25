@@ -27,6 +27,10 @@ struct EditorSessionTests {
         var discardQuestions = 0
         /// What the user answers when asked whether to discard. Nil leaves the question open.
         var discards: Bool?
+        /// Whether a text was being typed each time the save panel was asked for, in order.
+        var typingWhenAsked: [Bool] = []
+        /// Whether an input method is composing in the text view.
+        var isComposing = false
     }
 
     /// An exporter that fails as it is told, for the failures that cannot be made to happen to
@@ -84,6 +88,7 @@ struct EditorSessionTests {
             showAlert: { window.alerts.append($0) },
             chooseFile: { name, folder, completion in
                 window.panels.append((name, folder))
+                window.typingWhenAsked.append(state.isEditingText)
                 if window.holdsPanel {
                     window.pendingPanel = completion
                 } else {
@@ -94,7 +99,7 @@ struct EditorSessionTests {
                 window.discardQuestions += 1
                 if let discards = window.discards { completion(discards) }
             },
-            hasSheet: { window.hasSheet })
+            hasSheet: { window.hasSheet }, isComposing: { window.isComposing })
         let session = EditorSession(shot: shot(), state: state, exporter: exporter, hooks: hooks)
         if drawn { draw(state) }
         return Harness(
@@ -471,5 +476,151 @@ struct EditorSessionTests {
         #expect(h.window.performCloses == 0)
         #expect(h.window.panels.isEmpty)
         #expect(h.session.exportTask == nil)
+    }
+
+    // MARK: A text that is being typed
+
+    /// A text of two letters on a green background, with the text tool pressed at (20, 10) and
+    /// the letters in the text view still: the typing is not over.
+    private func type(_ h: Harness, _ words: String = "Hi") {
+        h.state.selectTool(.text)
+        h.state.setColor(.green)
+        h.state.setFilled(true)
+        h.state.pointerDown(at: CGPoint(x: 20, y: 10))
+        h.state.textChanged(to: words)
+    }
+
+    /// The pixel of the picture that is saved, at scale 2, that is inside the background of the
+    /// text and left of its words: the green of the background, if the text is in the picture.
+    private func insideTheBackground(_ image: RenderedImage, of box: CGRect) -> RenderedImage.Pixel
+    {
+        image.pixel(column: Int((box.minX + 4) * 2), row: Int((box.minY + 2) * 2))
+    }
+
+    @Test(
+        "Copy with a text that is still being typed ends the typing, and the text is in the picture"
+    )
+    func copyWhileTyping() async throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h)
+        let box = try #require(h.state.textEditing).annotation.box
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(isGreen(insideTheBackground(image, of: box)))
+        #expect(!h.state.isEditingText)
+        #expect(h.window.closed == 1)
+        #expect(h.window.alerts.isEmpty)
+    }
+
+    @Test("Save with a text that is still being typed ends the typing before the panel is asked")
+    func saveWhileTyping() async throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        let file = h.folder.url.appendingPathComponent("Typed.png")
+        h.window.chosenFile = file
+        type(h)
+        let box = try #require(h.state.textEditing).annotation.box
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        #expect(h.window.typingWhenAsked == [false])
+        let image = try decoded(try Data(contentsOf: file))
+        #expect(isGreen(insideTheBackground(image, of: box)))
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("a Save that is cancelled leaves the text that was typed: it is kept, and selected")
+    func saveCancelledWhileTyping() async throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        h.window.chosenFile = nil
+        type(h, "Hi")
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        #expect(h.window.panels.count == 1)
+        #expect(h.window.closed == 0)
+        #expect(!h.state.isEditingText)
+        #expect(h.state.annotations.map(\.text) == ["Hi"])
+        #expect(h.state.selection == h.state.annotations.first?.id)
+    }
+
+    @Test("with a sheet on the window, Copy and Save leave the typing as it is")
+    func exportWithASheetWhileTyping() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h)
+        h.window.hasSheet = true
+
+        h.session.copy()
+        h.session.save()
+
+        #expect(h.state.isEditingText)
+        #expect(h.window.panels.isEmpty)
+        #expect(h.session.exportTask == nil)
+    }
+
+    @Test(
+        "closing the window ends the typing first: the words that were typed are a loss to ask about"
+    )
+    func closeWhileTyping() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h, "Hi")
+
+        #expect(!h.session.windowShouldClose())
+
+        #expect(h.window.discardQuestions == 1)
+        #expect(!h.state.isEditingText)
+        #expect(h.state.annotations.map(\.text) == ["Hi"])
+    }
+
+    @Test("closing the window while nothing is typed yet asks nothing: there is no text to lose")
+    func closeWhileTypingNothing() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h, " \n ")
+
+        #expect(h.session.windowShouldClose())
+
+        #expect(h.window.discardQuestions == 0)
+        #expect(!h.state.isEditingText)
+        #expect(h.state.annotations.isEmpty)
+    }
+
+    @Test("⌘S ends the typing and asks for a file; ⌘Z is left to the text view")
+    func shortcutsWhileTyping() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h)
+
+        #expect(!h.session.commands.handle(key("z", code: 6)))
+        #expect(h.state.isEditingText)
+        #expect(h.window.panels.isEmpty)
+
+        #expect(h.session.commands.handle(key("s", code: 1)))
+        #expect(h.window.panels.count == 1)
+        #expect(h.window.typingWhenAsked == [false])
+    }
+
+    @Test("while an input method is composing the shortcuts are not taken, ⌘S included")
+    func shortcutsWhileComposing() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        type(h)
+        h.window.isComposing = true
+
+        #expect(!h.session.commands.handle(key("s", code: 1)))
+        #expect(!h.session.commands.handle(key("w", code: 13)))
+
+        #expect(h.window.panels.isEmpty)
+        #expect(h.window.performCloses == 0)
+        #expect(h.state.isEditingText)
     }
 }

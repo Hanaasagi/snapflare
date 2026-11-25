@@ -4,10 +4,14 @@ import Combine
 /// The canvas of the editor window (F-005): the screenshot with a border of 24 points, the
 /// annotations on it, and the outline and the handles of the selected one.
 ///
-/// It only draws. The mouse is taken by the layer on top of it, `EditorCanvasEventView`, and the
+/// It draws. The mouse is taken by the layer on top of it, `EditorCanvasEventView`, and the
 /// zoom is the scroll view's: the canvas is as large as the image is at 100%, and the picture is
 /// the same at every zoom. The annotations are drawn by the same function that draws the picture
 /// that is copied or saved, so what is on the screen is what comes out.
+///
+/// While a text is typed it also holds the text view the words are typed in (`EditorTextView`,
+/// ADR-021), above the layer of the mouse and over the box of the text. The view comes with the
+/// typing and goes with it, and the canvas gives the keyboard to it and takes it back.
 final class EditorCanvasView: NSView {
     /// The side of a handle on the screen, in points.
     private static let handleSide: CGFloat = 8
@@ -18,6 +22,9 @@ final class EditorCanvasView: NSView {
     private let mosaics: MosaicEffects
     private var changes: AnyCancellable?
     private var draftChanges: AnyCancellable?
+    private var textEditingChanges: AnyCancellable?
+    /// The view of the text that is being typed, if there is one.
+    private var textView: EditorTextView?
 
     /// - Parameter mosaics: Where the pictures of the mosaics are kept, for `shot`. The window
     ///   makes its own; a test puts in one that counts what it is asked to make.
@@ -45,6 +52,12 @@ final class EditorCanvasView: NSView {
         draftChanges = state.draftChanges.sink { [weak self] change in
             MainActor.assumeIsolated { self?.draftChanged(change) }
         }
+        // A text is begun, goes on, changes its look, or ends. One may be begun already: a
+        // Preview starts the typing before it makes the canvas.
+        textEditingChanges = state.textEditingChanges.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.textEditingChanged() }
+        }
+        textEditingChanged()
     }
 
     @available(*, unavailable)
@@ -59,6 +72,46 @@ final class EditorCanvasView: NSView {
     /// and behind the empty part of the window, so that the two are the same color by
     /// construction. That color is translucent, which a view that says it is opaque cannot paint.
     override var isOpaque: Bool { false }
+
+    // MARK: The text that is being typed
+
+    /// Puts the text view where the text is, as large as its box, and looking the way it does; or
+    /// takes it away when the typing is over.
+    private func textEditingChanged() {
+        guard let editing = state.textEditing else {
+            removeTextView()
+            return
+        }
+        let annotation = editing.annotation
+        let padding = EditorGeometry.canvasPadding
+        let frame = annotation.box.offsetBy(dx: padding, dy: padding)
+
+        if let textView {
+            textView.apply(annotation.style)
+            if textView.frame != frame { textView.frame = frame }
+            return
+        }
+        let view = EditorTextView(text: annotation.text, style: annotation.style)
+        view.frame = frame
+        view.onTextChange = { [weak self] text in self?.state.textChanged(to: text) }
+        view.onEscape = { [weak self] in self?.state.endTextEditing() }
+        addSubview(view)
+        textView = view
+        // The caret goes after the words, and the keyboard to the text view. A canvas that is in
+        // no window, as in a Preview, has no keyboard to give.
+        view.setSelectedRange(NSRange(location: view.string.utf16.count, length: 0))
+        window?.makeFirstResponder(view)
+    }
+
+    /// Takes the text view away. It is the first responder while the user types, and a view that
+    /// is removed does not hand the keyboard back to anyone in particular, so the window gets it
+    /// first.
+    private func removeTextView() {
+        guard let view = textView else { return }
+        textView = nil
+        if let window, window.firstResponder === view { window.makeFirstResponder(nil) }
+        view.removeFromSuperview()
+    }
 
     // MARK: Drawing
 
@@ -155,7 +208,9 @@ final class EditorCanvasView: NSView {
 
     // MARK: Accessibility
 
-    override func isAccessibilityElement() -> Bool { true }
+    /// The picture is one thing for VoiceOver, except while a text is typed: its text view is
+    /// then one, and has to be reached.
+    override func isAccessibilityElement() -> Bool { textView == nil }
 
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
 

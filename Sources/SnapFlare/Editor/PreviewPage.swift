@@ -36,8 +36,9 @@ enum PreviewPage {
         (0.95, 0.65, 0.35, 0.85), (0.35, 0.9, 0.3, 0.3), (0.8, 0.2, 0.65, 0.75),
     ]
 
-    /// The page as a screenshot of `scale` pixels to the point.
-    static func shot(scale: CGFloat = 1) -> Shot {
+    /// The page as a screenshot of `scale` pixels to the point. A blank page has the band and the
+    /// stripe and nothing else, for the previews of the text, which has to be read on it.
+    static func shot(scale: CGFloat = 1, blank: Bool = false) -> Shot {
         let pixelWidth = Int(width * scale)
         let pixelHeight = Int(height * scale)
         let context = CGContext(
@@ -53,15 +54,17 @@ enum PreviewPage {
         context.fill(CGRect(x: 0, y: height - 62, width: width, height: 62))
         context.setFillColor(CGColor(red: 0.3, green: 0.5, blue: 0.85, alpha: 1))
         context.fill(CGRect(x: 0, y: 0, width: 10, height: height))
-        drawChart(in: context)
+        if !blank { drawChart(in: context) }
 
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         defer { NSGraphicsContext.current = previous }
 
-        draw(title, size: 26, weight: .bold, x: 40, middle: 31)
-        for (index, line) in lines.enumerated() {
-            draw(line, size: 13, weight: .regular, x: 40, middle: lineMiddle(index))
+        if !blank {
+            draw(title, size: 26, weight: .bold, x: 40, middle: 31)
+            for (index, line) in lines.enumerated() {
+                draw(line, size: 13, weight: .regular, x: 40, middle: lineMiddle(index))
+            }
         }
         return Shot(image: context.makeImage()!, scale: scale)
     }

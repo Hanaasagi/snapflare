@@ -27,7 +27,7 @@ final class EditorCanvasEventView: NSView {
     // MARK: The mouse
 
     override func mouseDown(with event: NSEvent) {
-        state.pointerDown(at: imagePoint(of: event))
+        state.pointerDown(at: imagePoint(of: event), clickCount: event.clickCount)
     }
 
     override func mouseDragged(with event: NSEvent) {

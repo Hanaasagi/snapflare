@@ -14,16 +14,17 @@ private struct CanvasPreview: NSViewRepresentable {
 }
 
 /// A canvas of `imageSize` points, wide enough that a normal image fits at 100%. With `page` the
-/// picture is the made-up page of writing, which is 800 × 500 points whatever `imageSize` says.
+/// picture is the made-up page of writing, which is 800 × 500 points whatever `imageSize` says;
+/// with `blank` as well, it has nothing written on it, which is the place for a text.
 @MainActor
 private func canvas(
     imageSize: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1,
     viewport: CGSize = CGSize(width: 900, height: 560), state: EditorState? = nil,
-    page: Bool = false
+    page: Bool = false, blank: Bool = false
 ) -> some View {
     let shot =
-        page
-        ? PreviewPage.shot(scale: scale)
+        page || blank
+        ? PreviewPage.shot(scale: scale, blank: blank)
         : PreviewShots.desktop(
             width: Int(imageSize.width * scale), height: Int(imageSize.height * scale))
     return CanvasPreview(
@@ -92,17 +93,17 @@ private func canvas(
 }
 
 #Preview("Small image") {
-    canvas(imageSize: CGSize(width: 160, height: 100), viewport: CGSize(width: 560, height: 280))
+    canvas(imageSize: CGSize(width: 160, height: 100), viewport: CGSize(width: 600, height: 280))
 }
 
 #Preview("Tall image") {
     canvas(
-        imageSize: CGSize(width: 600, height: 3000), viewport: CGSize(width: 560, height: 280))
+        imageSize: CGSize(width: 600, height: 3000), viewport: CGSize(width: 600, height: 280))
 }
 
 #Preview("Wide image") {
     canvas(
-        imageSize: CGSize(width: 6000, height: 400), viewport: CGSize(width: 560, height: 280))
+        imageSize: CGSize(width: 6000, height: 400), viewport: CGSize(width: 600, height: 280))
 }
 
 // MARK: - The pen and the mosaic, on a page of writing
@@ -296,4 +297,180 @@ private let penAndMosaic: [PreviewEditor.Stroke] = [
     let state = PreviewEditor.state(strokes: penAndMosaic)
     state.userZoomed(to: 2)
     return canvas(state: state, page: true)
+}
+
+// MARK: - Text, on a page of writing
+
+/// A text saying `text`, with its top left corner at `point`.
+@MainActor
+private func words(
+    _ text: String, at point: CGPoint, _ color: AnnotationColor = .red,
+    _ width: AnnotationWidth = .medium, background: Bool = false
+) -> PreviewEditor.Stroke {
+    PreviewEditor.words(
+        text, at: point, style: AnnotationStyle(color: color, width: width, isFilled: background))
+}
+
+/// Eight texts, one in each color, in two columns on the page.
+@MainActor
+private func eightColors(background: Bool) -> [PreviewEditor.Stroke] {
+    AnnotationColor.allCases.enumerated().map { index, color in
+        words(
+            "Color \(color.rawValue)",
+            at: CGPoint(x: 40 + 190 * CGFloat(index / 4), y: 90 + 90 * CGFloat(index % 4)),
+            color, .medium, background: background)
+    }
+}
+
+/// Texts of several kinds, to see how they are set: lines, a gap, mixed and Chinese words.
+@MainActor
+private let manyKinds: [PreviewEditor.Stroke] = [
+    words("Two lines,\nthe second longer", at: CGPoint(x: 40, y: 80), .blue),
+    words("A gap\n\nbetween lines", at: CGPoint(x: 40, y: 190), .purple, .medium, background: true),
+    words("中英 mixed 文字，换行\n第二行", at: CGPoint(x: 40, y: 320), .green, .medium, background: true),
+    words("纯中文的一行字", at: CGPoint(x: 400, y: 90), .red, .thick),
+    words("纯中文的一行字", at: CGPoint(x: 400, y: 190), .black, .medium),
+    words("纯中文的一行字", at: CGPoint(x: 400, y: 260), .orange, .thin, background: true),
+    words("Emoji 🙂 and text", at: CGPoint(x: 400, y: 340), .red),
+]
+
+#Preview("Text: three sizes") {
+    canvas(
+        state: PreviewEditor.state(strokes: [
+            words("Small text, 16 pt", at: CGPoint(x: 60, y: 80), .red, .thin),
+            words("Medium text, 24 pt", at: CGPoint(x: 60, y: 150), .red, .medium),
+            words("Large text, 36 pt", at: CGPoint(x: 60, y: 230), .red, .thick),
+            words(
+                "Small, with a background", at: CGPoint(x: 350, y: 80), .blue, .thin,
+                background: true),
+            words(
+                "Medium, with a background", at: CGPoint(x: 350, y: 150), .blue, .medium,
+                background: true),
+            words(
+                "Large, with a background", at: CGPoint(x: 350, y: 230), .blue, .thick,
+                background: true),
+        ]),
+        blank: true)
+}
+
+#Preview("Text on the page of writing") {
+    canvas(
+        state: PreviewEditor.state(strokes: [
+            words("Check this one", at: CGPoint(x: 425, y: 100), .red, .medium),
+            words("Overdue!", at: CGPoint(x: 420, y: 190), .yellow, .thick, background: true),
+            words("这一行要改", at: CGPoint(x: 60, y: 458), .blue, .medium, background: true),
+        ]),
+        page: true)
+}
+
+#Preview("Text: eight colors") {
+    canvas(state: PreviewEditor.state(strokes: eightColors(background: false)), blank: true)
+}
+
+#Preview("Text on a background: eight colors, black or white words") {
+    canvas(state: PreviewEditor.state(strokes: eightColors(background: true)), blank: true)
+}
+
+#Preview("Text: lines, a gap, mixed, Chinese") {
+    canvas(state: PreviewEditor.state(strokes: manyKinds), blank: true)
+}
+
+#Preview("Text, dark") {
+    canvas(state: PreviewEditor.state(strokes: manyKinds), blank: true)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Text, retina") {
+    canvas(scale: 2, state: PreviewEditor.state(strokes: manyKinds), blank: true)
+}
+
+#Preview("Text selected: an outline, no handles") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                words("Selected text", at: CGPoint(x: 60, y: 120), .red, .thick),
+                words(
+                    "Another, on a background", at: CGPoint(x: 60, y: 260), .blue, .medium,
+                    background: true),
+            ],
+            select: CGPoint(x: 80, y: 140)),
+        blank: true)
+}
+
+#Preview("Text on a background selected, dark") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                words(
+                    "Selected text", at: CGPoint(x: 60, y: 120), .yellow, .thick, background: true)
+            ],
+            select: CGPoint(x: 80, y: 140)),
+        blank: true
+    )
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Text: a mosaic over it, an arrow over both") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                words("Hidden words under a mosaic", at: CGPoint(x: 60, y: 150), .red, .thick),
+                mosaic(at: 172, .pixelate, .medium, brush: .thick, from: 190, to: 380),
+                PreviewEditor.Stroke(
+                    tool: .arrow, from: CGPoint(x: 60, y: 300), to: CGPoint(x: 330, y: 190),
+                    style: AnnotationStyle(color: .blue, width: .thick)),
+            ], tool: .select),
+        blank: true)
+}
+
+#Preview("Text at 50%") {
+    let state = PreviewEditor.state(strokes: manyKinds)
+    state.userZoomed(to: 0.5)
+    return canvas(state: state, blank: true)
+}
+
+#Preview("Text at 200%") {
+    let state = PreviewEditor.state(strokes: manyKinds)
+    state.userZoomed(to: 2)
+    return canvas(state: state, blank: true)
+}
+
+// MARK: Typing
+
+/// A text that is being typed, with the text view on the canvas, over the box that the editor
+/// draws behind the words.
+@MainActor
+private func typing(_ stroke: PreviewEditor.Stroke, scale: CGFloat = 1, zoom: CGFloat = 1)
+    -> some View
+{
+    let state = PreviewEditor.state(
+        strokes: [words("Typed before", at: CGPoint(x: 60, y: 90), .green, .medium)], tool: .text,
+        dragging: stroke)
+    if zoom != 1 { state.userZoomed(to: zoom) }
+    return canvas(scale: scale, state: state, blank: true)
+}
+
+#Preview("Typing: the text view on the canvas") {
+    typing(words("Typing here,\nin two lines", at: CGPoint(x: 60, y: 200), .red, .medium))
+}
+
+#Preview("Typing on a background, large") {
+    typing(
+        words("Large, on a background", at: CGPoint(x: 60, y: 200), .blue, .thick, background: true)
+    )
+}
+
+#Preview("Typing in Chinese, dark") {
+    typing(words("中文输入，加底色\n第二行", at: CGPoint(x: 60, y: 200), .orange, .medium, background: true))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Typing at 200%") {
+    typing(
+        words("Typing, zoomed in", at: CGPoint(x: 60, y: 200), .purple, .medium, background: true),
+        zoom: 2)
+}
+
+#Preview("Typing, nothing yet, with a background") {
+    typing(words("", at: CGPoint(x: 60, y: 200), .red, .medium, background: true))
 }
