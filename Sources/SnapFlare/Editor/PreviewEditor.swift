@@ -6,11 +6,13 @@ import CoreGraphics
 /// `EditorState`, so a preview shows what the real thing would.
 @MainActor
 enum PreviewEditor {
-    /// One drag with a tool.
+    /// One drag with a tool. A pen or a mosaic goes through the points of `through` on its way
+    /// from `from` to `to`; the other tools ignore them.
     struct Stroke {
         let tool: EditorTool
         let from: CGPoint
         let to: CGPoint
+        var through: [CGPoint] = []
         var style = AnnotationStyle()
     }
 
@@ -69,7 +71,12 @@ enum PreviewEditor {
         state.setColor(stroke.style.color)
         state.setWidth(stroke.style.width)
         state.setFilled(stroke.style.isFilled)
+        state.setEffect(stroke.style.effect)
+        state.setStrength(stroke.style.strength)
         state.pointerDown(at: stroke.from)
+        for point in stroke.through {
+            state.pointerDragged(to: point, constrained: false)
+        }
         state.pointerDragged(to: stroke.to, constrained: false)
     }
 }

@@ -82,6 +82,8 @@ extension EditorTool {
         case .arrow: "arrow.up.right"
         case .rectangle: "rectangle"
         case .ellipse: "circle"
+        case .pen: "pencil.tip"
+        case .mosaic: "squareshape.split.3x3"
         }
     }
 }
@@ -95,6 +97,22 @@ extension EditorTool {
     EditorMainBar(
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .rectangle),
         onSave: {}, onCopy: {}
+    )
+    .frame(width: 560)
+}
+
+#Preview("Main bar: pen") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .pen), onSave: {},
+        onCopy: {}
+    )
+    .frame(width: 560)
+}
+
+#Preview("Main bar: mosaic") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .mosaic), onSave: {},
+        onCopy: {}
     )
     .frame(width: 560)
 }
@@ -140,6 +158,24 @@ extension EditorTool {
     )
     .frame(width: 560)
     .preferredColorScheme(.dark)
+}
+
+#Preview("Main bar: pen, dark") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .pen), onSave: {},
+        onCopy: {}
+    )
+    .frame(width: 560)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Main bar: mosaic, Simplified Chinese") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .mosaic), onSave: {},
+        onCopy: {}
+    )
+    .frame(width: 560)
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Main bar: Simplified Chinese") {

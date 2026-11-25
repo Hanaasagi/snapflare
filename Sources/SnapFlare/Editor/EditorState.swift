@@ -8,6 +8,8 @@ enum EditorTool: String, Sendable, CaseIterable {
     case arrow
     case rectangle
     case ellipse
+    case pen
+    case mosaic
 
     /// What the tool draws; nil for the one that selects.
     var kind: AnnotationKind? {
@@ -16,6 +18,8 @@ enum EditorTool: String, Sendable, CaseIterable {
         case .arrow: .arrow
         case .rectangle: .rectangle
         case .ellipse: .ellipse
+        case .pen: .pen
+        case .mosaic: .mosaic
         }
     }
 }
@@ -24,7 +28,8 @@ enum EditorTool: String, Sendable, CaseIterable {
 enum EditorAttributes: Equatable, Sendable {
     /// Nothing to set: the selection tool with nothing selected. The bar shows a line of help.
     case hint
-    /// The look of what is selected, or of what the tool draws next. Only a shape can be filled.
+    /// The look of what is selected, or of what the tool draws next. What of the style there is to
+    /// set depends on the kind: `AnnotationKind.usesColor`, `canFill` and `usesEffect`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
 }
 
@@ -68,6 +73,8 @@ final class EditorState: ObservableObject {
 
     private enum Drag {
         case drawing(kind: AnnotationKind, start: CGPoint, style: AnnotationStyle)
+        /// A pen or a mosaic: the points of the stroke so far.
+        case stroking(kind: AnnotationKind, style: AnnotationStyle, points: [CGPoint])
         case moving(original: Annotation, from: CGPoint)
         case resizing(original: Annotation, handle: AnnotationHandle)
     }
@@ -132,7 +139,14 @@ final class EditorState: ObservableObject {
 
         if let kind = tool.kind {
             selection = nil
-            drag = .drawing(kind: kind, start: point, style: toolStyles[kind] ?? AnnotationStyle())
+            let style = toolStyles[kind] ?? AnnotationStyle()
+            if kind.isStroke {
+                var points: [CGPoint] = []
+                StrokeSampling.add(point, to: &points, within: imageBounds)
+                drag = .stroking(kind: kind, style: style, points: points)
+            } else {
+                drag = .drawing(kind: kind, start: point, style: style)
+            }
         } else if let hit = annotations.last(where: {
             $0.isHit(at: point, tolerance: Self.hitReach / scale)
         }) {
@@ -143,14 +157,23 @@ final class EditorState: ObservableObject {
         }
     }
 
-    /// - Parameter constrained: ⇧ is down: a square, a circle, or an arrow in a multiple of 45°.
+    /// - Parameter constrained: ⇧ is down: a square, a circle, or an arrow in a multiple of 45°. A
+    ///   pen or a mosaic does not change with it.
     func pointerDragged(to point: CGPoint, constrained: Bool) {
+        continueDrag(to: point, constrained: constrained, isLast: false)
+    }
+
+    private func continueDrag(to point: CGPoint, constrained: Bool, isLast: Bool) {
         guard let drag else { return }
         switch drag {
         case .drawing(let kind, let start, let style):
             draft = AnnotationCreation.make(
                 id: nextID, kind: kind, style: style, from: start, to: point,
                 constrained: constrained, within: imageBounds)
+        case .stroking(let kind, let style, var points):
+            StrokeSampling.add(point, to: &points, within: imageBounds, isLast: isLast)
+            self.drag = .stroking(kind: kind, style: style, points: points)
+            draft = AnnotationCreation.stroke(id: nextID, kind: kind, style: style, through: points)
         case .moving(let original, let from):
             replace(
                 original.moved(
@@ -163,7 +186,7 @@ final class EditorState: ObservableObject {
 
     func pointerUp(at point: CGPoint, constrained: Bool) {
         guard drag != nil else { return }
-        pointerDragged(to: point, constrained: constrained)
+        continueDrag(to: point, constrained: constrained, isLast: true)
         if let made = draft {
             annotations.append(made)
             selection = made.id
@@ -266,9 +289,7 @@ final class EditorState: ObservableObject {
         let offset = Self.pasteOffset * CGFloat(copy.pasted)
         let shifted = copy.annotation.moved(
             by: CGSize(width: offset, height: offset), within: imageBounds)
-        let pasted = Annotation(
-            id: nextID, kind: shifted.kind, start: shifted.start, end: shifted.end,
-            style: shifted.style)
+        let pasted = shifted.with(id: nextID)
         record(annotations)
         annotations.append(pasted)
         nextID += 1
@@ -278,28 +299,44 @@ final class EditorState: ObservableObject {
 
     // MARK: Attributes
 
+    /// Not for a mosaic, which has no color.
     func setColor(_ color: AnnotationColor) {
-        changeStyle { $0.color = color }
+        changeStyle(appliesTo: \.usesColor) { $0.color = color }
     }
 
+    /// The width of a line, or the brush of a mosaic.
     func setWidth(_ width: AnnotationWidth) {
         changeStyle { $0.width = width }
     }
 
-    /// Only a rectangle or an ellipse can be filled; for an arrow this does nothing.
+    /// Only a rectangle or an ellipse can be filled; for the others this does nothing.
     func setFilled(_ filled: Bool) {
-        changeStyle(shapesOnly: true) { $0.isFilled = filled }
+        changeStyle(appliesTo: \.canFill) { $0.isFilled = filled }
+    }
+
+    /// Only a mosaic has an effect; for the others this does nothing.
+    func setEffect(_ effect: MosaicEffect) {
+        changeStyle(appliesTo: \.usesEffect) { $0.effect = effect }
+    }
+
+    /// Only a mosaic has a strength; for the others this does nothing.
+    func setStrength(_ strength: MosaicStrength) {
+        changeStyle(appliesTo: \.usesEffect) { $0.strength = strength }
     }
 
     /// Changes the selected annotation, which can be undone. What changed, and only that, is also
     /// what the next annotation of this kind starts with. With nothing selected it is the
     /// drawing tool that gets the change.
+    ///
+    /// - Parameter appliesTo: Which kinds the change is for; for the others it does nothing, and
+    ///   leaves no step in the history. By default it is for all of them.
     private func changeStyle(
-        shapesOnly: Bool = false, _ change: (inout AnnotationStyle) -> Void
+        appliesTo: (AnnotationKind) -> Bool = { _ in true },
+        _ change: (inout AnnotationStyle) -> Void
     ) {
         guard !isBusy, drag == nil else { return }
         if let selected = selectedAnnotation, let index = annotations.firstIndex(of: selected) {
-            guard !shapesOnly || selected.kind != .arrow else { return }
+            guard appliesTo(selected.kind) else { return }
             change(&toolStyles[selected.kind, default: AnnotationStyle()])
             var style = selected.style
             change(&style)
@@ -307,7 +344,7 @@ final class EditorState: ObservableObject {
             record(annotations)
             annotations[index].style = style
         } else if let kind = tool.kind {
-            guard !shapesOnly || kind != .arrow else { return }
+            guard appliesTo(kind) else { return }
             change(&toolStyles[kind, default: AnnotationStyle()])
         }
     }

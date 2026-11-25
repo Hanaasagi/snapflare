@@ -18,15 +18,28 @@ struct EditorCanvasViewTests {
             imageSize: Self.imageSize, viewport: CGSize(width: 900, height: 600))
     }
 
+    /// Counts the pictures of mosaics it is asked for, and makes them as the app does.
+    private final class PictureCounter {
+        private(set) var count = 0
+
+        func make(
+            _ image: CGImage, _ effect: MosaicEffect, _ strength: MosaicStrength, _ scale: CGFloat
+        ) -> CGImage? {
+            count += 1
+            return MosaicPicture.make(from: image, effect: effect, strength: strength, scale: scale)
+        }
+    }
+
     private func makeView(
-        _ state: EditorState, scale: CGFloat = 1
+        _ state: EditorState, scale: CGFloat = 1, makePicture: MosaicEffects.PictureMaker? = nil
     ) -> EditorCanvasView {
         let shot = Shot(
             image: TestImages.redBlue(
                 width: Int(Self.imageSize.width * scale), height: Int(Self.imageSize.height * scale)
             ),
             scale: scale)
-        let view = EditorCanvasView(shot: shot, state: state)
+        let mosaics = makePicture.map { MosaicEffects(shot: shot, makePicture: $0) }
+        let view = EditorCanvasView(shot: shot, state: state, mosaics: mosaics)
         // The light appearance, so that the color of the border does not depend on the machine.
         view.appearance = NSAppearance(named: .aqua)
         return view
@@ -170,7 +183,151 @@ struct EditorCanvasViewTests {
         #expect(isGreen(pixel(image, 200, 150)))
     }
 
+    @Test("a pen stroke is drawn along the path of the mouse, also while the mouse is down")
+    func pen() throws {
+        let state = makeState()
+        state.selectTool(.pen)
+        state.setColor(.green)
+        state.pointerDown(at: CGPoint(x: 100, y: 100))
+        state.pointerDragged(to: CGPoint(x: 200, y: 100), constrained: false)
+        state.pointerDragged(to: CGPoint(x: 200, y: 200), constrained: false)
+        #expect(state.draft != nil)
+
+        let image = try render(makeView(state))
+        #expect(isGreen(pixel(image, 150, 100)))
+        #expect(isGreen(pixel(image, 200, 150)))
+        // The line is 4 points wide: the next one out is the screenshot.
+        #expect(isRed(pixel(image, 150, 104)))
+        #expect(isRed(pixel(image, 150, 96)))
+        #expect(isRed(pixel(image, 160, 150)))
+    }
+
+    @Test("what is being drawn with the mosaic shows its effect while the mouse is down")
+    func mosaicDraft() throws {
+        let state = makeState()
+        state.selectTool(.mosaic)
+        state.pointerDown(at: CGPoint(x: 300, y: 250))
+        state.pointerDragged(to: CGPoint(x: 500, y: 250), constrained: false)
+        #expect(state.draft != nil)
+
+        let image = try render(makeView(state))
+        // The line between red and blue is in the middle of a block, which is half of each.
+        let mixed = pixel(image, 400, 250)
+        #expect(abs(Int(mixed.red) - 128) <= 8 && abs(Int(mixed.blue) - 128) <= 8)
+        #expect(mixed.green <= 3)
+        // Outside the stroke the screenshot is as it was.
+        #expect(isRed(pixel(image, 390, 200)))
+        #expect(isBlue(pixel(image, 410, 300)))
+    }
+
+    @Test("a mosaic hides what is under it, an arrow below it too, and not what is above it")
+    func mosaicHidesWhatIsBelow() throws {
+        let state = makeState()
+        draw(state, .arrow, from: CGPoint(x: 100, y: 250), to: CGPoint(x: 700, y: 250))
+        draw(state, .mosaic, from: CGPoint(x: 250, y: 250), to: CGPoint(x: 450, y: 250))
+        draw(
+            state, .rectangle, from: CGPoint(x: 330, y: 200), to: CGPoint(x: 370, y: 300),
+            width: .thick)
+        state.selectTool(.select)
+
+        let image = try render(makeView(state))
+        // The arrow is a line of 4 points in blocks of 12: only a few pixels of a block are green.
+        let hidden = pixel(image, 280, 250)
+        #expect(!isGreen(hidden) && !isRed(hidden) && !isBlue(hidden))
+        #expect(isGreen(pixel(image, 150, 250)))
+        #expect(isGreen(pixel(image, 600, 250)))
+        // The rectangle is above the mosaic: its outline is green, whole.
+        #expect(isGreen(pixel(image, 330, 240)))
+    }
+
+    @Test("the picture of a mosaic is made once, while its stroke grows and after")
+    func mosaicIsMadeOnce() throws {
+        let counter = PictureCounter()
+        let state = makeState()
+        let view = makeView(state, makePicture: counter.make)
+
+        state.selectTool(.mosaic)
+        state.pointerDown(at: CGPoint(x: 300, y: 250))
+        for x in stride(from: 320, through: 500, by: 20) {
+            state.pointerDragged(to: CGPoint(x: CGFloat(x), y: 250), constrained: false)
+            _ = try render(view)
+        }
+        #expect(counter.count == 1)
+        state.pointerUp(at: CGPoint(x: 500, y: 250), constrained: false)
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // Moving it, and drawing on top of it, change nothing that it is made from.
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 400, y: 250))
+        state.pointerDragged(to: CGPoint(x: 400, y: 280), constrained: false)
+        _ = try render(view)
+        state.pointerUp(at: CGPoint(x: 400, y: 280), constrained: false)
+        draw(state, .arrow, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 200, y: 100))
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // Its effect does.
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 400, y: 280))
+        state.pointerUp(at: CGPoint(x: 400, y: 280), constrained: false)
+        state.setEffect(.blur)
+        _ = try render(view)
+        #expect(counter.count == 2)
+    }
+
+    @Test("a mosaic is made again when something under it changes, and not when it is let go")
+    func mosaicFollowsWhatIsBelow() throws {
+        let counter = PictureCounter()
+        let state = makeState()
+        let view = makeView(state, makePicture: counter.make)
+        draw(state, .arrow, from: CGPoint(x: 100, y: 250), to: CGPoint(x: 700, y: 250))
+        draw(state, .mosaic, from: CGPoint(x: 250, y: 250), to: CGPoint(x: 450, y: 250))
+        state.selectTool(.select)
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // The arrow is under the mosaic: dragging it makes the mosaic again for each frame.
+        state.pointerDown(at: CGPoint(x: 150, y: 250))
+        state.pointerDragged(to: CGPoint(x: 150, y: 260), constrained: false)
+        _ = try render(view)
+        #expect(counter.count == 2)
+        state.pointerDragged(to: CGPoint(x: 150, y: 270), constrained: false)
+        _ = try render(view)
+        #expect(counter.count == 3)
+        state.pointerUp(at: CGPoint(x: 150, y: 270), constrained: false)
+        _ = try render(view)
+        #expect(counter.count == 3)
+
+        // A mosaic that is deleted lets go of its picture, so bringing it back makes it again.
+        state.pointerDown(at: CGPoint(x: 350, y: 250))
+        state.pointerUp(at: CGPoint(x: 350, y: 250), constrained: false)
+        state.deleteSelection()
+        _ = try render(view)
+        state.undo()
+        _ = try render(view)
+        #expect(counter.count == 4)
+    }
+
     // MARK: The selection
+
+    @Test("a stroke that is selected has its outline, and no handles at the corners of its box")
+    func strokeHasNoHandles() throws {
+        let state = makeState()
+        draw(state, .pen, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+        #expect(state.selection != nil)
+
+        let image = try render(makeView(state))
+        // A rectangle has a handle on each of these; the line of the pen is nowhere near them.
+        for (x, y) in [(300, 100), (100, 200), (200, 100), (200, 200), (100, 150), (300, 150)] {
+            #expect(!pixel(image, CGFloat(x), CGFloat(y)).isWhite, "(\(x), \(y))")
+        }
+        // The ends of the line are the line, as the handles of an arrow would have covered them.
+        #expect(isGreen(pixel(image, 100, 100)))
+        #expect(isGreen(pixel(image, 300, 200)))
+        // And the outline is round the painted line, 3 points out from it: its edge is at x = 95.
+        #expect(!isRed(pixel(image, 95, 150)))
+    }
 
     @Test(
         "the selected annotation has a white handle on each corner and in the middle of each edge")
