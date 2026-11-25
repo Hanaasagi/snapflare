@@ -1,8 +1,9 @@
 import SwiftUI
 
-/// The attribute bar of the editor window (F-005): the color, the line width and the fill of what
-/// is selected, or of the tool when nothing is. With the select tool and nothing selected it is a
-/// line of advice instead.
+/// The attribute bar of the editor window (F-005): the look of what is selected, or of the tool
+/// when nothing is, as much of it as the kind has: the color, the line width and the fill; for a
+/// mosaic the effect, the strength and the width of the brush. With the select tool and nothing
+/// selected it is a line of advice instead.
 ///
 /// The bar is always there and always of the same height, so the canvas never moves when it
 /// changes.
@@ -16,11 +17,20 @@ struct EditorAttributeBar: View {
                 Text("editor.attr.hint", bundle: .snapflare)
                     .foregroundStyle(.secondary)
             case .controls(let kind, let style):
-                colors(selected: style.color)
-                Divider().frame(height: 18)
-                widths(selected: style.width)
+                if kind.usesEffect {
+                    effects(selected: style.effect)
+                    strengths(selected: style.strength)
+                    Divider().frame(height: 18)
+                }
+                if kind.usesColor {
+                    colors(selected: style.color)
+                    Divider().frame(height: 18)
+                }
+                widths(
+                    selected: style.width,
+                    label: kind == .mosaic ? "editor.attr.brush" : "editor.attr.width")
                 // Only a rectangle or an ellipse has an inside.
-                if kind != .arrow {
+                if kind.canFill {
                     Divider().frame(height: 18)
                     Toggle(
                         isOn: Binding(get: { style.isFilled }, set: { state.setFilled($0) })
@@ -43,6 +53,7 @@ struct EditorAttributeBar: View {
         HStack(spacing: 8) {
             Text("editor.attr.color", bundle: .snapflare)
                 .foregroundStyle(.secondary)
+                .fixedSize()
             HStack(spacing: 2) {
                 ForEach(AnnotationColor.allCases, id: \.self) { color in
                     Swatch(color: color, isSelected: color == selected) {
@@ -53,10 +64,28 @@ struct EditorAttributeBar: View {
         }
     }
 
-    private func widths(selected: AnnotationWidth) -> some View {
+    /// The two ways to make a mosaic. The group has no text of its own, only the names of its
+    /// buttons: the tooltip and VoiceOver say what it is for.
+    private func effects(selected: MosaicEffect) -> some View {
+        SegmentedChoice(
+            values: MosaicEffect.allCases, selected: selected, label: "editor.attr.effect",
+            name: { key("editor.effect.\($0.rawValue)") },
+            choose: { state.setEffect($0) })
+    }
+
+    private func strengths(selected: MosaicStrength) -> some View {
+        SegmentedChoice(
+            values: MosaicStrength.allCases, selected: selected, label: "editor.attr.strength",
+            name: { key("editor.strength.\($0.rawValue)") },
+            choose: { state.setStrength($0) })
+    }
+
+    /// The width of a line, or the brush of a mosaic, which is the same three buttons.
+    private func widths(selected: AnnotationWidth, label: LocalizedStringKey) -> some View {
         HStack(spacing: 8) {
-            Text("editor.attr.width", bundle: .snapflare)
+            Text(label, bundle: .snapflare)
                 .foregroundStyle(.secondary)
+                .fixedSize()
             HStack(spacing: 2) {
                 ForEach(AnnotationWidth.allCases, id: \.self) { width in
                     WidthButton(width: width, isSelected: width == selected) {
@@ -68,6 +97,49 @@ struct EditorAttributeBar: View {
     }
 }
 
+/// A key of the catalog that is made at run time, such as `editor.color.red`. It has to be made
+/// from a `String`: `LocalizedStringKey("editor.color.\(name)")` makes it a format string,
+/// `editor.color.%@`, which no catalog has, and what is shown is the key itself.
+private func key(_ name: String) -> LocalizedStringKey {
+    LocalizedStringKey(name)
+}
+
+/// A row of buttons of which one is on, for a choice from a few named things. It looks like a
+/// segmented control, but is as wide as its words are: the system's control in a SwiftUI picker
+/// takes about 145 points for each segment, whatever is written on it, and the bar has 560.
+private struct SegmentedChoice<Value: Hashable>: View {
+    let values: [Value]
+    let selected: Value
+    /// What the whole group is for, as a key of the catalog: the tooltip, and what VoiceOver says.
+    let label: LocalizedStringKey
+    let name: (Value) -> LocalizedStringKey
+    let choose: (Value) -> Void
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(values, id: \.self) { value in
+                Button {
+                    choose(value)
+                } label: {
+                    Text(name(value), bundle: .snapflare)
+                        .padding(.horizontal, 8)
+                        .frame(minWidth: 28, minHeight: 24)
+                }
+                .buttonStyle(BarButtonStyle(isSelected: value == selected))
+                .accessibilityAddTraits(value == selected ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.07))
+        )
+        .help(Text(label, bundle: .snapflare))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(label, bundle: .snapflare))
+    }
+}
+
 /// One color of the palette. The picture is the color; VoiceOver and the tooltip say its name.
 private struct Swatch: View {
     let color: AnnotationColor
@@ -75,7 +147,7 @@ private struct Swatch: View {
     let action: () -> Void
 
     var body: some View {
-        let name = LocalizedStringKey("editor.color.\(color.rawValue)")
+        let name = key("editor.color.\(color.rawValue)")
         Button(action: action) {
             Circle()
                 .fill(
@@ -104,7 +176,7 @@ private struct WidthButton: View {
     let action: () -> Void
 
     var body: some View {
-        let name = LocalizedStringKey("editor.width.\(width.rawValue)")
+        let name = key("editor.width.\(width.rawValue)")
         Button(action: action) {
             Capsule()
                 .frame(width: 16, height: thickness)
@@ -205,4 +277,95 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     EditorAttributeBar(state: PreviewEditor.state(tool: .select))
         .frame(width: 560)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: pen") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
+        .frame(width: 560)
+}
+
+#Preview("Attribute bar: pen, thick and purple, dark") {
+    let state = PreviewEditor.state(tool: .pen)
+    state.setColor(.purple)
+    state.setWidth(.thick)
+    return EditorAttributeBar(state: state)
+        .frame(width: 560)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: a pen line selected on the canvas") {
+    let line = PreviewEditor.Stroke(
+        tool: .pen, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 300, y: 110),
+        through: [CGPoint(x: 160, y: 60), CGPoint(x: 210, y: 110), CGPoint(x: 260, y: 70)],
+        style: AnnotationStyle(color: .orange, width: .thin))
+    return EditorAttributeBar(
+        state: PreviewEditor.state(strokes: [line], select: CGPoint(x: 120, y: 90))
+    )
+    .frame(width: 560)
+}
+
+#Preview("Attribute bar: mosaic, the effects and the strengths") {
+    VStack(spacing: 0) {
+        ForEach(MosaicEffect.allCases, id: \.self) { effect in
+            ForEach(MosaicStrength.allCases, id: \.self) { strength in
+                EditorAttributeBar(state: previewState(effect: effect, strength: strength))
+            }
+        }
+    }
+    .frame(width: 560)
+}
+
+#Preview("Attribute bar: mosaic, each of the three brushes") {
+    VStack(spacing: 0) {
+        ForEach(AnnotationWidth.allCases, id: \.self) { width in
+            EditorAttributeBar(state: previewState(effect: .pixelate, width: width))
+        }
+    }
+    .frame(width: 560)
+}
+
+#Preview("Attribute bar: a mosaic selected on the canvas") {
+    let mosaic = PreviewEditor.Stroke(
+        tool: .mosaic, from: CGPoint(x: 150, y: 250), to: CGPoint(x: 650, y: 250),
+        style: AnnotationStyle(width: .thick, effect: .blur, strength: .strong))
+    return EditorAttributeBar(
+        state: PreviewEditor.state(strokes: [mosaic], select: CGPoint(x: 400, y: 250))
+    )
+    .frame(width: 560)
+}
+
+#Preview("Attribute bar: mosaic, dark") {
+    EditorAttributeBar(state: previewState(effect: .blur, strength: .weak))
+        .frame(width: 560)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: pen, Simplified Chinese") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
+        .frame(width: 560)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: mosaic, Simplified Chinese") {
+    EditorAttributeBar(state: previewState(effect: .blur, strength: .strong))
+        .frame(width: 560)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: mosaic, Simplified Chinese, dark") {
+    EditorAttributeBar(state: previewState(effect: .pixelate, strength: .medium))
+        .frame(width: 560)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+        .preferredColorScheme(.dark)
+}
+
+@MainActor
+private func previewState(
+    effect: MosaicEffect, strength: MosaicStrength = .medium, width: AnnotationWidth = .medium
+) -> EditorState {
+    let state = PreviewEditor.state(tool: .mosaic)
+    state.setEffect(effect)
+    state.setStrength(strength)
+    state.setWidth(width)
+    return state
 }

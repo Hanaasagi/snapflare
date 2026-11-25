@@ -32,12 +32,15 @@ struct EditorBarsTests {
         ).fittingSize
     }
 
-    @Test("The main bar is 44 points high and fits the narrowest window, in both languages")
+    @Test("The main bar is 44 points high and fits the narrowest window, with each tool on")
     func mainBarSize() {
         for language in Self.languages {
-            let size = ideal(mainBar(state()), language: language)
-            #expect(size.height == EditorGeometry.mainBarHeight, "\(language)")
-            #expect(size.width <= Self.smallestWidth, "\(language): \(size.width)")
+            for tool in EditorTool.allCases {
+                let size = ideal(mainBar(state(tool: tool)), language: language)
+                #expect(size.height == EditorGeometry.mainBarHeight, "\(language) \(tool)")
+                #expect(
+                    size.width <= Self.smallestWidth, "\(language) \(tool): \(size.width)")
+            }
         }
     }
 
@@ -64,9 +67,17 @@ struct EditorBarsTests {
         let filledRectangle = state(tool: .rectangle)
         filledRectangle.setFilled(true)
         let hint = state(tool: .select)
+        let pen = state(tool: .pen)
+        let pixels = state(tool: .mosaic)
+        let blur = state(tool: .mosaic)
+        blur.setEffect(.blur)
+        blur.setStrength(.strong)
+        let states = [
+            ("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint), ("pen", pen),
+            ("mosaic of pixels", pixels), ("mosaic of blur", blur),
+        ]
         for language in Self.languages {
-            for (name, state) in [("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint)]
-            {
+            for (name, state) in states {
                 let size = ideal(EditorAttributeBar(state: state), language: language)
                 #expect(size.height == EditorGeometry.attributeBarHeight, "\(language) \(name)")
                 #expect(size.width <= Self.smallestWidth, "\(language) \(name): \(size.width)")
@@ -74,13 +85,43 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The attribute bar of a shape has the fill switch that an arrow's does not")
+    @Test("The attribute bar of the pen is the one of the arrow, and the mosaic has its own")
+    func strokeBars() {
+        for language in Self.languages {
+            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
+            let pen = ideal(EditorAttributeBar(state: state(tool: .pen)), language: language)
+            #expect(pen == arrow, "\(language)")
+
+            let mosaic = ideal(EditorAttributeBar(state: state(tool: .mosaic)), language: language)
+            #expect(mosaic.width != arrow.width, "\(language)")
+        }
+    }
+
+    @Test(
+        "The bar of a mosaic is as wide with any effect and strength: nothing moves under a click")
+    func mosaicBarDoesNotDependOnTheChoice() {
+        let pixels = state(tool: .mosaic)
+        pixels.setEffect(.pixelate)
+        pixels.setStrength(.weak)
+        let blur = state(tool: .mosaic)
+        blur.setEffect(.blur)
+        blur.setStrength(.strong)
+        for language in Self.languages {
+            #expect(
+                ideal(EditorAttributeBar(state: pixels), language: language)
+                    == ideal(EditorAttributeBar(state: blur), language: language), "\(language)")
+        }
+    }
+
+    @Test("The attribute bar of a shape has the fill switch that an arrow's, a pen's, does not")
     func fillSwitchIsForShapes() {
         let arrow = ideal(EditorAttributeBar(state: state()), language: "en").width
         let rectangle = ideal(EditorAttributeBar(state: state(tool: .rectangle)), language: "en")
             .width
         let ellipse = ideal(EditorAttributeBar(state: state(tool: .ellipse)), language: "en").width
+        let pen = ideal(EditorAttributeBar(state: state(tool: .pen)), language: "en").width
         #expect(rectangle > arrow)
         #expect(ellipse == rectangle)
+        #expect(pen == arrow)
     }
 }
