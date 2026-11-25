@@ -33,13 +33,16 @@ struct AnnotationTests {
         }
     }
 
-    @Test("a line is 2, 4 or 8 image points wide, and the brush of a mosaic 16, 28 or 48")
+    @Test(
+        "a line is 2, 4 or 8 image points wide, the brush of a mosaic 16, 28 or 48, and the font of a text 16, 24 or 36"
+    )
     func widths() {
         #expect(AnnotationWidth.allCases == [.thin, .medium, .thick])
-        for kind in AnnotationKind.allCases where kind != .mosaic {
+        for kind in AnnotationKind.allCases where kind != .mosaic && kind != .text {
             #expect(AnnotationWidth.allCases.map { $0.points(for: kind) } == [2, 4, 8], "\(kind)")
         }
         #expect(AnnotationWidth.allCases.map { $0.points(for: .mosaic) } == [16, 28, 48])
+        #expect(AnnotationWidth.allCases.map { $0.points(for: .text) } == [16, 24, 36])
     }
 
     @Test("a new style is red, medium, not filled, and a mosaic of pixels at medium strength")
@@ -52,18 +55,43 @@ struct AnnotationTests {
         #expect(style.strength == .medium)
     }
 
-    @Test("the kinds are the arrow, the rectangle, the ellipse, the pen and the mosaic")
+    @Test("the kinds are the arrow, the rectangle, the ellipse, the pen, the text and the mosaic")
     func kinds() {
-        #expect(AnnotationKind.allCases == [.arrow, .rectangle, .ellipse, .pen, .mosaic])
+        #expect(AnnotationKind.allCases == [.arrow, .rectangle, .ellipse, .pen, .text, .mosaic])
     }
 
     @Test("a stroke is a pen or a mosaic, and each kind uses some of the style and not the rest")
     func whatAKindUses() {
         let kinds = AnnotationKind.allCases
         #expect(kinds.filter(\.isStroke) == [.pen, .mosaic])
-        #expect(kinds.filter(\.usesColor) == [.arrow, .rectangle, .ellipse, .pen])
+        #expect(kinds.filter(\.usesColor) == [.arrow, .rectangle, .ellipse, .pen, .text])
+        // A text has a background where a shape has a fill, which is the same switch of the style.
         #expect(kinds.filter(\.canFill) == [.rectangle, .ellipse])
+        #expect(kinds.filter(\.hasBackground) == [.text])
         #expect(kinds.filter(\.usesEffect) == [.mosaic])
+    }
+
+    @Test("the text on a background is white on the dark colors and black on the light ones")
+    func textColorOnBackground() {
+        // The table of F-005, written out.
+        let table: [AnnotationColor: AnnotationColor] = [
+            .red: .white, .orange: .black, .yellow: .black, .green: .black, .blue: .white,
+            .purple: .white, .black: .white, .white: .black,
+        ]
+        for color in AnnotationColor.allCases {
+            #expect(color.textColorOnBackground == table[color], "\(color)")
+        }
+    }
+
+    @Test("the table of text colors is what the brightness of the background says")
+    func textColorFollowsTheBrightness() {
+        for color in AnnotationColor.allCases {
+            let rgb = color.rgb
+            let brightness = 0.299 * rgb.red + 0.587 * rgb.green + 0.114 * rgb.blue
+            #expect(
+                color.textColorOnBackground == (brightness >= 0.5 ? .black : .white),
+                "\(color) has a brightness of \(brightness)")
+        }
     }
 
     @Test("an annotation is told apart by its id, and is equal to a copy of itself")
@@ -93,6 +121,34 @@ struct AnnotationTests {
         var other = pen
         other.points[1] = CGPoint(x: 5, y: 7)
         #expect(pen != other)
+    }
+
+    @Test("a text says nothing until it is given words, and the others never do")
+    func text() {
+        let arrow = Annotation(
+            id: 1, kind: .arrow, start: .zero, end: CGPoint(x: 30, y: 40), style: AnnotationStyle())
+        #expect(arrow.text.isEmpty)
+
+        let note = Annotation(
+            id: 2, kind: .text, start: CGPoint(x: 5, y: 6), end: CGPoint(x: 80, y: 40),
+            text: "Hello\nWorld", style: AnnotationStyle())
+        var other = note
+        other.text = "Hello\nWorld!"
+        #expect(note != other)
+        #expect(note.text == "Hello\nWorld")
+    }
+
+    @Test("a copy of a text under another identity has the same words")
+    func textWithAnotherIdentity() {
+        let note = Annotation(
+            id: 2, kind: .text, start: CGPoint(x: 5, y: 6), end: CGPoint(x: 80, y: 40),
+            text: "Hello", style: AnnotationStyle(color: .blue, width: .thick, isFilled: true))
+        let copy = note.with(id: 9)
+        #expect(copy.id == 9)
+        #expect(copy.text == "Hello")
+        #expect(copy.kind == .text)
+        #expect(copy.style == note.style)
+        #expect(copy.with(id: 2) == note)
     }
 
     @Test("an annotation under another identity is the same in everything else")

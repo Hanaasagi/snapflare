@@ -1,11 +1,12 @@
 import CoreGraphics
 
-/// What an annotation is. Text is for M3.2b.
+/// What an annotation is.
 enum AnnotationKind: String, Sendable, CaseIterable {
     case arrow
     case rectangle
     case ellipse
     case pen
+    case text
     case mosaic
 
     /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
@@ -17,6 +18,10 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
     var canFill: Bool { self == .rectangle || self == .ellipse }
+
+    /// Whether the fill of the style is a background behind the text: the same switch as the fill
+    /// of a shape, with another name on the bar. Only a text has one.
+    var hasBackground: Bool { self == .text }
 
     /// Whether the effect and the strength of the style are used: only a mosaic has them.
     var usesEffect: Bool { self == .mosaic }
@@ -60,10 +65,20 @@ enum AnnotationColor: String, Sendable, CaseIterable {
         case .white: AnnotationRGB(255, 255, 255)
         }
     }
+
+    /// The color of the text on a background of this color: white on the dark ones, black on the
+    /// light ones. A fixed table and not a calculation at run time; the tests hold it to a rule,
+    /// the brightness 0.299 R + 0.587 G + 0.114 B of the color, with black text from 0.5 up.
+    var textColorOnBackground: AnnotationColor {
+        switch self {
+        case .red, .blue, .purple, .black: .white
+        case .orange, .yellow, .green, .white: .black
+        }
+    }
 }
 
-/// The three widths of a line, and of the brush of a mosaic. The raw value is the name the
-/// catalog uses: `editor.width.<raw value>`.
+/// The three widths of a line, and of the brush of a mosaic, and the three sizes of a text. The
+/// raw value is the name the catalog uses: `editor.width.<raw value>`.
 enum AnnotationWidth: String, Sendable, CaseIterable {
     case thin
     case medium
@@ -72,12 +87,16 @@ enum AnnotationWidth: String, Sendable, CaseIterable {
     /// The width of the line of an annotation of `kind` in image points, where one image point is
     /// one point of the screen at 100%. The export multiplies it by the scale of the screenshot,
     /// so on a Retina display the medium line is 8 pixels wide. The brush of a mosaic is wider
-    /// than any line, because it covers what it hides.
+    /// than any line, because it covers what it hides. For a text it is the size of the font, which
+    /// the bar calls small, medium and large.
     func points(for kind: AnnotationKind) -> CGFloat {
         switch (kind, self) {
         case (.mosaic, .thin): 16
         case (.mosaic, .medium): 28
         case (.mosaic, .thick): 48
+        case (.text, .thin): 16
+        case (.text, .medium): 24
+        case (.text, .thick): 36
         case (_, .thin): 2
         case (_, .medium): 4
         case (_, .thick): 8
@@ -89,7 +108,8 @@ enum AnnotationWidth: String, Sendable, CaseIterable {
 struct AnnotationStyle: Sendable, Equatable {
     var color: AnnotationColor = .red
     var width: AnnotationWidth = .medium
-    /// Filled with the color, without any transparency. Only rectangles and ellipses fill.
+    /// Filled with the color, without any transparency. Only rectangles and ellipses fill; for a
+    /// text it is the background behind it.
     var isFilled = false
     /// What a mosaic does to the picture under it. Only a mosaic has one.
     var effect: MosaicEffect = .pixelate
@@ -106,18 +126,22 @@ struct Annotation: Sendable, Equatable, Identifiable {
     let id: ID
     let kind: AnnotationKind
     /// Where an arrow starts, or one corner of a rectangle or an ellipse, or the first point of a
-    /// stroke.
+    /// stroke, or the top left corner of a text.
     var start: CGPoint
     /// Where an arrow ends (the tip), or the opposite corner of a rectangle or an ellipse, or the
-    /// last point of a stroke.
+    /// last point of a stroke, or the bottom right corner of a text. The box of a text is as large
+    /// as its words are, and is measured when they change, so the geometry here needs no fonts.
     var end: CGPoint
     /// The points the mouse went through to draw a pen or a mosaic, in order; empty for the other
     /// kinds.
     var points: [CGPoint] = []
+    /// What a text says; empty for the other kinds.
+    var text = ""
     var style: AnnotationStyle
 
     /// The same annotation under another identity: what a paste makes.
     func with(id: ID) -> Annotation {
-        Annotation(id: id, kind: kind, start: start, end: end, points: points, style: style)
+        Annotation(
+            id: id, kind: kind, start: start, end: end, points: points, text: text, style: style)
     }
 }

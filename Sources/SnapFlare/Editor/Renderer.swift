@@ -76,7 +76,28 @@ enum Renderer {
         case .mosaic:
             // Drawn by `drawMosaic`, which needs what is under it.
             break
+        case .text:
+            drawText(annotation, in: context)
         }
+    }
+
+    /// The background of a text, if it has one, and then its words. A text that says nothing is
+    /// only its background: that is what the canvas draws under the text view while it is typed
+    /// in, which draws the words itself.
+    private static func drawText(_ annotation: Annotation, in context: CGContext) {
+        let box = annotation.box
+        let style = annotation.style
+        if style.isFilled {
+            let radius = TextLayout.cornerRadius(for: style.width)
+            context.addPath(
+                CGPath(
+                    roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.fillPath()
+        }
+        let padding = TextLayout.padding(for: style.width)
+        TextLayout.draw(
+            annotation.text, style: style,
+            at: CGPoint(x: box.minX + padding.width, y: box.minY + padding.height), in: context)
     }
 
     /// The picture of the mosaic, let through where its stroke is. `.copy` puts the picture in

@@ -25,7 +25,8 @@ enum AnnotationCreation {
     ///   - bounds: The image. Both points are kept inside it.
     /// - Returns: An arrow keeps the two ends as dragged; a rectangle or an ellipse comes back
     ///   with `start` at the top left and `end` at the bottom right. A stroke is not made from
-    ///   two points: see `stroke(id:kind:style:through:)`, so this is nil for it.
+    ///   two points: see `stroke(id:kind:style:through:)`, so this is nil for it. A text is made
+    ///   by typing, so this is nil for that too.
     static func make(
         id: Annotation.ID, kind: AnnotationKind, style: AnnotationStyle,
         from start: CGPoint, to end: CGPoint, constrained: Bool, within bounds: CGRect
@@ -52,7 +53,7 @@ enum AnnotationCreation {
                 id: id, kind: kind,
                 start: CGPoint(x: min(start.x, x), y: min(start.y, y)),
                 end: CGPoint(x: max(start.x, x), y: max(start.y, y)), style: style)
-        case .pen, .mosaic:
+        case .pen, .mosaic, .text:
             return nil
         }
     }
@@ -115,7 +116,7 @@ enum AnnotationCreation {
             let roomY = signY > 0 ? bounds.maxY - start.y : start.y - bounds.minY
             let side = min(max(abs(dx), abs(dy)), roomX, roomY)
             return CGPoint(x: start.x + signX * side, y: start.y + signY * side)
-        case .pen, .mosaic:
+        case .pen, .mosaic, .text:
             // A stroke is not made from two points, and ⇧ does nothing to it.
             return end
         }

@@ -1,0 +1,310 @@
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+/// How a text annotation is drawn into the picture (F-005, M3.2b): the words in their color, the
+/// background behind them, where the ink may be, and where the text is in the order of the
+/// annotations.
+@Suite("RendererText")
+struct RendererTextTests {
+    /// 140 × 80 points: the left half is red and the right half blue. At scale 2 a point is two
+    /// pixels.
+    private let size = CGSize(width: 140, height: 80)
+
+    private func shot(scale: CGFloat = 2) -> Shot {
+        Shot(
+            image: TestImages.redBlue(
+                width: Int(size.width * scale), height: Int(size.height * scale)), scale: scale)
+    }
+
+    private func text(
+        _ words: String, at origin: CGPoint = CGPoint(x: 10, y: 6),
+        color: AnnotationColor = .green, width: AnnotationWidth = .medium,
+        background: Bool = false, id: Annotation.ID = 1
+    ) -> Annotation {
+        TextLayout.annotation(
+            words, at: origin,
+            style: AnnotationStyle(color: color, width: width, isFilled: background), id: id)
+    }
+
+    private func rendered(_ shot: Shot, _ annotations: [Annotation]) throws -> RenderedImage {
+        let result = try #require(Renderer.render(shot, annotations: annotations))
+        return RenderedImage(result.image)
+    }
+
+    /// The frame of a box, which is in points with the origin at the top left, in the geometry of
+    /// `RenderedImage.differences`: pixels, with the origin at the bottom left.
+    private func frame(
+        of box: CGRect, in image: RenderedImage, scale: CGFloat, outset: CGFloat = 0
+    ) -> CGRect {
+        CGRect(
+            x: box.minX * scale - outset, y: CGFloat(image.height) - box.maxY * scale - outset,
+            width: box.width * scale + 2 * outset, height: box.height * scale + 2 * outset)
+    }
+
+    private func pixel(_ image: RenderedImage, at point: CGPoint, scale: CGFloat)
+        -> RenderedImage.Pixel
+    {
+        image.pixel(column: Int(point.x * scale), row: Int(point.y * scale))
+    }
+
+    // The sRGB colors of the palette, give or take what 8 bits and a color space round off.
+    private func isGreen(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && abs(Int(pixel.red) - 52) <= 3 && abs(Int(pixel.green) - 199) <= 3
+            && abs(Int(pixel.blue) - 89) <= 3
+    }
+
+    /// Green words, whole pixels or the edges of them, over the red or the blue of the picture,
+    /// which have no green at all.
+    private func isInk(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.green > 100
+    }
+
+    private func isBlueOfThePalette(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red <= 3 && abs(Int(pixel.green) - 122) <= 3
+            && pixel.blue >= 252
+    }
+
+    private func isRed(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.red >= 252 && pixel.green <= 3 && pixel.blue <= 3
+    }
+
+    private func isBlack(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red <= 3 && pixel.green <= 3 && pixel.blue <= 3
+    }
+
+    private func isWhite(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red >= 252 && pixel.green >= 252 && pixel.blue >= 252
+    }
+
+    private func isColor(_ pixel: RenderedImage.Pixel, _ color: AnnotationColor) -> Bool {
+        let rgb = color.rgb
+        return pixel.alpha == 255 && abs(Int(pixel.red) - Int((rgb.red * 255).rounded())) <= 3
+            && abs(Int(pixel.green) - Int((rgb.green * 255).rounded())) <= 3
+            && abs(Int(pixel.blue) - Int((rgb.blue * 255).rounded())) <= 3
+    }
+
+    /// How many pixels inside `box`, which is in points, are `test`.
+    private func count(
+        _ image: RenderedImage, in box: CGRect, scale: CGFloat,
+        where test: (RenderedImage.Pixel) -> Bool
+    ) -> Int {
+        var count = 0
+        for row in Int(box.minY * scale)..<Int((box.maxY * scale).rounded(.up)) {
+            for column in Int(box.minX * scale)..<Int((box.maxX * scale).rounded(.up))
+            where test(image.pixel(column: column, row: row)) {
+                count += 1
+            }
+        }
+        return count
+    }
+
+    /// The rectangle, in pixels counted from the top left, that holds all the pixels that are
+    /// `test`.
+    private func extent(
+        of image: RenderedImage, where test: (RenderedImage.Pixel) -> Bool
+    ) -> (columns: ClosedRange<Int>, rows: ClosedRange<Int>)? {
+        var columns: ClosedRange<Int>?
+        var rows: ClosedRange<Int>?
+        for row in 0..<image.height {
+            for column in 0..<image.width where test(image.pixel(column: column, row: row)) {
+                columns =
+                    columns.map { min($0.lowerBound, column)...max($0.upperBound, column) }
+                    ?? column...column
+                rows = rows.map { min($0.lowerBound, row)...max($0.upperBound, row) } ?? row...row
+            }
+        }
+        guard let columns, let rows else { return nil }
+        return (columns, rows)
+    }
+
+    // MARK: The words
+
+    @Test("the words are drawn in the color of the style", arguments: [1, 2] as [CGFloat])
+    func ink(scale: CGFloat) throws {
+        let annotation = text("Hi")
+        let image = try rendered(shot(scale: scale), [annotation])
+        let ink = count(image, in: annotation.box, scale: scale) { isGreen($0) }
+        // The two letters have stems and a dot, which are more than a few pixels.
+        #expect(ink > Int(20 * scale * scale))
+    }
+
+    @Test("every color of the palette is drawn as itself")
+    func palette() throws {
+        for color in AnnotationColor.allCases {
+            let annotation = text("Hi", color: color, width: .thick)
+            let image = try rendered(shot(), [annotation])
+            let ink = count(image, in: annotation.box, scale: 2) { isColor($0, color) }
+            #expect(ink > 40, "\(color)")
+        }
+    }
+
+    @Test(
+        "the ink is inside the box and nothing is drawn outside it",
+        arguments: [1, 2] as [CGFloat], AnnotationWidth.allCases)
+    func inkInTheBox(scale: CGFloat, width: AnnotationWidth) throws {
+        let base = try rendered(shot(scale: scale), [])
+        for background in [false, true] {
+            let annotation = text("Hig", width: width, background: background)
+            let image = try rendered(shot(scale: scale), [annotation])
+
+            let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+            let all = image.differences(from: base, in: whole)
+            // A pixel of margin: the edge of a background is smoothed over the pixel it is in.
+            let inside = image.differences(
+                from: base, in: frame(of: annotation.box, in: image, scale: scale, outset: 1))
+            #expect(all > 0, "background \(background)")
+            #expect(all == inside, "background \(background)")
+        }
+    }
+
+    @Test(
+        "the words are in the middle of the box: there is as much room at one side as at the other",
+        arguments: [1, 2] as [CGFloat], AnnotationWidth.allCases)
+    func centered(scale: CGFloat, width: AnnotationWidth) throws {
+        // Capital letters have no descender, so the ink is as high as the letters are.
+        let annotation = text("HI", width: width)
+        let image = try rendered(shot(scale: scale), [annotation])
+        let found = try #require(extent(of: image) { isInk($0) })
+        let middle = CGPoint(
+            x: CGFloat(found.columns.lowerBound + found.columns.upperBound + 1) / 2 / scale,
+            y: CGFloat(found.rows.lowerBound + found.rows.upperBound + 1) / 2 / scale)
+        // The two ends of a letter are not as far from the edges of the words, so a point is
+        // allowed; the room round the words is 5, 7 or 11 points wide and 2, 4 or 5 high.
+        #expect(abs(middle.x - annotation.box.midX) <= 1.25)
+        #expect(abs(middle.y - annotation.box.midY) <= 1.25)
+    }
+
+    @Test("the words are upright and read from left to right, at any scale")
+    func upright() throws {
+        // An L is a stem with a bar at the foot: wide at the bottom, and only the stem at the top.
+        for scale: CGFloat in [1, 2] {
+            let image = try rendered(shot(scale: scale), [text("L", width: .thick)])
+            let found = try #require(extent(of: image) { isInk($0) })
+            let top = image.runs(inRow: found.rows.lowerBound + Int(2 * scale)) { isInk($0) }
+            let bottom = image.runs(inRow: found.rows.upperBound - Int(scale)) { isInk($0) }
+            let stem = try #require(top.first)
+            let bar = try #require(bottom.first)
+            #expect(top.count == 1 && bottom.count == 1, "scale \(scale)")
+            #expect(stem.count < bar.count / 2, "scale \(scale)")
+            // The stem is at the left end of the bar.
+            #expect(abs(stem.lowerBound - bar.lowerBound) <= Int(2 * scale), "scale \(scale)")
+        }
+    }
+
+    @Test("the words are as large in points whatever the scale is")
+    func sizeInPoints() throws {
+        var sizes: [CGSize] = []
+        for scale: CGFloat in [1, 2, 3] {
+            let image = try rendered(shot(scale: scale), [text("Hig", width: .thick)])
+            let found = try #require(extent(of: image) { isInk($0) })
+            sizes.append(
+                CGSize(
+                    width: CGFloat(found.columns.count) / scale,
+                    height: CGFloat(found.rows.count) / scale))
+        }
+        for size in sizes {
+            #expect(abs(size.width - sizes[0].width) <= 2)
+            #expect(abs(size.height - sizes[0].height) <= 2)
+        }
+        // A text of 36 points is not a few points high, nor the size of the picture.
+        #expect(sizes[0].height > 20 && sizes[0].height < 45)
+    }
+
+    // MARK: The background
+
+    @Test("the background is the color of the style, with round corners")
+    func background() throws {
+        let annotation = text("Hi", color: .blue, background: true)
+        let image = try rendered(shot(), [annotation])
+        let box = annotation.box
+        // Where the room round the words is: the left padding is 7 points.
+        #expect(
+            isBlueOfThePalette(pixel(image, at: CGPoint(x: box.minX + 2, y: box.midY), scale: 2)))
+        #expect(
+            isBlueOfThePalette(pixel(image, at: CGPoint(x: box.minX + 1, y: box.midY), scale: 2)))
+        // The corner has a radius of 5 points: its very corner is the picture, and a little in
+        // from it, along the diagonal, is the background.
+        let corner = CGPoint(x: box.minX * 2, y: box.minY * 2)
+        #expect(isRed(image.pixel(column: Int(corner.x) + 1, row: Int(corner.y) + 1)))
+        #expect(isBlueOfThePalette(image.pixel(column: Int(corner.x) + 4, row: Int(corner.y) + 4)))
+        // Right outside the box is the picture.
+        #expect(isRed(pixel(image, at: CGPoint(x: box.minX - 1, y: box.midY), scale: 2)))
+        #expect(isRed(pixel(image, at: CGPoint(x: box.minX + 5, y: box.minY - 1), scale: 2)))
+    }
+
+    @Test(
+        "the words on a background are the color that reads on it",
+        arguments: [
+            (AnnotationColor.red, true), (.orange, false), (.yellow, false), (.green, false),
+            (.blue, true), (.purple, true), (.black, true), (.white, false),
+        ] as [(AnnotationColor, Bool)])
+    func textOnBackground(color: AnnotationColor, whiteWords: Bool) throws {
+        let annotation = text("Hig", color: color, width: .thick, background: true)
+        let image = try rendered(shot(), [annotation])
+        let ink = count(image, in: annotation.box, scale: 2) {
+            whiteWords ? isWhite($0) : isBlack($0)
+        }
+        let background = count(image, in: annotation.box, scale: 2) { isColor($0, color) }
+        #expect(ink > 40, "\(color)")
+        #expect(background > 400, "\(color)")
+    }
+
+    // MARK: Nothing to draw
+
+    @Test("a text of no words and no background is nothing")
+    func nothing() throws {
+        let base = try rendered(shot(), [])
+        let image = try rendered(shot(), [text("")])
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        #expect(image.differences(from: base, in: whole, tolerance: 0) == 0)
+    }
+
+    @Test("a text of no words, with a background, is only the background")
+    func onlyTheBackground() throws {
+        let annotation = text("", color: .purple, background: true)
+        let image = try rendered(shot(), [annotation])
+        let box = annotation.box
+        // All of the inside, but the pixel at the edge, is the background.
+        let inner = box.insetBy(dx: 1, dy: 1)
+        let total = Int(inner.width * 2) * Int(inner.height * 2)
+        #expect(count(image, in: inner, scale: 2) { isColor($0, .purple) } >= total - 80)
+        #expect(count(image, in: inner, scale: 2) { isBlack($0) || isWhite($0) } == 0)
+    }
+
+    // MARK: The order
+
+    private func filledRectangle(id: Annotation.ID) -> Annotation {
+        Annotation(
+            id: id, kind: .rectangle, start: CGPoint(x: 4, y: 2), end: CGPoint(x: 90, y: 74),
+            style: AnnotationStyle(color: .black, width: .thick, isFilled: true))
+    }
+
+    @Test("a text is drawn over what comes before it and under what comes after it")
+    func order() throws {
+        let words = text("Hi")
+        let over = try rendered(shot(), [filledRectangle(id: 2), words])
+        let under = try rendered(shot(), [words, filledRectangle(id: 2)])
+        #expect(count(over, in: words.box, scale: 2) { isGreen($0) } > 40)
+        #expect(count(under, in: words.box, scale: 2) { isGreen($0) } == 0)
+    }
+
+    @Test("a text that is out of the picture is not drawn, and one that is partly in is cut off")
+    func edges() throws {
+        let base = try rendered(shot(), [])
+        let whole = CGRect(x: 0, y: 0, width: base.width, height: base.height)
+
+        let away = text("Hi", at: CGPoint(x: 500, y: 6))
+        let outside = try rendered(shot(), [away])
+        #expect(outside.differences(from: base, in: whole, tolerance: 0) == 0)
+
+        // Half of the box is beyond the left edge.
+        let cut = text("Hi", at: CGPoint(x: -20, y: 6), background: true)
+        let image = try rendered(shot(), [cut])
+        #expect(image.width == base.width && image.height == base.height)
+        #expect(image.differences(from: base, in: whole) > 0)
+        // In the room above the words, where there are none.
+        #expect(isGreen(pixel(image, at: CGPoint(x: 1, y: cut.box.minY + 1), scale: 2)))
+    }
+}

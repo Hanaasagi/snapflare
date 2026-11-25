@@ -5,11 +5,12 @@ import CoreGraphics
 /// cancelling it is putting the original back.
 extension Annotation {
     /// The annotation moved by `delta`, but not out of `bounds`: it stops at the edge of the
-    /// image.
+    /// image. One that is longer than the image, which only a text can be, is not moved out of it
+    /// either: it stays at the left, or at the top.
     func moved(by delta: CGSize, within bounds: CGRect) -> Annotation {
         let box = box
-        let dx = min(max(delta.width, bounds.minX - box.minX), bounds.maxX - box.maxX)
-        let dy = min(max(delta.height, bounds.minY - box.minY), bounds.maxY - box.maxY)
+        let dx = Self.shift(delta.width, box.minX...box.maxX, within: bounds.minX...bounds.maxX)
+        let dy = Self.shift(delta.height, box.minY...box.maxY, within: bounds.minY...bounds.maxY)
         var moved = self
         moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
         moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
@@ -17,12 +18,30 @@ extension Annotation {
         return moved
     }
 
+    /// The annotation put inside `bounds` if it is not, and as it is if it is: what a text needs
+    /// when its words have grown out of the image.
+    func kept(within bounds: CGRect) -> Annotation {
+        moved(by: .zero, within: bounds)
+    }
+
+    /// How far to move along one axis: `delta`, but not so far that `box` leaves `bounds`. A box
+    /// longer than `bounds` is put at its start.
+    private static func shift(
+        _ delta: CGFloat, _ box: ClosedRange<CGFloat>, within bounds: ClosedRange<CGFloat>
+    ) -> CGFloat {
+        let toStart = bounds.lowerBound - box.lowerBound
+        let toEnd = bounds.upperBound - box.upperBound
+        if toStart > toEnd { return toStart }
+        return min(max(delta, toStart), toEnd)
+    }
+
     /// The annotation with the part of it that `handle` stands for moved to `point`, inside
     /// `bounds`.
     ///
     /// A corner moves two edges of a rectangle or an ellipse and a middle moves one. Taken past
     /// the opposite edge, the shape turns over, so there is no "wrong side". An arrow is no
-    /// shorter than a drag has to be to make one. A stroke has no handles and stays as it is.
+    /// shorter than a drag has to be to make one. A stroke has no handles and stays as it is, and
+    /// so does a text: its size is the size of its words.
     func resized(_ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect)
         -> Annotation
     {
@@ -31,7 +50,7 @@ extension Annotation {
             return resizedArrow(handle, to: point, within: bounds)
         case .rectangle, .ellipse:
             return resizedBox(handle, to: point, within: bounds)
-        case .pen, .mosaic:
+        case .pen, .mosaic, .text:
             return self
         }
     }
