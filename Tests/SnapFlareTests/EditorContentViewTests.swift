@@ -49,11 +49,11 @@ struct EditorContentViewTests {
 
     @Test("at the smallest window the bars still have their height")
     func smallest() {
-        let (view, _) = make(content: CGSize(width: 560, height: 360))
+        let (view, _) = make(content: CGSize(width: 600, height: 360))
 
         #expect(view.mainBar.frame.height == 44)
         #expect(view.attributeBar.frame.height == 36)
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 560, height: 280))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 600, height: 280))
     }
 
     @Test("the canvas is in the scroll view, and the scroll view is the one of the editor")

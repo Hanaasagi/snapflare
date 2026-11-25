@@ -72,9 +72,17 @@ struct EditorBarsTests {
         let blur = state(tool: .mosaic)
         blur.setEffect(.blur)
         blur.setStrength(.strong)
+        let text = state(tool: .text)
+        let largeBackedText = state(tool: .text)
+        largeBackedText.setWidth(.thick)
+        largeBackedText.setFilled(true)
+        let typed = state(tool: .text)
+        typed.pointerDown(at: CGPoint(x: 50, y: 50))
+        typed.textChanged(to: "Hello")
         let states = [
             ("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint), ("pen", pen),
-            ("mosaic of pixels", pixels), ("mosaic of blur", blur),
+            ("mosaic of pixels", pixels), ("mosaic of blur", blur), ("text", text),
+            ("text, large, on a background", largeBackedText), ("text being typed", typed),
         ]
         for language in Self.languages {
             for (name, state) in states {
@@ -113,15 +121,34 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The attribute bar of a shape has the fill switch that an arrow's, a pen's, does not")
+    @Test("The bar of a text is as wide with any size, color and background: nothing moves")
+    func textBarDoesNotDependOnTheChoice() {
+        let small = state(tool: .text)
+        small.setWidth(.thin)
+        let large = state(tool: .text)
+        large.setWidth(.thick)
+        large.setFilled(true)
+        large.setColor(.white)
+        for language in Self.languages {
+            #expect(
+                ideal(EditorAttributeBar(state: small), language: language)
+                    == ideal(EditorAttributeBar(state: large), language: language), "\(language)")
+        }
+    }
+
+    @Test(
+        "The attribute bar of a shape has the fill switch, and the one of a text the background switch, that an arrow's, a pen's, does not"
+    )
     func fillSwitchIsForShapes() {
         let arrow = ideal(EditorAttributeBar(state: state()), language: "en").width
         let rectangle = ideal(EditorAttributeBar(state: state(tool: .rectangle)), language: "en")
             .width
         let ellipse = ideal(EditorAttributeBar(state: state(tool: .ellipse)), language: "en").width
         let pen = ideal(EditorAttributeBar(state: state(tool: .pen)), language: "en").width
+        let text = ideal(EditorAttributeBar(state: state(tool: .text)), language: "en").width
         #expect(rectangle > arrow)
         #expect(ellipse == rectangle)
         #expect(pen == arrow)
+        #expect(text > arrow)
     }
 }

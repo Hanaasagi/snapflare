@@ -39,7 +39,7 @@ struct EditorCursorTests {
     }
 
     @Test(
-        "with no handle in reach the cursor is the arrow for the select tool, the cross for a shape, the ring for a stroke"
+        "with no handle in reach the cursor is the arrow for the select tool, the cross for a shape, the ring for a stroke, the I-beam for text"
     )
     func tools() {
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .select)) == .arrow)
@@ -50,6 +50,25 @@ struct EditorCursorTests {
         // is 28 points wide.
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .pen)) == .brush(diameter: 8))
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .mosaic)) == .brush(diameter: 28))
+        // The text tool has the cursor of text.
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .text)) == .iBeam)
+    }
+
+    @Test("over the text that is being typed the cursor is the one of text, whatever the tool is")
+    func overTheTextBeingTyped() {
+        let state = state(tool: .text)
+        state.pointerDown(at: point(100, 100))
+        state.textChanged(to: "Hello")
+        state.endTextEditing()
+        state.selectTool(.select)
+        // A text that is done is a thing on the canvas, and the select tool has its arrow there.
+        #expect(EditorCursor.at(point(110, 110), in: state) == .arrow)
+
+        // Typing it again with the select tool: the box is text and the rest is the canvas.
+        state.pointerDown(at: point(110, 110), clickCount: 2)
+        #expect(state.isEditingText)
+        #expect(EditorCursor.at(point(110, 110), in: state) == .iBeam)
+        #expect(EditorCursor.at(point(700, 400), in: state) == .arrow)
     }
 
     @Test("the ring follows the width chosen for the tool, each tool has its own")
@@ -102,6 +121,8 @@ struct EditorCursorTests {
         let crosshair = EditorCursor.crosshair.cursor === NSCursor.crosshair
         let horizontal = EditorCursor.resizeHorizontal.cursor === NSCursor.resizeLeftRight
         let vertical = EditorCursor.resizeVertical.cursor === NSCursor.resizeUpDown
+        // The I-beam is left out: with no window server it is the very object the arrow is, so
+        // comparing it could not fail. What it looks like over the text tool is for the L4 steps.
         #expect(arrow)
         #expect(crosshair)
         #expect(horizontal)

@@ -20,10 +20,10 @@ struct EditorGeometryTests {
     /// The table "尺寸（开窗规则的数据）" of F-005, row by row.
     private static let table: [Row] = [
         Row(
-            image: CGSize(width: 160, height: 100), content: CGSize(width: 560, height: 360),
+            image: CGSize(width: 160, height: 100), content: CGSize(width: 600, height: 360),
             scale: 1),
         Row(
-            image: CGSize(width: 480, height: 300), content: CGSize(width: 560, height: 428),
+            image: CGSize(width: 480, height: 300), content: CGSize(width: 600, height: 428),
             scale: 1),
         Row(
             image: CGSize(width: 800, height: 500), content: CGSize(width: 848, height: 628),
@@ -82,7 +82,7 @@ struct EditorGeometryTests {
         let content = EditorGeometry.contentSize(
             forImage: CGSize(width: 2000, height: 1000), in: tiny, titleBarHeight: titleBar)
         #expect(content == EditorGeometry.minimumContentSize)
-        #expect(content == CGSize(width: 560, height: 360))
+        #expect(content == CGSize(width: 600, height: 360))
     }
 
     @Test("90% of a visible area that is not whole points is rounded down")
@@ -111,8 +111,8 @@ struct EditorGeometryTests {
     func windowFrame() {
         let area = CGRect(x: 100, y: 50, width: 1000, height: 800)
         let frame = EditorGeometry.windowFrame(
-            contentSize: CGSize(width: 560, height: 360), titleBarHeight: titleBar, in: area)
-        #expect(frame == CGRect(x: 320, y: 256, width: 560, height: 388))
+            contentSize: CGSize(width: 600, height: 360), titleBarHeight: titleBar, in: area)
+        #expect(frame == CGRect(x: 300, y: 256, width: 600, height: 388))
 
         // 73.5 and 46.5 would be between two pixels; the window goes to the next whole point.
         let odd = EditorGeometry.windowFrame(
@@ -133,7 +133,7 @@ struct EditorGeometryTests {
     func fitIsAtLeastFivePercent() {
         let scale = EditorGeometry.fitScale(
             imageSize: CGSize(width: 100_000, height: 100),
-            viewport: CGSize(width: 560, height: 280))
+            viewport: CGSize(width: 600, height: 280))
         #expect(scale == 0.05)
     }
 

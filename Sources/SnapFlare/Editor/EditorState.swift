@@ -9,6 +9,7 @@ enum EditorTool: String, Sendable, CaseIterable {
     case rectangle
     case ellipse
     case pen
+    case text
     case mosaic
 
     /// What the tool draws; nil for the one that selects.
@@ -19,6 +20,7 @@ enum EditorTool: String, Sendable, CaseIterable {
         case .rectangle: .rectangle
         case .ellipse: .ellipse
         case .pen: .pen
+        case .text: .text
         case .mosaic: .mosaic
         }
     }
@@ -28,8 +30,9 @@ enum EditorTool: String, Sendable, CaseIterable {
 enum EditorAttributes: Equatable, Sendable {
     /// Nothing to set: the selection tool with nothing selected. The bar shows a line of help.
     case hint
-    /// The look of what is selected, or of what the tool draws next. What of the style there is to
-    /// set depends on the kind: `AnnotationKind.usesColor`, `canFill` and `usesEffect`.
+    /// The look of what is selected, or of what the tool draws next, or of the text that is being
+    /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
+    /// `canFill`, `hasBackground` and `usesEffect`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
 }
 
@@ -51,7 +54,8 @@ final class EditorState: ObservableObject {
     @Published private(set) var tool: EditorTool = .arrow
     /// The annotations from the bottom to the top.
     @Published private(set) var annotations: [Annotation] = []
-    /// What the drag in progress would make, drawn while the mouse is still down.
+    /// What the drag in progress would make, drawn while the mouse is still down. While a text is
+    /// typed it is the box behind its words, which the text view in the canvas does not draw.
     ///
     /// It changes with every move of the mouse, and only the canvas shows it, so it does not wake
     /// everything that looks at the state, the bars among it: the canvas hears of it from
@@ -71,6 +75,30 @@ final class EditorState: ObservableObject {
     }
 
     let draftChanges = PassthroughSubject<DraftChange, Never>()
+
+    /// The text that is being typed (M3.2b), and where it goes when it is done.
+    ///
+    /// While it is typed it is not among `annotations`: the text view of the canvas draws its
+    /// words and `draft` the box behind them. A text that is edited again leaves the list for as
+    /// long as that takes, and goes back to its place.
+    struct TextEditing: Equatable {
+        /// The words, the look, and the box that fits them. Its top left corner is where it was
+        /// begun, whatever the words are.
+        var annotation: Annotation
+        /// Where in `before` the text was, for one that is edited again; nil for a new one.
+        fileprivate let index: Int?
+        /// The annotations as they were when the typing began, for the history.
+        fileprivate let before: [Annotation]
+    }
+
+    /// The text being typed, or nil. It changes with every key and only the canvas shows it, so,
+    /// like `draft`, it does not wake the bars: the canvas hears of it from `textEditingChanges`,
+    /// after it has.
+    private(set) var textEditing: TextEditing? {
+        didSet { textEditingChanges.send() }
+    }
+
+    let textEditingChanges = PassthroughSubject<Void, Never>()
     @Published private(set) var selection: Annotation.ID?
     @Published private(set) var zoom: EditorZoom
     /// True from the start of Copy or Save until it is over: nothing can be changed meanwhile.
@@ -118,10 +146,16 @@ final class EditorState: ObservableObject {
     /// Whether closing the window loses something: the annotations are not saved anywhere else.
     var hasAnnotations: Bool { !annotations.isEmpty }
 
+    /// Whether the keyboard is for the words of a text: a text is being typed.
+    var isEditingText: Bool { textEditing != nil }
+
     var canUndo: Bool { !undoStack.isEmpty }
     var canRedo: Bool { !redoStack.isEmpty }
 
     var attributes: EditorAttributes {
+        if let editing = textEditing {
+            return .controls(kind: .text, style: editing.annotation.style)
+        }
         if let selected = selectedAnnotation {
             return .controls(kind: selected.kind, style: selected.style)
         }
@@ -138,17 +172,24 @@ final class EditorState: ObservableObject {
 
     // MARK: Tools
 
-    /// Another tool takes the selection off. The same tool again changes nothing.
+    /// Another tool takes the selection off. The same tool again changes nothing. Either way a
+    /// text that is being typed ends: a click on the bar is a click outside the text.
     func selectTool(_ tool: EditorTool) {
-        guard !isBusy, drag == nil, tool != self.tool else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard tool != self.tool else { return }
         self.tool = tool
         selection = nil
     }
 
     // MARK: The mouse
 
-    func pointerDown(at point: CGPoint) {
+    /// - Parameter clickCount: Which press of a series it is: 2 for the second of a double click,
+    ///   which with the select tool types in a text again.
+    func pointerDown(at point: CGPoint, clickCount: Int = 1) {
         guard !isBusy, drag == nil else { return }
+        // A press on the canvas ends the typing of a text, and then does what it does.
+        endTextEditing()
         beforeDrag = annotations
         let scale = zoom.scale
 
@@ -160,7 +201,14 @@ final class EditorState: ObservableObject {
             return
         }
 
-        if let kind = tool.kind {
+        if tool == .text {
+            // A press makes a text or types in one that is there: there is nothing to drag.
+            if let text = annotations.last(where: { $0.kind == .text && $0.box.contains(point) }) {
+                beginEditing(text)
+            } else {
+                beginText(at: point)
+            }
+        } else if let kind = tool.kind {
             selection = nil
             let style = toolStyle(of: kind)
             if kind.isStroke {
@@ -173,8 +221,12 @@ final class EditorState: ObservableObject {
         } else if let hit = annotations.last(where: {
             $0.isHit(at: point, tolerance: Self.hitReach / scale)
         }) {
-            selection = hit.id
-            drag = .moving(original: hit, from: point)
+            if clickCount == 2, hit.kind == .text {
+                beginEditing(hit)
+            } else {
+                selection = hit.id
+                drag = .moving(original: hit, from: point)
+            }
         } else {
             selection = nil
         }
@@ -225,10 +277,13 @@ final class EditorState: ObservableObject {
         drag = nil
     }
 
-    /// Esc: puts the drag in progress back as it was, or else takes the selection off.
+    /// Esc: ends the typing of a text, keeping it, or puts the drag in progress back as it was, or
+    /// else takes the selection off.
     func escape() {
         guard !isBusy else { return }
-        if drag != nil {
+        if textEditing != nil {
+            endTextEditing()
+        } else if drag != nil {
             cancelDrag()
         } else {
             selection = nil
@@ -246,17 +301,103 @@ final class EditorState: ObservableObject {
         annotations[index] = annotation
     }
 
+    // MARK: Text
+
+    /// The words of the text being typed are `text` now, and the box is measured for them again.
+    /// Nothing happens when they are the same, or when no text is being typed. Typing is not a
+    /// step of the history; the text is one when it ends.
+    func textChanged(to text: String) {
+        guard var editing = textEditing, editing.annotation.text != text else { return }
+        editing.annotation = Self.measured(editing.annotation, saying: text)
+        show(editing)
+    }
+
+    /// Ends the typing of the text, keeping it, selected. The words lose the spaces and line
+    /// breaks at their end, and a text with nothing else is dropped: a new one leaves nothing,
+    /// and one that was edited again is deleted. All of it is one step of the history, if the
+    /// annotations are not the same as they were; with no text being typed it does nothing.
+    ///
+    /// Everything that is not the typing ends it through here: another tool, a click on the
+    /// canvas, Esc, undo, copy, export. The text is not lost to any of them.
+    func endTextEditing() {
+        guard let editing = textEditing else { return }
+        show(nil)
+
+        let words = Self.withoutTrailingSpace(editing.annotation.text)
+        var list = annotations
+        var done: Annotation?
+        if !words.isEmpty {
+            let text = Self.measured(editing.annotation, saying: words).kept(within: imageBounds)
+            list.insert(text, at: min(editing.index ?? list.count, list.count))
+            done = text
+        }
+        if list != editing.before { record(editing.before) }
+        annotations = list
+        selection = done?.id
+        if done != nil, editing.index == nil { nextID += 1 }
+    }
+
+    /// A new text, with its top left corner where the press is, or at the edge of the image.
+    private func beginText(at point: CGPoint) {
+        let corner = CGPoint(
+            x: min(max(point.x, 0), imageSize.width), y: min(max(point.y, 0), imageSize.height))
+        let text = TextLayout.annotation(
+            "", at: corner, style: toolStyle(of: .text), id: nextID)
+        selection = nil
+        show(TextEditing(annotation: text, index: nil, before: annotations))
+    }
+
+    /// Types in a text that is done: it leaves the list, and goes back to its place when it ends.
+    private func beginEditing(_ text: Annotation) {
+        guard let index = annotations.firstIndex(where: { $0.id == text.id }) else { return }
+        let before = annotations
+        annotations.remove(at: index)
+        selection = nil
+        show(TextEditing(annotation: text, index: index, before: before))
+    }
+
+    /// Puts the text in place, with the box behind its words as the draft: the canvas draws that,
+    /// and the text view draws the words.
+    private func show(_ editing: TextEditing?) {
+        textEditing = editing
+        draft = editing.map { editing in
+            var chip = editing.annotation
+            chip.text = ""
+            return chip
+        }
+    }
+
+    /// `text` saying `words`, if it is to, with the box that fits them. The top left corner is
+    /// where it was.
+    private static func measured(_ text: Annotation, saying words: String? = nil) -> Annotation {
+        TextLayout.annotation(
+            words ?? text.text, at: text.start, style: text.style, id: text.id)
+    }
+
+    private static func withoutTrailingSpace(_ words: String) -> String {
+        var end = words.endIndex
+        while end > words.startIndex, words[words.index(before: end)].isWhitespace {
+            end = words.index(before: end)
+        }
+        return String(words[..<end])
+    }
+
     // MARK: History
 
+    /// A text that is being typed ends first, and the step it makes is the one that is undone.
     func undo() {
-        guard !isBusy, drag == nil, let previous = undoStack.popLast() else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard let previous = undoStack.popLast() else { return }
         redoStack.append(annotations)
         annotations = previous
         dropSelectionIfGone()
     }
 
     func redo() {
-        guard !isBusy, drag == nil, let next = redoStack.popLast() else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard let next = redoStack.popLast() else { return }
         undoStack.append(annotations)
         annotations = next
         dropSelectionIfGone()
@@ -273,7 +414,9 @@ final class EditorState: ObservableObject {
     }
 
     func deleteSelection() {
-        guard !isBusy, drag == nil, let selected = selectedAnnotation else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard let selected = selectedAnnotation else { return }
         record(annotations)
         annotations.removeAll { $0.id == selected.id }
         selection = nil
@@ -298,7 +441,9 @@ final class EditorState: ObservableObject {
     /// nothing goes on the system clipboard. With nothing selected it does nothing, and what was
     /// copied before stays.
     func copySelection() {
-        guard !isBusy, drag == nil, let selected = selectedAnnotation else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard let selected = selectedAnnotation else { return }
         copied = Copied(annotation: selected)
     }
 
@@ -309,7 +454,9 @@ final class EditorState: ObservableObject {
     /// a drawing tool on, a drag on it would draw another annotation instead of moving it. The
     /// tool is not a step of the history, so undoing the paste does not bring the old tool back.
     func paste() {
-        guard !isBusy, drag == nil, var copy = copied else { return }
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard var copy = copied else { return }
         copy.pasted += 1
         copied = copy
         let offset = Self.pasteOffset * CGFloat(copy.pasted)
@@ -335,9 +482,11 @@ final class EditorState: ObservableObject {
         changeStyle { $0.width = width }
     }
 
-    /// Only a rectangle or an ellipse can be filled; for the others this does nothing.
+    /// Only a rectangle or an ellipse can be filled, and a text has its background in the place of
+    /// that; for the others this does nothing.
     func setFilled(_ filled: Bool) {
-        changeStyle(appliesTo: \.canFill) { $0.isFilled = filled }
+        changeStyle(
+            appliesTo: { $0.canFill || $0.hasBackground }, { $0.isFilled = filled })
     }
 
     /// Only a mosaic has an effect; for the others this does nothing.
@@ -350,9 +499,12 @@ final class EditorState: ObservableObject {
         changeStyle(appliesTo: \.usesEffect) { $0.strength = strength }
     }
 
-    /// Changes the selected annotation, which can be undone. What changed, and only that, is also
-    /// what the next annotation of this kind starts with. With nothing selected it is the
-    /// drawing tool that gets the change.
+    /// Changes the text that is being typed, or else the selected annotation, which can be undone.
+    /// What changed, and only that, is also what the next annotation of this kind starts with.
+    /// With nothing selected it is the drawing tool that gets the change.
+    ///
+    /// The change of a text that is being typed is not a step of the history: the text is one
+    /// when it ends. The size of a text changes its box, and the box is kept in the image.
     ///
     /// - Parameter appliesTo: Which kinds the change is for; for the others it does nothing, and
     ///   leaves no step in the history. By default it is for all of them.
@@ -361,14 +513,31 @@ final class EditorState: ObservableObject {
         _ change: (inout AnnotationStyle) -> Void
     ) {
         guard !isBusy, drag == nil else { return }
-        if let selected = selectedAnnotation, let index = annotations.firstIndex(of: selected) {
+        if let editing = textEditing {
+            guard appliesTo(.text) else { return }
+            change(&toolStyles[.text, default: AnnotationStyle()])
+            var style = editing.annotation.style
+            change(&style)
+            guard style != editing.annotation.style else { return }
+            var edited = editing
+            edited.annotation.style = style
+            edited.annotation = Self.measured(edited.annotation)
+            show(edited)
+        } else if let selected = selectedAnnotation,
+            let index = annotations.firstIndex(of: selected)
+        {
             guard appliesTo(selected.kind) else { return }
             change(&toolStyles[selected.kind, default: AnnotationStyle()])
             var style = selected.style
             change(&style)
             guard style != selected.style else { return }
             record(annotations)
-            annotations[index].style = style
+            var changed = selected
+            changed.style = style
+            if selected.kind == .text {
+                changed = Self.measured(changed).kept(within: imageBounds)
+            }
+            annotations[index] = changed
         } else if let kind = tool.kind {
             guard appliesTo(kind) else { return }
             change(&toolStyles[kind, default: AnnotationStyle()])
@@ -411,8 +580,10 @@ final class EditorState: ObservableObject {
 
     // MARK: Export
 
-    /// Copy or Save starts. A drag in progress is put back first.
+    /// Copy or Save starts. A text that is being typed ends first, and a drag in progress is put
+    /// back.
     func beginExport() {
+        endTextEditing()
         if drag != nil { cancelDrag() }
         isBusy = true
     }

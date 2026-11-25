@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// The attribute bar of the editor window (F-005): the look of what is selected, or of the tool
-/// when nothing is, as much of it as the kind has: the color, the line width and the fill; for a
-/// mosaic the effect, the strength and the width of the brush. With the select tool and nothing
-/// selected it is a line of advice instead.
+/// when nothing is, or of the text that is being typed, as much of it as the kind has: the color,
+/// the line width and the fill; for a mosaic the effect, the strength and the width of the brush;
+/// for a text the size and the background. With the select tool and nothing selected it is a line
+/// of advice instead.
 ///
 /// The bar is always there and always of the same height, so the canvas never moves when it
 /// changes.
@@ -26,16 +27,22 @@ struct EditorAttributeBar: View {
                     colors(selected: style.color)
                     Divider().frame(height: 18)
                 }
-                widths(
-                    selected: style.width,
-                    label: kind == .mosaic ? "editor.attr.brush" : "editor.attr.width")
-                // Only a rectangle or an ellipse has an inside.
-                if kind.canFill {
+                if kind == .text {
+                    sizes(selected: style.width)
+                } else {
+                    widths(
+                        selected: style.width,
+                        label: kind == .mosaic ? "editor.attr.brush" : "editor.attr.width")
+                }
+                // Only a rectangle or an ellipse has an inside, and a text has its background.
+                if kind.canFill || kind.hasBackground {
                     Divider().frame(height: 18)
                     Toggle(
                         isOn: Binding(get: { style.isFilled }, set: { state.setFilled($0) })
                     ) {
-                        Text("editor.attr.fill", bundle: .snapflare)
+                        Text(
+                            kind == .text ? "editor.attr.background" : "editor.attr.fill",
+                            bundle: .snapflare)
                     }
                     .toggleStyle(.checkbox)
                 }
@@ -80,6 +87,22 @@ struct EditorAttributeBar: View {
             choose: { state.setStrength($0) })
     }
 
+    /// The size of a text: three letters A, each larger than the one before.
+    private func sizes(selected: AnnotationWidth) -> some View {
+        HStack(spacing: 8) {
+            Text("editor.attr.size", bundle: .snapflare)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            HStack(spacing: 2) {
+                ForEach(AnnotationWidth.allCases, id: \.self) { width in
+                    SizeButton(width: width, isSelected: width == selected) {
+                        state.setWidth(width)
+                    }
+                }
+            }
+        }
+    }
+
     /// The width of a line, or the brush of a mosaic, which is the same three buttons.
     private func widths(selected: AnnotationWidth, label: LocalizedStringKey) -> some View {
         HStack(spacing: 8) {
@@ -106,7 +129,7 @@ private func key(_ name: String) -> LocalizedStringKey {
 
 /// A row of buttons of which one is on, for a choice from a few named things. It looks like a
 /// segmented control, but is as wide as its words are: the system's control in a SwiftUI picker
-/// takes about 145 points for each segment, whatever is written on it, and the bar has 560.
+/// takes about 145 points for each segment, whatever is written on it, and the bar has 600.
 private struct SegmentedChoice<Value: Hashable>: View {
     let values: [Value]
     let selected: Value
@@ -169,6 +192,44 @@ private struct Swatch: View {
     }
 }
 
+/// One of the three sizes of a text, drawn as the letter A at a size that grows with it.
+private struct SizeButton: View {
+    let width: AnnotationWidth
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let name = key("editor.size.\(sizeName)")
+        Button(action: action) {
+            Text(verbatim: "A")
+                .font(.system(size: letterSize, weight: .semibold))
+                .frame(width: 28, height: 24)
+        }
+        .buttonStyle(BarButtonStyle(isSelected: isSelected))
+        .help(Text(name, bundle: .snapflare))
+        .accessibilityLabel(Text(name, bundle: .snapflare))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// What the width is called when it is the size of a text.
+    private var sizeName: String {
+        switch width {
+        case .thin: "small"
+        case .medium: "medium"
+        case .thick: "large"
+        }
+    }
+
+    /// Not the size of the text itself, which would be too large to draw in a button.
+    private var letterSize: CGFloat {
+        switch width {
+        case .thin: 10
+        case .medium: 13
+        case .thick: 17
+        }
+    }
+}
+
 /// One of the three widths, drawn as a short line of that thickness.
 private struct WidthButton: View {
     let width: AnnotationWidth
@@ -200,7 +261,7 @@ private struct WidthButton: View {
 
 #Preview("Attribute bar: arrow") {
     EditorAttributeBar(state: PreviewEditor.state())
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Attribute bar: rectangle, filled, blue") {
@@ -208,19 +269,19 @@ private struct WidthButton: View {
     state.setColor(.blue)
     state.setFilled(true)
     return EditorAttributeBar(state: state)
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Attribute bar: ellipse selected on the canvas") {
     EditorAttributeBar(
         state: PreviewEditor.state(strokes: PreviewEditor.sample, select: CGPoint(x: 580, y: 360))
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Attribute bar: select tool, nothing selected") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Attribute bar: each of the three widths") {
@@ -229,7 +290,7 @@ private struct WidthButton: View {
             EditorAttributeBar(state: previewState(width: width))
         }
     }
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 @MainActor
@@ -244,7 +305,7 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setColor(.black)
     state.setWidth(.thick)
     return EditorAttributeBar(state: state)
-        .frame(width: 560)
+        .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
@@ -254,13 +315,13 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setWidth(.thin)
     state.setFilled(true)
     return EditorAttributeBar(state: state)
-        .frame(width: 560)
+        .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
 #Preview("Attribute bar: the hint, dark") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 560)
+        .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
@@ -269,19 +330,19 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setColor(.orange)
     state.setFilled(true)
     return EditorAttributeBar(state: state)
-        .frame(width: 560)
+        .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Attribute bar: the hint, Simplified Chinese") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 560)
+        .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Attribute bar: pen") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Attribute bar: pen, thick and purple, dark") {
@@ -289,7 +350,7 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setColor(.purple)
     state.setWidth(.thick)
     return EditorAttributeBar(state: state)
-        .frame(width: 560)
+        .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
@@ -301,7 +362,7 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     return EditorAttributeBar(
         state: PreviewEditor.state(strokes: [line], select: CGPoint(x: 120, y: 90))
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Attribute bar: mosaic, the effects and the strengths") {
@@ -312,7 +373,7 @@ private func previewState(width: AnnotationWidth) -> EditorState {
             }
         }
     }
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Attribute bar: mosaic, each of the three brushes") {
@@ -321,7 +382,7 @@ private func previewState(width: AnnotationWidth) -> EditorState {
             EditorAttributeBar(state: previewState(effect: .pixelate, width: width))
         }
     }
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Attribute bar: a mosaic selected on the canvas") {
@@ -331,30 +392,30 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     return EditorAttributeBar(
         state: PreviewEditor.state(strokes: [mosaic], select: CGPoint(x: 400, y: 250))
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Attribute bar: mosaic, dark") {
     EditorAttributeBar(state: previewState(effect: .blur, strength: .weak))
-        .frame(width: 560)
+        .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
 #Preview("Attribute bar: pen, Simplified Chinese") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
-        .frame(width: 560)
+        .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Attribute bar: mosaic, Simplified Chinese") {
     EditorAttributeBar(state: previewState(effect: .blur, strength: .strong))
-        .frame(width: 560)
+        .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Attribute bar: mosaic, Simplified Chinese, dark") {
     EditorAttributeBar(state: previewState(effect: .pixelate, strength: .medium))
-        .frame(width: 560)
+        .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
@@ -367,5 +428,62 @@ private func previewState(
     state.setEffect(effect)
     state.setStrength(strength)
     state.setWidth(width)
+    return state
+}
+
+#Preview("Attribute bar: text") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .text))
+        .frame(width: 600)
+}
+
+#Preview("Attribute bar: text, each of the three sizes") {
+    VStack(spacing: 0) {
+        ForEach(AnnotationWidth.allCases, id: \.self) { size in
+            EditorAttributeBar(state: previewState(textSize: size))
+        }
+    }
+    .frame(width: 600)
+}
+
+#Preview("Attribute bar: text, large, blue on a background, dark") {
+    let state = PreviewEditor.state(tool: .text)
+    state.setColor(.blue)
+    state.setWidth(.thick)
+    state.setFilled(true)
+    return EditorAttributeBar(state: state)
+        .frame(width: 600)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: a text selected on the canvas") {
+    let text = PreviewEditor.words(
+        "Look here", at: CGPoint(x: 120, y: 90),
+        style: AnnotationStyle(color: .orange, width: .thick, isFilled: true))
+    return EditorAttributeBar(
+        state: PreviewEditor.state(strokes: [text], select: CGPoint(x: 140, y: 110))
+    )
+    .frame(width: 600)
+}
+
+#Preview("Attribute bar: a text being typed, Simplified Chinese") {
+    let text = PreviewEditor.words(
+        "看这里", at: CGPoint(x: 120, y: 90),
+        style: AnnotationStyle(color: .green, width: .medium, isFilled: true))
+    return EditorAttributeBar(state: PreviewEditor.state(dragging: text))
+        .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: text, Simplified Chinese, dark") {
+    EditorAttributeBar(state: previewState(textSize: .thick))
+        .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+        .preferredColorScheme(.dark)
+}
+
+@MainActor
+private func previewState(textSize size: AnnotationWidth) -> EditorState {
+    let state = PreviewEditor.state(tool: .text)
+    state.setWidth(size)
     return state
 }

@@ -16,7 +16,7 @@ enum EditorGeometry {
     static var barsHeight: CGFloat { mainBarHeight + attributeBarHeight }
 
     /// The smallest the content of the window can get.
-    static let minimumContentSize = CGSize(width: 560, height: 360)
+    static let minimumContentSize = CGSize(width: 600, height: 360)
     /// The window never takes more than this part of the visible area of a display.
     private static let largestShare: CGFloat = 0.9
 

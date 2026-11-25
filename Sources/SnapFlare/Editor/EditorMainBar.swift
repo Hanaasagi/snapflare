@@ -83,6 +83,7 @@ extension EditorTool {
         case .rectangle: "rectangle"
         case .ellipse: "circle"
         case .pen: "pencil.tip"
+        case .text: "textformat"
         case .mosaic: "squareshape.split.3x3"
         }
     }
@@ -90,7 +91,7 @@ extension EditorTool {
 
 #Preview("Main bar: arrow, nothing to undo") {
     EditorMainBar(state: PreviewEditor.state(), onSave: {}, onCopy: {})
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Main bar: rectangle, three things to undo") {
@@ -98,7 +99,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .rectangle),
         onSave: {}, onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Main bar: pen") {
@@ -106,7 +107,15 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .pen), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
+}
+
+#Preview("Main bar: text") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .text), onSave: {},
+        onCopy: {}
+    )
+    .frame(width: 600)
 }
 
 #Preview("Main bar: mosaic") {
@@ -114,7 +123,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .mosaic), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Main bar: select, one step to redo") {
@@ -122,7 +131,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, undone: 1, tool: .select),
         onSave: {}, onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Main bar: 1600% and 5%") {
@@ -134,14 +143,14 @@ extension EditorTool {
         EditorMainBar(state: large, onSave: {}, onCopy: {})
         EditorMainBar(state: small, onSave: {}, onCopy: {})
     }
-    .frame(width: 560)
+    .frame(width: 600)
 }
 
 #Preview("Main bar: a copy or save is going on") {
     let state = PreviewEditor.state(strokes: PreviewEditor.sample)
     state.beginExport()
     return EditorMainBar(state: state, onSave: {}, onCopy: {})
-        .frame(width: 560)
+        .frame(width: 600)
 }
 
 #Preview("Main bar: wide window") {
@@ -156,7 +165,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, undone: 1), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
     .preferredColorScheme(.dark)
 }
 
@@ -165,7 +174,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .pen), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
     .preferredColorScheme(.dark)
 }
 
@@ -174,8 +183,18 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .mosaic), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Main bar: text, Simplified Chinese, dark") {
+    EditorMainBar(
+        state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .text), onSave: {},
+        onCopy: {}
+    )
+    .frame(width: 600)
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+    .preferredColorScheme(.dark)
 }
 
 #Preview("Main bar: Simplified Chinese") {
@@ -183,7 +202,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, undone: 1, tool: .rectangle),
         onSave: {}, onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
@@ -192,7 +211,7 @@ extension EditorTool {
         state: PreviewEditor.state(strokes: PreviewEditor.sample, tool: .select), onSave: {},
         onCopy: {}
     )
-    .frame(width: 560)
+    .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
     .preferredColorScheme(.dark)
 }
