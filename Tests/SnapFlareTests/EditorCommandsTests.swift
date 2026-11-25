@@ -74,6 +74,22 @@ struct EditorCommandsTests {
         #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (1, 1, 1))
     }
 
+    @Test("⌘C right after a stroke copies the picture: a stroke is not selected when it is drawn")
+    func copyAfterAStroke() {
+        let fixture = Fixture()
+        for tool in [EditorTool.pen, .mosaic] {
+            fixture.state.selectTool(tool)
+            fixture.state.pointerDown(at: CGPoint(x: 50, y: 50))
+            fixture.state.pointerDragged(to: CGPoint(x: 150, y: 100), constrained: false)
+            fixture.state.pointerUp(at: CGPoint(x: 150, y: 100), constrained: false)
+            #expect(fixture.state.selection == nil, "\(tool)")
+
+            fixture.commands.perform(.copy)
+        }
+        #expect(fixture.window.copies == 2)
+        #expect(!fixture.state.canPaste)
+    }
+
     @Test("the zoom actions zoom")
     func zoom() {
         let fixture = Fixture()

@@ -189,7 +189,10 @@ final class EditorState: ObservableObject {
         continueDrag(to: point, constrained: constrained, isLast: true)
         if let made = draft {
             annotations.append(made)
-            selection = made.id
+            // A shape stays selected, to be adjusted at once. A stroke is not: there is nothing
+            // on it to adjust, and an outline round every scribble only gets in the way (L4,
+            // 2026-11-25). The selection tool takes hold of it when it is wanted.
+            if !made.kind.isStroke { selection = made.id }
             nextID += 1
             record(beforeDrag)
         } else if annotations != beforeDrag {

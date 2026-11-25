@@ -33,7 +33,8 @@ enum PreviewEditor {
     ///
     /// - Parameters:
     ///   - tool: The tool at the end. The last annotation drawn stays selected only when this is
-    ///     the tool that drew it, as when the user keeps drawing.
+    ///     the tool that drew it, as when the user keeps drawing, and it is a shape: a pen or a
+    ///     mosaic is never left selected.
     ///   - select: A point to click with the select tool, to select what is there. The tool is
     ///     then the select tool, whatever `tool` says.
     ///   - dragging: A drag that has begun and not ended, as the canvas shows it while the mouse

@@ -42,6 +42,14 @@ struct EditorStateStrokeTests {
         state.pointerUp(at: location, constrained: false)
     }
 
+    /// Takes hold of a stroke the way a user does: with the selection tool, by clicking on its
+    /// line. A stroke is not selected when it is drawn. The default point is on the first part
+    /// of `zigzag`.
+    private func select(_ state: EditorState, at location: CGPoint = CGPoint(x: 75, y: 75)) {
+        state.selectTool(.select)
+        click(state, at: location)
+    }
+
     // MARK: The tools
 
     @Test("the tools are in the order of the bar, and the last two draw strokes")
@@ -55,7 +63,7 @@ struct EditorStateStrokeTests {
     // MARK: Drawing
 
     @Test(
-        "a drag makes a stroke through the points of the drag, selects it, and the tool stays",
+        "a drag makes a stroke through the points of the drag, leaves nothing selected, and the tool stays",
         arguments: strokeTools)
     func drawing(tool: EditorTool) throws {
         let state = state(tool: tool)
@@ -66,10 +74,40 @@ struct EditorStateStrokeTests {
         #expect(made.kind == tool.kind)
         #expect(made.points == zigzag)
         #expect(made.start == zigzag.first && made.end == zigzag.last)
-        #expect(state.selection == made.id)
+        #expect(state.selection == nil)
         #expect(state.draft == nil)
         #expect(state.tool == tool)
         #expect(state.canUndo)
+    }
+
+    @Test("what a drag draws stays selected, except a stroke: a scribble is not picked out")
+    func selectedAfterDrawing() {
+        for tool in [EditorTool.arrow, .rectangle, .ellipse] {
+            let state = state(tool: tool)
+            stroke(state, through: [point(50, 50), point(150, 120)])
+            #expect(state.annotations.count == 1, "\(tool)")
+            #expect(state.selection == state.annotations.first?.id, "\(tool)")
+        }
+        for tool in strokeTools {
+            let state = state(tool: tool)
+            stroke(state, through: [point(50, 50), point(150, 120)])
+            #expect(state.annotations.count == 1, "\(tool)")
+            #expect(state.selection == nil, "\(tool)")
+        }
+    }
+
+    @Test("stroke after stroke, nothing is ever selected on the way", arguments: strokeTools)
+    func strokeAfterStroke(tool: EditorTool) {
+        let state = state(tool: tool)
+        for index in 0..<3 {
+            let y = 40 + 60 * CGFloat(index)
+            state.pointerDown(at: point(50, y))
+            state.pointerDragged(to: point(120, y + 20), constrained: false)
+            #expect(state.selection == nil)
+            state.pointerUp(at: point(200, y), constrained: false)
+            #expect(state.selection == nil)
+        }
+        #expect(state.annotations.count == 3)
     }
 
     @Test(
@@ -102,7 +140,6 @@ struct EditorStateStrokeTests {
     func tooShort(tool: EditorTool) {
         let state = state(tool: tool)
         stroke(state, through: zigzag)
-        #expect(state.selection != nil)
 
         click(state, at: point(300, 250))
         #expect(state.annotations.count == 1)
@@ -198,20 +235,23 @@ struct EditorStateStrokeTests {
     // MARK: Selecting and moving
 
     @Test(
-        "a stroke has no handles: a press at the corner of its box draws on", arguments: strokeTools
-    )
+        "a stroke has no handles: a drag from the corner of its box does not resize it",
+        arguments: strokeTools)
     func noHandles(tool: EditorTool) throws {
         let state = state(tool: tool)
-        let corner = [point(100, 100), point(200, 100), point(200, 200)]
-        stroke(state, through: corner)
+        stroke(state, through: [point(100, 100), point(200, 100), point(200, 200)])
         let first = try #require(state.annotations.first)
+        select(state, at: point(150, 100))
         #expect(state.selection == first.id)
 
         // The box is (100, 100) to (200, 200), and its corner (100, 200) is far from the line. A
-        // rectangle selected would be resized from there; a stroke has nothing to take hold of.
-        stroke(state, through: [point(100, 200), point(60, 260)])
-        #expect(state.annotations.count == 2)
-        #expect(state.annotations.first == first)
+        // rectangle selected would be resized from there; a stroke has nothing to take hold of,
+        // so the press lands on nothing, which lets go of the selection.
+        state.pointerDown(at: point(100, 200))
+        state.pointerDragged(to: point(60, 260), constrained: false)
+        state.pointerUp(at: point(60, 260), constrained: false)
+        #expect(state.annotations == [first])
+        #expect(state.selection == nil)
     }
 
     @Test("with the selection tool a click selects a stroke where its line is, not its box")
@@ -340,6 +380,7 @@ struct EditorStateStrokeTests {
         let state = state(tool: .mosaic)
         stroke(state, through: zigzag)
         let drawn = state.annotations
+        select(state)
 
         state.deleteSelection()
         #expect(state.annotations.isEmpty)
@@ -354,6 +395,7 @@ struct EditorStateStrokeTests {
         let state = state(tool: tool)
         stroke(state, through: zigzag)
         let original = try #require(state.annotations.first)
+        select(state)
 
         state.copySelection()
         state.paste()
@@ -377,6 +419,7 @@ struct EditorStateStrokeTests {
     func pasteStaysInside() throws {
         let state = state()
         stroke(state, through: [point(300, 200), point(390, 290)])
+        select(state, at: point(345, 245))
         state.copySelection()
         state.paste()
 
@@ -401,6 +444,7 @@ struct EditorStateStrokeTests {
     func effectAndStrengthOfTheSelection() throws {
         let state = state(tool: .mosaic)
         stroke(state, through: zigzag)
+        select(state)
 
         state.setEffect(.blur)
         state.setStrength(.strong)
@@ -458,17 +502,18 @@ struct EditorStateStrokeTests {
     func whatAKindHasNoUseFor() throws {
         let mosaic = state(tool: .mosaic)
         stroke(mosaic, through: zigzag)
+        select(mosaic)
         let before = try #require(mosaic.selectedAnnotation)
         mosaic.setColor(.green)
         mosaic.setFilled(true)
         #expect(mosaic.selectedAnnotation == before)
         // The color is not kept for the next mosaic either.
-        mosaic.selectTool(.select)
         mosaic.selectTool(.mosaic)
         #expect(mosaic.attributes == .controls(kind: .mosaic, style: AnnotationStyle()))
 
         let pen = state(tool: .pen)
         stroke(pen, through: zigzag)
+        select(pen)
         let drawn = try #require(pen.selectedAnnotation)
         pen.setFilled(true)
         pen.setEffect(.blur)
@@ -489,8 +534,10 @@ struct EditorStateStrokeTests {
         state.pointerDragged(to: point(150, 100), constrained: false)
         state.setEffect(.blur)
         state.pointerUp(at: point(150, 100), constrained: false)
-        #expect(state.selectedAnnotation?.style.effect == .pixelate)
+        #expect(state.annotations.first?.style.effect == .pixelate)
 
+        // On the line of the stroke, which is from (50, 50) to (150, 100).
+        select(state, at: point(100, 75))
         state.beginExport()
         state.setStrength(.strong)
         state.endExport()
@@ -501,9 +548,10 @@ struct EditorStateStrokeTests {
     func switchingTools(tool: EditorTool) {
         let state = state(tool: tool)
         stroke(state, through: zigzag)
+        select(state)
         #expect(state.selection != nil)
 
-        state.selectTool(.select)
+        state.selectTool(tool)
         #expect(state.selection == nil)
     }
 }

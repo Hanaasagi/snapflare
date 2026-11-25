@@ -315,6 +315,12 @@ struct EditorCanvasViewTests {
     func strokeHasNoHandles() throws {
         let state = makeState()
         draw(state, .pen, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+        // A stroke is not selected when it is drawn: the selection tool takes hold of it, with a
+        // click on its line.
+        #expect(state.selection == nil)
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 200, y: 150))
+        state.pointerUp(at: CGPoint(x: 200, y: 150), constrained: false)
         #expect(state.selection != nil)
 
         let image = try render(makeView(state))
