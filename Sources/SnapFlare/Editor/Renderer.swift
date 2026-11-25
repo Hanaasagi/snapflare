@@ -19,8 +19,14 @@ enum Renderer {
     /// A mosaic is drawn from the picture `mosaics` has for it: the picture under it, which is
     /// the screenshot with the annotations before it in `annotations`. The context has the
     /// screenshot drawn on it already, and the mosaic replaces it inside its stroke.
+    ///
+    /// An annotation that is not in the part of the context that can be drawn on (the clip) is
+    /// left out: it would add nothing, and the canvas asks for only a small part while a stroke
+    /// is drawn, so the lines and mosaics that are drawn already cost nothing meanwhile.
     static func draw(_ annotations: [Annotation], in context: CGContext, mosaics: MosaicEffects) {
+        let reachable = context.boundingBoxOfClipPath
         for (index, annotation) in annotations.enumerated() {
+            guard annotation.paintedBounds.intersects(reachable) else { continue }
             if annotation.kind == .mosaic {
                 drawMosaic(
                     annotation, below: annotations[..<index], in: context, mosaics: mosaics)

@@ -399,6 +399,50 @@ struct EditorCanvasViewTests {
         #expect(abs(atHalf - atOne * 2) <= 3, "\(atHalf)")
     }
 
+    // MARK: What is drawn again
+
+    private func pen(_ points: [CGPoint]) -> Annotation {
+        Annotation(
+            id: 1, kind: .pen, start: points[0], end: points[points.count - 1], points: points,
+            style: AnnotationStyle())
+    }
+
+    @Test(
+        "when the draft goes on, the part that is drawn again is its end, in the points of the canvas"
+    )
+    func dirtyRectOfTheEnd() throws {
+        let old = pen([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0)])
+        let new = pen([
+            CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0), CGPoint(x: 30, y: 5),
+        ])
+        let rect = try #require(EditorCanvasView.dirtyRect(from: old, to: new, magnification: 1))
+        // The end of the line is the box (8, -2, 24, 9), with room for the soft edge of the line:
+        // 4 points at 100%. It is moved by the border of the canvas.
+        let padding = Self.padding
+        #expect(rect == CGRect(x: 4 + padding, y: -6 + padding, width: 32, height: 17))
+    }
+
+    @Test("zoomed out a pixel is more than a point, so there is more room round the end")
+    func dirtyRectZoomedOut() throws {
+        let old = pen([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0)])
+        let new = pen([
+            CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0), CGPoint(x: 30, y: 5),
+        ])
+        let atOne = try #require(EditorCanvasView.dirtyRect(from: old, to: new, magnification: 1))
+        let atQuarter = try #require(
+            EditorCanvasView.dirtyRect(from: old, to: new, magnification: 0.25))
+        #expect(atQuarter.width > atOne.width + 8)
+        #expect(atQuarter.height > atOne.height + 8)
+        #expect(atQuarter.contains(atOne))
+    }
+
+    @Test("a draft that did not change draws nothing again")
+    func dirtyRectOfNothing() {
+        let line = pen([CGPoint(x: 0, y: 0), CGPoint(x: 10, y: 0), CGPoint(x: 20, y: 0)])
+        #expect(EditorCanvasView.dirtyRect(from: line, to: line, magnification: 1) == nil)
+        #expect(EditorCanvasView.dirtyRect(from: nil, to: nil, magnification: 1) == nil)
+    }
+
     // MARK: Layers
 
     @Test(

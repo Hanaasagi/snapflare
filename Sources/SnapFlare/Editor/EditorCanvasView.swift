@@ -17,6 +17,7 @@ final class EditorCanvasView: NSView {
     /// The pictures of the mosaics, which are made when they are first drawn and kept after.
     private let mosaics: MosaicEffects
     private var changes: AnyCancellable?
+    private var draftChanges: AnyCancellable?
 
     /// - Parameter mosaics: Where the pictures of the mosaics are kept, for `shot`. The window
     ///   makes its own; a test puts in one that counts what it is asked to make.
@@ -40,6 +41,10 @@ final class EditorCanvasView: NSView {
         changes = state.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.needsDisplay = true }
         }
+        // The draft changes with every move of the mouse, and only a part of the picture with it.
+        draftChanges = state.draftChanges.sink { [weak self] change in
+            MainActor.assumeIsolated { self?.draftChanged(change) }
+        }
     }
 
     @available(*, unavailable)
@@ -61,6 +66,28 @@ final class EditorCanvasView: NSView {
     /// magnification, which is ahead of the state while a pinch is going on.
     private var magnification: CGFloat {
         enclosingScrollView?.magnification ?? state.zoom.scale
+    }
+
+    private func draftChanged(_ change: EditorState.DraftChange) {
+        guard
+            let rect = Self.dirtyRect(
+                from: change.before, to: change.after, magnification: magnification)
+        else { return }
+        setNeedsDisplay(rect)
+    }
+
+    /// The part of the canvas, in its own points, that is drawn again when the draft goes from
+    /// `before` to `after`; nil when it is not a change. It is what differs between the two
+    /// (`AnnotationRedraw`) with room round it: the edge of a line is soft, so it reaches a
+    /// pixel or two beyond where it is, and a pixel is more than a point when zoomed out.
+    static func dirtyRect(
+        from before: Annotation?, to after: Annotation?, magnification: CGFloat
+    ) -> CGRect? {
+        let region = AnnotationRedraw.region(from: before, to: after)
+        guard !region.isNull else { return nil }
+        let room = 2 + 2 / max(magnification, 0.01)
+        let padding = EditorGeometry.canvasPadding
+        return region.insetBy(dx: -room, dy: -room).offsetBy(dx: padding, dy: padding)
     }
 
     override func draw(_ dirtyRect: NSRect) {

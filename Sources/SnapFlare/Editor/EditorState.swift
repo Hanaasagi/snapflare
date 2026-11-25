@@ -52,7 +52,25 @@ final class EditorState: ObservableObject {
     /// The annotations from the bottom to the top.
     @Published private(set) var annotations: [Annotation] = []
     /// What the drag in progress would make, drawn while the mouse is still down.
-    @Published private(set) var draft: Annotation?
+    ///
+    /// It changes with every move of the mouse, and only the canvas shows it, so it does not wake
+    /// everything that looks at the state, the bars among it: the canvas hears of it from
+    /// `draftChanges`, with what it was and what it is.
+    private(set) var draft: Annotation? {
+        didSet {
+            if oldValue != nil || draft != nil {
+                draftChanges.send(DraftChange(before: oldValue, after: draft))
+            }
+        }
+    }
+
+    /// The draft going from one thing to another, nil for none. Sent after it has.
+    struct DraftChange: Equatable {
+        let before: Annotation?
+        let after: Annotation?
+    }
+
+    let draftChanges = PassthroughSubject<DraftChange, Never>()
     @Published private(set) var selection: Annotation.ID?
     @Published private(set) var zoom: EditorZoom
     /// True from the start of Copy or Save until it is over: nothing can be changed meanwhile.
