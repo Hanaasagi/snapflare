@@ -290,6 +290,36 @@ struct RendererTextTests {
         #expect(count(under, in: words.box, scale: 2) { isGreen($0) } == 0)
     }
 
+    @Test("a mosaic after a text makes its words into blocks, and one before it leaves them sharp")
+    func underAMosaic() throws {
+        let words = text("Hi", id: 1)
+        // A thick brush along the middle of the box, from before it to past it, so that the whole
+        // box is well inside the stroke.
+        let across = [
+            CGPoint(x: words.box.minX - 4, y: words.box.midY),
+            CGPoint(x: words.box.maxX + 4, y: words.box.midY),
+        ]
+        func mosaic(id: Annotation.ID) -> Annotation {
+            Annotation(
+                id: id, kind: .mosaic, start: across[0], end: across[1], points: across,
+                style: AnnotationStyle(width: .thick))
+        }
+
+        let sharp = try rendered(shot(), [words])
+        let covered = try rendered(shot(), [words, mosaic(id: 2)])
+        let before = try rendered(shot(), [mosaic(id: 1), text("Hi", id: 2)])
+
+        // The words are there without the mosaic.
+        #expect(count(sharp, in: words.box, scale: 2) { isGreen($0) } > 40)
+        // None of their green is left under it, since the stroke has blocks and not words...
+        #expect(count(covered, in: words.box, scale: 2) { isGreen($0) } == 0)
+        // ...but they are not gone: the picture has no green at all, so what green there is in the
+        // blocks is the words, a tint of them.
+        #expect(count(covered, in: words.box, scale: 2) { $0.green > 20 } > 100)
+        // A mosaic that was drawn first is under the words, and leaves them sharp.
+        #expect(count(before, in: words.box, scale: 2) { isGreen($0) } > 40)
+    }
+
     @Test("a text that is out of the picture is not drawn, and one that is partly in is cut off")
     func edges() throws {
         let base = try rendered(shot(), [])

@@ -211,6 +211,23 @@ struct EditorTextViewTests {
         #expect(view.string == "abc\nd")
     }
 
+    @Test("Return is a new line in the words, and does not end the typing")
+    func returnIsANewLine() {
+        let view = view("ab")
+        view.setSelectedRange(NSRange(location: 2, length: 0))
+        var heard: [String] = []
+        var escapes = 0
+        view.onTextChange = { heard.append($0) }
+        view.onEscape = { escapes += 1 }
+
+        view.insertNewline(nil)
+        typed(view, "c")
+
+        #expect(view.string == "ab\nc")
+        #expect(heard == ["ab\n", "ab\nc"])
+        #expect(escapes == 0)
+    }
+
     @Test("typed words can be undone and done again, in the history of the view, and each is said")
     func undoAndRedo() throws {
         let view = view()
