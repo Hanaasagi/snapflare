@@ -287,9 +287,14 @@ private final class Harness {
 }
 
 /// Polls until `condition` holds, so a test can wait for work that runs on another task.
+///
+/// The limit only decides how long a test that is wrong takes to fail; one that is right returns
+/// as soon as the condition holds. It is long because the tests of the suite share one main
+/// actor: another test can hold it for seconds, and the work that is waited for does not get its
+/// turn until it lets go, so a short limit ends the wait before that work has even started.
 @MainActor
 private func waitUntil(_ condition: () -> Bool) async {
-    let deadline = ContinuousClock.now + .seconds(5)
+    let deadline = ContinuousClock.now + .seconds(30)
     while !condition(), ContinuousClock.now < deadline {
         try? await Task.sleep(for: .milliseconds(2))
     }
