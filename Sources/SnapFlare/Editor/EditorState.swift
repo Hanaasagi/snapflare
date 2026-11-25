@@ -108,9 +108,14 @@ final class EditorState: ObservableObject {
             return .controls(kind: selected.kind, style: selected.style)
         }
         if let kind = tool.kind {
-            return .controls(kind: kind, style: toolStyles[kind] ?? AnnotationStyle())
+            return .controls(kind: kind, style: toolStyle(of: kind))
         }
         return .hint
+    }
+
+    /// The look the tool of `kind` draws with next.
+    func toolStyle(of kind: AnnotationKind) -> AnnotationStyle {
+        toolStyles[kind] ?? AnnotationStyle()
     }
 
     // MARK: Tools
@@ -139,7 +144,7 @@ final class EditorState: ObservableObject {
 
         if let kind = tool.kind {
             selection = nil
-            let style = toolStyles[kind] ?? AnnotationStyle()
+            let style = toolStyle(of: kind)
             if kind.isStroke {
                 var points: [CGPoint] = []
                 StrokeSampling.add(point, to: &points, within: imageBounds)

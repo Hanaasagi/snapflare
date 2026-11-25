@@ -39,12 +39,59 @@ struct EditorCursorTests {
     }
 
     @Test(
-        "with no handle in reach the cursor is the arrow for the select tool, the cross for a pen")
+        "with no handle in reach the cursor is the arrow for the select tool, the cross for a shape, the ring for a stroke"
+    )
     func tools() {
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .select)) == .arrow)
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .arrow)) == .crosshair)
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .rectangle)) == .crosshair)
         #expect(EditorCursor.at(point(50, 50), in: state(tool: .ellipse)) == .crosshair)
+        // The pen is 4 points wide, less than the ring is narrow: 8 points. The brush of a mosaic
+        // is 28 points wide.
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .pen)) == .brush(diameter: 8))
+        #expect(EditorCursor.at(point(50, 50), in: state(tool: .mosaic)) == .brush(diameter: 28))
+    }
+
+    @Test("the ring follows the width chosen for the tool, each tool has its own")
+    func brushFollowsTheWidth() {
+        let state = state(tool: .mosaic)
+        state.setWidth(.thick)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 48))
+        state.setWidth(.thin)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 16))
+
+        // The pen has its own width: thick is 8 points, and 8 is the least ring there is.
+        state.selectTool(.pen)
+        state.setWidth(.thick)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 8))
+        state.userZoomed(to: 2)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 16))
+        // And the mosaic still has the thin brush it was left with.
+        state.selectTool(.mosaic)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 32))
+    }
+
+    @Test("the ring is as wide as the line is on the screen, so it follows the zoom, up to 120")
+    func brushFollowsTheZoom() {
+        let state = state(tool: .mosaic)
+        state.userZoomed(to: 0.5)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 14))
+        state.userZoomed(to: 2)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 56))
+        state.userZoomed(to: 8)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .brush(diameter: 120))
+    }
+
+    @Test("the ring is the same wherever the mouse is: it is the cursor of the tool")
+    func brushIsTheSameEverywhere() {
+        let state = state(tool: .mosaic)
+        #expect(
+            EditorCursor.at(point(50, 50), in: state) == EditorCursor.at(point(700, 400), in: state)
+        )
+        // Even where the image ends: the cursor over the border is the same, a stroke is clamped.
+        #expect(
+            EditorCursor.at(point(-10, -10), in: state)
+                == EditorCursor.at(point(900, 600), in: state))
     }
 
     @Test("each cursor is the system cursor it is named after")

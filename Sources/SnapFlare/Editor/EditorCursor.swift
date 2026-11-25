@@ -1,10 +1,13 @@
 import AppKit
 
 /// Which cursor the canvas shows where the mouse is (F-005): the arrow for the select tool, a
-/// cross for a drawing tool, and over a handle of the selected annotation the way it pulls.
+/// cross for a shape tool, a ring as wide as the line or the brush for the pen and the mosaic, and
+/// over a handle of the selected annotation the way it pulls.
 enum EditorCursor: Equatable {
     case arrow
     case crosshair
+    /// A ring of `diameter` points of the screen: what the pen or the mosaic covers.
+    case brush(diameter: Int)
     case resizeHorizontal
     case resizeVertical
 
@@ -21,13 +24,18 @@ enum EditorCursor: Equatable {
         {
             return cursor(for: handle)
         }
-        return state.tool == .select ? .arrow : .crosshair
+        guard let kind = state.tool.kind else { return .arrow }
+        guard kind.isStroke else { return .crosshair }
+        let width = state.toolStyle(of: kind).width.points(for: kind)
+        return .brush(diameter: BrushCursor.diameter(width: width, scale: state.zoom.scale))
     }
 
+    @MainActor
     var cursor: NSCursor {
         switch self {
         case .arrow: .arrow
         case .crosshair: .crosshair
+        case .brush(let diameter): BrushCursor.cursor(diameter: diameter)
         case .resizeHorizontal: .resizeLeftRight
         case .resizeVertical: .resizeUpDown
         }

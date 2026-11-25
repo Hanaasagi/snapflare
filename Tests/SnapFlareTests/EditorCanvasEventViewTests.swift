@@ -180,5 +180,11 @@ struct EditorCanvasEventViewTests {
 
         h.state.selectTool(.select)
         #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .arrow)
+
+        // The ring of a pen, 4 points wide: the least ring there is.
+        h.state.selectTool(.pen)
+        #expect(
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h))
+                == .brush(diameter: 8))
     }
 }
