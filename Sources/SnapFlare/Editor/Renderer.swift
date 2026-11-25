@@ -3,6 +3,10 @@ import CoreGraphics
 /// Draws annotations: on the canvas, and into the exported image. It is one function for both, so
 /// that what is on the screen is what is copied and saved (F-005).
 enum Renderer {
+    /// What a mosaic shows when the picture it is made from could not be made: a flat gray, so
+    /// that what it was to hide is never left uncovered. Defined in sRGB, like the palette.
+    private static let failedMosaic = CGColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+
     /// Draws `annotations` into `context`, from the bottom to the top.
     ///
     /// The context is in image points: the origin is the top left corner of the image, y grows
@@ -11,20 +15,29 @@ enum Renderer {
     /// flipped) and has the zoom on top, and the export turns an upside-down bitmap and scales it
     /// by the scale of the screenshot. The widths are in the same units, so a line is as thick
     /// in the export as it is on the screen at 100%.
-    static func draw(_ annotations: [Annotation], in context: CGContext) {
-        for annotation in annotations {
-            draw(annotation, in: context)
+    ///
+    /// A mosaic is drawn from the picture `mosaics` has for it: the picture under it, which is
+    /// the screenshot with the annotations before it in `annotations`. The context has the
+    /// screenshot drawn on it already, and the mosaic replaces it inside its stroke.
+    static func draw(_ annotations: [Annotation], in context: CGContext, mosaics: MosaicEffects) {
+        for (index, annotation) in annotations.enumerated() {
+            if annotation.kind == .mosaic {
+                drawMosaic(
+                    annotation, below: annotations[..<index], in: context, mosaics: mosaics)
+            } else {
+                drawShape(annotation, in: context)
+            }
         }
     }
 
-    static func draw(_ annotation: Annotation, in context: CGContext) {
+    private static func drawShape(_ annotation: Annotation, in context: CGContext) {
         context.saveGState()
         defer { context.restoreGState() }
 
         let color = annotation.style.color.cgColor
         context.setStrokeColor(color)
         context.setFillColor(color)
-        context.setLineWidth(annotation.style.width.points)
+        context.setLineWidth(annotation.lineWidth)
 
         switch annotation.kind {
         case .arrow:
@@ -49,7 +62,44 @@ enum Renderer {
             let box = annotation.box
             if annotation.style.isFilled { context.fillEllipse(in: box) }
             context.strokeEllipse(in: box)
+        case .pen:
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.addPath(StrokePath.path(through: annotation.points))
+            context.strokePath()
+        case .mosaic:
+            // Drawn by `drawMosaic`, which needs what is under it.
+            break
         }
+    }
+
+    /// The picture of the mosaic, let through where its stroke is. `.copy` puts the picture in
+    /// place of what is there, instead of on it, so what the mosaic hides cannot show through
+    /// where the picture is transparent.
+    private static func drawMosaic(
+        _ mosaic: Annotation, below: ArraySlice<Annotation>, in context: CGContext,
+        mosaics: MosaicEffects
+    ) {
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        // Only the stroke is let through. Its outline is a path that is filled by the rule that
+        // counts every part of it once, however often the stroke crosses itself.
+        let bounds = mosaics.imageBounds
+        context.addPath(StrokePath.outline(of: mosaic.points, width: mosaic.lineWidth))
+        context.clip()
+
+        guard let picture = mosaics.picture(for: mosaic, below: below) else {
+            context.setFillColor(failedMosaic)
+            context.fill(bounds)
+            return
+        }
+        context.setBlendMode(.copy)
+        context.interpolationQuality = MosaicPicture.interpolation(for: mosaic.style.effect)
+        // The picture is upright, and this context is turned over: so is the stroke.
+        context.translateBy(x: bounds.minX, y: bounds.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(picture, in: CGRect(origin: .zero, size: bounds.size))
     }
 
     /// The screenshot with the annotations drawn on it: the same pixels, in the same color space
@@ -58,8 +108,14 @@ enum Renderer {
     /// room for the picture.
     ///
     /// It does not touch the main actor and takes a few milliseconds a megapixel, so it can run
-    /// anywhere.
-    static func render(_ shot: Shot, annotations: [Annotation]) -> Shot? {
+    /// anywhere; what a mosaic is made from takes as long again for each mosaic.
+    ///
+    /// - Parameter mosaics: Where the pictures of the mosaics are kept, for as long as they last.
+    ///   Without it they are made here and thrown away. It has to be for `shot`, and used by one
+    ///   thread at a time.
+    static func render(_ shot: Shot, annotations: [Annotation], mosaics: MosaicEffects? = nil)
+        -> Shot?
+    {
         guard !annotations.isEmpty else { return shot }
 
         let image = shot.image
@@ -80,7 +136,7 @@ enum Renderer {
         // Then image points with the origin at the top left, like the canvas.
         context.translateBy(x: 0, y: CGFloat(image.height))
         context.scaleBy(x: shot.scale, y: -shot.scale)
-        draw(annotations, in: context)
+        draw(annotations, in: context, mosaics: mosaics ?? MosaicEffects(shot: shot))
 
         guard let rendered = context.makeImage() else { return nil }
         return Shot(image: rendered, scale: shot.scale)

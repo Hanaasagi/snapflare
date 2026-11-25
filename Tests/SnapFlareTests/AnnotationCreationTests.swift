@@ -225,4 +225,60 @@ struct AnnotationCreationTests {
         #expect(diagonal.end.y <= 100)
         #expect(abs(diagonal.end.x - 10 - (diagonal.end.y - 10)) < 1e-9)
     }
+
+    // MARK: Strokes
+
+    private func stroke(
+        _ kind: AnnotationKind, _ points: [CGPoint], style: AnnotationStyle = AnnotationStyle()
+    ) -> Annotation? {
+        AnnotationCreation.stroke(id: 5, kind: kind, style: style, through: points)
+    }
+
+    @Test("a stroke is the points of the drag, from the first to the last")
+    func strokePoints() throws {
+        let points = [point(10, 10), point(20, 14), point(40, 30)]
+        for kind in [AnnotationKind.pen, .mosaic] {
+            let style = AnnotationStyle(color: .blue, width: .thick)
+            let made = try #require(stroke(kind, points, style: style))
+            #expect(made.id == 5)
+            #expect(made.kind == kind)
+            #expect(made.points == points)
+            #expect(made.start == point(10, 10))
+            #expect(made.end == point(40, 30))
+            #expect(made.style == style)
+        }
+    }
+
+    @Test("a stroke that has not gone 3 points from where it began is a click and makes nothing")
+    func strokeClicks() {
+        for kind in [AnnotationKind.pen, .mosaic] {
+            #expect(stroke(kind, []) == nil)
+            #expect(stroke(kind, [point(10, 10)]) == nil)
+            #expect(stroke(kind, [point(10, 10), point(12, 10), point(12, 11)]) == nil)
+            // The diagonal of 2 × 2 is 2.8: still a click.
+            #expect(stroke(kind, [point(10, 10), point(11, 11), point(12, 12)]) == nil)
+            // 3 along is a drag.
+            #expect(stroke(kind, [point(10, 10), point(13, 10)]) != nil)
+        }
+    }
+
+    @Test("a stroke that goes out and comes back is a stroke: how far it went counts")
+    func strokeThatComesBack() {
+        let there = stroke(.pen, [point(10, 10), point(30, 10), point(10, 10)])
+        #expect(there != nil)
+        #expect(there?.start == point(10, 10))
+        #expect(there?.end == point(10, 10))
+    }
+
+    @Test("only a pen and a mosaic are strokes, and a stroke is not made from two points")
+    func strokeKindsOnly() {
+        let points = [point(10, 10), point(50, 50)]
+        for kind in [AnnotationKind.arrow, .rectangle, .ellipse] {
+            #expect(stroke(kind, points) == nil)
+        }
+        for kind in [AnnotationKind.pen, .mosaic] {
+            #expect(make(kind, from: point(10, 10), to: point(50, 50)) == nil)
+            #expect(make(kind, from: point(10, 10), to: point(50, 50), constrained: true) == nil)
+        }
+    }
 }

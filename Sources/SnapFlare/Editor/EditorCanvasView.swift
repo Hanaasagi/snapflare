@@ -14,11 +14,16 @@ final class EditorCanvasView: NSView {
 
     private let shot: Shot
     private let state: EditorState
+    /// The pictures of the mosaics, which are made when they are first drawn and kept after.
+    private let mosaics: MosaicEffects
     private var changes: AnyCancellable?
 
-    init(shot: Shot, state: EditorState) {
+    /// - Parameter mosaics: Where the pictures of the mosaics are kept, for `shot`. The window
+    ///   makes its own; a test puts in one that counts what it is asked to make.
+    init(shot: Shot, state: EditorState, mosaics: MosaicEffects? = nil) {
         self.shot = shot
         self.state = state
+        self.mosaics = mosaics ?? MosaicEffects(shot: shot)
         let padding = EditorGeometry.canvasPadding
         super.init(
             frame: CGRect(
@@ -68,8 +73,11 @@ final class EditorCanvasView: NSView {
         drawScreenshot(in: context, bounds: imageBounds)
         // The same clip as the picture that is saved, which has nothing outside the image.
         context.clip(to: imageBounds)
-        Renderer.draw(state.annotations, in: context)
-        if let draft = state.draft { Renderer.draw(draft, in: context) }
+        // The draft is on top of everything, so a mosaic that is being drawn hides all of it.
+        let shown = state.draft.map { state.annotations + [$0] } ?? state.annotations
+        // The pictures of mosaics that are gone, or never came to be, are let go.
+        mosaics.keep(only: Set(shown.map(\.id)))
+        Renderer.draw(shown, in: context, mosaics: mosaics)
         context.restoreGState()
 
         if let selected = state.selectedAnnotation {

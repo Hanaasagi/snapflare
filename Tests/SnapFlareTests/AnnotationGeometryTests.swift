@@ -24,6 +24,28 @@ struct AnnotationGeometryTests {
         annotation(.arrow, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 110, y: 10))
     }
 
+    /// A pen or a mosaic through `points`; a medium line is 4 points wide, a medium brush 28.
+    private func stroke(
+        _ kind: AnnotationKind, _ points: [CGPoint], width: AnnotationWidth = .medium
+    ) -> Annotation {
+        Annotation(
+            id: 1, kind: kind, start: points.first ?? .zero, end: points.last ?? .zero,
+            points: points, style: AnnotationStyle(color: .red, width: width))
+    }
+
+    /// A pen line through `points`.
+    private func stroke(_ points: [CGPoint], width: AnnotationWidth = .medium) -> Annotation {
+        stroke(.pen, points, width: width)
+    }
+
+    /// Down to the right and up again: from (10, 10) by (60, 40) to (110, 10).
+    private var zigzag: [CGPoint] {
+        [CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 40), CGPoint(x: 110, y: 10)]
+    }
+
+    /// Along the top: (10, 10) to (110, 10), which is only two points.
+    private var along: [CGPoint] { [CGPoint(x: 10, y: 10), CGPoint(x: 110, y: 10)] }
+
     private func expectDistance(
         _ annotation: Annotation, _ x: CGFloat, _ y: CGFloat, is expected: CGFloat
     ) {
@@ -264,5 +286,81 @@ struct AnnotationGeometryTests {
         // A tiny arrow: the tip, not the start.
         let tiny = annotation(.arrow, from: .zero, to: CGPoint(x: 4, y: 0))
         #expect(tiny.handle(at: CGPoint(x: 2, y: 0), radius: 7) == .end)
+    }
+
+    // MARK: Strokes
+
+    @Test("the box of a stroke holds all its points, and its line is as wide as its kind says")
+    func strokeBox() {
+        for kind in [AnnotationKind.pen, .mosaic] {
+            #expect(stroke(kind, zigzag).box == CGRect(x: 10, y: 10, width: 100, height: 30))
+        }
+        #expect(stroke([CGPoint(x: 5, y: 7)]).box == CGRect(x: 5, y: 7, width: 0, height: 0))
+        // The start and the end of a stroke are only where it began and where it ended.
+        let backwards = stroke([CGPoint(x: 80, y: 50), CGPoint(x: 20, y: 70), CGPoint(x: 40, y: 5)])
+        #expect(backwards.box == CGRect(x: 20, y: 5, width: 60, height: 65))
+
+        #expect(stroke(zigzag).lineWidth == 4)
+        #expect(stroke(.mosaic, zigzag).lineWidth == 28)
+        #expect(stroke(.mosaic, zigzag, width: .thick).lineWidth == 48)
+        #expect(arrow.lineWidth == 4)
+    }
+
+    @Test("a stroke has no head, and its painted bounds are its box with half the width round it")
+    func strokePaintedBounds() {
+        #expect(stroke(zigzag).arrowHead == nil)
+        #expect(stroke(zigzag).paintedBounds == CGRect(x: 8, y: 8, width: 104, height: 34))
+        #expect(
+            stroke(.mosaic, zigzag).paintedBounds == CGRect(x: -4, y: -4, width: 128, height: 58))
+        #expect(
+            stroke(zigzag, width: .thick).paintedBounds
+                == CGRect(x: 6, y: 6, width: 108, height: 38))
+    }
+
+    @Test("a stroke is hit along its path, half its width to each side, and between its points")
+    func strokeIsHitAlongThePath() {
+        let line = stroke(along)
+        expectDistance(line, 60, 10, is: 0)  // between the two points
+        expectDistance(line, 60, 12, is: 0)  // 2 off: the line reaches 2 to each side
+        expectDistance(line, 60, 15, is: 3)
+        expectDistance(line, 3, 10, is: 5)  // past the start the line ends
+        expectDistance(line, 0, 0, is: hypot(10, 10) - 2)
+
+        // A brush is 28 wide: it is hit 14 off the path, and the reach of the mouse comes after.
+        let brush = stroke(.mosaic, along)
+        expectDistance(brush, 60, 24, is: 0)
+        expectDistance(brush, 60, 30, is: 6)
+        #expect(brush.isHit(at: CGPoint(x: 60, y: 30), tolerance: 6))
+        #expect(!brush.isHit(at: CGPoint(x: 60, y: 30), tolerance: 5.9))
+    }
+
+    @Test("a stroke that bends is hit near whichever of its parts is nearest")
+    func strokeBends() {
+        let bent = stroke([CGPoint(x: 10, y: 10), CGPoint(x: 60, y: 10), CGPoint(x: 60, y: 60)])
+        expectDistance(bent, 60, 35, is: 0)  // on the second part
+        expectDistance(bent, 50, 35, is: 8)  // 10 from the second, 25 from the first, less 2
+        expectDistance(bent, 70, 5, is: hypot(10, 5) - 2)  // round the corner
+        expectDistance(bent, 35, 10, is: 0)  // on the first
+    }
+
+    @Test("a stroke of one point is a dot, and one of no points is not hit anywhere")
+    func strokeOfOnePoint() {
+        let dot = stroke([CGPoint(x: 10, y: 10)])
+        expectDistance(dot, 10, 10, is: 0)
+        expectDistance(dot, 15, 10, is: 3)
+
+        let nothing = stroke([])
+        #expect(nothing.distance(to: CGPoint(x: 0, y: 0)) == .infinity)
+        #expect(!nothing.isHit(at: CGPoint(x: 0, y: 0), tolerance: 1000))
+    }
+
+    @Test("a stroke has no handles")
+    func strokeHasNoHandles() {
+        for kind in [AnnotationKind.pen, .mosaic] {
+            let drawn = stroke(kind, zigzag)
+            #expect(drawn.handlePositions.isEmpty)
+            #expect(drawn.handle(at: CGPoint(x: 10, y: 10), radius: 1000) == nil)
+            #expect(drawn.handle(at: CGPoint(x: 60, y: 40), radius: 1000) == nil)
+        }
     }
 }

@@ -21,6 +21,29 @@ struct EditorExporterTests {
             style: AnnotationStyle(color: .green, width: .thin, isFilled: true))
     }
 
+    /// A green pen stroke along the middle of the image, from the red side to the blue side.
+    private var penStroke: Annotation {
+        let points = [CGPoint(x: 20, y: 30), CGPoint(x: 50, y: 30), CGPoint(x: 80, y: 30)]
+        return Annotation(
+            id: 2, kind: .pen, start: points[0], end: points[2], points: points,
+            style: AnnotationStyle(color: .green, width: .thin))
+    }
+
+    /// A mosaic of pixels below the pen stroke, over the line where red meets blue.
+    private var mosaic: Annotation {
+        let points = [CGPoint(x: 30, y: 48), CGPoint(x: 50, y: 48), CGPoint(x: 70, y: 48)]
+        return Annotation(
+            id: 3, kind: .mosaic, start: points[0], end: points[2], points: points,
+            style: AnnotationStyle(width: .thin, effect: .pixelate, strength: .medium))
+    }
+
+    /// The pixel in the middle of the mosaic, where the red and the blue meet. The 200 pixels are
+    /// 9 blocks, and the one in the middle is centered on that line: half red and half blue,
+    /// which neither side is.
+    private func isMixedBlock(_ pixel: RenderedImage.Pixel) -> Bool {
+        abs(Int(pixel.red) - 128) <= 6 && pixel.green <= 3 && abs(Int(pixel.blue) - 128) <= 6
+    }
+
     private func makePasteboard() -> NSPasteboard {
         NSPasteboard(
             name: NSPasteboard.Name("io.github.hanaasagi.snapflare.tests.\(UUID().uuidString)"))
@@ -87,6 +110,20 @@ struct EditorExporterTests {
         #expect(try density(of: data) == 144)
     }
 
+    @Test("Copy puts the pen strokes and the mosaics on the pasteboard too")
+    func copyDrawsStrokes() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [penStroke, mosaic])
+
+        let pixels = RenderedImage(try decode(pasteboard.data(forType: .png)))
+        #expect(isGreen(pixels.pixel(column: 60, row: 60)))
+        #expect(isMixedBlock(pixels.pixel(column: 100, row: 96)))
+        #expect(isRed(pixels.pixel(column: 10, row: 100)))
+    }
+
     @Test("Copy keeps the color space of the screenshot")
     func copyKeepsTheColorSpace() async throws {
         let pasteboard = makePasteboard()
@@ -132,6 +169,20 @@ struct EditorExporterTests {
         #expect(try density(of: data) == 144)
         // Written whole in one step: no temporary file is left next to it.
         #expect(try folder.fileNames() == ["edited.png"])
+    }
+
+    @Test("Save writes the pen strokes and the mosaics into the file too")
+    func saveDrawsStrokes() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = folder.url.appendingPathComponent("edited.png")
+
+        try await exporter().save(shot(), annotations: [penStroke, mosaic], to: file)
+
+        let pixels = RenderedImage(try decode(Data(contentsOf: file)))
+        #expect(isGreen(pixels.pixel(column: 60, row: 60)))
+        #expect(isMixedBlock(pixels.pixel(column: 100, row: 96)))
+        #expect(isRed(pixels.pixel(column: 10, row: 100)))
     }
 
     @Test("Save replaces a file that is there, which the save panel has asked about")

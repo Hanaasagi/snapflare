@@ -1,10 +1,25 @@
 import CoreGraphics
 
-/// What an annotation is. Pen, text and mosaic are for M3.2.
+/// What an annotation is. Text is for M3.2b.
 enum AnnotationKind: String, Sendable, CaseIterable {
     case arrow
     case rectangle
     case ellipse
+    case pen
+    case mosaic
+
+    /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
+    /// of, and it is moved as a whole.
+    var isStroke: Bool { self == .pen || self == .mosaic }
+
+    /// Whether the color of the style is used. A mosaic has none: it is the picture under it.
+    var usesColor: Bool { self != .mosaic }
+
+    /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
+    var canFill: Bool { self == .rectangle || self == .ellipse }
+
+    /// Whether the effect and the strength of the style are used: only a mosaic has them.
+    var usesEffect: Bool { self == .mosaic }
 }
 
 /// A color of the palette, as sRGB with each component from 0 to 1.
@@ -47,21 +62,25 @@ enum AnnotationColor: String, Sendable, CaseIterable {
     }
 }
 
-/// The three widths of a line. The raw value is the name the catalog uses:
-/// `editor.width.<raw value>`.
+/// The three widths of a line, and of the brush of a mosaic. The raw value is the name the
+/// catalog uses: `editor.width.<raw value>`.
 enum AnnotationWidth: String, Sendable, CaseIterable {
     case thin
     case medium
     case thick
 
-    /// The width of the line in image points, where one image point is one point of the screen at
-    /// 100%. The export multiplies it by the scale of the screenshot, so on a Retina display the
-    /// medium line is 8 pixels wide.
-    var points: CGFloat {
-        switch self {
-        case .thin: 2
-        case .medium: 4
-        case .thick: 8
+    /// The width of the line of an annotation of `kind` in image points, where one image point is
+    /// one point of the screen at 100%. The export multiplies it by the scale of the screenshot,
+    /// so on a Retina display the medium line is 8 pixels wide. The brush of a mosaic is wider
+    /// than any line, because it covers what it hides.
+    func points(for kind: AnnotationKind) -> CGFloat {
+        switch (kind, self) {
+        case (.mosaic, .thin): 16
+        case (.mosaic, .medium): 28
+        case (.mosaic, .thick): 48
+        case (_, .thin): 2
+        case (_, .medium): 4
+        case (_, .thick): 8
         }
     }
 }
@@ -72,6 +91,10 @@ struct AnnotationStyle: Sendable, Equatable {
     var width: AnnotationWidth = .medium
     /// Filled with the color, without any transparency. Only rectangles and ellipses fill.
     var isFilled = false
+    /// What a mosaic does to the picture under it. Only a mosaic has one.
+    var effect: MosaicEffect = .pixelate
+    /// How strong a mosaic is. Only a mosaic has one.
+    var strength: MosaicStrength = .medium
 }
 
 /// One thing drawn on a screenshot (F-005). Its coordinates are image points: the origin is the
@@ -82,9 +105,19 @@ struct Annotation: Sendable, Equatable, Identifiable {
 
     let id: ID
     let kind: AnnotationKind
-    /// Where an arrow starts, or one corner of a rectangle or an ellipse.
+    /// Where an arrow starts, or one corner of a rectangle or an ellipse, or the first point of a
+    /// stroke.
     var start: CGPoint
-    /// Where an arrow ends (the tip), or the opposite corner of a rectangle or an ellipse.
+    /// Where an arrow ends (the tip), or the opposite corner of a rectangle or an ellipse, or the
+    /// last point of a stroke.
     var end: CGPoint
+    /// The points the mouse went through to draw a pen or a mosaic, in order; empty for the other
+    /// kinds.
+    var points: [CGPoint] = []
     var style: AnnotationStyle
+
+    /// The same annotation under another identity: what a paste makes.
+    func with(id: ID) -> Annotation {
+        Annotation(id: id, kind: kind, start: start, end: end, points: points, style: style)
+    }
 }

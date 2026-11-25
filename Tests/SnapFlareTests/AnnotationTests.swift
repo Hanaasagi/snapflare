@@ -33,23 +33,37 @@ struct AnnotationTests {
         }
     }
 
-    @Test("the three widths are 2, 4 and 8 image points")
+    @Test("a line is 2, 4 or 8 image points wide, and the brush of a mosaic 16, 28 or 48")
     func widths() {
         #expect(AnnotationWidth.allCases == [.thin, .medium, .thick])
-        #expect(AnnotationWidth.allCases.map(\.points) == [2, 4, 8])
+        for kind in AnnotationKind.allCases where kind != .mosaic {
+            #expect(AnnotationWidth.allCases.map { $0.points(for: kind) } == [2, 4, 8], "\(kind)")
+        }
+        #expect(AnnotationWidth.allCases.map { $0.points(for: .mosaic) } == [16, 28, 48])
     }
 
-    @Test("a new style is red, medium and not filled")
+    @Test("a new style is red, medium, not filled, and a mosaic of pixels at medium strength")
     func defaultStyle() {
         let style = AnnotationStyle()
         #expect(style.color == .red)
         #expect(style.width == .medium)
         #expect(!style.isFilled)
+        #expect(style.effect == .pixelate)
+        #expect(style.strength == .medium)
     }
 
-    @Test("the kinds of M3.1 are the arrow, the rectangle and the ellipse")
+    @Test("the kinds are the arrow, the rectangle, the ellipse, the pen and the mosaic")
     func kinds() {
-        #expect(AnnotationKind.allCases == [.arrow, .rectangle, .ellipse])
+        #expect(AnnotationKind.allCases == [.arrow, .rectangle, .ellipse, .pen, .mosaic])
+    }
+
+    @Test("a stroke is a pen or a mosaic, and each kind uses some of the style and not the rest")
+    func whatAKindUses() {
+        let kinds = AnnotationKind.allCases
+        #expect(kinds.filter(\.isStroke) == [.pen, .mosaic])
+        #expect(kinds.filter(\.usesColor) == [.arrow, .rectangle, .ellipse, .pen])
+        #expect(kinds.filter(\.canFill) == [.rectangle, .ellipse])
+        #expect(kinds.filter(\.usesEffect) == [.mosaic])
     }
 
     @Test("an annotation is told apart by its id, and is equal to a copy of itself")
@@ -64,6 +78,39 @@ struct AnnotationTests {
         #expect(arrow == arrow)
         #expect(arrow != moved)
         #expect(arrow.id == moved.id)
+    }
+
+    @Test("an annotation has no points unless it is a stroke, and its points are part of it")
+    func points() {
+        let points = [CGPoint(x: 1, y: 2), CGPoint(x: 5, y: 6), CGPoint(x: 30, y: 40)]
+        let arrow = Annotation(
+            id: 7, kind: .arrow, start: points[0], end: points[2], style: AnnotationStyle())
+        #expect(arrow.points.isEmpty)
+
+        let pen = Annotation(
+            id: 8, kind: .pen, start: points[0], end: points[2], points: points,
+            style: AnnotationStyle())
+        var other = pen
+        other.points[1] = CGPoint(x: 5, y: 7)
+        #expect(pen != other)
+    }
+
+    @Test("an annotation under another identity is the same in everything else")
+    func withAnotherIdentity() {
+        let points = [CGPoint(x: 1, y: 2), CGPoint(x: 5, y: 6), CGPoint(x: 30, y: 40)]
+        let style = AnnotationStyle(
+            color: .blue, width: .thick, isFilled: false, effect: .blur, strength: .strong)
+        let mosaic = Annotation(
+            id: 8, kind: .mosaic, start: points[0], end: points[2], points: points, style: style)
+
+        let copy = mosaic.with(id: 21)
+        #expect(copy.id == 21)
+        #expect(copy.kind == .mosaic)
+        #expect(copy.start == points[0] && copy.end == points[2])
+        #expect(copy.points == points)
+        #expect(copy.style == style)
+        #expect(copy != mosaic)
+        #expect(copy.with(id: 8) == mosaic)
     }
 
     @Test("every color, width and kind has its name in the catalog, in both languages")

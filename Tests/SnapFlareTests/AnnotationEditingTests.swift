@@ -217,4 +217,47 @@ struct AnnotationEditingTests {
             style: AnnotationStyle())
         #expect(edge.resized(.end, to: point(200, 50), within: image) == edge)
     }
+
+    // MARK: Strokes
+
+    /// Three points of a pen or a mosaic: down from (10, 10) to (60, 40) and up to (110, 10).
+    private func stroke(_ kind: AnnotationKind = .pen) -> Annotation {
+        Annotation(
+            id: 6, kind: kind, start: point(10, 10), end: point(110, 10),
+            points: [point(10, 10), point(60, 40), point(110, 10)], style: AnnotationStyle())
+    }
+
+    @Test("a stroke moves with all its points, and its start and its end with them")
+    func moveStroke() {
+        for kind in [AnnotationKind.pen, .mosaic] {
+            let moved = stroke(kind).moved(by: CGSize(width: 50, height: 20), within: image)
+            #expect(moved.points == [point(60, 30), point(110, 60), point(160, 30)])
+            #expect(moved.start == point(60, 30))
+            #expect(moved.end == point(160, 30))
+            #expect(moved.id == 6 && moved.kind == kind)
+            #expect(moved.style == stroke(kind).style)
+        }
+    }
+
+    @Test("a stroke stops at the edge of the image, with every point of it inside")
+    func moveStrokeStopsAtTheEdge() {
+        // Its box is (10, 10) to (110, 40): the image leaves 90 to the right and 60 down.
+        let downRight = stroke().moved(by: CGSize(width: 500, height: 500), within: image)
+        #expect(downRight.points == [point(100, 70), point(150, 100), point(200, 70)])
+        #expect(downRight.end == point(200, 70))
+
+        let upLeft = stroke().moved(by: CGSize(width: -500, height: -500), within: image)
+        #expect(upLeft.points == [point(0, 0), point(50, 30), point(100, 0)])
+        #expect(upLeft.start == point(0, 0))
+    }
+
+    @Test("a stroke has no handles to resize it by, and stays as it is")
+    func resizeStroke() {
+        for kind in [AnnotationKind.pen, .mosaic] {
+            let original = stroke(kind)
+            for handle in [AnnotationHandle.start, .end, .topLeft, .right, .bottom] {
+                #expect(original.resized(handle, to: point(150, 80), within: image) == original)
+            }
+        }
+    }
 }

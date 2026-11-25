@@ -264,9 +264,10 @@ struct RendererTests {
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
         context.translateBy(x: 0, y: 60)
         context.scaleBy(x: 1, y: -1)
+        let screenshot = Shot(image: TestImages.redBlue(width: 100, height: 60), scale: 1)
         Renderer.draw(
             [annotation(.rectangle, from: point(0, 0), to: point(20, 10), filled: true)],
-            in: context)
+            in: context, mosaics: MosaicEffects(shot: screenshot))
         let image = RenderedImage(try #require(context.makeImage()))
         #expect(isGreen(image.pixel(column: 10, row: 5)))
         #expect(image.pixel(column: 10, row: 55).isEmpty)

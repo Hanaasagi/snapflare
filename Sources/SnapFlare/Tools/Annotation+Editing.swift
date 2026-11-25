@@ -13,6 +13,7 @@ extension Annotation {
         var moved = self
         moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
         moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
+        moved.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
         return moved
     }
 
@@ -21,7 +22,7 @@ extension Annotation {
     ///
     /// A corner moves two edges of a rectangle or an ellipse and a middle moves one. Taken past
     /// the opposite edge, the shape turns over, so there is no "wrong side". An arrow is no
-    /// shorter than a drag has to be to make one.
+    /// shorter than a drag has to be to make one. A stroke has no handles and stays as it is.
     func resized(_ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect)
         -> Annotation
     {
@@ -30,6 +31,8 @@ extension Annotation {
             return resizedArrow(handle, to: point, within: bounds)
         case .rectangle, .ellipse:
             return resizedBox(handle, to: point, within: bounds)
+        case .pen, .mosaic:
+            return self
         }
     }
 

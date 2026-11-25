@@ -3,10 +3,26 @@ import CoreGraphics
 /// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
 /// image points.
 extension Annotation {
+    /// The width of the line, or of the brush of a mosaic, in image points.
+    var lineWidth: CGFloat { style.width.points(for: kind) }
+
     /// The box through the two points: the shape of a rectangle and of an ellipse, and the box
-    /// around the line of an arrow.
+    /// around the line of an arrow. For a stroke it is the box around all its points.
     var box: CGRect {
-        CGRect(
+        if kind.isStroke, let first = points.first {
+            var minX = first.x
+            var maxX = first.x
+            var minY = first.y
+            var maxY = first.y
+            for point in points {
+                minX = min(minX, point.x)
+                maxX = max(maxX, point.x)
+                minY = min(minY, point.y)
+                maxY = max(maxY, point.y)
+            }
+            return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
+        return CGRect(
             x: min(start.x, end.x), y: min(start.y, end.y),
             width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
@@ -14,14 +30,14 @@ extension Annotation {
     /// The head of an arrow; nil for the other kinds, and for an arrow of no length.
     var arrowHead: ArrowHead? {
         guard kind == .arrow else { return nil }
-        return ArrowHead(from: start, to: end, lineWidth: style.width.points)
+        return ArrowHead(from: start, to: end, lineWidth: lineWidth)
     }
 
     /// The smallest rectangle around all that is painted of the annotation: the line with half its
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
     /// line. The outline of a selection is drawn around it.
     var paintedBounds: CGRect {
-        let half = style.width.points / 2
+        let half = lineWidth / 2
         guard let head = arrowHead else { return box.insetBy(dx: -half, dy: -half) }
         let xs = [start.x, head.tip.x, head.first.x, head.second.x]
         let ys = [start.y, head.tip.y, head.first.y, head.second.y]
@@ -36,12 +52,13 @@ extension Annotation {
     // MARK: Hitting
 
     /// How far `point` is from what is painted of the annotation, 0 on it. For an outline that is
-    /// the line, half its width to each side of the edge; for a filled shape, the inside as well.
+    /// the line, half its width to each side of the edge; for a filled shape, the inside as well;
+    /// for a stroke, the path with half its width to each side.
     ///
     /// The distance to an ellipse is a first-order estimate that is closest to the truth near the
     /// edge, where the mouse is when it hits.
     func distance(to point: CGPoint) -> CGFloat {
-        let half = style.width.points / 2
+        let half = lineWidth / 2
         switch kind {
         case .arrow:
             guard let head = arrowHead else {
@@ -55,6 +72,8 @@ extension Annotation {
             return painted(signedDistance: Plane.signedDistance(from: point, toRectangle: box))
         case .ellipse:
             return painted(signedDistance: Plane.signedDistance(from: point, toEllipseIn: box))
+        case .pen, .mosaic:
+            return max(0, Plane.distance(from: point, toPolyline: points) - half)
         }
     }
 
@@ -65,7 +84,7 @@ extension Annotation {
     }
 
     private func painted(signedDistance signed: CGFloat) -> CGFloat {
-        let half = style.width.points / 2
+        let half = lineWidth / 2
         return style.isFilled ? max(0, signed - half) : max(0, abs(signed) - half)
     }
 
@@ -73,7 +92,7 @@ extension Annotation {
 
     /// The handles of the annotation and where they are. When two are at the same distance from
     /// the mouse the first wins: the corners before the middles of the edges, and the tip before
-    /// the start of an arrow.
+    /// the start of an arrow. A stroke has none.
     var handlePositions: [(handle: AnnotationHandle, position: CGPoint)] {
         switch kind {
         case .arrow:
@@ -90,6 +109,8 @@ extension Annotation {
                 (.bottom, CGPoint(x: box.midX, y: box.maxY)),
                 (.left, CGPoint(x: box.minX, y: box.midY)),
             ]
+        case .pen, .mosaic:
+            return []
         }
     }
 
@@ -123,6 +144,18 @@ private enum Plane {
         let along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared
         let t = min(max(along, 0), 1)
         return distance(from: point, to: CGPoint(x: start.x + t * dx, y: start.y + t * dy))
+    }
+
+    /// The distance to the nearest of the segments between the points, one after the other;
+    /// infinite when there are no points, so that nothing is hit.
+    static func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
+        guard var previous = points.first else { return .infinity }
+        var nearest = distance(from: point, to: previous)
+        for next in points.dropFirst() {
+            nearest = min(nearest, distance(from: point, toSegmentFrom: previous, to: next))
+            previous = next
+        }
+        return nearest
     }
 
     /// 0 inside the triangle, the distance to its nearest edge outside.

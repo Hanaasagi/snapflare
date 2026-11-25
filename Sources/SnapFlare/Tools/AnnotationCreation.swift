@@ -24,7 +24,8 @@ enum AnnotationCreation {
     ///     ellipse becomes a square or a circle.
     ///   - bounds: The image. Both points are kept inside it.
     /// - Returns: An arrow keeps the two ends as dragged; a rectangle or an ellipse comes back
-    ///   with `start` at the top left and `end` at the bottom right.
+    ///   with `start` at the top left and `end` at the bottom right. A stroke is not made from
+    ///   two points: see `stroke(id:kind:style:through:)`, so this is nil for it.
     static func make(
         id: Annotation.ID, kind: AnnotationKind, style: AnnotationStyle,
         from start: CGPoint, to end: CGPoint, constrained: Bool, within bounds: CGRect
@@ -51,7 +52,25 @@ enum AnnotationCreation {
                 id: id, kind: kind,
                 start: CGPoint(x: min(start.x, x), y: min(start.y, y)),
                 end: CGPoint(x: max(start.x, x), y: max(start.y, y)), style: style)
+        case .pen, .mosaic:
+            return nil
         }
+    }
+
+    /// The stroke a drag makes, from the points the mouse went through, or nil while the mouse
+    /// has not gone as far as a drag has to from where it was pressed. A stroke that goes out and
+    /// comes back is a stroke: how far it went counts, not where it ended.
+    ///
+    /// The points are as `StrokeSampling` kept them: inside the image. `kind` is a pen or a
+    /// mosaic; for any other kind this is nil.
+    static func stroke(
+        id: Annotation.ID, kind: AnnotationKind, style: AnnotationStyle, through points: [CGPoint]
+    ) -> Annotation? {
+        guard kind.isStroke, let first = points.first, let last = points.last else { return nil }
+        let reach = points.reduce(0) { max($0, hypot($1.x - first.x, $1.y - first.y)) }
+        guard reach >= minimumDrag else { return nil }
+        return Annotation(
+            id: id, kind: kind, start: first, end: last, points: points, style: style)
     }
 
     static func clamped(_ point: CGPoint, to bounds: CGRect) -> CGPoint {
@@ -96,6 +115,9 @@ enum AnnotationCreation {
             let roomY = signY > 0 ? bounds.maxY - start.y : start.y - bounds.minY
             let side = min(max(abs(dx), abs(dy)), roomX, roomY)
             return CGPoint(x: start.x + signX * side, y: start.y + signY * side)
+        case .pen, .mosaic:
+            // A stroke is not made from two points, and ⇧ does nothing to it.
+            return end
         }
     }
 }
