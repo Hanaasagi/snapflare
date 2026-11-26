@@ -337,4 +337,37 @@ struct RendererTextTests {
         // In the room above the words, where there are none.
         #expect(isGreen(pixel(image, at: CGPoint(x: 1, y: cut.box.minY + 1), scale: 2)))
     }
+
+    // MARK: Threads
+
+    /// The exporter draws on a background task (`EditorExporter` → `Task.detached` → `Renderer`).
+    /// Each call builds its own TextKit stack, so the thread does not change the picture. Pure
+    /// Chinese at one pixel to a point can differ between the first draw and a later one on the
+    /// *same* thread (glyph cache); that is not about the thread, and is left out here (ADR-021
+    /// fact 1, L4 step 9).
+    @Test(
+        "a text looks the same off the main thread as on it",
+        arguments: [
+            ("Hello", AnnotationWidth.medium, false, CGFloat(1)),
+            ("Hello", .thick, true, 2),
+            ("Two\nlines\nand a gap", .thin, false, 2),
+            ("纯中文的一行字", .medium, false, 2),
+            ("中英 mixed 文", .medium, true, 2),
+            ("Ends with a break\n", .medium, true, 1),
+        ] as [(String, AnnotationWidth, Bool, CGFloat)])
+    func sameLookOffTheMainThread(
+        words: String, width: AnnotationWidth, background: Bool, scale: CGFloat
+    ) async throws {
+        let shot = shot(scale: scale)
+        let annotation = text(words, color: .green, width: width, background: background)
+        // The suite is not on the main actor; pin this draw so it is the side the canvas uses.
+        let onMain = try await MainActor.run { try rendered(shot, [annotation]) }
+        let offMain = await Task.detached(priority: .userInitiated) {
+            Renderer.render(shot, annotations: [annotation])
+        }.value
+        let image = RenderedImage(try #require(offMain).image)
+        #expect(image.width == onMain.width && image.height == onMain.height)
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        #expect(image.differences(from: onMain, in: whole, tolerance: 0) == 0)
+    }
 }

@@ -309,6 +309,54 @@ struct EditorCanvasViewTests {
         #expect(counter.count == 4)
     }
 
+    @Test("typing a text does not make a mosaic again, even when the box grows over it")
+    func typingDoesNotRemakeAMosaic() throws {
+        let counter = PictureCounter()
+        let state = makeState()
+        let view = makeView(state, makePicture: counter.make)
+        draw(state, .arrow, from: CGPoint(x: 100, y: 250), to: CGPoint(x: 700, y: 250))
+        draw(state, .mosaic, from: CGPoint(x: 250, y: 250), to: CGPoint(x: 450, y: 250))
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // A new text: the draft is only the background, drawn after every annotation, so nothing
+        // that a mosaic is made from changes as the words grow (ADR-021 decision 8).
+        state.selectTool(.text)
+        state.pointerDown(at: CGPoint(x: 300, y: 200))
+        for length in 1...20 {
+            state.textChanged(to: String(repeating: "W", count: length))
+            _ = try render(view)
+        }
+        #expect(counter.count == 1)
+        #expect(state.isEditingText)
+        state.endTextEditing()
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // A text drawn first, then covered by a mosaic: editing it again takes it out of the list
+        // once (the mosaic is made again that once), and the keys after that leave it alone.
+        state.selectTool(.text)
+        state.pointerDown(at: CGPoint(x: 300, y: 240))
+        state.textChanged(to: "under")
+        state.endTextEditing()
+        draw(state, .mosaic, from: CGPoint(x: 250, y: 240), to: CGPoint(x: 450, y: 240))
+        _ = try render(view)
+        let afterCover = counter.count
+
+        let under = try #require(state.annotations.first { $0.kind == .text })
+        state.selectTool(.text)
+        state.pointerDown(at: under.box.origin)
+        #expect(state.isEditingText)
+        _ = try render(view)
+        #expect(counter.count == afterCover + 1)
+
+        for length in 1...10 {
+            state.textChanged(to: String(repeating: "u", count: length))
+            _ = try render(view)
+        }
+        #expect(counter.count == afterCover + 1)
+    }
+
     // MARK: The selection
 
     @Test("a stroke that is selected has its outline, and no handles at the corners of its box")
