@@ -16,12 +16,12 @@ struct EditorTextRenderingTests {
     /// One text, in the style it is typed in.
     struct Sample: Sendable, CustomTestStringConvertible {
         let words: String
-        var width: AnnotationWidth = .medium
+        var size: TextSize = .pt24
         var color: AnnotationColor = .green
         var background = false
 
         var testDescription: String {
-            "\(words.debugDescription) \(width) \(color)\(background ? " on a background" : "")"
+            "\(words.debugDescription) \(size) \(color)\(background ? " on a background" : "")"
         }
     }
 
@@ -38,7 +38,7 @@ struct EditorTextRenderingTests {
             imageSize: Self.imageSize, viewport: CGSize(width: 900, height: 600))
         state.selectTool(.text)
         state.setColor(sample.color)
-        state.setWidth(sample.width)
+        state.setTextSize(sample.size)
         state.setFilled(sample.background)
         state.pointerDown(at: CGPoint(x: 20, y: 14))
         state.textChanged(to: sample.words)
@@ -103,16 +103,21 @@ struct EditorTextRenderingTests {
     // a break at the end and a gap in the middle, in Latin letters and in Chinese.
     nonisolated static let samples: [Sample] = [
         Sample(words: "Hello"),
-        Sample(words: "Hello", width: .thin),
-        Sample(words: "Hello", width: .thick),
+        Sample(words: "Hello", size: .pt12),
+        Sample(words: "Hello", size: .pt16),
+        Sample(words: "Hello", size: .pt36),
+        Sample(words: "Hi", size: .pt48),
+        Sample(words: "Hi", size: .pt96, color: .red),
         Sample(words: "Two\nlines\n\nand a gap"),
         Sample(words: "Ends with a break\n"),
         Sample(words: "Hello", color: .blue, background: true),
-        Sample(words: "Hello", width: .thick, color: .yellow, background: true),
-        Sample(words: "Two\nlines", width: .thin, color: .purple, background: true),
+        Sample(words: "Hello", size: .pt36, color: .yellow, background: true),
+        Sample(words: "Hi", size: .pt96, color: .purple, background: true),
+        Sample(words: "Two\nlines", size: .pt16, color: .purple, background: true),
         Sample(words: "纯中文的一行字"),
-        Sample(words: "纯中文的一行字", width: .thin),
-        Sample(words: "纯中文的一行字", width: .thick),
+        Sample(words: "纯中文的一行字", size: .pt16),
+        Sample(words: "纯中文的一行字", size: .pt36),
+        Sample(words: "中文", size: .pt72, background: true),
         Sample(words: "中英 mixed 文", background: true),
         Sample(words: "两行\n中文"),
     ]

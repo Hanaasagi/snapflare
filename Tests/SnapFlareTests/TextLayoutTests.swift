@@ -9,39 +9,39 @@ import Testing
 /// of the specification.
 @Suite("TextLayout")
 struct TextLayoutTests {
-    /// The font sizes of the specification, which the three widths stand for.
-    private let sizes: [(width: AnnotationWidth, points: CGFloat)] = [
-        (.thin, 16), (.medium, 24), (.thick, 36),
-    ]
-
-    private func box(_ text: String, _ width: AnnotationWidth = .medium) -> CGSize {
-        TextLayout.boxSize(of: text, width: width)
+    private func box(_ text: String, _ size: TextSize = .pt24) -> CGSize {
+        TextLayout.boxSize(of: text, size: size)
     }
 
-    /// The height of a line of the font of `width`, the way TextKit would set it.
-    private func lineHeight(_ width: AnnotationWidth) -> CGFloat {
-        ceil(NSLayoutManager().defaultLineHeight(for: TextLayout.font(for: width)))
+    /// The height of a line of the font of `size`, the way TextKit would set it.
+    private func lineHeight(_ size: TextSize) -> CGFloat {
+        ceil(NSLayoutManager().defaultLineHeight(for: TextLayout.font(for: size)))
     }
 
     // MARK: Font and room
 
-    @Test("the font is the system font, semibold, of 16, 24 or 36 points")
-    func font() {
-        for (width, points) in sizes {
-            let font = TextLayout.font(for: width)
-            #expect(font == NSFont.systemFont(ofSize: points, weight: .semibold), "\(width)")
-            #expect(font.pointSize == points)
-        }
+    @Test(
+        "the font is the system font, semibold, of the size in points", arguments: TextSize.allCases
+    )
+    func font(size: TextSize) {
+        let font = TextLayout.font(for: size)
+        #expect(font == NSFont.systemFont(ofSize: size.points, weight: .semibold), "\(size)")
+        #expect(font.pointSize == size.points)
     }
 
     @Test("the room round the words and the roundness of a background follow the table")
     func roomAndRoundness() {
-        let table: [(AnnotationWidth, horizontal: CGFloat, vertical: CGFloat, radius: CGFloat)] = [
-            (.thin, 5, 2, 3), (.medium, 7, 4, 5), (.thick, 11, 5, 7),
+        // 30% and 15% of the size for the room, 20% for the corners, each in whole points.
+        let table: [(TextSize, horizontal: CGFloat, vertical: CGFloat, radius: CGFloat)] = [
+            (.pt12, 4, 2, 2), (.pt16, 5, 2, 3), (.pt24, 7, 4, 5), (.pt36, 11, 5, 7),
+            (.pt48, 14, 7, 10), (.pt60, 18, 9, 12), (.pt72, 22, 11, 14), (.pt96, 29, 14, 19),
         ]
-        for (width, horizontal, vertical, radius) in table {
-            #expect(TextLayout.padding(for: width) == CGSize(width: horizontal, height: vertical))
-            #expect(TextLayout.cornerRadius(for: width) == radius)
+        #expect(table.map(\.0) == TextSize.allCases)
+        for (size, horizontal, vertical, radius) in table {
+            #expect(
+                TextLayout.padding(for: size) == CGSize(width: horizontal, height: vertical),
+                "\(size)")
+            #expect(TextLayout.cornerRadius(for: size) == radius, "\(size)")
         }
     }
 
@@ -57,9 +57,9 @@ struct TextLayoutTests {
 
     @Test("the words are set with the font and the color, and are always left aligned")
     func attributes() throws {
-        let style = AnnotationStyle(color: .blue, width: .thick, isFilled: true)
+        let style = AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true)
         let attributes = TextLayout.attributes(for: style)
-        #expect(attributes[.font] as? NSFont == TextLayout.font(for: .thick))
+        #expect(attributes[.font] as? NSFont == TextLayout.font(for: .pt36))
 
         let color = try #require(attributes[.foregroundColor] as? NSColor)
         let white = try #require(color.usingColorSpace(.sRGB))
@@ -70,27 +70,37 @@ struct TextLayoutTests {
         #expect(paragraph.alignment == .left)
     }
 
-    // MARK: The box
-
-    @Test("the box of one line is the words with the room round them", arguments: [0, 1, 2])
-    func oneLine(index: Int) {
-        let (width, _) = sizes[index]
-        let font = TextLayout.font(for: width)
-        let padding = TextLayout.padding(for: width)
-        let words = NSAttributedString(string: "Hello", attributes: [.font: font]).size()
-
-        let size = box("Hello", width)
-        #expect(abs(size.width - (ceil(words.width) + 2 * padding.width)) <= 1, "\(width)")
-        #expect(size.height == lineHeight(width) + 2 * padding.height, "\(width)")
+    @Test("the line width of the style has nothing to do with the words")
+    func widthIsNotTheSize() {
+        let thin = AnnotationStyle(width: .thin, textSize: .pt48)
+        let thick = AnnotationStyle(width: .thick, textSize: .pt48)
+        #expect(TextLayout.font(for: thin.textSize) == TextLayout.font(for: thick.textSize))
+        #expect(
+            TextLayout.annotation("Hi", at: .zero, style: thin, id: 1).box
+                == TextLayout.annotation("Hi", at: .zero, style: thick, id: 1).box)
     }
 
-    @Test("a longer word makes a wider box and a larger size makes a larger one")
+    // MARK: The box
+
+    @Test(
+        "the box of one line is the words with the room round them", arguments: TextSize.allCases)
+    func oneLine(size: TextSize) {
+        let font = TextLayout.font(for: size)
+        let padding = TextLayout.padding(for: size)
+        let words = NSAttributedString(string: "Hello", attributes: [.font: font]).size()
+
+        let boxed = box("Hello", size)
+        #expect(abs(boxed.width - (ceil(words.width) + 2 * padding.width)) <= 1, "\(size)")
+        #expect(boxed.height == lineHeight(size) + 2 * padding.height, "\(size)")
+    }
+
+    @Test("a longer word makes a wider box and each larger size makes a larger one")
     func growth() {
         #expect(box("Hello World").width > box("Hello").width)
-        #expect(box("Hello", .thin).width < box("Hello", .medium).width)
-        #expect(box("Hello", .medium).width < box("Hello", .thick).width)
-        #expect(box("Hello", .thin).height < box("Hello", .medium).height)
-        #expect(box("Hello", .medium).height < box("Hello", .thick).height)
+        for (smaller, larger) in zip(TextSize.allCases, TextSize.allCases.dropFirst()) {
+            #expect(box("Hello", smaller).width < box("Hello", larger).width, "\(larger)")
+            #expect(box("Hello", smaller).height < box("Hello", larger).height, "\(larger)")
+        }
     }
 
     @Test("lines are as wide as the longest and make the box one line higher each")
@@ -101,14 +111,14 @@ struct TextLayoutTests {
         #expect(two.width == max(box("Hello").width, box("World!").width))
         #expect(three.width == two.width)
         // A line is a line high; what the rounding adds is less than a point to a line.
-        let line = lineHeight(.medium)
+        let line = lineHeight(.pt24)
         #expect(abs(two.height - (one.height + line)) <= 2)
         #expect(abs(three.height - (one.height + 2 * line)) <= 3)
     }
 
     @Test("a line break at the end makes room for the line that comes after it")
     func trailingLineBreak() {
-        let line = lineHeight(.medium)
+        let line = lineHeight(.pt24)
         let plain = box("Hello")
         let broken = box("Hello\n")
         let twice = box("Hello\n\n")
@@ -122,20 +132,22 @@ struct TextLayoutTests {
 
     @Test("a text with nothing in it has the room round a line and the width of the room")
     func empty() {
-        let padding = TextLayout.padding(for: .medium)
-        let size = box("")
-        #expect(size.width == 2 * padding.width)
-        #expect(size.height == lineHeight(.medium) + 2 * padding.height)
-        // Nothing is wider than the room, but a line break makes a second line.
-        #expect(box("\n").height > size.height)
+        for size in TextSize.allCases {
+            let padding = TextLayout.padding(for: size)
+            let nothing = box("", size)
+            #expect(nothing.width == 2 * padding.width, "\(size)")
+            #expect(nothing.height == lineHeight(size) + 2 * padding.height, "\(size)")
+            // Nothing is wider than the room, but a line break makes a second line.
+            #expect(box("\n", size).height > nothing.height, "\(size)")
+        }
     }
 
     @Test("Chinese, mixed words and emoji have a box too, and the box grows with them")
     func otherScripts() {
-        let padding = TextLayout.padding(for: .medium)
+        let padding = TextLayout.padding(for: .pt24)
         let chinese = box("你好")
         let words = NSAttributedString(
-            string: "你好", attributes: [.font: TextLayout.font(for: .medium)])
+            string: "你好", attributes: [.font: TextLayout.font(for: .pt24)])
         #expect(abs(chinese.width - (ceil(words.size().width) + 2 * padding.width)) <= 1)
         #expect(chinese.height > 2 * padding.height)
 
@@ -149,7 +161,7 @@ struct TextLayoutTests {
 
     @Test("a tab is room, and lines that are only spaces are as wide as the spaces")
     func whitespace() {
-        let padding = TextLayout.padding(for: .medium)
+        let padding = TextLayout.padding(for: .pt24)
         #expect(box("a\tb").width > box("ab").width)
         #expect(box("    ").width > 2 * padding.width)
     }

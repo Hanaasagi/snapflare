@@ -46,8 +46,8 @@ struct EditorStateTextTests {
         return try #require(state.annotations.last)
     }
 
-    private func size(of words: String, _ width: AnnotationWidth = .medium) -> CGSize {
-        TextLayout.boxSize(of: words, width: width)
+    private func size(of words: String, _ size: TextSize = .pt24) -> CGSize {
+        TextLayout.boxSize(of: words, size: size)
     }
 
     /// The mouse goes down in the box of `words` at (50, 40), 10 points in from its corner.
@@ -110,7 +110,7 @@ struct EditorStateTextTests {
     func beginsWithTheToolStyle() {
         let state = state()
         state.setColor(.blue)
-        state.setWidth(.thick)
+        state.setTextSize(.pt36)
         state.setFilled(true)
         // The arrow has its own.
         #expect(state.toolStyle(of: .arrow) == AnnotationStyle())
@@ -118,7 +118,27 @@ struct EditorStateTextTests {
         begin(state)
         #expect(
             state.textEditing?.annotation.style
-                == AnnotationStyle(color: .blue, width: .thick, isFilled: true))
+                == AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true))
+    }
+
+    @Test("the size of the text tool is 24 points at first, and a text begins with the one it has")
+    func beginsWithTheToolSize() throws {
+        let state = state()
+        #expect(state.toolStyle(of: .text).textSize == .pt24)
+        for size in TextSize.allCases {
+            state.setTextSize(size)
+            #expect(state.toolStyle(of: .text).textSize == size)
+            #expect(state.attributes == .controls(kind: .text, style: state.toolStyle(of: .text)))
+
+            begin(state, typing: "Hi")
+            let editing = try #require(state.textEditing)
+            #expect(editing.annotation.style.textSize == size, "\(size)")
+            #expect(editing.annotation.box.size == self.size(of: "Hi", size), "\(size)")
+            state.endTextEditing()
+            state.undo()
+        }
+        // The other tools never had a size of their own to set.
+        #expect(state.toolStyle(of: .arrow) == AnnotationStyle())
     }
 
     @Test("nothing can begin while a copy or a save is going on")
@@ -558,7 +578,7 @@ struct EditorStateTextTests {
         state.userZoomed(to: 2)
         state.viewportChanged(to: CGSize(width: 500, height: 400))
         state.setColor(.blue)
-        state.setWidth(.thick)
+        state.setTextSize(.pt36)
         state.setFilled(true)
         #expect(state.isEditingText)
         #expect(state.textEditing?.annotation.text == "Hello")
@@ -604,22 +624,79 @@ struct EditorStateTextTests {
         // Neither of those changes the size of the words.
         #expect(editing.annotation.box.size == size(of: "Hello"))
 
-        state.setWidth(.thick)
+        state.setTextSize(.pt36)
         editing = try #require(state.textEditing)
         #expect(editing.annotation.start == start)
-        #expect(editing.annotation.box.size == size(of: "Hello", .thick))
+        #expect(editing.annotation.box.size == size(of: "Hello", .pt36))
         #expect(editing.annotation.box.size.width > size(of: "Hello").width)
 
         // The text tool is left with that look, and no step was made by any of it.
         #expect(
             state.toolStyle(of: .text)
-                == AnnotationStyle(color: .blue, width: .thick, isFilled: true))
+                == AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true))
         #expect(!state.canUndo)
         #expect(state.annotations.isEmpty)
 
         state.endTextEditing()
         #expect(state.annotations.first?.style == editing.annotation.style)
         #expect(state.annotations.first?.box == editing.annotation.box)
+    }
+
+    @Test("each of the eight sizes measures the box of the text being typed again, from its corner")
+    func eachSizeWhileTyping() throws {
+        let state = state()
+        begin(state, typing: "Hello")
+        let start = try #require(state.textEditing?.annotation.start)
+        for size in TextSize.allCases {
+            state.setTextSize(size)
+            let editing = try #require(state.textEditing)
+            #expect(editing.annotation.style.textSize == size, "\(size)")
+            #expect(editing.annotation.start == start, "\(size)")
+            #expect(editing.annotation.box.size == self.size(of: "Hello", size), "\(size)")
+            #expect(state.draft?.box == editing.annotation.box, "\(size)")
+        }
+        #expect(!state.canUndo)
+        #expect(state.toolStyle(of: .text).textSize == .pt96)
+    }
+
+    @Test("the width of a line is not for a text, whose size is set on its own")
+    func widthIsNotForText() throws {
+        let state = state()
+        begin(state, typing: "Hello")
+        let typing = state.textEditing
+        state.setWidth(.thick)
+        #expect(state.textEditing == typing)
+        #expect(state.toolStyle(of: .text).width == .medium)
+
+        state.endTextEditing()
+        let made = try #require(state.annotations.first)
+        state.setWidth(.thin)
+        #expect(state.annotations == [made])
+        #expect(state.toolStyle(of: .text).width == .medium)
+        // The text is the one step there is.
+        state.undo()
+        #expect(!state.canUndo)
+    }
+
+    @Test("the size of a text is not for the other kinds: they keep the look they have")
+    func sizeIsNotForTheOthers() throws {
+        let state = state(tool: .arrow)
+        state.setTextSize(.pt96)
+        #expect(state.toolStyle(of: .arrow) == AnnotationStyle())
+        #expect(state.toolStyle(of: .text) == AnnotationStyle())
+
+        state.pointerDown(at: point(50, 50))
+        state.pointerDragged(to: point(200, 50), constrained: false)
+        state.pointerUp(at: point(200, 50), constrained: false)
+        let arrow = try #require(state.annotations.first)
+        #expect(state.selection == arrow.id)
+
+        state.setTextSize(.pt12)
+        #expect(state.annotations == [arrow])
+        #expect(state.toolStyle(of: .arrow) == AnnotationStyle())
+        // Only the arrow is a step.
+        state.undo()
+        #expect(!state.canUndo)
     }
 
     @Test("what a text does not have is not set on it")
@@ -651,10 +728,10 @@ struct EditorStateTextTests {
         #expect(state.annotations.first?.box == text.box)
 
         // A larger size grows the box to the right from the same corner, past the edge.
-        state.setWidth(.thick)
-        let thick = size(of: "Hello", .thick)
+        state.setTextSize(.pt36)
+        let large = size(of: "Hello", .pt36)
         let grown = try #require(state.annotations.first)
-        #expect(grown.box.size == thick)
+        #expect(grown.box.size == large)
         #expect(grown.start == text.start)
         #expect(grown.box.maxX > 400)
 
@@ -664,14 +741,35 @@ struct EditorStateTextTests {
         #expect(state.annotations == [text])
     }
 
+    @Test("each of the eight sizes is a step of a selected text, which undo takes back")
+    func eachSizeOfASelectedText() throws {
+        let state = state()
+        let text = try write("Hello", in: state)
+        var steps = 0
+        for size in TextSize.allCases where size != text.style.textSize {
+            state.setTextSize(size)
+            steps += 1
+            let changed = try #require(state.annotations.first)
+            #expect(changed.style.textSize == size, "\(size)")
+            #expect(changed.start == text.start, "\(size)")
+            #expect(changed.box.size == self.size(of: "Hello", size), "\(size)")
+        }
+        // One step for each size, and the 24 points that it had is not one.
+        #expect(steps == TextSize.allCases.count - 1)
+        for _ in 0..<steps { state.undo() }
+        #expect(state.annotations == [text])
+        state.undo()
+        #expect(!state.canUndo)
+    }
+
     @Test("the corner of a text stays where it is when it grows inside the image")
     func cornerStays() throws {
         let state = state()
         let text = try write("Hello", in: state)
-        state.setWidth(.thick)
+        state.setTextSize(.pt36)
         let grown = try #require(state.annotations.first)
         #expect(grown.start == text.start)
-        #expect(grown.box.size == size(of: "Hello", .thick))
+        #expect(grown.box.size == size(of: "Hello", .pt36))
     }
 
     @Test("a look that is the look it has leaves no step")
@@ -679,7 +777,7 @@ struct EditorStateTextTests {
         let state = state()
         try write("Hello", in: state)
         state.setColor(.red)
-        state.setWidth(.medium)
+        state.setTextSize(.pt24)
         state.setFilled(false)
         state.undo()
         #expect(!state.canUndo)

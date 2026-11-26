@@ -80,6 +80,7 @@ enum PreviewEditor {
         state.selectTool(stroke.tool)
         state.setColor(stroke.style.color)
         state.setWidth(stroke.style.width)
+        state.setTextSize(stroke.style.textSize)
         state.setFilled(stroke.style.isFilled)
         state.setEffect(stroke.style.effect)
         state.setStrength(stroke.style.strength)

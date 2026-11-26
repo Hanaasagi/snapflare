@@ -202,13 +202,13 @@ struct EditorCanvasTextTests {
         let view = try #require(h.textViews.first)
         let before = view.frame
 
-        h.state.setWidth(.thick)
-        #expect(view.textContainerInset == TextLayout.padding(for: .thick))
+        h.state.setTextSize(.pt36)
+        #expect(view.textContainerInset == TextLayout.padding(for: .pt36))
         #expect(view.frame.width > before.width)
         #expect(view.frame.height > before.height)
         #expect(view.frame.origin == before.origin)
         #expect(view.frame == (try box(h)).offsetBy(dx: Self.padding, dy: Self.padding))
-        #expect(view.typingAttributes[.font] as? NSFont == TextLayout.font(for: .thick))
+        #expect(view.typingAttributes[.font] as? NSFont == TextLayout.font(for: .pt36))
 
         // A color with no background is the color of the words, and with one, black or white.
         h.state.setColor(.blue)
@@ -221,6 +221,25 @@ struct EditorCanvasTextTests {
             view.typingAttributes[.foregroundColor] as? NSColor
                 == TextLayout.attributes(for: AnnotationStyle(color: .blue, isFilled: true))[
                     .foregroundColor] as? NSColor)
+        #expect(view.string == "Hello")
+    }
+
+    @Test("each of the eight sizes reaches the text view: the font, the room and the frame")
+    func eachSizeReachesTheView() throws {
+        let h = harness()
+        start(h, "Hello")
+        let view = try #require(h.textViews.first)
+        let origin = view.frame.origin
+
+        for size in TextSize.allCases {
+            h.state.setTextSize(size)
+            #expect(view.textContainerInset == TextLayout.padding(for: size), "\(size)")
+            #expect(
+                view.typingAttributes[.font] as? NSFont == TextLayout.font(for: size), "\(size)")
+            #expect(view.frame.origin == origin, "\(size)")
+            #expect(
+                view.frame == (try box(h)).offsetBy(dx: Self.padding, dy: Self.padding), "\(size)")
+        }
         #expect(view.string == "Hello")
     }
 

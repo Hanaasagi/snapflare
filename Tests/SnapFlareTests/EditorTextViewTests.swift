@@ -89,7 +89,7 @@ struct EditorTextViewTests {
         board.setData(styled.rtf(from: NSRange(location: 0, length: styled.length)), forType: .rtf)
         board.setString("pasted", forType: .string)
 
-        let style = AnnotationStyle(color: .blue, width: .thin)
+        let style = AnnotationStyle(color: .blue, textSize: .pt16)
         let view = view("Hi", style: style)
         view.setSelectedRange(NSRange(location: 2, length: 0))
         #expect(view.readablePasteboardTypes == [.string])
@@ -118,9 +118,9 @@ struct EditorTextViewTests {
 
     @Test("the words have the font, the color and the room that they have in the picture")
     func look() throws {
-        for width in AnnotationWidth.allCases {
+        for size in TextSize.allCases {
             for filled in [false, true] {
-                let style = AnnotationStyle(color: .blue, width: width, isFilled: filled)
+                let style = AnnotationStyle(color: .blue, textSize: size, isFilled: filled)
                 let view = view("Hi", style: style)
                 let expected = TextLayout.attributes(for: style)
 
@@ -139,7 +139,7 @@ struct EditorTextViewTests {
                     view.typingAttributes[.foregroundColor] as? NSColor
                         == expected[.foregroundColor] as? NSColor)
                 #expect(view.insertionPointColor == expected[.foregroundColor] as? NSColor)
-                #expect(view.textContainerInset == TextLayout.padding(for: width))
+                #expect(view.textContainerInset == TextLayout.padding(for: size))
             }
         }
     }
@@ -147,9 +147,9 @@ struct EditorTextViewTests {
     @Test("a new look is the look of what is typed already and of what is typed next")
     func applyingALook() throws {
         let view = view("Hi")
-        view.apply(AnnotationStyle(color: .purple, width: .thick, isFilled: true))
+        view.apply(AnnotationStyle(color: .purple, textSize: .pt36, isFilled: true))
 
-        let style = AnnotationStyle(color: .purple, width: .thick, isFilled: true)
+        let style = AnnotationStyle(color: .purple, textSize: .pt36, isFilled: true)
         let expected = TextLayout.attributes(for: style)
         let storage = try #require(view.textStorage)
         let actual = storage.attributes(at: 1, effectiveRange: nil)
@@ -157,19 +157,19 @@ struct EditorTextViewTests {
         #expect(actual[.foregroundColor] as? NSColor == expected[.foregroundColor] as? NSColor)
         #expect(view.typingAttributes[.font] as? NSFont == expected[.font] as? NSFont)
         #expect(view.insertionPointColor == expected[.foregroundColor] as? NSColor)
-        #expect(view.textContainerInset == TextLayout.padding(for: .thick))
+        #expect(view.textContainerInset == TextLayout.padding(for: .pt36))
 
         // The look is not a change of the words: nobody is told of one, and there is nothing to undo.
         var heard = 0
         view.onTextChange = { _ in heard += 1 }
-        view.apply(AnnotationStyle(color: .red, width: .thin))
+        view.apply(AnnotationStyle(color: .red, textSize: .pt16))
         #expect(heard == 0)
         #expect(view.string == "Hi")
     }
 
     @Test("the same look again leaves the words alone, which is asked at every key that is typed")
     func sameLookIsLeftAlone() throws {
-        let style = AnnotationStyle(color: .blue, width: .thick)
+        let style = AnnotationStyle(color: .blue, textSize: .pt36)
         let view = view("Hi", style: style)
         let counter = EditCounter()
         try #require(view.textStorage).delegate = counter
@@ -177,7 +177,7 @@ struct EditorTextViewTests {
         view.apply(style)
         #expect(counter.edits == 0)
 
-        view.apply(AnnotationStyle(color: .red, width: .thick))
+        view.apply(AnnotationStyle(color: .red, textSize: .pt36))
         #expect(counter.edits == 1)
     }
 

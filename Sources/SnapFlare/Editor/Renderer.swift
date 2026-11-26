@@ -88,13 +88,13 @@ enum Renderer {
         let box = annotation.box
         let style = annotation.style
         if style.isFilled {
-            let radius = TextLayout.cornerRadius(for: style.width)
+            let radius = TextLayout.cornerRadius(for: style.textSize)
             context.addPath(
                 CGPath(
                     roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil))
             context.fillPath()
         }
-        let padding = TextLayout.padding(for: style.width)
+        let padding = TextLayout.padding(for: style.textSize)
         TextLayout.draw(
             annotation.text, style: style,
             at: CGPoint(x: box.minX + padding.width, y: box.minY + padding.height), in: context)

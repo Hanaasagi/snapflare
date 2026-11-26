@@ -78,9 +78,6 @@ struct EditorStringsTests {
         Row(key: "editor.strength.strong", english: "High", chinese: "强"),
         Row(key: "editor.attr.brush", english: "Brush", chinese: "笔刷"),
         Row(key: "editor.attr.size", english: "Size", chinese: "字号"),
-        Row(key: "editor.size.small", english: "Small", chinese: "小"),
-        Row(key: "editor.size.medium", english: "Medium", chinese: "中"),
-        Row(key: "editor.size.large", english: "Large", chinese: "大"),
         Row(key: "editor.attr.background", english: "Background", chinese: "底色"),
         Row(key: "editor.text.a11y", english: "Text annotation", chinese: "文字标注"),
         Row(

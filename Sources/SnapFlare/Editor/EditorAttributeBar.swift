@@ -27,8 +27,8 @@ struct EditorAttributeBar: View {
                     colors(selected: style.color)
                     Divider().frame(height: 18)
                 }
-                if kind == .text {
-                    sizes(selected: style.width)
+                if kind.usesTextSize {
+                    sizes(selected: style.textSize)
                 } else {
                     widths(
                         selected: style.width,
@@ -88,12 +88,12 @@ struct EditorAttributeBar: View {
     }
 
     /// The size of a text: a menu that shows the size in points, the way a font panel does.
-    private func sizes(selected: AnnotationWidth) -> some View {
+    private func sizes(selected: TextSize) -> some View {
         HStack(spacing: 8) {
             Text("editor.attr.size", bundle: .snapflare)
                 .foregroundStyle(.secondary)
                 .fixedSize()
-            SizeMenu(selected: selected) { state.setWidth($0) }
+            SizeMenu(selected: selected) { state.setTextSize($0) }
         }
     }
 
@@ -186,62 +186,70 @@ private struct Swatch: View {
     }
 }
 
-/// The size of a text as a menu of point sizes (16pt, 24pt, 36pt). The numbers are fixed Western
-/// digits, like the date in a file name: they do not follow the language.
+/// The size of a text as a pill that says the size, `36pt`, and opens a menu of the eight sizes
+/// with a tick at the one that is on. The numbers are fixed Western digits, like the date in a
+/// file name: they do not follow the language.
+///
+/// The pill is drawn here and the list is the system's menu. A menu keeps the keyboard where it
+/// is, so the words being typed stay as they are while the size is chosen; a popover would be a
+/// window of its own that takes the keyboard from the text. The label of a `Menu` has to be a
+/// button's for the system to leave it as it is drawn: with the default style it keeps only one
+/// picture and one line of text, and draws its own arrow after them.
 private struct SizeMenu: View {
-    let selected: AnnotationWidth
-    let choose: (AnnotationWidth) -> Void
+    let selected: TextSize
+    let choose: (TextSize) -> Void
 
     var body: some View {
         Menu {
-            ForEach(AnnotationWidth.allCases, id: \.self) { width in
-                Button {
-                    choose(width)
-                } label: {
-                    if width == selected {
-                        Label {
-                            Text(verbatim: pointLabel(width))
-                        } icon: {
-                            Image(systemName: "checkmark")
-                        }
-                    } else {
-                        Text(verbatim: pointLabel(width))
+            Picker(
+                selection: Binding(get: { selected }, set: { choose($0) }),
+                content: {
+                    ForEach(TextSize.allCases, id: \.self) { size in
+                        Text(verbatim: size.menuTitle).tag(size)
                     }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(verbatim: "T")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                // Reserve the width of the widest size, so choosing one never moves the bar.
-                ZStack(alignment: .leading) {
-                    Text(verbatim: pointLabel(.thick))
-                        .monospacedDigit()
-                        .hidden()
-                    Text(verbatim: pointLabel(selected))
-                        .monospacedDigit()
-                }
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-            .frame(minHeight: 24)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
+                },
+                label: { Text("editor.attr.size", bundle: .snapflare) }
             )
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            pill
         }
-        .menuStyle(.borderlessButton)
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(BarButtonStyle(isSelected: false))
         .fixedSize()
         .help(Text("editor.attr.size", bundle: .snapflare))
         .accessibilityLabel(Text("editor.attr.size", bundle: .snapflare))
-        .accessibilityValue(Text(verbatim: pointLabel(selected)))
+        .accessibilityValue(Text(verbatim: selected.menuTitle))
     }
 
-    private func pointLabel(_ width: AnnotationWidth) -> String {
-        "\(Int(width.points(for: .text)))pt"
+    /// The size and an arrow in a thin frame, as high as the buttons of the bar.
+    private var pill: some View {
+        HStack(spacing: 4) {
+            // As wide as the widest size, so that choosing one never moves the bar.
+            ZStack(alignment: .leading) {
+                Text(verbatim: TextSize.pt96.menuTitle)
+                    .hidden()
+                Text(verbatim: selected.menuTitle)
+            }
+            .monospacedDigit()
+            Image(systemName: "chevron.down")
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 24)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
+        )
     }
+}
+
+extension TextSize {
+    /// The size as the menu and the pill say it: `36pt`.
+    fileprivate var menuTitle: String { "\(rawValue)pt" }
 }
 
 /// One of the three widths, drawn as a short line of that thickness.
@@ -450,19 +458,29 @@ private func previewState(
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: text, each of the three sizes") {
+#Preview("Attribute bar: text, each of the eight sizes") {
     VStack(spacing: 0) {
-        ForEach(AnnotationWidth.allCases, id: \.self) { size in
+        ForEach(TextSize.allCases, id: \.self) { size in
             EditorAttributeBar(state: previewState(textSize: size))
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: text, large, blue on a background, dark") {
+#Preview("Attribute bar: text, each of the eight sizes, dark") {
+    VStack(spacing: 0) {
+        ForEach(TextSize.allCases, id: \.self) { size in
+            EditorAttributeBar(state: previewState(textSize: size))
+        }
+    }
+    .frame(width: 600)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: text, 96 points, blue on a background, dark") {
     let state = PreviewEditor.state(tool: .text)
     state.setColor(.blue)
-    state.setWidth(.thick)
+    state.setTextSize(.pt96)
     state.setFilled(true)
     return EditorAttributeBar(state: state)
         .frame(width: 600)
@@ -472,7 +490,7 @@ private func previewState(
 #Preview("Attribute bar: a text selected on the canvas") {
     let text = PreviewEditor.words(
         "Look here", at: CGPoint(x: 120, y: 90),
-        style: AnnotationStyle(color: .orange, width: .thick, isFilled: true))
+        style: AnnotationStyle(color: .orange, textSize: .pt36, isFilled: true))
     return EditorAttributeBar(
         state: PreviewEditor.state(strokes: [text], select: CGPoint(x: 140, y: 110))
     )
@@ -482,22 +500,32 @@ private func previewState(
 #Preview("Attribute bar: a text being typed, Simplified Chinese") {
     let text = PreviewEditor.words(
         "看这里", at: CGPoint(x: 120, y: 90),
-        style: AnnotationStyle(color: .green, width: .medium, isFilled: true))
+        style: AnnotationStyle(color: .green, textSize: .pt24, isFilled: true))
     return EditorAttributeBar(state: PreviewEditor.state(dragging: text))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Attribute bar: text, Simplified Chinese, dark") {
-    EditorAttributeBar(state: previewState(textSize: .thick))
+    EditorAttributeBar(state: previewState(textSize: .pt48))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
 
+#Preview("Attribute bar: text, Simplified Chinese, each of the eight sizes") {
+    VStack(spacing: 0) {
+        ForEach(TextSize.allCases, id: \.self) { size in
+            EditorAttributeBar(state: previewState(textSize: size))
+        }
+    }
+    .frame(width: 600)
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
 @MainActor
-private func previewState(textSize size: AnnotationWidth) -> EditorState {
+private func previewState(textSize size: TextSize) -> EditorState {
     let state = PreviewEditor.state(tool: .text)
-    state.setWidth(size)
+    state.setTextSize(size)
     return state
 }

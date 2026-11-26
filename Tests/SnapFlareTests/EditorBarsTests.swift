@@ -74,7 +74,7 @@ struct EditorBarsTests {
         blur.setStrength(.strong)
         let text = state(tool: .text)
         let largeBackedText = state(tool: .text)
-        largeBackedText.setWidth(.thick)
+        largeBackedText.setTextSize(.pt96)
         largeBackedText.setFilled(true)
         let typed = state(tool: .text)
         typed.pointerDown(at: CGPoint(x: 50, y: 50))
@@ -105,6 +105,49 @@ struct EditorBarsTests {
         }
     }
 
+    /// The attribute bar as it draws itself, in a bitmap with no window: what `cacheDisplay` draws
+    /// is what the hosting view shows, with the controls of AppKit that SwiftUI uses among it.
+    private func picture(of state: EditorState, language: String) throws -> RenderedImage {
+        let host = NSHostingView(
+            rootView: EditorAttributeBar(state: state)
+                .environment(\.locale, Locale(identifier: language)))
+        host.appearance = NSAppearance(named: .aqua)
+        host.frame = CGRect(
+            x: 0, y: 0, width: Self.smallestWidth, height: EditorGeometry.attributeBarHeight)
+        host.layoutSubtreeIfNeeded()
+        let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return RenderedImage(try #require(rep.cgImage))
+    }
+
+    @Test("The size menu shows the size that is set: the bar looks different with each size")
+    func sizeIsShown() throws {
+        // A menu whose label the system flattens shows no number at all, and the bar then looks
+        // the same with any size, which is what the first version of this menu did on screen.
+        for language in Self.languages {
+            var pictures: [RenderedImage] = []
+            for size in TextSize.allCases {
+                let sized = state(tool: .text)
+                sized.setTextSize(size)
+                pictures.append(try picture(of: sized, language: language))
+            }
+            let again = state(tool: .text)
+            again.setTextSize(.pt12)
+            let twelveAgain = try picture(of: again, language: language)
+
+            let whole = CGRect(x: 0, y: 0, width: pictures[0].width, height: pictures[0].height)
+            #expect(
+                pictures[0].differences(from: twelveAgain, in: whole) == 0,
+                "\(language): the same size is drawn the same")
+            for (index, picture) in pictures.enumerated().dropFirst() {
+                // Two digits that are not the same make a good many pixels of difference.
+                #expect(
+                    pictures[0].differences(from: picture, in: whole) > 20,
+                    "\(language): \(TextSize.allCases[index]) looks like 12pt")
+            }
+        }
+    }
+
     @Test(
         "The bar of a mosaic is as wide with any effect and strength: nothing moves under a click")
     func mosaicBarDoesNotDependOnTheChoice() {
@@ -123,20 +166,21 @@ struct EditorBarsTests {
 
     @Test("The bar of a text is as wide with any size, color and background: nothing moves")
     func textBarDoesNotDependOnTheChoice() {
-        let small = state(tool: .text)
-        small.setWidth(.thin)
-        let large = state(tool: .text)
-        large.setWidth(.thick)
         let largeBacked = state(tool: .text)
-        largeBacked.setWidth(.thick)
+        largeBacked.setTextSize(.pt96)
         largeBacked.setFilled(true)
         largeBacked.setColor(.white)
         for language in Self.languages {
-            let smallSize = ideal(EditorAttributeBar(state: small), language: language)
-            let largeSize = ideal(EditorAttributeBar(state: large), language: language)
+            let first = ideal(EditorAttributeBar(state: state(tool: .text)), language: language)
+            // Each of the eight sizes: the number in the menu is two digits in all of them.
+            for size in TextSize.allCases {
+                let sized = state(tool: .text)
+                sized.setTextSize(size)
+                let sizedBar = ideal(EditorAttributeBar(state: sized), language: language)
+                #expect(sizedBar == first, "\(language) \(size): \(sizedBar) vs \(first)")
+            }
             let backedSize = ideal(EditorAttributeBar(state: largeBacked), language: language)
-            #expect(smallSize == largeSize, "\(language) size: \(smallSize) vs \(largeSize)")
-            #expect(largeSize == backedSize, "\(language) look: \(largeSize) vs \(backedSize)")
+            #expect(first == backedSize, "\(language) look: \(first) vs \(backedSize)")
         }
     }
 

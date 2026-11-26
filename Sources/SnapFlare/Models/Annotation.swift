@@ -25,6 +25,13 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Whether the effect and the strength of the style are used: only a mosaic has them.
     var usesEffect: Bool { self == .mosaic }
+
+    /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
+    /// text has none; it has a size.
+    var usesWidth: Bool { self != .text }
+
+    /// Whether the size of the style is used: the size of the words. Only a text has one.
+    var usesTextSize: Bool { self == .text }
 }
 
 /// A color of the palette, as sRGB with each component from 0 to 1.
@@ -77,8 +84,8 @@ enum AnnotationColor: String, Sendable, CaseIterable {
     }
 }
 
-/// The three widths of a line, and of the brush of a mosaic, and the three sizes of a text. The
-/// raw value is the name the catalog uses: `editor.width.<raw value>`.
+/// The three widths of a line, and of the brush of a mosaic. The raw value is the name the catalog
+/// uses: `editor.width.<raw value>`. A text has no width: its size is a `TextSize`.
 enum AnnotationWidth: String, Sendable, CaseIterable {
     case thin
     case medium
@@ -87,16 +94,12 @@ enum AnnotationWidth: String, Sendable, CaseIterable {
     /// The width of the line of an annotation of `kind` in image points, where one image point is
     /// one point of the screen at 100%. The export multiplies it by the scale of the screenshot,
     /// so on a Retina display the medium line is 8 pixels wide. The brush of a mosaic is wider
-    /// than any line, because it covers what it hides. For a text it is the size of the font, which
-    /// the bar calls small, medium and large.
+    /// than any line, because it covers what it hides.
     func points(for kind: AnnotationKind) -> CGFloat {
         switch (kind, self) {
         case (.mosaic, .thin): 16
         case (.mosaic, .medium): 28
         case (.mosaic, .thick): 48
-        case (.text, .thin): 16
-        case (.text, .medium): 24
-        case (.text, .thick): 36
         case (_, .thin): 2
         case (_, .medium): 4
         case (_, .thick): 8
@@ -107,7 +110,10 @@ enum AnnotationWidth: String, Sendable, CaseIterable {
 /// How an annotation looks.
 struct AnnotationStyle: Sendable, Equatable {
     var color: AnnotationColor = .red
+    /// The width of a line, or the brush of a mosaic. A text has none: see `textSize`.
     var width: AnnotationWidth = .medium
+    /// How large the words are. Only a text has one.
+    var textSize: TextSize = .standard
     /// Filled with the color, without any transparency. Only rectangles and ellipses fill; for a
     /// text it is the background behind it.
     var isFilled = false

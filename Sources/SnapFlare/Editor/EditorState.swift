@@ -32,7 +32,7 @@ enum EditorAttributes: Equatable, Sendable {
     case hint
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
-    /// `canFill`, `hasBackground` and `usesEffect`.
+    /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground` and `usesEffect`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
 }
 
@@ -477,9 +477,15 @@ final class EditorState: ObservableObject {
         changeStyle(appliesTo: \.usesColor) { $0.color = color }
     }
 
-    /// The width of a line, or the brush of a mosaic.
+    /// The width of a line, or the brush of a mosaic. Not for a text, which has a size instead.
     func setWidth(_ width: AnnotationWidth) {
-        changeStyle { $0.width = width }
+        changeStyle(appliesTo: \.usesWidth) { $0.width = width }
+    }
+
+    /// How large the words of a text are, from 12 to 96 points. Only a text has a size; for the
+    /// others this does nothing.
+    func setTextSize(_ size: TextSize) {
+        changeStyle(appliesTo: \.usesTextSize) { $0.textSize = size }
     }
 
     /// Only a rectangle or an ellipse can be filled, and a text has its background in the place of

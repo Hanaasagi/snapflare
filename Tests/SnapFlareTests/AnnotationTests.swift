@@ -34,15 +34,14 @@ struct AnnotationTests {
     }
 
     @Test(
-        "a line is 2, 4 or 8 image points wide, the brush of a mosaic 16, 28 or 48, and the font of a text 16, 24 or 36"
+        "a line is 2, 4 or 8 image points wide, and the brush of a mosaic 16, 28 or 48"
     )
     func widths() {
         #expect(AnnotationWidth.allCases == [.thin, .medium, .thick])
-        for kind in AnnotationKind.allCases where kind != .mosaic && kind != .text {
+        for kind in AnnotationKind.allCases where kind != .mosaic {
             #expect(AnnotationWidth.allCases.map { $0.points(for: kind) } == [2, 4, 8], "\(kind)")
         }
         #expect(AnnotationWidth.allCases.map { $0.points(for: .mosaic) } == [16, 28, 48])
-        #expect(AnnotationWidth.allCases.map { $0.points(for: .text) } == [16, 24, 36])
     }
 
     @Test("a new style is red, medium, not filled, and a mosaic of pixels at medium strength")

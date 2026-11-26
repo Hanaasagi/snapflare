@@ -12,20 +12,28 @@ struct RendererTextTests {
     /// pixels.
     private let size = CGSize(width: 140, height: 80)
 
-    private func shot(scale: CGFloat = 2) -> Shot {
-        Shot(
+    /// A picture of `picture` points, which is the usual one unless a text is too large for it.
+    private func shot(scale: CGFloat = 2, picture: CGSize? = nil) -> Shot {
+        let points = picture ?? size
+        return Shot(
             image: TestImages.redBlue(
-                width: Int(size.width * scale), height: Int(size.height * scale)), scale: scale)
+                width: Int(points.width * scale), height: Int(points.height * scale)),
+            scale: scale)
+    }
+
+    /// A picture with room for the whole box of `annotation` and some more, whatever its size is.
+    private func picture(around annotation: Annotation) -> CGSize {
+        CGSize(width: ceil(annotation.box.maxX) + 20, height: ceil(annotation.box.maxY) + 20)
     }
 
     private func text(
         _ words: String, at origin: CGPoint = CGPoint(x: 10, y: 6),
-        color: AnnotationColor = .green, width: AnnotationWidth = .medium,
+        color: AnnotationColor = .green, size: TextSize = .pt24,
         background: Bool = false, id: Annotation.ID = 1
     ) -> Annotation {
         TextLayout.annotation(
             words, at: origin,
-            style: AnnotationStyle(color: color, width: width, isFilled: background), id: id)
+            style: AnnotationStyle(color: color, textSize: size, isFilled: background), id: id)
     }
 
     private func rendered(_ shot: Shot, _ annotations: [Annotation]) throws -> RenderedImage {
@@ -133,7 +141,7 @@ struct RendererTextTests {
     @Test("every color of the palette is drawn as itself")
     func palette() throws {
         for color in AnnotationColor.allCases {
-            let annotation = text("Hi", color: color, width: .thick)
+            let annotation = text("Hi", color: color, size: .pt36)
             let image = try rendered(shot(), [annotation])
             let ink = count(image, in: annotation.box, scale: 2) { isColor($0, color) }
             #expect(ink > 40, "\(color)")
@@ -142,12 +150,13 @@ struct RendererTextTests {
 
     @Test(
         "the ink is inside the box and nothing is drawn outside it",
-        arguments: [1, 2] as [CGFloat], AnnotationWidth.allCases)
-    func inkInTheBox(scale: CGFloat, width: AnnotationWidth) throws {
-        let base = try rendered(shot(scale: scale), [])
+        arguments: [1, 2] as [CGFloat], TextSize.allCases)
+    func inkInTheBox(scale: CGFloat, size: TextSize) throws {
+        let page = picture(around: text("Hig", size: size))
+        let base = try rendered(shot(scale: scale, picture: page), [])
         for background in [false, true] {
-            let annotation = text("Hig", width: width, background: background)
-            let image = try rendered(shot(scale: scale), [annotation])
+            let annotation = text("Hig", size: size, background: background)
+            let image = try rendered(shot(scale: scale, picture: page), [annotation])
 
             let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
             let all = image.differences(from: base, in: whole)
@@ -161,26 +170,48 @@ struct RendererTextTests {
 
     @Test(
         "the words are in the middle of the box: there is as much room at one side as at the other",
-        arguments: [1, 2] as [CGFloat], AnnotationWidth.allCases)
-    func centered(scale: CGFloat, width: AnnotationWidth) throws {
+        arguments: [1, 2] as [CGFloat], TextSize.allCases)
+    func centered(scale: CGFloat, size: TextSize) throws {
         // Capital letters have no descender, so the ink is as high as the letters are.
-        let annotation = text("HI", width: width)
-        let image = try rendered(shot(scale: scale), [annotation])
+        let annotation = text("HI", size: size)
+        let image = try rendered(
+            shot(scale: scale, picture: picture(around: annotation)), [annotation])
         let found = try #require(extent(of: image) { isInk($0) })
         let middle = CGPoint(
             x: CGFloat(found.columns.lowerBound + found.columns.upperBound + 1) / 2 / scale,
             y: CGFloat(found.rows.lowerBound + found.rows.upperBound + 1) / 2 / scale)
         // The two ends of a letter are not as far from the edges of the words, so a point is
-        // allowed; the room round the words is 5, 7 or 11 points wide and 2, 4 or 5 high.
-        #expect(abs(middle.x - annotation.box.midX) <= 1.25)
-        #expect(abs(middle.y - annotation.box.midY) <= 1.25)
+        // allowed, and more of them in a larger font, whose letters have more room at their
+        // sides; the room round the words is 4 to 29 points wide and 2 to 14 high.
+        let allowed = max(1.25, size.points / 24)
+        #expect(abs(middle.x - annotation.box.midX) <= allowed)
+        #expect(abs(middle.y - annotation.box.midY) <= allowed)
+    }
+
+    @Test(
+        "a capital letter is as high as the font says in each of the eight sizes",
+        arguments: [1, 2] as [CGFloat], TextSize.allCases)
+    func eachSizeIsDrawnAtItsSize(scale: CGFloat, size: TextSize) throws {
+        let annotation = text("H", size: size)
+        let image = try rendered(
+            shot(scale: scale, picture: picture(around: annotation)), [annotation])
+        let found = try #require(extent(of: image) { isInk($0) })
+        let height = CGFloat(found.rows.count) / scale
+        // The height of the capitals of the font, give or take the soft edge of the ink.
+        let capHeight = TextLayout.font(for: size).capHeight
+        #expect(abs(height - capHeight) <= 1.5, "\(size): \(height) against \(capHeight)")
+        // And the words are inside the room the box leaves round them.
+        let padding = TextLayout.padding(for: size)
+        #expect(CGFloat(found.rows.lowerBound) / scale >= annotation.box.minY + padding.height - 1)
+        #expect(
+            CGFloat(found.columns.lowerBound) / scale >= annotation.box.minX + padding.width - 1)
     }
 
     @Test("the words are upright and read from left to right, at any scale")
     func upright() throws {
         // An L is a stem with a bar at the foot: wide at the bottom, and only the stem at the top.
         for scale: CGFloat in [1, 2] {
-            let image = try rendered(shot(scale: scale), [text("L", width: .thick)])
+            let image = try rendered(shot(scale: scale), [text("L", size: .pt36)])
             let found = try #require(extent(of: image) { isInk($0) })
             let top = image.runs(inRow: found.rows.lowerBound + Int(2 * scale)) { isInk($0) }
             let bottom = image.runs(inRow: found.rows.upperBound - Int(scale)) { isInk($0) }
@@ -197,7 +228,7 @@ struct RendererTextTests {
     func sizeInPoints() throws {
         var sizes: [CGSize] = []
         for scale: CGFloat in [1, 2, 3] {
-            let image = try rendered(shot(scale: scale), [text("Hig", width: .thick)])
+            let image = try rendered(shot(scale: scale), [text("Hig", size: .pt36)])
             let found = try #require(extent(of: image) { isInk($0) })
             sizes.append(
                 CGSize(
@@ -241,7 +272,7 @@ struct RendererTextTests {
             (.blue, true), (.purple, true), (.black, true), (.white, false),
         ] as [(AnnotationColor, Bool)])
     func textOnBackground(color: AnnotationColor, whiteWords: Bool) throws {
-        let annotation = text("Hig", color: color, width: .thick, background: true)
+        let annotation = text("Hig", color: color, size: .pt36, background: true)
         let image = try rendered(shot(), [annotation])
         let ink = count(image, in: annotation.box, scale: 2) {
             whiteWords ? isWhite($0) : isBlack($0)
@@ -348,18 +379,19 @@ struct RendererTextTests {
     @Test(
         "a text looks the same off the main thread as on it",
         arguments: [
-            ("Hello", AnnotationWidth.medium, false, CGFloat(1)),
-            ("Hello", .thick, true, 2),
-            ("Two\nlines\nand a gap", .thin, false, 2),
-            ("纯中文的一行字", .medium, false, 2),
-            ("中英 mixed 文", .medium, true, 2),
-            ("Ends with a break\n", .medium, true, 1),
-        ] as [(String, AnnotationWidth, Bool, CGFloat)])
+            ("Hello", TextSize.pt24, false, CGFloat(1)),
+            ("Hello", .pt36, true, 2),
+            ("Two\nlines\nand a gap", .pt16, false, 2),
+            ("纯中文的一行字", .pt24, false, 2),
+            ("中英 mixed 文", .pt24, true, 2),
+            ("Ends with a break\n", .pt24, true, 1),
+            ("Hi", .pt96, true, 2),
+        ] as [(String, TextSize, Bool, CGFloat)])
     func sameLookOffTheMainThread(
-        words: String, width: AnnotationWidth, background: Bool, scale: CGFloat
+        words: String, size: TextSize, background: Bool, scale: CGFloat
     ) async throws {
         let shot = shot(scale: scale)
-        let annotation = text(words, color: .green, width: width, background: background)
+        let annotation = text(words, color: .green, size: size, background: background)
         // The suite is not on the main actor; pin this draw so it is the side the canvas uses.
         let onMain = try await MainActor.run { try rendered(shot, [annotation]) }
         let offMain = await Task.detached(priority: .userInitiated) {

@@ -99,7 +99,7 @@ final class EditorTextView: NSTextView {
             storage.setAttributes(attributes, range: NSRange(location: 0, length: storage.length))
         }
         insertionPointColor = attributes[.foregroundColor] as? NSColor ?? .textColor
-        textContainerInset = TextLayout.padding(for: look.width)
+        textContainerInset = TextLayout.padding(for: look.textSize)
     }
 
     // MARK: What it says

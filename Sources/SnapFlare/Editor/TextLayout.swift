@@ -17,22 +17,20 @@ enum TextLayout {
 
     // MARK: The look
 
-    /// The font of a text of `width`, which is a size of 16, 24 or 36 points: the system font,
-    /// semibold.
-    static func font(for width: AnnotationWidth) -> NSFont {
-        .systemFont(ofSize: width.points(for: .text), weight: .semibold)
+    /// The font of a text of `size`, from 12 to 96 points: the system font, semibold.
+    static func font(for size: TextSize) -> NSFont {
+        .systemFont(ofSize: size.points, weight: .semibold)
     }
 
     /// The room between the words and the edge of the box, to each side: 30% and 15% of the font
     /// size, in whole points.
-    static func padding(for width: AnnotationWidth) -> CGSize {
-        let size = width.points(for: .text)
-        return CGSize(width: (size * 0.3).rounded(), height: (size * 0.15).rounded())
+    static func padding(for size: TextSize) -> CGSize {
+        CGSize(width: (size.points * 0.3).rounded(), height: (size.points * 0.15).rounded())
     }
 
     /// How round the corners of the background are: 20% of the font size, in whole points.
-    static func cornerRadius(for width: AnnotationWidth) -> CGFloat {
-        (width.points(for: .text) * 0.2).rounded()
+    static func cornerRadius(for size: TextSize) -> CGFloat {
+        (size.points * 0.2).rounded()
     }
 
     /// The color of the words: the color of the style, or when the text has a background, the one
@@ -48,7 +46,7 @@ enum TextLayout {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .left
         return [
-            .font: font(for: style.width),
+            .font: font(for: style.textSize),
             .foregroundColor: NSColor(
                 srgbRed: color.red, green: color.green, blue: color.blue, alpha: 1),
             .paragraphStyle: paragraph,
@@ -60,10 +58,10 @@ enum TextLayout {
     /// How large the box of a text is: the words, and the room round them. The words are as wide
     /// as the longest line and as high as the lines are; a line break at the end makes room for
     /// the line after it, and nothing at all is one line high.
-    static func boxSize(of text: String, width: AnnotationWidth) -> CGSize {
-        let stack = Stack(text: text, attributes: attributes(for: AnnotationStyle(width: width)))
-        let used = stack.usedSize(of: text, font: font(for: width))
-        let padding = padding(for: width)
+    static func boxSize(of text: String, size: TextSize) -> CGSize {
+        let stack = Stack(text: text, attributes: attributes(for: AnnotationStyle(textSize: size)))
+        let used = stack.usedSize(of: text, font: font(for: size))
+        let padding = padding(for: size)
         return CGSize(
             width: used.width + 2 * padding.width, height: used.height + 2 * padding.height)
     }
@@ -73,7 +71,7 @@ enum TextLayout {
     static func annotation(
         _ text: String, at origin: CGPoint, style: AnnotationStyle, id: Annotation.ID
     ) -> Annotation {
-        let size = boxSize(of: text, width: style.width)
+        let size = boxSize(of: text, size: style.textSize)
         return Annotation(
             id: id, kind: .text, start: origin,
             end: CGPoint(x: origin.x + size.width, y: origin.y + size.height), text: text,

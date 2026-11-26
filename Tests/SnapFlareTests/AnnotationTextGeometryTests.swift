@@ -14,12 +14,12 @@ struct AnnotationTextGeometryTests {
 
     /// A text with a box of 60 × 30 at (10, 10).
     private func note(
-        from start: CGPoint? = nil, to end: CGPoint? = nil, width: AnnotationWidth = .medium,
+        from start: CGPoint? = nil, to end: CGPoint? = nil, size: TextSize = .pt24,
         filled: Bool = false
     ) -> Annotation {
         Annotation(
             id: 5, kind: .text, start: start ?? point(10, 10), end: end ?? point(70, 40),
-            text: "Hello", style: AnnotationStyle(color: .red, width: width, isFilled: filled))
+            text: "Hello", style: AnnotationStyle(color: .red, textSize: size, isFilled: filled))
     }
 
     private func expectDistance(
@@ -39,10 +39,10 @@ struct AnnotationTextGeometryTests {
 
     @Test("what is painted of a text is its box, whatever the size, and not a point more")
     func paintedBounds() {
-        for width in AnnotationWidth.allCases {
+        for size in TextSize.allCases {
             for filled in [false, true] {
-                let text = note(width: width, filled: filled)
-                #expect(text.paintedBounds == text.box, "\(width) \(filled)")
+                let text = note(size: size, filled: filled)
+                #expect(text.paintedBounds == text.box, "\(size) \(filled)")
             }
         }
     }
