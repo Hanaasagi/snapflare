@@ -154,10 +154,16 @@ private final class Harness {
         await wait(sourceLocation: sourceLocation) { self.state.operations == 0 }
     }
 
+    /// Polls until `condition` holds. The limit only decides how long a test that is wrong takes
+    /// to fail; one that is right returns as soon as the condition holds. It is long because the
+    /// tests of this suite share one main actor with the rest of the process: another test can
+    /// hold it for seconds (M3.2b's whole run is about eight seconds), and the work that is waited
+    /// for does not get its turn until it lets go, so a short limit ends the wait before that work
+    /// has even started.
     func wait(
         sourceLocation: SourceLocation = #_sourceLocation, until condition: () -> Bool
     ) async {
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(30)
         while !condition() {
             if ContinuousClock.now > deadline {
                 Issue.record("timed out", sourceLocation: sourceLocation)
