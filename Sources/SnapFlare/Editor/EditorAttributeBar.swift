@@ -87,19 +87,13 @@ struct EditorAttributeBar: View {
             choose: { state.setStrength($0) })
     }
 
-    /// The size of a text: three letters A, each larger than the one before.
+    /// The size of a text: a menu that shows the size in points, the way a font panel does.
     private func sizes(selected: AnnotationWidth) -> some View {
         HStack(spacing: 8) {
             Text("editor.attr.size", bundle: .snapflare)
                 .foregroundStyle(.secondary)
                 .fixedSize()
-            HStack(spacing: 2) {
-                ForEach(AnnotationWidth.allCases, id: \.self) { width in
-                    SizeButton(width: width, isSelected: width == selected) {
-                        state.setWidth(width)
-                    }
-                }
-            }
+            SizeMenu(selected: selected) { state.setWidth($0) }
         }
     }
 
@@ -192,41 +186,61 @@ private struct Swatch: View {
     }
 }
 
-/// One of the three sizes of a text, drawn as the letter A at a size that grows with it.
-private struct SizeButton: View {
-    let width: AnnotationWidth
-    let isSelected: Bool
-    let action: () -> Void
+/// The size of a text as a menu of point sizes (16pt, 24pt, 36pt). The numbers are fixed Western
+/// digits, like the date in a file name: they do not follow the language.
+private struct SizeMenu: View {
+    let selected: AnnotationWidth
+    let choose: (AnnotationWidth) -> Void
 
     var body: some View {
-        let name = key("editor.size.\(sizeName)")
-        Button(action: action) {
-            Text(verbatim: "A")
-                .font(.system(size: letterSize, weight: .semibold))
-                .frame(width: 28, height: 24)
+        Menu {
+            ForEach(AnnotationWidth.allCases, id: \.self) { width in
+                Button {
+                    choose(width)
+                } label: {
+                    if width == selected {
+                        Label {
+                            Text(verbatim: pointLabel(width))
+                        } icon: {
+                            Image(systemName: "checkmark")
+                        }
+                    } else {
+                        Text(verbatim: pointLabel(width))
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(verbatim: "T")
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                // Reserve the width of the widest size, so choosing one never moves the bar.
+                ZStack(alignment: .leading) {
+                    Text(verbatim: pointLabel(.thick))
+                        .monospacedDigit()
+                        .hidden()
+                    Text(verbatim: pointLabel(selected))
+                        .monospacedDigit()
+                }
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
+            )
         }
-        .buttonStyle(BarButtonStyle(isSelected: isSelected))
-        .help(Text(name, bundle: .snapflare))
-        .accessibilityLabel(Text(name, bundle: .snapflare))
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help(Text("editor.attr.size", bundle: .snapflare))
+        .accessibilityLabel(Text("editor.attr.size", bundle: .snapflare))
+        .accessibilityValue(Text(verbatim: pointLabel(selected)))
     }
 
-    /// What the width is called when it is the size of a text.
-    private var sizeName: String {
-        switch width {
-        case .thin: "small"
-        case .medium: "medium"
-        case .thick: "large"
-        }
-    }
-
-    /// Not the size of the text itself, which would be too large to draw in a button.
-    private var letterSize: CGFloat {
-        switch width {
-        case .thin: 10
-        case .medium: 13
-        case .thick: 17
-        }
+    private func pointLabel(_ width: AnnotationWidth) -> String {
+        "\(Int(width.points(for: .text)))pt"
     }
 }
 

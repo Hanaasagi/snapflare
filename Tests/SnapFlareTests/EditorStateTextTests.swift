@@ -284,31 +284,29 @@ struct EditorStateTextTests {
         #expect(kept.id == 1)
     }
 
-    @Test("the box goes back into the image where the words took it out")
-    func clampedAtTheEnd() throws {
+    @Test("ending leaves the box where the words put it, even past the edge of the image")
+    func staysPastTheEdgeAtTheEnd() throws {
         let state = state()
         begin(state, at: point(380, 280), typing: "Hello")
-        // On the way it is out of the image, so the cursor can go on.
-        #expect(state.textEditing?.annotation.box.maxX ?? 0 > 400)
-        #expect(state.textEditing?.annotation.box.maxY ?? 0 > 300)
+        let whileTyping = try #require(state.textEditing?.annotation.box)
+        #expect(whileTyping.maxX > 400)
+        #expect(whileTyping.maxY > 300)
 
         state.endTextEditing()
         let made = try #require(state.annotations.first)
-        let hello = size(of: "Hello")
-        #expect(
-            made.box
-                == CGRect(
-                    x: 400 - hello.width, y: 300 - hello.height, width: hello.width,
-                    height: hello.height))
+        // What you see is what you get: the box is not pulled back. Copy and save cut what hangs
+        // past the image (Renderer clips to the picture).
+        #expect(made.box == whileTyping)
+        #expect(made.start == point(380, 280))
     }
 
-    @Test("a text wider or higher than the image is at the left and at the top of it")
+    @Test("a text wider or higher than the image keeps the corner where it was typed")
     func biggerThanTheImage() throws {
         let state = state(imageSize: CGSize(width: 40, height: 30))
         begin(state, at: point(20, 15), typing: "Hello\nthere, wide world")
         state.endTextEditing()
         let made = try #require(state.annotations.first)
-        #expect(made.start == point(0, 0))
+        #expect(made.start == point(20, 15))
         #expect(made.box.width > 40 && made.box.height > 30)
     }
 
@@ -640,8 +638,9 @@ struct EditorStateTextTests {
     func lookOfASelectedText() throws {
         let state = state()
         let text = try write("Hello", in: state, at: point(350, 40))
-        // It was pushed back into the image when it ended.
-        #expect(text.box.maxX == 400)
+        // Near the right edge the box already hangs past the image; ending leaves it there.
+        #expect(text.start == point(350, 40))
+        #expect(text.box.maxX > 400)
 
         state.setColor(.green)
         #expect(state.annotations.first?.style.color == .green)
@@ -651,14 +650,13 @@ struct EditorStateTextTests {
         #expect(state.annotations.first?.style.isFilled == true)
         #expect(state.annotations.first?.box == text.box)
 
-        // Larger words need a larger box, which the edge of the image does not allow to grow to
-        // the right: it moves as far to the left as it has to.
+        // A larger size grows the box to the right from the same corner, past the edge.
         state.setWidth(.thick)
         let thick = size(of: "Hello", .thick)
         let grown = try #require(state.annotations.first)
         #expect(grown.box.size == thick)
-        #expect(grown.box.maxX == 400)
-        #expect(grown.start.y == text.start.y)
+        #expect(grown.start == text.start)
+        #expect(grown.box.maxX > 400)
 
         state.undo()
         state.undo()

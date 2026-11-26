@@ -15,11 +15,21 @@ struct EditorMainBar: View {
     var body: some View {
         HStack(spacing: 4) {
             ForEach(EditorTool.allCases, id: \.self) { tool in
-                BarButton(
-                    symbol: tool.symbol, title: "editor.tool.\(tool.rawValue)",
-                    isSelected: state.tool == tool
-                ) {
-                    state.selectTool(tool)
+                // The text tool is the letter T: `textformat` draws as「格式」in Chinese.
+                if tool == .text {
+                    BarButton(
+                        glyph: "T", title: "editor.tool.\(tool.rawValue)",
+                        isSelected: state.tool == tool
+                    ) {
+                        state.selectTool(tool)
+                    }
+                } else {
+                    BarButton(
+                        symbol: tool.symbol, title: "editor.tool.\(tool.rawValue)",
+                        isSelected: state.tool == tool
+                    ) {
+                        state.selectTool(tool)
+                    }
                 }
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
@@ -83,7 +93,7 @@ extension EditorTool {
         case .rectangle: "rectangle"
         case .ellipse: "circle"
         case .pen: "pencil.tip"
-        case .text: "textformat"
+        case .text: "T"
         case .mosaic: "squareshape.split.3x3"
         }
     }

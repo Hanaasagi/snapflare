@@ -127,12 +127,16 @@ struct EditorBarsTests {
         small.setWidth(.thin)
         let large = state(tool: .text)
         large.setWidth(.thick)
-        large.setFilled(true)
-        large.setColor(.white)
+        let largeBacked = state(tool: .text)
+        largeBacked.setWidth(.thick)
+        largeBacked.setFilled(true)
+        largeBacked.setColor(.white)
         for language in Self.languages {
-            #expect(
-                ideal(EditorAttributeBar(state: small), language: language)
-                    == ideal(EditorAttributeBar(state: large), language: language), "\(language)")
+            let smallSize = ideal(EditorAttributeBar(state: small), language: language)
+            let largeSize = ideal(EditorAttributeBar(state: large), language: language)
+            let backedSize = ideal(EditorAttributeBar(state: largeBacked), language: language)
+            #expect(smallSize == largeSize, "\(language) size: \(smallSize) vs \(largeSize)")
+            #expect(largeSize == backedSize, "\(language) look: \(largeSize) vs \(backedSize)")
         }
     }
 

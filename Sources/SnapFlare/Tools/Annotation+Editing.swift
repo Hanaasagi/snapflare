@@ -5,12 +5,20 @@ import CoreGraphics
 /// cancelling it is putting the original back.
 extension Annotation {
     /// The annotation moved by `delta`, but not out of `bounds`: it stops at the edge of the
-    /// image. One that is longer than the image, which only a text can be, is not moved out of it
-    /// either: it stays at the left, or at the top.
+    /// image. A text is different: only its top left corner is kept in the image, so the box may
+    /// hang past the right and the bottom — what you see while typing is what stays, and copy or
+    /// save cuts what is outside the picture.
     func moved(by delta: CGSize, within bounds: CGRect) -> Annotation {
-        let box = box
-        let dx = Self.shift(delta.width, box.minX...box.maxX, within: bounds.minX...bounds.maxX)
-        let dy = Self.shift(delta.height, box.minY...box.maxY, within: bounds.minY...bounds.maxY)
+        let dx: CGFloat
+        let dy: CGFloat
+        if kind == .text {
+            dx = Self.shiftCorner(delta.width, of: start.x, within: bounds.minX...bounds.maxX)
+            dy = Self.shiftCorner(delta.height, of: start.y, within: bounds.minY...bounds.maxY)
+        } else {
+            let box = box
+            dx = Self.shift(delta.width, box.minX...box.maxX, within: bounds.minX...bounds.maxX)
+            dy = Self.shift(delta.height, box.minY...box.maxY, within: bounds.minY...bounds.maxY)
+        }
         var moved = self
         moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
         moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
@@ -18,8 +26,8 @@ extension Annotation {
         return moved
     }
 
-    /// The annotation put inside `bounds` if it is not, and as it is if it is: what a text needs
-    /// when its words have grown out of the image.
+    /// The annotation put inside `bounds` if it is not, and as it is if it is. A text only moves
+    /// when its top left corner is outside; hanging past the right or the bottom is left alone.
     func kept(within bounds: CGRect) -> Annotation {
         moved(by: .zero, within: bounds)
     }
@@ -33,6 +41,13 @@ extension Annotation {
         let toEnd = bounds.upperBound - box.upperBound
         if toStart > toEnd { return toStart }
         return min(max(delta, toStart), toEnd)
+    }
+
+    /// How far to move a text's top left corner: `delta`, but not out of `bounds`.
+    private static func shiftCorner(
+        _ delta: CGFloat, of corner: CGFloat, within bounds: ClosedRange<CGFloat>
+    ) -> CGFloat {
+        min(max(delta, bounds.lowerBound - corner), bounds.upperBound - corner)
     }
 
     /// The annotation with the part of it that `handle` stands for moved to `point`, inside

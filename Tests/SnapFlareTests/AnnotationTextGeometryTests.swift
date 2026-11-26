@@ -90,41 +90,42 @@ struct AnnotationTextGeometryTests {
         #expect(moved.id == 5)
     }
 
-    @Test("a text stops at the edge of the image, in one piece")
+    @Test("moving a text keeps its top left corner in the image; the box may hang past the edge")
     func moveStopsAtTheEdge() {
         let moved = note().moved(by: CGSize(width: 500, height: 500), within: image)
-        #expect(moved.end == point(200, 100))
+        #expect(moved.start == point(200, 100))
         #expect(moved.box.size == CGSize(width: 60, height: 30))
+        #expect(moved.end == point(260, 130))
 
         let back = note().moved(by: CGSize(width: -500, height: -500), within: image)
         #expect(back.start == point(0, 0))
         #expect(back.box.size == CGSize(width: 60, height: 30))
     }
 
-    @Test("a text that is wider or taller than the image goes to the left and to the top")
+    @Test("a text wider or taller than the image keeps its corner; only the corner is clamped")
     func moveWhenLargerThanTheImage() {
         let wide = note(from: point(30, 10), to: point(330, 40))
-        #expect(wide.moved(by: .zero, within: image).start == point(0, 10))
-        #expect(wide.moved(by: CGSize(width: 50, height: 0), within: image).start == point(0, 10))
+        #expect(wide.moved(by: .zero, within: image).start == point(30, 10))
+        #expect(wide.moved(by: CGSize(width: 50, height: 0), within: image).start == point(80, 10))
         #expect(wide.moved(by: CGSize(width: -50, height: 0), within: image).start == point(0, 10))
 
         let tall = note(from: point(10, 20), to: point(70, 160))
-        #expect(tall.moved(by: .zero, within: image).start == point(10, 0))
-        #expect(tall.moved(by: CGSize(width: 0, height: 30), within: image).start == point(10, 0))
+        #expect(tall.moved(by: .zero, within: image).start == point(10, 20))
+        #expect(tall.moved(by: CGSize(width: 0, height: 30), within: image).start == point(10, 50))
+        #expect(
+            tall.moved(by: CGSize(width: 0, height: 500), within: image).start == point(10, 100))
     }
 
-    @Test("a text is kept in the image where it is not, and left alone where it is")
+    @Test("keeping a text only pulls its top left corner in; hanging past the edge is left alone")
     func kept() {
         let inside = note()
         #expect(inside.kept(within: image) == inside)
 
         let pastRight = note(from: point(170, 10), to: point(230, 40))
-        #expect(pastRight.kept(within: image).start == point(140, 10))
-        #expect(pastRight.kept(within: image).end == point(200, 40))
+        #expect(pastRight.kept(within: image) == pastRight)
 
         let pastBottom = note(from: point(10, 90), to: point(70, 120))
-        #expect(pastBottom.kept(within: image).start == point(10, 70))
-        #expect(pastBottom.kept(within: image).end == point(70, 100))
+        #expect(pastBottom.kept(within: image) == pastBottom)
 
         let pastLeft = note(from: point(-5, -8), to: point(55, 22))
         #expect(pastLeft.kept(within: image).start == point(0, 0))
