@@ -20,17 +20,33 @@ protocol OverlaySpaceBackend {
 /// public API does that, so the system calls behind it are private, and the app that uses them
 /// cannot go to the Mac App Store. The panel keeps its public window properties as well; they
 /// still decide whether it shows over a full-screen app.
+///
+/// The app has two, at different levels: the thumbnails' and the pins' (ADR-022). Each is made
+/// when its first window comes and destroyed when the app quits.
 @MainActor
 final class OverlaySpace {
-    /// The level the Space is shown at. At 0 a window in it can drop out of sight for about 0.2 s
-    /// around a desktop change (twice in the probe, for 202 ms and 13 ms); at 100 it never did
-    /// (ADR-014). The price of 100 is that the Space covers every desktop window, system menus
-    /// included. Do not go higher: 200 and above are the system's own shields, and 400 draws
-    /// over the lock screen.
-    static let level: Int32 = 100
+    /// The level of the thumbnails' Space. At 100 a window in it never dropped out of sight around
+    /// a desktop change in the probe (ADR-014). The price is that the Space covers every desktop
+    /// window, system menus included, which a thumbnail that stays four seconds can afford. Do not
+    /// go higher: 200 and above are the system's own shields, and 400 draws over the lock screen.
+    static let thumbnailLevel: Int32 = 100
 
-    /// One per process. The system keeps a Space until the user logs out, unless it is destroyed.
-    static let shared = OverlaySpace(backend: SkyLightBackend.load())
+    /// The level of the pins' Space (ADR-022). At 0 the Space lies below the menu bar and the menus
+    /// of the system, which a pin that stays on screen has to respect. The price: a window in it
+    /// can drop out of sight for about 0.2 s around a desktop change (twice in the ADR-014 probe,
+    /// for 202 ms and 13 ms). If that shows, ADR-022 decision 6 moves the pins to the thumbnails'
+    /// level: this constant, and the window level the pins' panels ask for.
+    static let pinLevel: Int32 = 0
+
+    /// The thumbnails' Space. The system keeps a Space until the user logs out, unless it is
+    /// destroyed.
+    static let shared = OverlaySpace(backend: SkyLightBackend.load(), level: thumbnailLevel)
+
+    /// The pins' Space.
+    static let pins = OverlaySpace(backend: SkyLightBackend.load(), level: pinLevel)
+
+    /// The level the Space is shown at.
+    let level: Int32
 
     private enum State {
         case notCreated
@@ -45,9 +61,12 @@ final class OverlaySpace {
     private var state = State.notCreated
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "overlay-space")
 
-    /// - Parameter backend: Nil when the system calls could not be found.
-    init(backend: (any OverlaySpaceBackend)?) {
+    /// - Parameters:
+    ///   - backend: Nil when the system calls could not be found.
+    ///   - level: The level the Space is shown at, which decides what covers what.
+    init(backend: (any OverlaySpaceBackend)?, level: Int32) {
         self.backend = backend
+        self.level = level
     }
 
     /// Moves the window into the Space and takes it out of every desktop. The Space is created
@@ -95,8 +114,8 @@ final class OverlaySpace {
         guard let backend else {
             log.error(
                 """
-                overlay Space is not available, the system calls were not found; \
-                thumbnails keep the public window properties
+                overlay Space (level \(self.level)) is not available, the system calls were not \
+                found; its windows keep the public window properties
                 """)
             return nil
         }
@@ -104,18 +123,18 @@ final class OverlaySpace {
             let clock = ContinuousClock()
             let start = clock.now
         #endif
-        guard let space = backend.createSpace(level: Self.level) else {
+        guard let space = backend.createSpace(level: level) else {
             log.error(
                 """
-                overlay Space could not be created, \
-                thumbnails keep the public window properties
+                overlay Space (level \(self.level)) could not be created, \
+                its windows keep the public window properties
                 """)
             return nil
         }
         #if DEBUG
             log.info(
                 """
-                overlay Space \(space) created in \
+                overlay Space \(space) (level \(self.level)) created in \
                 \((clock.now - start).milliseconds, format: .fixed(precision: 1)) ms
                 """)
         #endif

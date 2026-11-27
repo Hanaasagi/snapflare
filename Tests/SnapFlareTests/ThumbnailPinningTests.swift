@@ -30,7 +30,7 @@ struct ThumbnailPinningTests {
     func windowProperties() {
         let strategies: [any ThumbnailPinning] = [
             PublicWindowPinning(),
-            OverlaySpacePinning(space: OverlaySpace(backend: nil)),
+            OverlaySpacePinning(space: OverlaySpace(backend: nil, level: 100)),
         ]
 
         for strategy in strategies {
@@ -42,10 +42,37 @@ struct ThumbnailPinningTests {
         }
     }
 
+    @Test("a pin floats at the window level that menus and the menu bar are above")
+    func pinWindowProperties() {
+        let strategies: [any ThumbnailPinning] = [
+            PublicWindowPinning(level: .floating),
+            OverlaySpacePinning(space: OverlaySpace(backend: nil, level: 0), level: .floating),
+        ]
+
+        for strategy in strategies {
+            #expect(strategy.level == .floating)
+            #expect(
+                strategy.collectionBehavior == [
+                    .canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle,
+                ])
+        }
+    }
+
+    @Test("the pin strategy moves the window into a Space at level 0, not the thumbnails' Space")
+    func pinsGoIntoTheirOwnSpace() {
+        let backend = FakeBackend()
+        let pinning = OverlaySpacePinning(
+            space: OverlaySpace(backend: backend, level: 0), level: .floating)
+
+        pinning.pin(windowNumber: 42)
+
+        #expect(backend.events == ["create(level 0)", "add(42)"])
+    }
+
     @Test("the overlay strategy moves the window into the overlay Space")
     func overlayMovesTheWindow() {
         let backend = FakeBackend()
-        let pinning = OverlaySpacePinning(space: OverlaySpace(backend: backend))
+        let pinning = OverlaySpacePinning(space: OverlaySpace(backend: backend, level: 100))
 
         pinning.pin(windowNumber: 42)
 
@@ -55,7 +82,7 @@ struct ThumbnailPinningTests {
     @Test("quitting destroys the overlay Space")
     func quittingDestroysTheSpace() {
         let backend = FakeBackend()
-        let pinning = OverlaySpacePinning(space: OverlaySpace(backend: backend))
+        let pinning = OverlaySpacePinning(space: OverlaySpace(backend: backend, level: 100))
         pinning.pin(windowNumber: 42)
 
         pinning.tearDown()
@@ -66,7 +93,7 @@ struct ThumbnailPinningTests {
     @Test("the overlay strategy does not create a Space for an app that never pinned")
     func quittingWithoutPinning() {
         let backend = FakeBackend()
-        OverlaySpacePinning(space: OverlaySpace(backend: backend)).tearDown()
+        OverlaySpacePinning(space: OverlaySpace(backend: backend, level: 100)).tearDown()
 
         #expect(backend.events.isEmpty)
     }

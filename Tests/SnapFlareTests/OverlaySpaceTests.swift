@@ -35,7 +35,7 @@ struct OverlaySpaceTests {
     @Test("nothing is created before the first window comes")
     func createsNothingUpFront() {
         let backend = FakeBackend()
-        _ = OverlaySpace(backend: backend)
+        _ = OverlaySpace(backend: backend, level: 100)
 
         #expect(backend.events.isEmpty)
     }
@@ -43,7 +43,7 @@ struct OverlaySpaceTests {
     @Test("the first window creates the Space at level 100 and goes into it")
     func firstWindowCreatesTheSpace() {
         let backend = FakeBackend()
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
 
         #expect(space.add(windowNumber: 7))
         #expect(backend.events == ["create(level 100) -> 100", "add(7) to 100"])
@@ -52,7 +52,7 @@ struct OverlaySpaceTests {
     @Test("later windows share the one Space")
     func laterWindowsShareTheSpace() {
         let backend = FakeBackend()
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
 
         #expect(space.add(windowNumber: 7))
         #expect(space.add(windowNumber: 8))
@@ -60,9 +60,46 @@ struct OverlaySpaceTests {
             backend.events == ["create(level 100) -> 100", "add(7) to 100", "add(8) to 100"])
     }
 
+    @Test("a Space is created at the level it was made for")
+    func createsTheSpaceAtItsLevel() {
+        let backend = FakeBackend()
+        let space = OverlaySpace(backend: backend, level: 0)
+
+        #expect(space.level == 0)
+        #expect(space.add(windowNumber: 7))
+        #expect(backend.events == ["create(level 0) -> 100", "add(7) to 100"])
+    }
+
+    @Test("two Spaces on one backend are two Spaces, and one is destroyed without the other")
+    func spacesAreIndependent() {
+        let backend = FakeBackend()
+        let thumbnails = OverlaySpace(backend: backend, level: 100)
+        let pins = OverlaySpace(backend: backend, level: 0)
+
+        _ = thumbnails.add(windowNumber: 7)
+        _ = pins.add(windowNumber: 8)
+        pins.destroy()
+        _ = thumbnails.add(windowNumber: 9)
+
+        #expect(
+            backend.events == [
+                "create(level 100) -> 100", "add(7) to 100",
+                "create(level 0) -> 101", "add(8) to 101",
+                "destroy(101)",
+                "add(9) to 100",
+            ])
+    }
+
+    @Test("the app's Spaces: the thumbnails' at level 100 and the pins' at level 0")
+    func appSpaces() {
+        #expect(OverlaySpace.shared.level == 100)
+        #expect(OverlaySpace.pins.level == 0)
+        #expect(OverlaySpace.shared !== OverlaySpace.pins)
+    }
+
     @Test("without the system calls a window is not added, and nothing breaks")
     func missingSystemCalls() {
-        let space = OverlaySpace(backend: nil)
+        let space = OverlaySpace(backend: nil, level: 100)
 
         #expect(!space.add(windowNumber: 7))
         space.destroy()
@@ -72,7 +109,7 @@ struct OverlaySpaceTests {
     func refusalIsFinal() {
         let backend = FakeBackend()
         backend.refusesToCreate = true
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
 
         #expect(!space.add(windowNumber: 7))
         backend.refusesToCreate = false
@@ -84,7 +121,7 @@ struct OverlaySpaceTests {
     func refusedSpaceIsNotDestroyed() {
         let backend = FakeBackend()
         backend.refusesToCreate = true
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
 
         _ = space.add(windowNumber: 7)
         space.destroy()
@@ -95,7 +132,7 @@ struct OverlaySpaceTests {
     @Test("destroying removes the Space, once")
     func destroysOnce() {
         let backend = FakeBackend()
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
         _ = space.add(windowNumber: 7)
 
         space.destroy()
@@ -108,7 +145,7 @@ struct OverlaySpaceTests {
     @Test("destroying before any window comes does nothing")
     func destroyingAnUnusedSpace() {
         let backend = FakeBackend()
-        OverlaySpace(backend: backend).destroy()
+        OverlaySpace(backend: backend, level: 100).destroy()
 
         #expect(backend.events.isEmpty)
     }
@@ -116,7 +153,7 @@ struct OverlaySpaceTests {
     @Test("once destroyed, no new Space is created")
     func noSpaceAfterDestroy() {
         let backend = FakeBackend()
-        let space = OverlaySpace(backend: backend)
+        let space = OverlaySpace(backend: backend, level: 100)
         _ = space.add(windowNumber: 7)
         space.destroy()
 
