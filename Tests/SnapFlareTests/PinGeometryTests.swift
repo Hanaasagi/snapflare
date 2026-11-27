@@ -185,6 +185,22 @@ struct PinGeometryTests {
         #expect(place([CGRect(x: 100, y: 100, width: 300, height: 200)]) == place([]))
     }
 
+    @Test("a place nearer than the gap to a pin is not free, though it does not touch the pin")
+    func initialFrameKeepsTheGapToPinsThatAreNear() {
+        // Six points to the left of where the first pin would go, so the pin goes under it.
+        let left = CGRect(x: 585, y: 600, width: 300, height: 200)
+        #expect(place([left]) == CGRect(x: 891, y: 195, width: 605, height: 393))
+        // Six points below it, so the pin goes to the left of it.
+        let below = CGRect(x: 1000, y: 400, width: 300, height: 135)
+        #expect(place([below]) == CGRect(x: 383, y: 541, width: 605, height: 393))
+        // A pin that is farther than the gap is no obstacle: 20 points to the left, and 20 points
+        // below, of where the first pin would go.
+        let farLeft = CGRect(x: 571, y: 600, width: 300, height: 200)
+        #expect(place([farLeft]) == place([]))
+        let farBelow = CGRect(x: 585, y: 421, width: 300, height: 100)
+        #expect(place([farBelow]) == place([]))
+    }
+
     @Test("pins on another display are no obstacle")
     func initialFrameIgnoresPinsOnOtherDisplays() {
         let elsewhere = CGRect(x: 2500, y: 600, width: 605, height: 393)
