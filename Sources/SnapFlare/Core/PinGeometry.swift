@@ -14,8 +14,13 @@ enum PinGeometry {
     static let minimumLongSide: CGFloat = 64
     static let minimumShortSide: CGFloat = 28
 
-    /// A new pin whose corner is where another one has its own steps this far up and to the left,
-    /// at most `cascadeLimit` times.
+    /// New pins are laid out from the top-right corner of the usable area: this far from its
+    /// edges, and this far from each other.
+    static let layoutMargin: CGFloat = 16
+    static let layoutGap: CGFloat = 12
+
+    /// When there is no free place left, a new pin whose corner is where another one has its own
+    /// steps this far down and to the left, at most `cascadeLimit` times.
     static let cascadeStep: CGFloat = 24
     static let cascadeLimit = 6
     /// Two corners closer than this on both axes are the same corner.
@@ -94,27 +99,60 @@ enum PinGeometry {
 
     // MARK: Place
 
-    /// Where a new pin of `size` goes: its bottom-right corner on the bottom-right corner of the
-    /// `thumbnail` it comes from. While the corner of another pin in `pins` is there, it steps up
-    /// and to the left, so that the pins do not hide each other completely.
-    static func initialFrame(
-        size: CGSize, thumbnail: CGRect, pins: [CGRect], visibleFrame: CGRect
-    ) -> CGRect {
+    /// Where a new pin of `size` goes among the `pins` that are on the screen already: the
+    /// first place that is free, trying the top-right corner of the usable area first, then down
+    /// the right edge, then column by column to the left. A place is free when the pin fits in the
+    /// usable area, `layoutMargin` from its edges, and keeps `layoutGap` from every other pin. So a
+    /// pin that was unpinned leaves a place for the next one, and a pin that somebody moved is kept
+    /// clear of. With no free place left, the pins pile up in the top-right corner instead, each
+    /// `cascadeStep` further down and to the left than the last.
+    static func initialFrame(size: CGSize, pins: [CGRect], visibleFrame: CGRect) -> CGRect {
+        let area = visibleFrame.insetBy(dx: layoutMargin, dy: layoutMargin)
+        // A pin starts against the edge of the area, or a gap away from another pin: the places
+        // for its right edge and for its top edge are these, nearest the corner first.
+        let rights = ([area.maxX] + pins.map { $0.minX - layoutGap }).sorted(by: >)
+        let tops = ([area.maxY] + pins.map { $0.minY - layoutGap }).sorted(by: >)
+        for right in rights {
+            for top in tops {
+                let frame = CGRect(
+                    x: right - size.width, y: top - size.height,
+                    width: size.width, height: size.height)
+                if isInside(frame, area), !pins.contains(where: { isTooClose($0, frame) }) {
+                    return frame
+                }
+            }
+        }
         var frame = CGRect(
-            x: thumbnail.maxX - size.width, y: thumbnail.minY,
+            x: area.maxX - size.width, y: area.maxY - size.height,
             width: size.width, height: size.height)
         var steps = 0
         while steps < cascadeLimit, pins.contains(where: { sharesCorner($0, frame) }) {
             frame.origin.x -= cascadeStep
-            frame.origin.y += cascadeStep
+            frame.origin.y -= cascadeStep
             steps += 1
         }
         return constrained(frame, to: visibleFrame)
     }
 
-    /// Whether the bottom-right corners of two frames are the same, within `cascadeTolerance`.
+    /// Tolerance for the sums of coordinates in the layout, which are not exact.
+    private static let layoutTolerance: CGFloat = 0.01
+
+    private static func isInside(_ frame: CGRect, _ area: CGRect) -> Bool {
+        frame.minX >= area.minX - layoutTolerance && frame.maxX <= area.maxX + layoutTolerance
+            && frame.minY >= area.minY - layoutTolerance
+            && frame.maxY <= area.maxY + layoutTolerance
+    }
+
+    /// Whether `frame` is nearer to `pin` than `layoutGap`, on both axes at once.
+    private static func isTooClose(_ pin: CGRect, _ frame: CGRect) -> Bool {
+        let gap = layoutGap - layoutTolerance
+        return frame.minX < pin.maxX + gap && pin.minX < frame.maxX + gap
+            && frame.minY < pin.maxY + gap && pin.minY < frame.maxY + gap
+    }
+
+    /// Whether the top-right corners of two frames are the same, within `cascadeTolerance`.
     private static func sharesCorner(_ a: CGRect, _ b: CGRect) -> Bool {
-        abs(a.maxX - b.maxX) < cascadeTolerance && abs(a.minY - b.minY) < cascadeTolerance
+        abs(a.maxX - b.maxX) < cascadeTolerance && abs(a.maxY - b.maxY) < cascadeTolerance
     }
 
     /// Whether the hand-off from the thumbnail at `from` to the pin at `to` has anything to
@@ -128,15 +166,17 @@ enum PinGeometry {
     }
 
     /// The frame a hand-off animation starts from: the largest rectangle with the shape of the
-    /// screenshot that fits in the `thumbnail`, on its bottom-right corner, where the pin lands.
-    /// The thumbnail crops a screenshot of an extreme shape, and a pin that began as the whole
-    /// thumbnail would be stretched out of shape on its way.
+    /// screenshot that fits in the `thumbnail`, in its middle, where the thumbnail shows the
+    /// picture. The thumbnail crops a screenshot of an extreme shape, and a pin that began as the
+    /// whole thumbnail would be stretched out of shape on its way.
     static func handOffStartFrame(thumbnail: CGRect, imageSize: CGSize) -> CGRect {
         let size = positive(imageSize)
         let scale = min(thumbnail.width / size.width, thumbnail.height / size.height)
         let width = size.width * scale
         let height = size.height * scale
-        return CGRect(x: thumbnail.maxX - width, y: thumbnail.minY, width: width, height: height)
+        return CGRect(
+            x: thumbnail.midX - width / 2, y: thumbnail.midY - height / 2,
+            width: width, height: height)
     }
 
     // MARK: Move

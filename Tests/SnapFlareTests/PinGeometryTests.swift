@@ -89,69 +89,132 @@ struct PinGeometryTests {
 
     // MARK: Place
 
-    private static let thumbnail = CGRect(x: 1296, y: 16, width: 200, height: 130)
-    private static let pinSize = CGSize(width: 605, height: 393)
-
-    private func place(_ pins: [CGRect]) -> CGRect {
-        PinGeometry.initialFrame(
-            size: Self.pinSize, thumbnail: Self.thumbnail, pins: pins,
-            visibleFrame: Self.visibleFrame)
+    private func place(
+        _ pins: [CGRect], size: CGSize = CGSize(width: 605, height: 393),
+        in visibleFrame: CGRect = CGRect(x: 0, y: 0, width: 1512, height: 950)
+    ) -> CGRect {
+        PinGeometry.initialFrame(size: size, pins: pins, visibleFrame: visibleFrame)
     }
 
-    @Test("a pin starts at the bottom-right corner of the thumbnail and grows up and left")
-    func initialFrameIsAnchoredAtTheThumbnail() {
-        #expect(place([]) == CGRect(x: 891, y: 16, width: 605, height: 393))
+    /// Whether two frames cover any area together, not counting the edges they share.
+    private func overlap(_ a: CGRect, _ b: CGRect) -> Bool {
+        let both = a.intersection(b)
+        return !both.isNull && both.width > 0.01 && both.height > 0.01
     }
 
-    @Test("a pin whose corner is where the new one goes makes it step 24 points up and left")
-    func initialFrameSteps() {
+    @Test("the first pin goes to the top-right corner of the usable area, 16 points in")
+    func initialFrameIsInTheTopRightCorner() {
+        #expect(place([]) == CGRect(x: 891, y: 541, width: 605, height: 393))
+        // A display whose area does not start at the origin.
+        let secondary = CGRect(x: -1920, y: -98, width: 1920, height: 1055)
+        #expect(
+            place([], in: secondary) == CGRect(x: -621, y: 548, width: 605, height: 393))
+    }
+
+    @Test("the next pins go down the right edge, 12 points apart")
+    func initialFrameGoesDown() {
         let first = place([])
         let second = place([first])
-        #expect(second == CGRect(x: 867, y: 40, width: 605, height: 393))
-        let third = place([first, second])
-        #expect(third == CGRect(x: 843, y: 64, width: 605, height: 393))
+        #expect(second == CGRect(x: 891, y: 136, width: 605, height: 393))
+        #expect(first.minY - second.maxY == PinGeometry.layoutGap)
     }
 
-    @Test("a pin whose corner is 8 points away or more does not count")
-    func initialFrameIgnoresDistantPins() {
-        let base = place([])
-        let near = base.offsetBy(dx: 7, dy: 0)
-        let far = base.offsetBy(dx: 8, dy: 0)
-        #expect(place([near]) == base.offsetBy(dx: -24, dy: 24))
-        #expect(place([far]) == base)
-        #expect(place([base.offsetBy(dx: 0, dy: -8)]) == base)
-        #expect(place([base.offsetBy(dx: 3, dy: -3)]) == base.offsetBy(dx: -24, dy: 24))
-    }
-
-    @Test("the corners are compared, so a pin of another size at the same corner counts")
-    func initialFrameComparesTheCorner() {
-        let base = place([])
-        let small = CGRect(x: base.maxX - 100, y: base.minY, width: 100, height: 60)
-        #expect(place([small]) == base.offsetBy(dx: -24, dy: 24))
-    }
-
-    @Test("after six steps the pins no longer step, they pile up")
-    func initialFrameStepsAtMostSixTimes() {
+    @Test("when the right edge is full, the next pin starts a column to the left")
+    func initialFrameStartsANewColumn() {
         var pins: [CGRect] = []
-        for _ in 0..<7 {
+        for _ in 0..<4 {
             pins.append(place(pins))
         }
-        let base = place([])
-        #expect(pins[6] == base.offsetBy(dx: -144, dy: 144))
-        #expect(place(pins) == pins[6])
+        #expect(pins[2] == CGRect(x: 274, y: 541, width: 605, height: 393))
+        #expect(pins[3] == CGRect(x: 274, y: 136, width: 605, height: 393))
+        #expect(pins[0].minX - pins[2].maxX == PinGeometry.layoutGap)
     }
 
-    @Test("a pin that would stand above the usable area is pulled down")
+    @Test("a place that was freed is used again before a new column is started")
+    func initialFrameReusesAFreedPlace() {
+        var pins: [CGRect] = []
+        for _ in 0..<3 {
+            pins.append(place(pins))
+        }
+        // The pin in the middle of the first column is unpinned.
+        var withoutTheMiddleOne = pins
+        withoutTheMiddleOne.remove(at: 1)
+        #expect(place(withoutTheMiddleOne) == CGRect(x: 891, y: 136, width: 605, height: 393))
+        // And the one at the very top.
+        var withoutTheTopOne = pins
+        withoutTheTopOne.remove(at: 0)
+        #expect(place(withoutTheTopOne) == CGRect(x: 891, y: 541, width: 605, height: 393))
+    }
+
+    @Test("pins of any size keep apart from each other while there is room, and stay in the area")
+    func initialFramesDoNotOverlap() {
+        let sizes = [
+            CGSize(width: 300, height: 200), CGSize(width: 200, height: 130),
+            CGSize(width: 400, height: 260), CGSize(width: 64, height: 64),
+            CGSize(width: 500, height: 80), CGSize(width: 150, height: 400),
+        ]
+        let area = Self.visibleFrame.insetBy(dx: 16, dy: 16)
+        var pins: [CGRect] = []
+        for index in 0..<12 {
+            let frame = place(pins, size: sizes[index % sizes.count])
+            #expect(area.contains(frame), "pin \(index): \(frame)")
+            for (other, pin) in pins.enumerated() {
+                #expect(!overlap(frame, pin), "pin \(index) over pin \(other)")
+            }
+            pins.append(frame)
+        }
+    }
+
+    @Test("a pin that somebody moved is kept clear of, and so is the gap around it")
+    func initialFrameAvoidsMovedPins() {
+        // In the way of the top-right corner.
+        let moved = CGRect(x: 1000, y: 700, width: 400, height: 200)
+        let frame = place([moved])
+        #expect(frame == CGRect(x: 891, y: 295, width: 605, height: 393))
+        #expect(moved.minY - frame.maxY == PinGeometry.layoutGap)
+        // Out of the way: nothing changes.
+        #expect(place([CGRect(x: 100, y: 100, width: 300, height: 200)]) == place([]))
+    }
+
+    @Test("pins on another display are no obstacle")
+    func initialFrameIgnoresPinsOnOtherDisplays() {
+        let elsewhere = CGRect(x: 2500, y: 600, width: 605, height: 393)
+        #expect(place([elsewhere]) == place([]))
+    }
+
+    @Test("when nothing is free, the pins pile up from the corner, 24 points down and left each")
+    func initialFrameCascades() {
+        // A display that has room for one pin only.
+        let small = CGRect(x: 0, y: 0, width: 700, height: 500)
+        let first = place([], in: small)
+        #expect(first == CGRect(x: 79, y: 91, width: 605, height: 393))
+        let second = place([first], in: small)
+        #expect(second == first.offsetBy(dx: -24, dy: -24))
+        let third = place([first, second], in: small)
+        #expect(third == first.offsetBy(dx: -48, dy: -48))
+    }
+
+    @Test("after six steps the pins no longer step")
+    func initialFrameStepsAtMostSixTimes() {
+        let small = CGRect(x: 0, y: 0, width: 700, height: 500)
+        var pins: [CGRect] = []
+        for _ in 0..<9 {
+            pins.append(place(pins, in: small))
+        }
+        let first = pins[0]
+        #expect(pins[6] == first.offsetBy(dx: -144, dy: -144))
+        #expect(pins[7] == pins[6])
+        #expect(pins[8] == pins[6])
+    }
+
+    @Test("a pin too large for the area is pulled into the display, below the menu bar")
     func initialFrameStaysBelowTheMenuBar() {
-        let tall = CGSize(width: 300, height: 900)
-        let frame = PinGeometry.initialFrame(
-            size: tall, thumbnail: Self.thumbnail,
-            pins: [
-                CGRect(x: 1196, y: 16, width: 300, height: 900),
-                CGRect(x: 1172, y: 40, width: 300, height: 900),
-            ],
-            visibleFrame: Self.visibleFrame)
-        #expect(frame.maxY == 950)
+        let tall = place([], size: CGSize(width: 300, height: 940))
+        #expect(tall.maxY <= 950)
+        #expect(tall.maxX == 1496)
+        let wide = place([], size: CGSize(width: 1500, height: 100))
+        #expect(wide.maxY == 934)
+        #expect(Self.visibleFrame.intersection(wide).width >= PinGeometry.keptOnDisplay)
     }
 
     // MARK: Move
@@ -344,15 +407,15 @@ struct PinGeometryTests {
         #expect(
             PinGeometry.handOffStartFrame(
                 thumbnail: thumbnail, imageSize: CGSize(width: 400, height: 260)) == thumbnail)
-        // Wider than the thumbnail, which crops it: the whole width, less high, on the bottom.
+        // Wider than the thumbnail, which crops it: the whole width, less high, in the middle.
         #expect(
             PinGeometry.handOffStartFrame(
                 thumbnail: thumbnail, imageSize: CGSize(width: 1000, height: 250))
-                == CGRect(x: 1296, y: 16, width: 200, height: 50))
-        // Taller: the whole height, narrower, on the right.
+                == CGRect(x: 1296, y: 56, width: 200, height: 50))
+        // Taller: the whole height, narrower, in the middle.
         #expect(
             PinGeometry.handOffStartFrame(
                 thumbnail: thumbnail, imageSize: CGSize(width: 100, height: 400))
-                == CGRect(x: 1463.5, y: 16, width: 32.5, height: 130))
+                == CGRect(x: 1379.75, y: 16, width: 32.5, height: 130))
     }
 }

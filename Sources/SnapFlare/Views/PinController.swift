@@ -16,7 +16,7 @@ final class PinController {
         let png: EncodedPNG
         /// When the screenshot was taken. The dragged file is named after that moment.
         let capturedAt: Date
-        /// Where the thumbnail it comes from rests on screen: the pin grows from there.
+        /// Where the thumbnail it comes from rests on screen: the pin slides from there.
         let thumbnailFrame: CGRect
         /// The display the screenshot was taken from. The pin appears there.
         let displayID: CGDirectDisplayID
@@ -39,18 +39,26 @@ final class PinController {
         defaultPinning.tearDown()
     }
 
-    /// The pin grows from the thumbnail to its size in this time, slowing down.
-    private static let handOffDuration: TimeInterval = 0.25
+    /// The pin slides from the thumbnail to its place and grows to its size in this time, starting
+    /// and ending slowly.
+    private static let handOffDuration: TimeInterval = 0.4
     /// An unpinned pin shrinks to this share of its size as it fades out, in this time.
     private static let closeShare: CGFloat = 0.96
     private static let closeDuration: TimeInterval = 0.15
     /// A pin comes back after a selection session in this time.
     private static let revealDuration: TimeInterval = 0.12
 
+    @MainActor
     private struct Entry {
         let panel: NSPanel
         let view: PinContentView
         let picture: PinPicture
+        /// Where the pin is going while its hand-off animation runs, nil otherwise. The window is
+        /// on its way, so the next pin has to be laid out around where this one will be.
+        var destination: CGRect?
+
+        /// The frame the layout of the next pin has to leave free.
+        var frameForLayout: CGRect { destination ?? panel.frame }
     }
 
     private var roster = PinRoster()
@@ -80,7 +88,8 @@ final class PinController {
 
     // MARK: - From outside
 
-    /// Pins the screenshot of `request`, growing from where its thumbnail is.
+    /// Pins the screenshot of `request`: it slides from where its thumbnail is to the first free
+    /// place in the top-right corner of the display.
     func pin(_ request: Request) {
         let screens = NSScreen.screens
         guard
@@ -91,10 +100,9 @@ final class PinController {
         let visible = screen.visibleFrame
         let size = PinGeometry.initialSize(imageSize: request.shot.pointSize, usable: visible.size)
         let others = roster.ids.compactMap { id in
-            roster.lifecycle(of: id)?.isCounted == true ? entries[id]?.panel.frame : nil
+            roster.lifecycle(of: id)?.isCounted == true ? entries[id]?.frameForLayout : nil
         }
-        let frame = PinGeometry.initialFrame(
-            size: size, thumbnail: request.thumbnailFrame, pins: others, visibleFrame: visible)
+        let frame = PinGeometry.initialFrame(size: size, pins: others, visibleFrame: visible)
         let start = PinGeometry.handOffStartFrame(
             thumbnail: request.thumbnailFrame, imageSize: request.shot.pointSize)
         let animated = PinGeometry.needsHandOffAnimation(from: start, to: frame)
@@ -120,13 +128,18 @@ final class PinController {
         panel.level = pinning.level
         panel.collectionBehavior = pinning.collectionBehavior
         connect(view, of: panel, id: id)
-        entries[id] = Entry(panel: panel, view: view, picture: picture)
+        entries[id] = Entry(
+            panel: panel, view: view, picture: picture, destination: animated ? frame : nil)
 
         panel.orderFrontRegardless()
         // Moved once it is on screen, as the thumbnail is.
         pinning.pin(windowNumber: panel.windowNumber)
         if animated {
-            animate(panel, to: frame, alpha: 1, duration: Self.handOffDuration, timing: .easeOut) {
+            animate(
+                panel, to: frame, alpha: 1, duration: Self.handOffDuration,
+                timing: .easeInEaseOut
+            ) { [weak self] in
+                self?.entries[id]?.destination = nil
                 panel.invalidateShadow()
                 view.refreshHover()
             }
