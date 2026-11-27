@@ -8,8 +8,17 @@ import os
 /// An ordered record of what the coordinator did, safe to write from any thread.
 private final class EventLog: Sendable {
     private let events = OSAllocatedUnfairLock<[String]>(initialState: [])
+    /// A log that gets every event as well, in the same order.
+    private let mirror: EventLog?
 
-    func add(_ event: String) { events.withLock { $0.append(event) } }
+    init(mirror: EventLog? = nil) {
+        self.mirror = mirror
+    }
+
+    func add(_ event: String) {
+        events.withLock { $0.append(event) }
+        mirror?.add(event)
+    }
     var all: [String] { events.withLock { $0 } }
     func count(_ event: String) -> Int { all.filter { $0 == event }.count }
 }
@@ -78,6 +87,10 @@ private struct SelectionRequest {
 @MainActor
 private final class Harness {
     let log: EventLog
+    /// Everything in `log`, and what the pins were told, in order. The pins are kept out of `log`
+    /// on purpose: it is the order of what the user sees of a capture, and the pins are not part
+    /// of it.
+    let logWithPins: EventLog
     let shot: Shot
     let permission: PermissionDouble
     private let captureStep: OSAllocatedUnfairLock<CaptureStep>
@@ -160,10 +173,12 @@ private final class Harness {
     var savedPNGs: [EncodedPNG] { saved.withLock { $0 } }
 
     init(granted: Bool = true) {
-        let log = EventLog()
+        let logWithPins = EventLog()
+        let log = EventLog(mirror: logWithPins)
         let shot = Shot(image: TestImages.redBlue(width: 8, height: 4), scale: 2)
         let saved = OSAllocatedUnfairLock<[EncodedPNG]>(initialState: [])
         self.log = log
+        self.logWithPins = logWithPins
         self.shot = shot
         self.saved = saved
         permission = PermissionDouble(granted: granted)
@@ -187,6 +202,7 @@ private final class Harness {
 
     func makeCoordinator() -> CaptureCoordinator {
         let log = log
+        let logWithPins = logWithPins
         let captureStep = captureStep
         let captureWindowStep = captureWindowStep
         let saveStep = saveStep
@@ -257,7 +273,9 @@ private final class Harness {
                     log.add("alert.trashFailed(\(file.lastPathComponent))")
                     self.onTrashFailureShown?(file)
                 },
-                dismissThumbnail: { log.add("dismissThumbnail") }
+                dismissThumbnail: { log.add("dismissThumbnail") },
+                hidePins: { logWithPins.add("hidePins") },
+                restorePins: { logWithPins.add("restorePins") }
             ),
             displays: { [unowned self] in self.displays },
             mouseLocation: { [unowned self] in self.mouse },
@@ -1022,6 +1040,115 @@ struct SelectionCaptureTests {
             ])
         #expect(harness.thumbnails.isEmpty)
         #expect(harness.recorded.isEmpty)
+    }
+
+    // MARK: Pins
+
+    /// What the user sees, with the pins: they step aside before the pictures are taken, and come
+    /// back as soon as the session is over (F-105).
+    @Test("the pins step aside for a region session, and come back when it has ended")
+    func pinsStepAsideForARegion() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+    }
+
+    @Test("the pins come back when the user gives up")
+    func pinsComeBackWhenCancelled() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+            ])
+    }
+
+    @Test("the pins come back before the alert of a picture that could not be taken")
+    func pinsComeBackWhenTheFreezeFails() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.capture = { _ in throw SomeFailure() }
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "restorePins", "alert.failure(SomeFailure())",
+            ])
+    }
+
+    @Test("the pins are back before the window is captured")
+    func pinsAreBackBeforeTheWindowIsCaptured() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(window)",
+                "restorePins", "captureWindow(77)", "clipboard", "thumbnail(1)", "save",
+            ])
+    }
+
+    @Test("the pins are back, once, before the alert about a region that cannot be cut")
+    func pinsAreBackBeforeAnAlertAboutTheRegion() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, _, _ in
+            .region(
+                display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
+                rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+
+        let all = harness.logWithPins.all
+        #expect(harness.logWithPins.count("restorePins") == 1)
+        let restored = try #require(all.firstIndex(of: "restorePins"))
+        let alerted = try #require(all.firstIndex(of: "alert.failure(displayNotFound)"))
+        #expect(restored < alerted)
+    }
+
+    @Test("a full-screen capture leaves the pins alone: the engine does not take the app's windows")
+    func fullScreenLeavesThePins() async {
+        let harness = Harness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save",
+            ])
+    }
+
+    @Test("without the permission nothing is hidden: there is no session")
+    func pinsStayWithoutPermission() async {
+        let harness = Harness(granted: false)
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.logWithPins.count("hidePins") == 0)
+        #expect(harness.logWithPins.count("restorePins") == 0)
     }
 
     // MARK: Editor windows

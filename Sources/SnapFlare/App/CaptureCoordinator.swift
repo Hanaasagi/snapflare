@@ -27,6 +27,11 @@ struct CapturePresenter {
     /// Takes the thumbnail of the previous screenshot off the screen at once, so it is not in the
     /// way of a selection.
     var dismissThumbnail: @MainActor () -> Void
+    /// Takes the pins off the screen at once, for a selection session (F-105). They are not in
+    /// the pictures the session shows, and nothing of them can be clicked.
+    var hidePins: @MainActor () -> Void
+    /// Brings the pins back, after the session.
+    var restorePins: @MainActor () -> Void
 }
 
 extension CapturePresenter {
@@ -41,7 +46,9 @@ extension CapturePresenter {
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
         showEditFailure: { _ = CaptureAlert.editFailed($0).run() },
         showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() },
-        dismissThumbnail: { ThumbnailController.shared.dismiss() }
+        dismissThumbnail: { ThumbnailController.shared.dismiss() },
+        hidePins: { PinController.shared.hideForSelection() },
+        restorePins: { PinController.shared.restoreAfterSelection() }
     )
 }
 
@@ -224,11 +231,14 @@ final class CaptureCoordinator {
         let candidates = mode == .window ? windowList(kept) : []
         // The thumbnail of the last screenshot is on top of everything the overlay could show.
         presenter.dismissThumbnail()
+        // The pins step aside too, from here until the session is over (F-105).
+        presenter.hidePins()
 
         let frozen: [FrozenDisplay]
         do {
             frozen = try await freezeDisplays(keeping: kept)
         } catch {
+            presenter.restorePins()
             presenter.showFailure(error)
             return
         }
@@ -245,6 +255,9 @@ final class CaptureCoordinator {
         #endif
 
         let outcome = await selection.run(mode, frozen, candidates)
+        // What follows the session, the cut and the capture of a window, does not need the pins
+        // out of the way: the cut is from the frozen picture, and a window is captured alone.
+        presenter.restorePins()
         let selected = clock.now
 
         do {

@@ -99,8 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // The system keeps the thumbnail's overlay Space until the user logs out, unless it is
-        // destroyed (ADR-014).
+        // The system keeps the overlay Spaces, the thumbnail's and the pins', until the user logs
+        // out, unless they are destroyed (ADR-014, ADR-022).
         ThumbnailController.tearDown()
+        PinController.tearDown()
     }
 }
