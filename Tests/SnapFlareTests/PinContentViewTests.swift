@@ -401,6 +401,32 @@ struct PinContentViewTests {
         #expect(h.view.look.percent == 75)
     }
 
+    @Test("a corner at the top stops where the pin reaches the menu bar, the corner across held")
+    func topCornersStopUnderTheMenuBar() {
+        // The corner across is at y = 300, and the usable area ends at 950: 650 points up. At the
+        // shape of the screenshot, 400 × 260, that is 1000 across, however far the pointer goes.
+        let cases: [(corner: NSPoint, to: NSPoint, expected: NSRect)] = [
+            // The corner across is (400, 300).
+            (
+                NSPoint(x: 197, y: 127), NSPoint(x: 1500, y: 970),
+                NSRect(x: 400, y: 300, width: 1000, height: 650)
+            ),
+            // The corner across is (600, 300). The left edge goes to -400: a pin may be partly off
+            // the display, as long as 48 points of it are on.
+            (
+                NSPoint(x: 5, y: 125), NSPoint(x: 0, y: 970),
+                NSRect(x: -400, y: 300, width: 1000, height: 650)
+            ),
+        ]
+        for example in cases {
+            let h = harness()
+            press(h, at: example.corner)
+            drag(h, to: example.to)
+            #expect(h.world.frame == example.expected, "\(example.corner)")
+            #expect(h.view.look.percent == 250)
+        }
+    }
+
     // MARK: Stretching with an edge
 
     /// A pin that an edge was dragged on: 300 × 130, where its screenshot of 400 × 260 would be
@@ -485,11 +511,26 @@ struct PinContentViewTests {
         drag(h, to: NSPoint(x: 5000, y: 365))
         #expect(close(h.world.frame.width, 1512))
 
-        let tall = harness()
+        // From the bottom of the usable area, so that only the size of the display limits it.
+        let tall = harness(frame: NSRect(x: 400, y: 0, width: 200, height: 130))
         press(tall, at: topEdge)
         drag(tall, to: NSPoint(x: 500, y: 5000))
         #expect(close(tall.world.frame.height, 950))
+        #expect(close(tall.world.frame.minY, 0))
         #expect(close(tall.world.frame.width, 200))
+    }
+
+    @Test("a top edge dragged into the menu bar stops under it, and the edge across stays")
+    func topEdgeStopsUnderTheMenuBar() {
+        let h = harness()
+        press(h, at: topEdge)
+        // The display is 982 high and its usable area ends at 950: 970 is in the menu bar.
+        drag(h, to: NSPoint(x: 500, y: 970))
+        #expect(h.world.frame == NSRect(x: 400, y: 300, width: 200, height: 650))
+        #expect(h.view.look.heightPercent == 250)
+
+        release(h)
+        #expect(h.world.frame == NSRect(x: 400, y: 300, width: 200, height: 650))
     }
 
     @Test("an edge tells the picture, which makes one that is sharp in the direction stretched")

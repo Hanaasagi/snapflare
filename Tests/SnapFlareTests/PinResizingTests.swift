@@ -261,15 +261,65 @@ struct PinResizingTests {
         #expect(close(near, CGRect(x: 100, y: 100, width: 790, height: 790.0 / 3)))
     }
 
+    @Test("a corner at the top does not grow the pin past the ceiling, and the corner across stays")
+    func cornerDragStopsAtTheCeiling() {
+        // The corner across is 400 below the ceiling: at the shape of the screenshot, 800 across.
+        let topRight = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 3000, y: 2000), range: Self.range, ceiling: 500)
+        #expect(close(topRight, CGRect(x: 100, y: 100, width: 800, height: 400)))
+        // The corner across is (500, 100). The pointer is far to the left, which sets the width.
+        let topLeft = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .topLeft,
+            to: CGPoint(x: -3000, y: 200), range: Self.range, ceiling: 500)
+        #expect(close(topLeft, CGRect(x: -300, y: 100, width: 800, height: 400)))
+        // Short of the ceiling it makes no difference.
+        let short = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 600, y: 300), range: Self.range, ceiling: 500)
+        #expect(close(short, CGRect(x: 100, y: 100, width: 500, height: 250)))
+        // A corner at the bottom grows downwards, and does not look at the ceiling.
+        let bottom = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .bottomRight,
+            to: CGPoint(x: 5000, y: -5000), range: Self.range, ceiling: 150)
+        #expect(close(bottom, CGRect(x: 100, y: -500, width: 1600, height: 800)))
+    }
+
+    @Test("a pin that is above the ceiling already is not pulled down to it by a corner")
+    func cornerDragAboveTheCeiling() {
+        // The top, 300, is above 250: the pin does not grow, and can be made smaller.
+        let larger = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 700, y: 400), range: Self.range, ceiling: 250)
+        #expect(close(larger, Self.frame))
+        let smaller = PinResizing.frame(
+            Self.frame, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 300, y: 200), range: Self.range, ceiling: 250)
+        #expect(close(smaller, CGRect(x: 100, y: 100, width: 200, height: 100)))
+    }
+
+    @Test("a ceiling too near for the smallest pin still leaves the smallest pin")
+    func cornerDragNearTheCeiling() {
+        // The pin is smaller than the range allows, whose smallest scale of 0.1 is 80 × 40, as it
+        // is after the usable area has changed. The room under the ceiling is smaller than that.
+        let small = CGRect(x: 100, y: 100, width: 40, height: 20)
+        let result = PinResizing.frame(
+            small, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 700, y: 400), range: Self.range, ceiling: 110)
+        #expect(close(result, CGRect(x: 100, y: 100, width: 80, height: 40)))
+    }
+
     // MARK: Edges
 
     private let usable = CGSize(width: 1512, height: 950)
 
     private func drag(
-        _ edge: PinGeometry.Edge, to point: CGPoint, of frame: CGRect = PinResizingTests.frame
+        _ edge: PinGeometry.Edge, to point: CGPoint, of frame: CGRect = PinResizingTests.frame,
+        ceiling: CGFloat = .infinity
     ) -> CGRect {
         PinResizing.frame(
-            frame, imageSize: Self.imageSize, dragging: edge, to: point, usable: usable)
+            frame, imageSize: Self.imageSize, dragging: edge, to: point, usable: usable,
+            ceiling: ceiling)
     }
 
     @Test("an edge goes where the pointer is, the edge across stays, the other side is not touched")
@@ -366,6 +416,43 @@ struct PinResizingTests {
                 CGRect(x: 0, y: 0, width: 2000, height: 200)))
         let tiny = CGRect(x: 0, y: 0, width: 20, height: 20)
         #expect(close(drag(.right, to: CGPoint(x: 15, y: 10), of: tiny), tiny))
+    }
+
+    @Test("the top edge stops at the ceiling and the edge across stays, the other edges ignore it")
+    func edgeDragStopsAtTheCeiling() {
+        // The pin is 400 × 200 at (100, 100): 400 below the ceiling.
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 700), ceiling: 500),
+                CGRect(x: 100, y: 100, width: 400, height: 400)))
+        // Short of the ceiling it makes no difference.
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 400), ceiling: 500),
+                CGRect(x: 100, y: 100, width: 400, height: 300)))
+        // The other edges do not look at it.
+        #expect(
+            close(
+                drag(.bottom, to: CGPoint(x: 300, y: 40), ceiling: 150),
+                CGRect(x: 100, y: 40, width: 400, height: 260)))
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 700, y: 900), ceiling: 150),
+                CGRect(x: 100, y: 100, width: 600, height: 200)))
+        #expect(
+            close(
+                drag(.left, to: CGPoint(x: 50, y: 900), ceiling: 150),
+                CGRect(x: 50, y: 100, width: 450, height: 200)))
+    }
+
+    @Test("a pin that is above the ceiling already is not pulled down to it by its top edge")
+    func edgeDragAboveTheCeiling() {
+        // The top, 300, is above 250: the pin does not grow, and can be made smaller.
+        #expect(close(drag(.top, to: CGPoint(x: 300, y: 900), ceiling: 250), Self.frame))
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 220), ceiling: 250),
+                CGRect(x: 100, y: 100, width: 400, height: 120)))
     }
 
     // MARK: Gestures

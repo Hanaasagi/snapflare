@@ -293,14 +293,14 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
             let shape = PinResizing.shape(of: startFrame, imageSize: picture.imageSize)
             let resized = PinResizing.frame(
                 startFrame, imageSize: picture.imageSize, dragging: corner, to: mouse,
-                range: scaleRange(on: display, shape: shape))
+                range: scaleRange(on: display, shape: shape), ceiling: ceiling(on: display))
             showPercent(of: place(resized, on: display))
         case .stretch(let edge, let startFrame):
             let mouse = screenMouseLocation()
             let display = display(at: mouse)
             let stretched = PinResizing.frame(
                 startFrame, imageSize: picture.imageSize, dragging: edge, to: mouse,
-                usable: usableSize(on: display))
+                usable: usableSize(on: display), ceiling: ceiling(on: display))
             showPercent(of: place(stretched, on: display))
         }
     }
@@ -386,6 +386,14 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     /// unplugged) there is nothing to be held to.
     private func usableSize(on display: PinGeometry.Display?) -> CGSize {
         display?.visibleFrame.size ?? CGSize(width: 1e6, height: 1e6)
+    }
+
+    /// How high the top of a pin may go on `display`: the top of its usable area, under the menu
+    /// bar. A drag of a corner or an edge stops there instead of leaving it to `place`, which would
+    /// push the whole pin down and move the corner or the edge that is meant to stay. Without a
+    /// display there is nothing to be held to.
+    private func ceiling(on display: PinGeometry.Display?) -> CGFloat {
+        display?.visibleFrame.maxY ?? .infinity
     }
 
     /// The scales a pin of this `shape` can have on `display`.

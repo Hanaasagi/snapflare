@@ -106,9 +106,13 @@ enum PinResizing {
     /// to the corner across (the vertical one turned into a width by the shape) sets the width, so
     /// that a drag along the diagonal feels right. A pointer on the far side of the corner across
     /// gives the smallest size.
+    ///
+    /// A corner at the top grows the pin upwards, and not past the `ceiling`, the top of the usable
+    /// area: the pin stops there, as a window does at the menu bar, so that the corner across stays
+    /// where it is. A pin that is above the ceiling already is not pulled down to it.
     static func frame(
         _ frame: CGRect, imageSize: CGSize, dragging corner: PinGeometry.Corner, to point: CGPoint,
-        range: ClosedRange<CGFloat>
+        range: ClosedRange<CGFloat>, ceiling: CGFloat = .infinity
     ) -> CGRect {
         let base = Self.shape(of: frame, imageSize: imageSize)
         let anchor = corner.opposite.point(in: frame)
@@ -116,6 +120,12 @@ enum PinResizing {
         let horizontal = (point.x - anchor.x) * (corner.isRight ? 1 : -1)
         let vertical = (point.y - anchor.y) * (corner.isTop ? 1 : -1)
         let width = max(horizontal, vertical * aspect, 0)
+        var range = range
+        if corner.isTop {
+            let reach = max(
+                (ceiling - anchor.y) / max(base.height, 1), frame.width / max(base.width, 1))
+            range = range.lowerBound...max(min(range.upperBound, reach), range.lowerBound)
+        }
         let scale = snapped(
             width / max(base.width, 1), in: range,
             snaps: !isStretched(frame, imageSize: imageSize))
@@ -132,9 +142,13 @@ enum PinResizing {
     /// side, or than 64 on its long one, nor larger than the `usable` area on a side; a pin that
     /// is beyond a limit already is not pulled to it. A side that comes within `shapeTolerance`
     /// of the shape of the screenshot goes to exactly that shape.
+    ///
+    /// The top edge does not go above the `ceiling`, the top of the usable area: it stops there, as
+    /// a window does at the menu bar, so that the edge across stays where it is. The other edges
+    /// do not look at the ceiling.
     static func frame(
         _ frame: CGRect, imageSize: CGSize, dragging edge: PinGeometry.Edge, to point: CGPoint,
-        usable: CGSize
+        usable: CGSize, ceiling: CGFloat = .infinity
     ) -> CGRect {
         let changesWidth = edge.changesWidth
         let current = changesWidth ? frame.width : frame.height
@@ -150,7 +164,8 @@ enum PinResizing {
             current,
             other >= PinGeometry.minimumLongSide
                 ? PinGeometry.minimumShortSide : PinGeometry.minimumLongSide)
-        let upper = max(current, changesWidth ? usable.width : usable.height)
+        let room = edge == .top ? ceiling - frame.minY : .infinity
+        let upper = max(current, min(changesWidth ? usable.width : usable.height, room))
 
         func resized(to length: CGFloat) -> CGRect {
             switch edge {
