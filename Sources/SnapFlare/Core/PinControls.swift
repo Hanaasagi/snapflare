@@ -1,8 +1,9 @@
 import CoreGraphics
 
 /// Pure geometry of what is drawn on a pin while the pointer is over it (F-105): the button that
-/// unpins it, the handle that drags the picture out, the corners that resize it, and what is under
-/// a point. What is drawn and what is hit share these numbers, so they cannot drift apart.
+/// unpins it, the handle that drags the picture out, the corners that resize it (which are not
+/// drawn, but light up where the pointer is), and what is under a point. What is drawn and what
+/// is hit share these numbers, so they cannot drift apart.
 ///
 /// Everything is in the coordinates of the pin itself, whose `bounds` start at the origin. Rects
 /// follow AppKit: the origin is the bottom-left corner, and `y` grows upwards.
@@ -11,7 +12,7 @@ enum PinControls {
     enum Mode: Equatable {
         /// Every control, with the handle spelled out.
         case full
-        /// The unpin button, and a handle that is only an icon. The corners do not show.
+        /// The unpin button, and a handle that is only an icon.
         case compact
         /// Nothing is drawn, not even buttons: the pin is a strip too thin for them.
         case none
@@ -23,6 +24,12 @@ enum PinControls {
         case dragHandle
         case corner(PinGeometry.Corner)
         case body
+
+        /// Whether a press on it resizes the pin.
+        var resizes: Bool {
+            if case .corner = self { return true }
+            return false
+        }
     }
 
     /// How the badge that says a drag was accepted looks.
@@ -44,9 +51,8 @@ enum PinControls {
     /// The handle is a capsule, centered above the bottom edge, wide enough for its icon and its
     /// words, in either language, with room for the round ends.
     static let handleSize = CGSize(width: 84, height: 24)
-    /// The corner of a full pin that resizes it, and the mark drawn in it.
+    /// The corner of a full pin that resizes it.
     static let cornerHitSize: CGFloat = 14
-    static let cornerMarkSize: CGFloat = 10
 
     /// The compact pin: both the unpin button and the handle are circles this wide, this far from
     /// the edges.
@@ -135,10 +141,13 @@ enum PinControls {
         return cornerSquare(corner, side: wanted, in: bounds)
     }
 
-    /// The mark drawn in a corner of a full pin; nil in the other modes.
-    static func cornerMarkFrame(_ corner: PinGeometry.Corner, in bounds: CGRect) -> CGRect? {
-        guard mode(for: bounds.size) == .full else { return nil }
-        return cornerSquare(corner, side: cornerMarkSize, in: bounds)
+    /// Where the border lights up while the pointer is on `target`: the area where a press would
+    /// take hold of it. Nil for what is not on the border.
+    static func zoneFrame(_ target: Target, in bounds: CGRect) -> CGRect? {
+        switch target {
+        case .corner(let corner): cornerHitArea(corner, in: bounds)
+        case .unpin, .dragHandle, .body: nil
+        }
     }
 
     private static func cornerSquare(

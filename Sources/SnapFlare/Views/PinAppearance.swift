@@ -14,10 +14,26 @@ struct PinLook: Equatable {
     var percent: Int?
     /// The badge that says a drop was accepted.
     var showsDropBadge = false
+    /// What the pointer is over, or what is being dragged to resize the pin. A corner that
+    /// resizes lights up on the border, for the pointer of an app that is not in front cannot
+    /// change into a resize cursor (ADR-023).
+    var zone: PinControls.Target?
 
-    /// Whether the unpin button, the drag-out handle and the corner marks are drawn.
+    /// Whether the unpin button and the drag-out handle are drawn.
     var showsControls: Bool {
         isHovering && !isMoving && !isDragSource
+    }
+
+    /// Whether the border is drawn around the picture, so that the pin can be told from a
+    /// background of the same color as its picture. It stays while the pin is moved, which is a
+    /// time the edge matters, and goes while the picture is dragged out of the pin.
+    var showsBorder: Bool {
+        isHovering && !isDragSource
+    }
+
+    /// Whether the corner of `zone` lights up.
+    var showsZone: Bool {
+        showsBorder && zone?.resizes == true
     }
 }
 
@@ -41,8 +57,14 @@ enum PinAppearance {
     static let percentFade = 0.2
     static let badgeFade = 0.3
 
-    /// How far the L of a corner mark is from the two edges.
-    static let cornerMarkInset: CGFloat = 4
+    /// The border of a pin the pointer is over: a light line outside and a dark one inside, so
+    /// that one of them shows on any background and next to any picture. The part of it where a
+    /// press would resize the pin is drawn in the accent color, this thick.
+    static let borderLightWidth: CGFloat = 2
+    static let borderLightOpacity = 0.9
+    static let borderDarkWidth: CGFloat = 1
+    static let borderDarkOpacity = 0.45
+    static let zoneWidth: CGFloat = 4
 
     /// The symbols of the buttons.
     static let unpinSymbol = "pin.slash"
@@ -58,16 +80,5 @@ enum PinAppearance {
     /// that follows AppKit, as `PinControls` does.
     static func flipped(_ rect: CGRect, in size: CGSize) -> CGRect {
         CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
-    }
-
-    /// Where the L of the mark in `corner` is on a pin of `size`, in SwiftUI's coordinates; nil
-    /// where the pin has no marks. It is the mark's square moved inwards, so that it stays within
-    /// the corner area that a press resizes and clear of the rounded corner.
-    static func cornerMarkFrame(_ corner: PinGeometry.Corner, in size: CGSize) -> CGRect? {
-        let bounds = CGRect(origin: .zero, size: size)
-        guard let mark = PinControls.cornerMarkFrame(corner, in: bounds) else { return nil }
-        return flipped(mark, in: size).offsetBy(
-            dx: corner.isRight ? -cornerMarkInset : cornerMarkInset,
-            dy: corner.isTop ? cornerMarkInset : -cornerMarkInset)
     }
 }

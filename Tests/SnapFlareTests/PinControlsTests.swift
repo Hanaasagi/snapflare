@@ -50,19 +50,31 @@ struct PinControlsTests {
         }
     }
 
-    @Test("the corners of a full pin have 14 point hit areas, and 10 point marks")
+    @Test("the corners of a full pin have 14 point hit areas")
     func fullCorners() {
         let areas = PinGeometry.Corner.allCases.map { PinControls.cornerHitArea($0, in: Self.full) }
         #expect(areas[0] == CGRect(x: 0, y: 116, width: 14, height: 14))
         #expect(areas[1] == CGRect(x: 186, y: 116, width: 14, height: 14))
         #expect(areas[2] == CGRect(x: 0, y: 0, width: 14, height: 14))
         #expect(areas[3] == CGRect(x: 186, y: 0, width: 14, height: 14))
-        #expect(
-            PinControls.cornerMarkFrame(.topRight, in: Self.full)
-                == CGRect(x: 190, y: 120, width: 10, height: 10))
-        #expect(
-            PinControls.cornerMarkFrame(.bottomLeft, in: Self.full)
-                == CGRect(x: 0, y: 0, width: 10, height: 10))
+    }
+
+    @Test("a corner that resizes lights up where a press on it would take hold")
+    func zoneFrames() {
+        for corner in PinGeometry.Corner.allCases {
+            #expect(
+                PinControls.zoneFrame(.corner(corner), in: Self.full)
+                    == PinControls.cornerHitArea(corner, in: Self.full))
+            #expect(
+                PinControls.zoneFrame(.corner(corner), in: Self.compact)
+                    == PinControls.cornerHitArea(corner, in: Self.compact))
+        }
+        // The buttons, the handle and the picture are not zones of the border.
+        for target in [PinControls.Target.unpin, .dragHandle, .body] {
+            #expect(PinControls.zoneFrame(target, in: Self.full) == nil)
+            #expect(!target.resizes)
+        }
+        #expect(PinControls.Target.corner(.topLeft).resizes)
     }
 
     @Test("a compact pin has a 20 point unpin button and a 20 point handle, 4 points from the edge")
@@ -75,8 +87,6 @@ struct PinControlsTests {
         #expect(
             PinControls.cornerHitArea(.topLeft, in: Self.compact)
                 == CGRect(x: 0, y: 50, width: 10, height: 10))
-        // No marks are drawn on a compact pin.
-        #expect(PinControls.cornerMarkFrame(.topLeft, in: Self.compact) == nil)
     }
 
     @Test("a compact pin too short for the two buttons one above the other has them side by side")
@@ -124,7 +134,6 @@ struct PinControlsTests {
         let strip = CGRect(x: 0, y: 0, width: 1512, height: 25)
         #expect(PinControls.unpinFrame(in: strip) == nil)
         #expect(PinControls.dragHandleFrame(in: strip) == nil)
-        #expect(PinControls.cornerMarkFrame(.topLeft, in: strip) == nil)
         #expect(PinControls.target(at: CGPoint(x: 1505, y: 20), in: strip) == .corner(.topRight))
         #expect(PinControls.target(at: CGPoint(x: 700, y: 12), in: strip) == .body)
     }

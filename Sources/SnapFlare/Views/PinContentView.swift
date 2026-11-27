@@ -172,6 +172,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         let hovering = pinFrame.contains(screenMouseLocation())
         guard hovering != look.isHovering else { return }
         look.isHovering = hovering
+        if !hovering { look.zone = nil }
         // A tracking area made while the pointer is on the pin has to be told so, or it never
         // sends the exit.
         updateTrackingAreas()
@@ -192,8 +193,9 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let trackingArea { removeTrackingArea(trackingArea) }
-        // `.mouseMoved` is for the cursor: a panel of an app that is not active gets no cursor
-        // updates, so the cursor is set from the movement of the pointer.
+        // `.mouseMoved` is for the lit corner and the cursor: a panel of an app that is not active
+        // gets no cursor updates, so both follow the movement of the pointer. The cursor is set
+        // all the same, but the system lets only the app in front change it (ADR-023).
         var options: NSTrackingArea.Options = [
             .activeAlways, .mouseEnteredAndExited, .mouseMoved, .inVisibleRect,
         ]
@@ -208,17 +210,22 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         // While a button is held the press decides, and the release settles the hover.
         guard gesture == nil else { return }
         look.isHovering = true
-        updateCursor(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        updateZone(at: point)
+        updateCursor(at: point)
     }
 
     override func mouseExited(with event: NSEvent) {
         guard gesture == nil else { return }
         look.isHovering = false
+        look.zone = nil
         resetCursor()
     }
 
     override func mouseMoved(with event: NSEvent) {
-        updateCursor(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        updateZone(at: point)
+        updateCursor(at: point)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -249,6 +256,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
                 look.isMoving = true
             }
         }
+        updateZone(at: point)
         updateCursor(at: point)
     }
 
@@ -291,10 +299,26 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         // The pointer may be off the pin now: it could not follow all the way, and no exit event
         // came while the button was held.
         refreshHover()
+        updateZone(at: point)
         updateCursor(at: point)
     }
 
-    // MARK: Cursor
+    // MARK: Cursor and the lit corner
+
+    /// Lights up the corner under the pointer. The pointer of an app that is not in front cannot
+    /// change into a resize cursor, so the border shows where a press would take hold (ADR-023).
+    /// While a corner is dragged it stays the one that was pressed, wherever the pointer is.
+    private func updateZone(at point: NSPoint) {
+        switch gesture {
+        case .resize(let corner, _)?:
+            look.zone = .corner(corner)
+        case nil:
+            let target = PinControls.target(at: point, in: bounds)
+            look.zone = look.isHovering && target.resizes ? target : nil
+        default:
+            look.zone = nil
+        }
+    }
 
     private func updateCursor(at point: NSPoint) {
         switch gesture {

@@ -84,9 +84,11 @@ struct PinContentViewTests {
             context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
     }
 
-    private func crossing(_ type: NSEvent.EventType) -> NSEvent {
+    private func crossing(_ type: NSEvent.EventType, at point: NSPoint = NSPoint(x: 100, y: 65))
+        -> NSEvent
+    {
         NSEvent.enterExitEvent(
-            with: type, location: NSPoint(x: 100, y: 65), modifierFlags: [], timestamp: 0,
+            with: type, location: point, modifierFlags: [], timestamp: 0,
             windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
     }
 
@@ -650,6 +652,50 @@ struct PinContentViewTests {
         #expect(h.view.cursor == .closedHand)
         release(h)
         #expect(h.view.cursor == .openHand)
+    }
+
+    @Test("the corner under the pointer lights up, and nothing else does")
+    func zone() {
+        let h = harness()
+        h.view.mouseEntered(with: crossing(.mouseEntered))
+        #expect(h.view.look.zone == nil)
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: bottomRightCorner))
+        #expect(h.view.look.zone == .corner(.bottomRight))
+        #expect(h.view.look.showsZone)
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 5, y: 125)))
+        #expect(h.view.look.zone == .corner(.topLeft))
+        for point in [body, handle, unpinButton] {
+            h.view.mouseMoved(with: mouse(.mouseMoved, at: point))
+            #expect(h.view.look.zone == nil, "\(point)")
+        }
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: bottomRightCorner))
+        h.view.mouseExited(with: crossing(.mouseExited))
+        #expect(h.view.look.zone == nil)
+        #expect(!h.view.look.showsZone)
+        // A pointer that enters at a corner lights it up at once.
+        h.view.mouseEntered(with: crossing(.mouseEntered, at: bottomRightCorner))
+        #expect(h.view.look.zone == .corner(.bottomRight))
+    }
+
+    @Test("a corner that is dragged stays lit wherever the pointer goes, and goes out at the end")
+    func zoneWhileResizing() {
+        let h = harness()
+        press(h, at: bottomRightCorner)
+        #expect(h.view.look.zone == .corner(.bottomRight))
+        drag(h, to: NSPoint(x: 1000, y: 300))
+        #expect(h.view.look.zone == .corner(.bottomRight))
+        release(h)
+        // The pointer is outside the pin, which could not follow all the way.
+        #expect(h.view.look.zone == nil)
+        #expect(!h.view.look.showsZone)
+
+        // A press on the picture, or on a button, lights nothing.
+        let other = harness()
+        press(other, at: body)
+        #expect(other.view.look.zone == nil)
+        release(other)
+        press(other, at: unpinButton)
+        #expect(other.view.look.zone == nil)
     }
 
     // MARK: Dragging out

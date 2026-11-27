@@ -45,6 +45,18 @@ struct PinViewTests {
         bitmap.colorAt(x: x, y: y)?.alphaComponent ?? -1
     }
 
+    /// How different the same pixel is in two bitmaps: the sum over red, green and blue.
+    private func difference(
+        _ a: NSBitmapImageRep, _ b: NSBitmapImageRep, _ x: Int, _ y: Int
+    ) -> CGFloat {
+        guard let first = a.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+            let second = b.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)
+        else { return .infinity }
+        return abs(first.redComponent - second.redComponent)
+            + abs(first.greenComponent - second.greenComponent)
+            + abs(first.blueComponent - second.blueComponent)
+    }
+
     // MARK: The picture
 
     @Test("a pin at rest is the picture, with nothing drawn over it")
@@ -87,17 +99,69 @@ struct PinViewTests {
         #expect(lightness(bitmap, 150, 100) > 0.95)
     }
 
-    @Test("a full pin marks its corners with an L that shows on a dark picture")
-    func cornerMarks() {
+    @Test("the corners of a pin are not marked: they are the picture, hovered or not")
+    func noCornerMarks() {
         let bitmap = render(PinLook(isHovering: true), gray: 0)
-        for corner in PinGeometry.Corner.allCases {
-            let mark = PinAppearance.cornerMarkFrame(corner, in: CGSize(width: 300, height: 200))!
-            // The middle of the leg that runs along the vertical edge of the pin.
-            let x = Int(corner.isRight ? mark.maxX - 1 : mark.minX)
-            let y = Int(corner.isTop ? mark.minY + 5 : mark.maxY - 5)
-            #expect(lightness(bitmap, x, y) > 0.6, "\(corner)")
+        // Where the legs of an L, 4 points from the two edges, were drawn once.
+        let points = [
+            (9, 4), (4, 9), (290, 4), (295, 9), (9, 195), (4, 190), (290, 195), (295, 190),
+        ]
+        for (x, y) in points {
+            #expect(lightness(bitmap, x, y) < 0.1, "(\(x), \(y))")
         }
-        #expect(lightness(render(PinLook(), gray: 0), 5, 9) < 0.1)
+    }
+
+    // MARK: Border
+
+    @Test("a pin the pointer is over has a border, light outside and dark inside")
+    func hoverBorder() {
+        // On a dark picture the light line shows, on a light one the dark line.
+        let dark = render(PinLook(isHovering: true), gray: 0)
+        let light = render(PinLook(isHovering: true), gray: 1)
+        let outer = [(150, 0), (150, 199), (0, 100), (299, 100), (150, 1), (150, 198)]
+        for (x, y) in outer {
+            #expect(lightness(dark, x, y) > 0.6, "light line (\(x), \(y))")
+        }
+        let inner = [(150, 2), (150, 197), (2, 100), (297, 100)]
+        for (x, y) in inner {
+            #expect(lightness(light, x, y) < 0.7, "dark line (\(x), \(y))")
+        }
+        // Inside the border it is the picture.
+        #expect(lightness(dark, 150, 5) < 0.1)
+        #expect(lightness(light, 150, 5) > 0.95)
+        // At rest, there is only a hairline.
+        #expect(lightness(render(PinLook(), gray: 0), 150, 0) < 0.3)
+        #expect(lightness(render(PinLook(), gray: 1), 150, 2) > 0.95)
+    }
+
+    @Test("a pin that is moved keeps its border, and one that is dragged out has none")
+    func borderWhileMovedAndDragged() {
+        #expect(lightness(render(PinLook(isHovering: true, isMoving: true), gray: 0), 150, 0) > 0.6)
+        let dragged = render(PinLook(isHovering: true, isDragSource: true), gray: 0)
+        #expect(lightness(dragged, 150, 0) < 0.3)
+    }
+
+    @Test("the corner under the pointer lights up in the accent color, along the border")
+    func cornerZone() {
+        let plain = render(PinLook(isHovering: true))
+        let lit = render(PinLook(isHovering: true, zone: .corner(.bottomRight)))
+        // The two legs of the corner, on the border.
+        #expect(difference(lit, plain, 298, 188) > 0.3)
+        #expect(difference(lit, plain, 288, 198) > 0.3)
+        // And only there: the other corners and the edges are as they were.
+        for (x, y) in [(298, 12), (1, 12), (1, 188), (150, 198), (298, 100), (150, 100)] {
+            #expect(difference(lit, plain, x, y) < 0.01, "(\(x), \(y))")
+        }
+        // A corner of a compact pin lights up as well.
+        let small = CGSize(width: 100, height: 60)
+        #expect(
+            difference(
+                render(PinLook(isHovering: true, zone: .corner(.topLeft)), size: small),
+                render(PinLook(isHovering: true), size: small), 1, 6) > 0.3)
+        // Nothing lights up where the pointer is not.
+        #expect(
+            difference(render(PinLook(zone: .corner(.bottomRight))), render(PinLook()), 298, 188)
+                < 0.01)
     }
 
     @Test("a compact pin shows a button in the top-right and one in the bottom-right corner")

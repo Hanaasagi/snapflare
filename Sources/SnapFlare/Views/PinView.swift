@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// What a pin looks like: the screenshot, and over it, as a pin is used, the button that unpins
-/// it, the handle that drags the picture out, marks in the corners that resize it, the share of
-/// the actual size while it is resized, and the badge of a drop that was taken (F-105).
+/// What a pin looks like: the screenshot, and over it, as a pin is used, the border that shows
+/// where the pin ends, the corner that lights up where a press would resize it, the button that
+/// unpins it, the handle that drags the picture out, the share of the actual size while it is
+/// resized, and the badge of a drop that was taken (F-105).
 ///
 /// It only draws. A pin lives in a panel that never becomes key, where SwiftUI's own hover and
 /// buttons are not dependable, so the mouse belongs to AppKit (`PinContentView`). The controls are
@@ -22,13 +23,64 @@ struct PinView: View {
                     .opacity(look.isDragSource ? PinAppearance.sourceOpacity : 1)
                     .animation(
                         .easeOut(duration: PinAppearance.sourceFade), value: look.isDragSource)
+                PinBorderLayer(shape: shape, isHovered: look.showsBorder)
+                PinZoneLayer(
+                    shape: shape, size: size, zone: look.showsZone ? look.zone : nil)
                 PinControlsLayer(size: size, showsControls: look.showsControls)
                 PinPercentLayer(size: size, percent: look.percent)
                 PinDropBadgeLayer(size: size, isShown: look.showsDropBadge)
             }
             .frame(width: size.width, height: size.height)
             .clipShape(shape)
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+        }
+    }
+}
+
+// MARK: - The border
+
+/// The edge of a pin: a hairline at rest, which only tells the picture from what is behind it,
+/// and while the pointer is over the pin a light line with a dark one inside it. One of the two
+/// shows on any background, and next to a picture of the same color as the background.
+private struct PinBorderLayer: View {
+    let shape: RoundedRectangle
+    let isHovered: Bool
+
+    var body: some View {
+        ZStack {
+            shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .opacity(isHovered ? 0 : 1)
+            ZStack {
+                shape.strokeBorder(
+                    Color.white.opacity(PinAppearance.borderLightOpacity),
+                    lineWidth: PinAppearance.borderLightWidth)
+                shape.inset(by: PinAppearance.borderLightWidth).strokeBorder(
+                    Color.black.opacity(PinAppearance.borderDarkOpacity),
+                    lineWidth: PinAppearance.borderDarkWidth)
+            }
+            .opacity(isHovered ? 1 : 0)
+        }
+        .animation(
+            isHovered
+                ? .easeOut(duration: PinAppearance.controlsFadeIn)
+                : .easeIn(duration: PinAppearance.controlsFadeOut)
+                    .delay(PinAppearance.controlsFadeOutDelay),
+            value: isHovered)
+    }
+}
+
+/// The part of the border where a press would resize the pin, in the accent color: the border
+/// itself, as far as the area of the corner reaches.
+private struct PinZoneLayer: View {
+    let shape: RoundedRectangle
+    let size: CGSize
+    let zone: PinControls.Target?
+
+    var body: some View {
+        if let zone,
+            let frame = PinControls.zoneFrame(zone, in: CGRect(origin: .zero, size: size))
+        {
+            shape.strokeBorder(Color.accentColor, lineWidth: PinAppearance.zoneWidth)
+                .mask(Path(PinAppearance.flipped(frame, in: size)))
         }
     }
 }
@@ -88,8 +140,7 @@ extension View {
     }
 }
 
-/// The unpin button, the drag-out handle and the corner marks, which show while the pointer is on
-/// the pin.
+/// The unpin button and the drag-out handle, which show while the pointer is on the pin.
 private struct PinControlsLayer: View {
     let size: CGSize
     let showsControls: Bool
@@ -97,11 +148,6 @@ private struct PinControlsLayer: View {
     var body: some View {
         let bounds = CGRect(origin: .zero, size: size)
         ZStack {
-            ForEach(PinGeometry.Corner.allCases, id: \.self) { corner in
-                if let frame = PinAppearance.cornerMarkFrame(corner, in: size) {
-                    PinCornerMarkView(corner: corner).placed(at: frame)
-                }
-            }
             if let frame = PinControls.dragHandleFrame(in: bounds) {
                 PinHandle(isFull: PinControls.mode(for: size) == .full)
                     .placed(at: PinAppearance.flipped(frame, in: size))
@@ -168,41 +214,6 @@ private struct PinHandle: View {
                 )
                 .background(Circle().fill(Color.black.opacity(PinAppearance.chromeOpacity)))
         }
-    }
-}
-
-/// The L in a corner of a pin: white, with a dark edge so that it shows on a light picture and on
-/// a dark one.
-private struct PinCornerMarkView: View {
-    let corner: PinGeometry.Corner
-
-    var body: some View {
-        ZStack {
-            PinCornerMark(corner: corner)
-                .stroke(
-                    Color.black.opacity(0.5),
-                    style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-            PinCornerMark(corner: corner)
-                .stroke(
-                    Color.white,
-                    style: StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-        }
-    }
-}
-
-private struct PinCornerMark: Shape {
-    let corner: PinGeometry.Corner
-
-    func path(in rect: CGRect) -> Path {
-        // SwiftUI's origin is the top-left corner. The elbow is the corner of the square that is
-        // nearest to the corner of the pin.
-        let elbow = CGPoint(
-            x: corner.isRight ? rect.maxX : rect.minX, y: corner.isTop ? rect.minY : rect.maxY)
-        var path = Path()
-        path.move(to: CGPoint(x: elbow.x, y: corner.isTop ? rect.maxY : rect.minY))
-        path.addLine(to: elbow)
-        path.addLine(to: CGPoint(x: corner.isRight ? rect.minX : rect.maxX, y: elbow.y))
-        return path
     }
 }
 
@@ -337,12 +348,14 @@ private func previewPin(_ shot: Shot, size: CGSize, look: PinLook = PinLook()) -
 }
 
 private struct PinPreviewStage<Content: View>: View {
+    /// What is behind the pins: a gray, or a color of the picture's own.
+    var background = Color.gray.opacity(0.35)
     @ViewBuilder var content: Content
 
     var body: some View {
         content
             .padding(28)
-            .background(Color.gray.opacity(0.35))
+            .background(background)
     }
 }
 
@@ -353,9 +366,55 @@ private let previewSize = CGSize(width: 605, height: 393)
     PinPreviewStage { previewPin(previewDisplay, size: previewSize) }
 }
 
-#Preview("Hovering: every control") {
+#Preview("Hovering: the border and every control") {
     PinPreviewStage {
         previewPin(previewDisplay, size: previewSize, look: PinLook(isHovering: true))
+    }
+}
+
+#Preview("Hovering: the border, with a picture of the color of what is behind it") {
+    HStack(spacing: 0) {
+        PinPreviewStage(background: .white) {
+            VStack(spacing: 24) {
+                previewPin(PreviewShots.plain(1), size: CGSize(width: 300, height: 200))
+                previewPin(
+                    PreviewShots.plain(1), size: CGSize(width: 300, height: 200),
+                    look: PinLook(isHovering: true))
+            }
+        }
+        PinPreviewStage(background: .black) {
+            VStack(spacing: 24) {
+                previewPin(PreviewShots.plain(0), size: CGSize(width: 300, height: 200))
+                previewPin(
+                    PreviewShots.plain(0), size: CGSize(width: 300, height: 200),
+                    look: PinLook(isHovering: true))
+            }
+        }
+    }
+}
+
+#Preview("Hovering a corner: it lights up, in a full pin, a compact one and a strip") {
+    PinPreviewStage {
+        VStack(spacing: 24) {
+            HStack(spacing: 24) {
+                ForEach(PinGeometry.Corner.allCases, id: \.self) { corner in
+                    previewPin(
+                        previewDisplay, size: CGSize(width: 200, height: 130),
+                        look: PinLook(isHovering: true, zone: .corner(corner)))
+                }
+            }
+            HStack(alignment: .top, spacing: 24) {
+                previewPin(
+                    previewDisplay, size: CGSize(width: 100, height: 60),
+                    look: PinLook(isHovering: true, zone: .corner(.bottomRight)))
+                previewPin(
+                    previewDisplay, size: CGSize(width: 300, height: 28),
+                    look: PinLook(isHovering: true, zone: .corner(.topLeft)))
+                previewPin(
+                    previewDisplay, size: CGSize(width: 200, height: 130),
+                    look: PinLook(isHovering: true, zone: .corner(.topRight)))
+            }
+        }
     }
 }
 
@@ -452,7 +511,9 @@ private let previewSize = CGSize(width: 605, height: 393)
             previewPin(previewDisplay, size: CGSize(width: 300, height: 195))
             previewPin(
                 previewDisplay, size: CGSize(width: 300, height: 195),
-                look: PinLook(isHovering: true, percent: 75, showsDropBadge: true))
+                look: PinLook(
+                    isHovering: true, percent: 75, showsDropBadge: true,
+                    zone: .corner(.bottomRight)))
         }
     }
     .preferredColorScheme(.dark)

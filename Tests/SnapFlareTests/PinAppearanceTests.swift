@@ -42,24 +42,24 @@ struct PinAppearanceTests {
         #expect(!PinLook(percent: 75, showsDropBadge: true).showsControls)
     }
 
-    @Test("the mark in a corner is placed inside the hit area and on the side of the corner")
-    func cornerMarkPlacement() {
-        let size = CGSize(width: 200, height: 100)
-        let expected: [PinGeometry.Corner: CGRect] = [
-            .topLeft: CGRect(x: 4, y: 4, width: 10, height: 10),
-            .topRight: CGRect(x: 186, y: 4, width: 10, height: 10),
-            .bottomLeft: CGRect(x: 4, y: 86, width: 10, height: 10),
-            .bottomRight: CGRect(x: 186, y: 86, width: 10, height: 10),
-        ]
-        for corner in PinGeometry.Corner.allCases {
-            let frame = PinAppearance.cornerMarkFrame(corner, in: size)
-            #expect(frame == expected[corner], "\(corner)")
-            // Inside the area where a press resizes the pin, in the same coordinates.
-            let area = PinAppearance.flipped(
-                PinControls.cornerHitArea(corner, in: CGRect(origin: .zero, size: size)), in: size)
-            #expect(frame.map { area.contains($0) } == true, "\(corner)")
-        }
-        // Only a full pin has the marks.
-        #expect(PinAppearance.cornerMarkFrame(.topLeft, in: CGSize(width: 100, height: 60)) == nil)
+    @Test("the border shows on a pin the pointer is over, also while it is moved, but not dragged")
+    func borderShows() {
+        #expect(!PinLook().showsBorder)
+        #expect(PinLook(isHovering: true).showsBorder)
+        #expect(PinLook(isHovering: true, isMoving: true).showsBorder)
+        #expect(!PinLook(isHovering: true, isDragSource: true).showsBorder)
+        #expect(!PinLook(percent: 75, showsDropBadge: true).showsBorder)
+    }
+
+    @Test("a corner lights up while the pointer is over it, on a pin that shows its border")
+    func zoneShows() {
+        let corner = PinControls.Target.corner(.bottomRight)
+        #expect(PinLook(isHovering: true, zone: corner).showsZone)
+        #expect(!PinLook(isHovering: true).showsZone)
+        #expect(!PinLook(zone: corner).showsZone)
+        #expect(!PinLook(isHovering: true, isDragSource: true, zone: corner).showsZone)
+        // Only what resizes lights up.
+        #expect(!PinLook(isHovering: true, zone: .unpin).showsZone)
+        #expect(!PinLook(isHovering: true, zone: .body).showsZone)
     }
 }
