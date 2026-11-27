@@ -82,7 +82,44 @@ struct PinPictureTests {
         #expect(
             PinPicture.pixelSize(
                 displaySize: CGSize(width: 0.1, height: 0.1), backingScale: 1,
-                original: CGSize(width: 10_000, height: 10)) == CGSize(width: 1, height: 1))
+                original: CGSize(width: 10_000, height: 10)) == CGSize(width: 100, height: 1))
+        #expect(
+            PinPicture.pixelSize(
+                displaySize: CGSize(width: 0.1, height: 0.1), backingScale: 1,
+                original: CGSize(width: 10, height: 10)) == CGSize(width: 1, height: 1))
+    }
+
+    @Test("a pin that is stretched needs the pixels for its larger side, in either direction")
+    func pixelSizeOfAStretchedPin() {
+        let original = CGSize(width: 3000, height: 2000)
+        // Tall and narrow: 600 pixels across would do, but 800 up and down need 1200 across.
+        #expect(
+            PinPicture.pixelSize(
+                displaySize: CGSize(width: 300, height: 400), backingScale: 2, original: original)
+                == CGSize(width: 1200, height: 800))
+        // Wide and low: the width is what counts.
+        #expect(
+            PinPicture.pixelSize(
+                displaySize: CGSize(width: 600, height: 100), backingScale: 2, original: original)
+                == CGSize(width: 1200, height: 800))
+        // And never more than the screenshot has.
+        #expect(
+            PinPicture.pixelSize(
+                displaySize: CGSize(width: 300, height: 4000), backingScale: 2, original: original)
+                == original)
+    }
+
+    @Test("a pin that is stretched taller asks for a larger picture than its width would")
+    func stretchedPinGrowsThePicture() async {
+        let decoder = Decoder()
+        let picture = picture(decoder: decoder)
+        // 600 × 400 points on a 2x display: 1200 × 800 pixels, as the picture is.
+        #expect(picture.image.width == 1200)
+        // Narrower and taller: 400 across and 600 up and down is 1200 pixels high, which takes
+        // 1800 across at the shape of the screenshot, with a quarter to spare.
+        picture.fit(displaySize: CGSize(width: 400, height: 600), backingScale: 2)
+        await settle(picture)
+        #expect(decoder.sizes == [2250])
     }
 
     @Test("the picture has the pixels the pin shows, and the size of the screenshot is its 100%")

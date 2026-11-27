@@ -128,13 +128,17 @@ final class PinPicture: ObservableObject {
 
     // MARK: Pure parts
 
-    /// The pixels a pin needs to show the screenshot without stretching it: as many as fit the
-    /// pin's size on its display, in the shape of the screenshot, and never more than the
-    /// screenshot has.
+    /// The pixels a pin needs to show the screenshot sharp: as many as fit the pin's size on its
+    /// display, in the shape of the screenshot, and never more than the screenshot has. A pin
+    /// that is stretched (F-105: an edge was dragged) shows the picture taller or flatter than its
+    /// shape, so the larger of what its width and its height ask for counts: a picture made for
+    /// the width alone would be soft in the direction that was stretched.
     nonisolated static func pixelSize(
         displaySize: CGSize, backingScale: CGFloat, original: CGSize
     ) -> CGSize {
-        let width = min(original.width, (displaySize.width * backingScale).rounded(.up))
+        let across = displaySize.width * backingScale
+        let up = displaySize.height * backingScale * original.width / max(original.height, 1)
+        let width = min(original.width, max(across, up).rounded(.up))
         let height = (original.height * width / original.width).rounded()
         return CGSize(width: max(1, width), height: max(1, height))
     }

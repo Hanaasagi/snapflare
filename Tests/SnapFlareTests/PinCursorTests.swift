@@ -13,12 +13,16 @@ struct PinCursorTests {
         for corner in PinGeometry.Corner.allCases {
             #expect(PinCursor.cursor(over: .corner(corner), isMoving: false) == .resize(corner))
         }
+        for edge in PinGeometry.Edge.allCases {
+            #expect(PinCursor.cursor(over: .edge(edge), isMoving: false) == .resizeEdge(edge))
+        }
     }
 
     @Test("a pin that is being moved shows the closed hand, wherever the pointer is")
     func whileMoving() {
         let targets: [PinControls.Target] = [
-            .unpin, .dragHandle, .body, .corner(.topLeft), .corner(.bottomRight),
+            .unpin, .dragHandle, .body, .corner(.topLeft), .corner(.bottomRight), .edge(.left),
+            .edge(.top),
         ]
         for target in targets {
             #expect(PinCursor.cursor(over: target, isMoving: true) == .closedHand)
@@ -41,6 +45,9 @@ struct PinCursorTests {
         // when they are asked for in a process with no window server.
         for corner in PinGeometry.Corner.allCases {
             _ = PinCursor.resize(corner).nsCursor
+        }
+        for edge in PinGeometry.Edge.allCases {
+            _ = PinCursor.resizeEdge(edge).nsCursor
         }
     }
 }

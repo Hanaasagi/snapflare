@@ -27,6 +27,15 @@ struct PinGeometryTests {
         }
     }
 
+    @Test("an edge changes the width or the height of a pin, and nothing else")
+    func edges() {
+        #expect(PinGeometry.Edge.allCases.count == 4)
+        #expect(PinGeometry.Edge.left.changesWidth)
+        #expect(PinGeometry.Edge.right.changesWidth)
+        #expect(!PinGeometry.Edge.top.changesWidth)
+        #expect(!PinGeometry.Edge.bottom.changesWidth)
+    }
+
     // MARK: Size
 
     /// The examples of F-105 "初始大小与位置".

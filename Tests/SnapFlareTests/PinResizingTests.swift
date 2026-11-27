@@ -22,6 +22,57 @@ struct PinResizingTests {
         #expect(PinResizing.scale(of: actual, imageSize: Self.imageSize) == 1)
     }
 
+    // MARK: Shape
+
+    @Test("a pin has the shape of its screenshot within 2%, and is stretched beyond that")
+    func stretch() {
+        func stretch(_ width: CGFloat, _ height: CGFloat) -> CGFloat {
+            PinResizing.stretch(
+                of: CGRect(x: 100, y: 100, width: width, height: height), imageSize: Self.imageSize)
+        }
+        #expect(stretch(400, 200) == 1)
+        // 1% off either way is the shape of the screenshot, and is taken as exactly that.
+        #expect(stretch(400, 202) == 1)
+        #expect(stretch(400, 198) == 1)
+        // 3% off is not.
+        #expect(abs(stretch(400, 206) - 1.03) < 1e-9)
+        #expect(abs(stretch(400, 194) - 0.97) < 1e-9)
+        // The vertical share over the horizontal one: 150% of the height, 75% of the width.
+        #expect(abs(stretch(600, 300) - 1) < 1e-9)
+        #expect(abs(stretch(600, 200) - 2.0 / 3.0) < 1e-9)
+        #expect(abs(stretch(200, 200) - 2) < 1e-9)
+    }
+
+    @Test("the shape of a pin is the screenshot, taller or flatter by the stretch")
+    func shape() {
+        #expect(PinResizing.shape(of: Self.frame, imageSize: Self.imageSize) == Self.imageSize)
+        let flat = PinResizing.shape(
+            of: CGRect(x: 0, y: 0, width: 600, height: 200), imageSize: Self.imageSize)
+        #expect(flat.width == 800)
+        #expect(abs(flat.height - 400 * 2.0 / 3.0) < 1e-9)
+        #expect(
+            !PinResizing.isStretched(Self.frame, imageSize: Self.imageSize))
+        #expect(
+            PinResizing.isStretched(
+                CGRect(x: 0, y: 0, width: 600, height: 200), imageSize: Self.imageSize))
+    }
+
+    @Test("the percentages are the shares of the width and of the height, two only if stretched")
+    func percents() {
+        #expect(
+            PinResizing.percents(of: Self.frame, imageSize: Self.imageSize)
+                == PinResizing.Percents(width: 50, height: nil))
+        #expect(
+            PinResizing.percents(
+                of: CGRect(x: 0, y: 0, width: 600, height: 200), imageSize: Self.imageSize)
+                == PinResizing.Percents(width: 75, height: 50))
+        // A pin that is 1% off is not told apart: one number.
+        #expect(
+            PinResizing.percents(
+                of: CGRect(x: 0, y: 0, width: 400, height: 202), imageSize: Self.imageSize)
+                == PinResizing.Percents(width: 50, height: nil))
+    }
+
     // MARK: Snap
 
     @Test(
@@ -99,6 +150,29 @@ struct PinResizingTests {
         #expect(close(limited, CGRect(x: -20, y: 40, width: 640, height: 320)))
     }
 
+    @Test("zooming a stretched pin keeps its shape, about the point")
+    func zoomKeepsTheShape() {
+        // 600 × 200, three times as wide as high, where the screenshot is twice as wide.
+        let stretched = CGRect(x: 100, y: 100, width: 600, height: 200)
+        let zoomed = PinResizing.frame(
+            stretched, imageSize: Self.imageSize, scaledTo: 0.9, about: CGPoint(x: 100, y: 300))
+        #expect(close(zoomed, CGRect(x: 100, y: 60, width: 720, height: 240)))
+        // A pin that has the shape of its screenshot gets exactly that shape, with no drift.
+        let nearly = CGRect(x: 100, y: 100, width: 400, height: 202)
+        let rounded = PinResizing.frame(
+            nearly, imageSize: Self.imageSize, scaledTo: 0.25, about: CGPoint(x: 100, y: 100))
+        #expect(close(rounded, CGRect(x: 100, y: 100, width: 200, height: 100)))
+    }
+
+    @Test("the actual size brings a stretched pin back to the shape of its screenshot")
+    func actualSizeOfAStretchedPin() {
+        let stretched = CGRect(x: 100, y: 100, width: 600, height: 200)
+        let actual = PinResizing.actualSize(
+            stretched, imageSize: Self.imageSize, range: Self.range)
+        // About the center, (400, 200).
+        #expect(close(actual, CGRect(x: 0, y: 0, width: 800, height: 400)))
+    }
+
     // MARK: Corners
 
     @Test("the corner across the pin stays, and the larger distance sets the width")
@@ -163,6 +237,135 @@ struct PinResizingTests {
             Self.frame, imageSize: Self.imageSize, dragging: .topRight,
             to: CGPoint(x: 890, y: 300), range: Self.range)
         #expect(close(snapped, CGRect(x: 100, y: 100, width: 800, height: 400)))
+    }
+
+    @Test("a corner drag on a stretched pin keeps its shape, and does not snap to the actual size")
+    func cornerDragOfAStretchedPin() {
+        // Three times as wide as high. The bottom-left corner stays.
+        let stretched = CGRect(x: 100, y: 100, width: 600, height: 200)
+        let along = PinResizing.frame(
+            stretched, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 1000, y: 400), range: Self.range)
+        #expect(close(along, CGRect(x: 100, y: 100, width: 900, height: 300)))
+
+        // 300 wide is the horizontal distance, 500 high is 1500 wide: the vertical one wins.
+        let taller = PinResizing.frame(
+            stretched, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 400, y: 600), range: Self.range)
+        #expect(close(taller, CGRect(x: 100, y: 100, width: 1500, height: 500)))
+
+        // 790 wide is 98.75% of the width of the screenshot, but this pin is not its shape.
+        let near = PinResizing.frame(
+            stretched, imageSize: Self.imageSize, dragging: .topRight,
+            to: CGPoint(x: 890, y: 250), range: Self.range)
+        #expect(close(near, CGRect(x: 100, y: 100, width: 790, height: 790.0 / 3)))
+    }
+
+    // MARK: Edges
+
+    private let usable = CGSize(width: 1512, height: 950)
+
+    private func drag(
+        _ edge: PinGeometry.Edge, to point: CGPoint, of frame: CGRect = PinResizingTests.frame
+    ) -> CGRect {
+        PinResizing.frame(
+            frame, imageSize: Self.imageSize, dragging: edge, to: point, usable: usable)
+    }
+
+    @Test("an edge goes where the pointer is, the edge across stays, the other side is not touched")
+    func edgeDrag() {
+        // The pin is 400 × 200 at (100, 100).
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 700, y: 150)),
+                CGRect(x: 100, y: 100, width: 600, height: 200)))
+        #expect(
+            close(
+                drag(.left, to: CGPoint(x: 50, y: 150)),
+                CGRect(x: 50, y: 100, width: 450, height: 200)))
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 400)),
+                CGRect(x: 100, y: 100, width: 400, height: 300)))
+        #expect(
+            close(
+                drag(.bottom, to: CGPoint(x: 300, y: 40)),
+                CGRect(x: 100, y: 40, width: 400, height: 260)))
+        // Where the pointer is along the edge does not matter.
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 700, y: -300)),
+                CGRect(x: 100, y: 100, width: 600, height: 200)))
+        // Smaller works the same way.
+        #expect(
+            close(
+                drag(.left, to: CGPoint(x: 300, y: 150)),
+                CGRect(x: 300, y: 100, width: 200, height: 200)))
+    }
+
+    @Test("an edge that comes within 2% of the shape of the screenshot goes to exactly that shape")
+    func edgeDragRestoresTheShape() {
+        // 400 × 200 is the shape. 405 is 1.25% off: the pin stays as it is.
+        #expect(close(drag(.right, to: CGPoint(x: 505, y: 150)), Self.frame))
+        // 410 is 2.5% off: the pin goes on.
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 510, y: 150)),
+                CGRect(x: 100, y: 100, width: 410, height: 200)))
+        // Back from a stretched pin, to 405 wide on 200 high.
+        let stretched = CGRect(x: 100, y: 100, width: 600, height: 200)
+        #expect(close(drag(.right, to: CGPoint(x: 505, y: 150), of: stretched), Self.frame))
+        #expect(
+            close(
+                drag(.left, to: CGPoint(x: 295, y: 150), of: stretched),
+                CGRect(x: 300, y: 100, width: 400, height: 200)))
+        // The height of 197 is 1.5% off the shape, 195 is 2.6% off.
+        #expect(close(drag(.top, to: CGPoint(x: 300, y: 297)), Self.frame))
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 295)),
+                CGRect(x: 100, y: 100, width: 400, height: 195)))
+        #expect(close(drag(.bottom, to: CGPoint(x: 300, y: 103)), Self.frame))
+    }
+
+    @Test("an edge stops at the smallest side that is still legible, and at the usable area")
+    func edgeDragLimits() {
+        // 28 points when the other side is 64 or more.
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: -500, y: 150)),
+                CGRect(x: 100, y: 100, width: 28, height: 200)))
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: -500)),
+                CGRect(x: 100, y: 100, width: 400, height: 28)))
+        // The long side is 64 at least: with a height of 40, the width does not go below that.
+        let low = CGRect(x: 100, y: 100, width: 400, height: 40)
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: -500, y: 110), of: low),
+                CGRect(x: 100, y: 100, width: 64, height: 40)))
+        // The usable area is the largest.
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 5000, y: 150)),
+                CGRect(x: 100, y: 100, width: 1512, height: 200)))
+        #expect(
+            close(
+                drag(.top, to: CGPoint(x: 300, y: 5000)),
+                CGRect(x: 100, y: 100, width: 400, height: 950)))
+        // A pin that is beyond a limit already is not pulled to it when its edge is touched.
+        let wide = CGRect(x: 0, y: 0, width: 2000, height: 200)
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 1900, y: 100), of: wide),
+                CGRect(x: 0, y: 0, width: 1900, height: 200)))
+        #expect(
+            close(
+                drag(.right, to: CGPoint(x: 2500, y: 100), of: wide),
+                CGRect(x: 0, y: 0, width: 2000, height: 200)))
+        let tiny = CGRect(x: 0, y: 0, width: 20, height: 20)
+        #expect(close(drag(.right, to: CGPoint(x: 15, y: 10), of: tiny), tiny))
     }
 
     // MARK: Gestures

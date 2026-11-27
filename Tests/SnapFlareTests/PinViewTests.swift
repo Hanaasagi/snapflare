@@ -164,6 +164,37 @@ struct PinViewTests {
                 < 0.01)
     }
 
+    @Test("the edge under the pointer lights up in the accent color, along the border")
+    func edgeZone() {
+        let plain = render(PinLook(isHovering: true))
+        // The pin is 300 × 200, and its edges run between the 14 point corners.
+        let lit: [(PinGeometry.Edge, [(Int, Int)])] = [
+            (.right, [(298, 100), (298, 40), (298, 160)]),
+            (.left, [(1, 100), (1, 40), (1, 160)]),
+            (.top, [(150, 1), (60, 1), (240, 1)]),
+            (.bottom, [(150, 198), (60, 198), (240, 198)]),
+        ]
+        for (edge, points) in lit {
+            let bitmap = render(PinLook(isHovering: true, zone: .edge(edge)))
+            for (x, y) in points {
+                #expect(difference(bitmap, plain, x, y) > 0.3, "\(edge) (\(x), \(y))")
+            }
+        }
+        // Only that edge: not the corners at its ends, the other edges or the picture.
+        let right = render(PinLook(isHovering: true, zone: .edge(.right)))
+        for (x, y) in [(298, 12), (298, 188), (1, 100), (150, 1), (150, 198), (150, 100)] {
+            #expect(difference(right, plain, x, y) < 0.01, "(\(x), \(y))")
+        }
+        // An edge of a compact pin lights up as well, and nothing does where the pointer is not.
+        let small = CGSize(width: 100, height: 60)
+        #expect(
+            difference(
+                render(PinLook(isHovering: true, zone: .edge(.right)), size: small),
+                render(PinLook(isHovering: true), size: small), 98, 30) > 0.3)
+        #expect(
+            difference(render(PinLook(zone: .edge(.right))), render(PinLook()), 298, 100) < 0.01)
+    }
+
     @Test("a compact pin shows a button in the top-right and one in the bottom-right corner")
     func compactControls() {
         let bitmap = render(PinLook(isHovering: true), size: CGSize(width: 100, height: 60))
@@ -200,6 +231,27 @@ struct PinViewTests {
     func percentNeedsRoom() {
         let bitmap = render(PinLook(percent: 75), size: CGSize(width: 70, height: 60))
         #expect(lightness(bitmap, 19, 30) > 0.95)
+    }
+
+    @Test("a pin that is stretched says two percentages, in a capsule that is wider")
+    func stretchedPercent() {
+        // "75% × 50%" reaches further out from the middle than "75%" does.
+        #expect(lightness(render(PinLook(percent: 75, heightPercent: 50)), 118, 100) < 0.5)
+        #expect(lightness(render(PinLook(percent: 75)), 118, 100) > 0.95)
+        // And the single one is still where it was.
+        #expect(lightness(render(PinLook(percent: 75)), 134, 100) < 0.5)
+    }
+
+    @Test("two percentages need 120 points of width, and one needs 80")
+    func stretchedPercentNeedsRoom() {
+        let two = PinLook(percent: 75, heightPercent: 50)
+        let size = CGSize(width: 110, height: 60)
+        #expect(lightness(render(two, size: size), 38, 30) > 0.95)
+        // The pin has room for one.
+        #expect(lightness(render(PinLook(percent: 75), size: size), 38, 30) < 0.5)
+        // From 120 it has room for two.
+        let wide = CGSize(width: 120, height: 60)
+        #expect(lightness(render(two, size: wide), 28, 30) < 0.5)
     }
 
     @Test("the badge of a drop that was taken is in the top-left corner, with words if it has room")

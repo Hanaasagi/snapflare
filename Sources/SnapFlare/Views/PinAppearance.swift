@@ -10,13 +10,15 @@ struct PinLook: Equatable {
     /// The picture is being dragged out. The pin stays where it is and is faded, as the original
     /// the copy was taken from.
     var isDragSource = false
-    /// The share of the actual size that the pin has, in percent, while it is being resized.
+    /// The share of the actual size that the pin has, in percent, while it is being resized: of
+    /// its width, and, only if an edge stretched the picture, of its height too.
     var percent: Int?
+    var heightPercent: Int?
     /// The badge that says a drop was accepted.
     var showsDropBadge = false
-    /// What the pointer is over, or what is being dragged to resize the pin. A corner that
-    /// resizes lights up on the border, for the pointer of an app that is not in front cannot
-    /// change into a resize cursor (ADR-023).
+    /// What the pointer is over, or what is being dragged to resize the pin. A corner or an edge
+    /// that resizes lights up on the border, for the pointer of an app that is not in front
+    /// cannot change into a resize cursor (ADR-023).
     var zone: PinControls.Target?
 
     /// Whether the unpin button and the drag-out handle are drawn.
@@ -31,7 +33,7 @@ struct PinLook: Equatable {
         isHovering && !isDragSource
     }
 
-    /// Whether the corner of `zone` lights up.
+    /// Whether the corner or the edge of `zone` lights up.
     var showsZone: Bool {
         showsBorder && zone?.resizes == true
     }
@@ -74,6 +76,14 @@ enum PinAppearance {
     /// a pin is too small for that.
     static func cornerRadius(for size: CGSize) -> CGFloat {
         min(cornerRadius, min(size.width, size.height) / 2)
+    }
+
+    /// What the capsule says: "75%", or "75% × 50%" for a pin whose picture is stretched, the share
+    /// of its width and then the share of its height. Numbers and symbols only, so it is the same
+    /// in every language.
+    static func percentText(width: Int, height: Int?) -> String {
+        guard let height else { return "\(width)%" }
+        return "\(width)% × \(height)%"
     }
 
     /// The same rect in SwiftUI's coordinates, whose origin is the top-left corner, for a rect

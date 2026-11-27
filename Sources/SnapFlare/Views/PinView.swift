@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// What a pin looks like: the screenshot, and over it, as a pin is used, the border that shows
-/// where the pin ends, the corner that lights up where a press would resize it, the button that
-/// unpins it, the handle that drags the picture out, the share of the actual size while it is
-/// resized, and the badge of a drop that was taken (F-105).
+/// where the pin ends, the corner or the edge that lights up where a press would resize it, the
+/// button that unpins it, the handle that drags the picture out, the share of the actual size
+/// while it is resized, and the badge of a drop that was taken (F-105).
 ///
 /// It only draws. A pin lives in a panel that never becomes key, where SwiftUI's own hover and
 /// buttons are not dependable, so the mouse belongs to AppKit (`PinContentView`). The controls are
@@ -27,7 +27,8 @@ struct PinView: View {
                 PinZoneLayer(
                     shape: shape, size: size, zone: look.showsZone ? look.zone : nil)
                 PinControlsLayer(size: size, showsControls: look.showsControls)
-                PinPercentLayer(size: size, percent: look.percent)
+                PinPercentLayer(
+                    size: size, percent: look.percent, heightPercent: look.heightPercent)
                 PinDropBadgeLayer(size: size, isShown: look.showsDropBadge)
             }
             .frame(width: size.width, height: size.height)
@@ -69,7 +70,7 @@ private struct PinBorderLayer: View {
 }
 
 /// The part of the border where a press would resize the pin, in the accent color: the border
-/// itself, as far as the area of the corner reaches.
+/// itself, as far as the area of the corner or of the edge reaches.
 private struct PinZoneLayer: View {
     let shape: RoundedRectangle
     let size: CGSize
@@ -219,15 +220,19 @@ private struct PinHandle: View {
 
 // MARK: - Percentage and badge
 
-/// "75%" in the middle of the pin, while it is resized.
+/// "75%" in the middle of the pin, while it is resized, and "75% × 50%" while its picture is
+/// stretched.
 private struct PinPercentLayer: View {
     let size: CGSize
     let percent: Int?
+    let heightPercent: Int?
 
     var body: some View {
         ZStack {
-            if let percent, PinControls.showsPercent(inWidth: size.width) {
-                Text(verbatim: "\(percent)%")
+            if let percent,
+                PinControls.showsPercent(inWidth: size.width, isStretched: heightPercent != nil)
+            {
+                Text(verbatim: PinAppearance.percentText(width: percent, height: heightPercent))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -418,6 +423,34 @@ private let previewSize = CGSize(width: 605, height: 393)
     }
 }
 
+#Preview("Hovering an edge: it lights up, in a full pin, a compact one and a strip") {
+    PinPreviewStage {
+        VStack(spacing: 24) {
+            HStack(spacing: 24) {
+                ForEach(PinGeometry.Edge.allCases, id: \.self) { edge in
+                    previewPin(
+                        previewDisplay, size: CGSize(width: 200, height: 130),
+                        look: PinLook(isHovering: true, zone: .edge(edge)))
+                }
+            }
+            HStack(alignment: .top, spacing: 24) {
+                previewPin(
+                    previewDisplay, size: CGSize(width: 100, height: 60),
+                    look: PinLook(isHovering: true, zone: .edge(.right)))
+                previewPin(
+                    previewDisplay, size: CGSize(width: 300, height: 28),
+                    look: PinLook(isHovering: true, zone: .edge(.top)))
+                previewPin(
+                    previewDisplay, size: CGSize(width: 300, height: 28),
+                    look: PinLook(isHovering: true, zone: .edge(.bottom)))
+                previewPin(
+                    previewDisplay, size: CGSize(width: 28, height: 200),
+                    look: PinLook(isHovering: true, zone: .edge(.left)))
+            }
+        }
+    }
+}
+
 #Preview("Hovering: a bright and a dark picture") {
     PinPreviewStage {
         HStack(spacing: 24) {
@@ -427,6 +460,21 @@ private let previewSize = CGSize(width: 605, height: 393)
             previewPin(
                 PreviewShots.plain(0), size: CGSize(width: 300, height: 200),
                 look: PinLook(isHovering: true))
+        }
+    }
+}
+
+#Preview("Hovering an edge: the border lights up on a bright and on a dark picture") {
+    HStack(spacing: 0) {
+        PinPreviewStage(background: .white) {
+            previewPin(
+                PreviewShots.plain(1), size: CGSize(width: 300, height: 200),
+                look: PinLook(isHovering: true, zone: .edge(.right)))
+        }
+        PinPreviewStage(background: .black) {
+            previewPin(
+                PreviewShots.plain(0), size: CGSize(width: 300, height: 200),
+                look: PinLook(isHovering: true, zone: .edge(.bottom)))
         }
     }
 }
@@ -466,6 +514,27 @@ private let previewSize = CGSize(width: 605, height: 393)
                 previewDisplay, size: CGSize(width: 80, height: 52), look: PinLook(percent: 5))
             previewPin(
                 previewDisplay, size: CGSize(width: 79, height: 51), look: PinLook(percent: 5))
+        }
+    }
+}
+
+#Preview("Stretched: two percentages, and a pin too narrow for them") {
+    PinPreviewStage {
+        HStack(alignment: .top, spacing: 24) {
+            previewPin(
+                previewDisplay, size: CGSize(width: 400, height: 150),
+                look: PinLook(
+                    isHovering: true, percent: 66, heightPercent: 25, zone: .edge(.right)))
+            previewPin(
+                previewDisplay, size: CGSize(width: 200, height: 300),
+                look: PinLook(
+                    isHovering: true, percent: 33, heightPercent: 50, zone: .edge(.top)))
+            previewPin(
+                previewDisplay, size: CGSize(width: 120, height: 200),
+                look: PinLook(isHovering: true, percent: 20, heightPercent: 33))
+            previewPin(
+                previewDisplay, size: CGSize(width: 119, height: 200),
+                look: PinLook(isHovering: true, percent: 20, heightPercent: 33))
         }
     }
 }

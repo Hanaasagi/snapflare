@@ -59,7 +59,30 @@ struct PinControlsTests {
         #expect(areas[3] == CGRect(x: 186, y: 0, width: 14, height: 14))
     }
 
-    @Test("a corner that resizes lights up where a press on it would take hold")
+    @Test("the edges of a full pin have 8 point hit areas between the corners")
+    func fullEdges() {
+        #expect(
+            PinControls.edgeHitArea(.left, in: Self.full)
+                == CGRect(x: 0, y: 14, width: 8, height: 102))
+        #expect(
+            PinControls.edgeHitArea(.right, in: Self.full)
+                == CGRect(x: 192, y: 14, width: 8, height: 102))
+        #expect(
+            PinControls.edgeHitArea(.bottom, in: Self.full)
+                == CGRect(x: 14, y: 0, width: 172, height: 8))
+        #expect(
+            PinControls.edgeHitArea(.top, in: Self.full)
+                == CGRect(x: 14, y: 122, width: 172, height: 8))
+        // A compact pin has them 6 points thick, between its 10 point corners.
+        #expect(
+            PinControls.edgeHitArea(.left, in: Self.compact)
+                == CGRect(x: 0, y: 10, width: 6, height: 40))
+        #expect(
+            PinControls.edgeHitArea(.top, in: Self.compact)
+                == CGRect(x: 10, y: 54, width: 80, height: 6))
+    }
+
+    @Test("a corner or an edge that resizes lights up where a press on it would take hold")
     func zoneFrames() {
         for corner in PinGeometry.Corner.allCases {
             #expect(
@@ -68,6 +91,15 @@ struct PinControlsTests {
             #expect(
                 PinControls.zoneFrame(.corner(corner), in: Self.compact)
                     == PinControls.cornerHitArea(corner, in: Self.compact))
+        }
+        for edge in PinGeometry.Edge.allCases {
+            #expect(
+                PinControls.zoneFrame(.edge(edge), in: Self.full)
+                    == PinControls.edgeHitArea(edge, in: Self.full))
+            #expect(
+                PinControls.zoneFrame(.edge(edge), in: Self.compact)
+                    == PinControls.edgeHitArea(edge, in: Self.compact))
+            #expect(PinControls.Target.edge(edge).resizes)
         }
         // The buttons, the handle and the picture are not zones of the border.
         for target in [PinControls.Target.unpin, .dragHandle, .body] {
@@ -129,12 +161,15 @@ struct PinControlsTests {
         }
     }
 
-    @Test("a pin too thin for buttons has none, and its corners still resize")
+    @Test("a pin too thin for buttons has none, and its corners and edges still resize")
     func noButtons() {
         let strip = CGRect(x: 0, y: 0, width: 1512, height: 25)
         #expect(PinControls.unpinFrame(in: strip) == nil)
         #expect(PinControls.dragHandleFrame(in: strip) == nil)
         #expect(PinControls.target(at: CGPoint(x: 1505, y: 20), in: strip) == .corner(.topRight))
+        #expect(PinControls.target(at: CGPoint(x: 700, y: 22), in: strip) == .edge(.top))
+        #expect(PinControls.target(at: CGPoint(x: 700, y: 3), in: strip) == .edge(.bottom))
+        #expect(PinControls.target(at: CGPoint(x: 3, y: 12), in: strip) == .edge(.left))
         #expect(PinControls.target(at: CGPoint(x: 700, y: 12), in: strip) == .body)
     }
 
@@ -160,9 +195,34 @@ struct PinControlsTests {
         }
     }
 
+    @Test("the hit areas of the edges and of the corners never overlap, whatever the size")
+    func edgesDoNotOverlap() {
+        let sizes = [
+            CGSize(width: 12, height: 40), CGSize(width: 1512, height: 25),
+            CGSize(width: 64, height: 64), CGSize(width: 200, height: 130),
+            CGSize(width: 14, height: 14), CGSize(width: 30, height: 28),
+            CGSize(width: 120, height: 80), CGSize(width: 119, height: 79),
+        ]
+        for size in sizes {
+            let bounds = CGRect(origin: .zero, size: size)
+            let areas =
+                PinGeometry.Corner.allCases.map { PinControls.cornerHitArea($0, in: bounds) }
+                + PinGeometry.Edge.allCases.map { PinControls.edgeHitArea($0, in: bounds) }
+            for (index, area) in areas.enumerated() {
+                #expect(bounds.contains(area), "\(size) \(index)")
+                for other in areas[(index + 1)...] {
+                    let overlap = area.intersection(other)
+                    #expect(
+                        overlap.isNull || overlap.width == 0 || overlap.height == 0,
+                        "\(size) \(index)")
+                }
+            }
+        }
+    }
+
     // MARK: Hit testing
 
-    @Test("the priority is the unpin button, the drag handle, a corner, the picture")
+    @Test("the priority is the unpin button, the drag handle, a corner, an edge, the picture")
     func hitPriority() {
         let bounds = Self.full
         // The unpin button and the top-right corner overlap by 6 × 6 points: the button wins.
@@ -179,6 +239,26 @@ struct PinControlsTests {
         #expect(PinControls.target(at: CGPoint(x: 150, y: 20), in: bounds) == .body)
     }
 
+    @Test("an edge is hit between the corners, and the buttons and the picture start inside it")
+    func hitEdges() {
+        let bounds = Self.full
+        #expect(PinControls.target(at: CGPoint(x: 3, y: 65), in: bounds) == .edge(.left))
+        #expect(PinControls.target(at: CGPoint(x: 197, y: 65), in: bounds) == .edge(.right))
+        #expect(PinControls.target(at: CGPoint(x: 100, y: 127), in: bounds) == .edge(.top))
+        #expect(PinControls.target(at: CGPoint(x: 100, y: 3), in: bounds) == .edge(.bottom))
+        // Where the edge meets a corner, the corner has it.
+        #expect(PinControls.target(at: CGPoint(x: 3, y: 120), in: bounds) == .corner(.topLeft))
+        #expect(PinControls.target(at: CGPoint(x: 3, y: 100), in: bounds) == .edge(.left))
+        // The picture starts 8 points in.
+        #expect(PinControls.target(at: CGPoint(x: 7.9, y: 65), in: bounds) == .edge(.left))
+        #expect(PinControls.target(at: CGPoint(x: 8, y: 65), in: bounds) == .body)
+        // The unpin button and the handle are 8 points in, so they do not touch the edges.
+        #expect(PinControls.target(at: CGPoint(x: 180, y: 121), in: bounds) == .unpin)
+        #expect(PinControls.target(at: CGPoint(x: 180, y: 125), in: bounds) == .edge(.top))
+        #expect(PinControls.target(at: CGPoint(x: 100, y: 8), in: bounds) == .dragHandle)
+        #expect(PinControls.target(at: CGPoint(x: 100, y: 7), in: bounds) == .edge(.bottom))
+    }
+
     @Test("in a compact pin the handle takes the corner it sits on, and the corners are small")
     func hitPriorityInACompactPin() {
         let bounds = Self.compact
@@ -187,15 +267,23 @@ struct PinControlsTests {
         #expect(PinControls.target(at: CGPoint(x: 90, y: 50), in: bounds) == .unpin)
         #expect(PinControls.target(at: CGPoint(x: 3, y: 3), in: bounds) == .corner(.bottomLeft))
         #expect(PinControls.target(at: CGPoint(x: 12, y: 12), in: bounds) == .body)
+        // The edges are 6 points thick, and the buttons, 4 points in, take what they overlap.
+        #expect(PinControls.target(at: CGPoint(x: 3, y: 30), in: bounds) == .edge(.left))
+        #expect(PinControls.target(at: CGPoint(x: 50, y: 57), in: bounds) == .edge(.top))
+        #expect(PinControls.target(at: CGPoint(x: 50, y: 3), in: bounds) == .edge(.bottom))
+        #expect(PinControls.target(at: CGPoint(x: 86, y: 55), in: bounds) == .unpin)
+        #expect(PinControls.target(at: CGPoint(x: 86, y: 5), in: bounds) == .dragHandle)
     }
 
     // MARK: Capsule and badge
 
-    @Test("the percentage is shown from 80 points of width")
+    @Test("the percentage is shown from 80 points of width, two of them from 120")
     func percentCapsule() {
         #expect(PinControls.showsPercent(inWidth: 80))
         #expect(PinControls.showsPercent(inWidth: 605))
         #expect(!PinControls.showsPercent(inWidth: 79.9))
+        #expect(PinControls.showsPercent(inWidth: 120, isStretched: true))
+        #expect(!PinControls.showsPercent(inWidth: 119.9, isStretched: true))
     }
 
     @Test("the dragged-out badge has words on a wide full pin, and only the check elsewhere")

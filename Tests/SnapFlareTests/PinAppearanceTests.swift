@@ -51,15 +51,24 @@ struct PinAppearanceTests {
         #expect(!PinLook(percent: 75, showsDropBadge: true).showsBorder)
     }
 
-    @Test("a corner lights up while the pointer is over it, on a pin that shows its border")
+    @Test("a corner or an edge lights up while the pointer is over it, if the border shows")
     func zoneShows() {
-        let corner = PinControls.Target.corner(.bottomRight)
-        #expect(PinLook(isHovering: true, zone: corner).showsZone)
-        #expect(!PinLook(isHovering: true).showsZone)
-        #expect(!PinLook(zone: corner).showsZone)
-        #expect(!PinLook(isHovering: true, isDragSource: true, zone: corner).showsZone)
+        for zone in [PinControls.Target.corner(.bottomRight), .edge(.left), .edge(.top)] {
+            #expect(PinLook(isHovering: true, zone: zone).showsZone, "\(zone)")
+            #expect(!PinLook(isHovering: true).showsZone)
+            #expect(!PinLook(zone: zone).showsZone, "\(zone)")
+            #expect(!PinLook(isHovering: true, isDragSource: true, zone: zone).showsZone, "\(zone)")
+        }
         // Only what resizes lights up.
         #expect(!PinLook(isHovering: true, zone: .unpin).showsZone)
+        #expect(!PinLook(isHovering: true, zone: .dragHandle).showsZone)
         #expect(!PinLook(isHovering: true, zone: .body).showsZone)
+    }
+
+    @Test("the capsule says 75%, and 75% × 50% for a picture that is stretched")
+    func percentText() {
+        #expect(PinAppearance.percentText(width: 75, height: nil) == "75%")
+        #expect(PinAppearance.percentText(width: 150, height: 50) == "150% × 50%")
+        #expect(PinAppearance.percentText(width: 5, height: 1200) == "5% × 1200%")
     }
 }

@@ -65,6 +65,15 @@ enum PinGeometry {
         }
     }
 
+    /// The edges of a pin, which stretch it in one direction.
+    enum Edge: CaseIterable {
+        case left, right, top, bottom
+
+        /// Whether dragging this edge changes the width of the pin. The other two change its
+        /// height.
+        var changesWidth: Bool { self == .left || self == .right }
+    }
+
     // MARK: Size
 
     /// The scales a pin can have: its width divided by the width of the screenshot in points, so

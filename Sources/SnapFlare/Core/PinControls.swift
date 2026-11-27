@@ -1,9 +1,9 @@
 import CoreGraphics
 
 /// Pure geometry of what is drawn on a pin while the pointer is over it (F-105): the button that
-/// unpins it, the handle that drags the picture out, the corners that resize it (which are not
-/// drawn, but light up where the pointer is), and what is under a point. What is drawn and what
-/// is hit share these numbers, so they cannot drift apart.
+/// unpins it, the handle that drags the picture out, the corners and the edges that resize it
+/// (which are not drawn, but light up where the pointer is), and what is under a point. What is
+/// drawn and what is hit share these numbers, so they cannot drift apart.
 ///
 /// Everything is in the coordinates of the pin itself, whose `bounds` start at the origin. Rects
 /// follow AppKit: the origin is the bottom-left corner, and `y` grows upwards.
@@ -23,12 +23,15 @@ enum PinControls {
         case unpin
         case dragHandle
         case corner(PinGeometry.Corner)
+        case edge(PinGeometry.Edge)
         case body
 
         /// Whether a press on it resizes the pin.
         var resizes: Bool {
-            if case .corner = self { return true }
-            return false
+            switch self {
+            case .corner, .edge: true
+            case .unpin, .dragHandle, .body: false
+            }
         }
     }
 
@@ -51,21 +54,26 @@ enum PinControls {
     /// The handle is a capsule, centered above the bottom edge, wide enough for its icon and its
     /// words, in either language, with room for the round ends.
     static let handleSize = CGSize(width: 84, height: 24)
-    /// The corner of a full pin that resizes it.
+    /// The corner of a full pin that resizes it, and the edge, which is this thick between the
+    /// corners.
     static let cornerHitSize: CGFloat = 14
+    static let edgeHitSize: CGFloat = 8
 
     /// The compact pin: both the unpin button and the handle are circles this wide, this far from
     /// the edges.
     static let compactButtonDiameter: CGFloat = 20
     static let compactInset: CGFloat = 4
     static let compactCornerHitSize: CGFloat = 10
+    static let compactEdgeHitSize: CGFloat = 6
     /// Two compact buttons, with an edge on each side and a gap between them, take this much room
     /// in one direction. A compact pin that is shorter than that has the handle beside the unpin
     /// button instead of below it, and one that is not even that wide has no handle.
     static let compactTwoButtonsExtent = 3 * compactInset + 2 * compactButtonDiameter
 
-    /// The percentage of a resize is not shown on a pin narrower than this.
+    /// The percentage of a resize is not shown on a pin narrower than this, and two of them, for
+    /// a pin that is stretched, not on one narrower than the second.
     static let percentMinimumWidth: CGFloat = 80
+    static let stretchedPercentMinimumWidth: CGFloat = 120
 
     /// A full pin narrower than this shows the check mark of the badge without words: with the
     /// words it would come within 8 points of the unpin button.
@@ -134,11 +142,34 @@ enum PinControls {
         }
     }
 
-    /// Where a press resizes the pin. A corner area takes at most a quarter of the pin, so that the
-    /// four never overlap, and exists in every mode: a thin strip can still be resized.
+    /// Where a press resizes the pin, keeping its shape. A corner area takes at most a quarter of
+    /// the pin, so that the four never overlap, and exists in every mode: a thin strip can still
+    /// be resized.
     static func cornerHitArea(_ corner: PinGeometry.Corner, in bounds: CGRect) -> CGRect {
-        let wanted = mode(for: bounds.size) == .full ? cornerHitSize : compactCornerHitSize
-        return cornerSquare(corner, side: wanted, in: bounds)
+        let side = cornerSide(in: bounds)
+        return CGRect(
+            x: corner.isRight ? bounds.maxX - side : bounds.minX,
+            y: corner.isTop ? bounds.maxY - side : bounds.minY,
+            width: side, height: side)
+    }
+
+    /// Where a press stretches the pin in one direction: the strip along an edge between the two
+    /// corner areas, so that no point belongs to a corner and an edge, or to two edges. Like the
+    /// corners, it exists in every mode, and is never thicker than half the pin.
+    static func edgeHitArea(_ edge: PinGeometry.Edge, in bounds: CGRect) -> CGRect {
+        let wanted = mode(for: bounds.size) == .full ? edgeHitSize : compactEdgeHitSize
+        let corner = cornerSide(in: bounds)
+        if edge.changesWidth {
+            let thickness = min(wanted, bounds.width / 2)
+            return CGRect(
+                x: edge == .left ? bounds.minX : bounds.maxX - thickness,
+                y: bounds.minY + corner, width: thickness,
+                height: max(0, bounds.height - 2 * corner))
+        }
+        let thickness = min(wanted, bounds.height / 2)
+        return CGRect(
+            x: bounds.minX + corner, y: edge == .bottom ? bounds.minY : bounds.maxY - thickness,
+            width: max(0, bounds.width - 2 * corner), height: thickness)
     }
 
     /// Where the border lights up while the pointer is on `target`: the area where a press would
@@ -146,25 +177,21 @@ enum PinControls {
     static func zoneFrame(_ target: Target, in bounds: CGRect) -> CGRect? {
         switch target {
         case .corner(let corner): cornerHitArea(corner, in: bounds)
+        case .edge(let edge): edgeHitArea(edge, in: bounds)
         case .unpin, .dragHandle, .body: nil
         }
     }
 
-    private static func cornerSquare(
-        _ corner: PinGeometry.Corner, side wanted: CGFloat, in bounds: CGRect
-    ) -> CGRect {
-        let side = min(wanted, bounds.width / 2, bounds.height / 2)
-        return CGRect(
-            x: corner.isRight ? bounds.maxX - side : bounds.minX,
-            y: corner.isTop ? bounds.maxY - side : bounds.minY,
-            width: side, height: side)
+    private static func cornerSide(in bounds: CGRect) -> CGFloat {
+        let wanted = mode(for: bounds.size) == .full ? cornerHitSize : compactCornerHitSize
+        return min(wanted, bounds.width / 2, bounds.height / 2)
     }
 
     // MARK: Hit testing
 
     /// What is under `point`. A control that is drawn above another one takes the point: the
-    /// unpin button, then the handle, then a corner, then the picture. So the top-right corner
-    /// area gives the part it shares with the unpin button to the button.
+    /// unpin button, then the handle, then a corner, then an edge, then the picture. So the
+    /// top-right corner area gives the part it shares with the unpin button to the button.
     static func target(at point: CGPoint, in bounds: CGRect) -> Target {
         if let frame = unpinFrame(in: bounds), frame.contains(point) { return .unpin }
         if let frame = dragHandleFrame(in: bounds), frame.contains(point) { return .dragHandle }
@@ -172,14 +199,18 @@ enum PinControls {
         where cornerHitArea(corner, in: bounds).contains(point) {
             return .corner(corner)
         }
+        for edge in PinGeometry.Edge.allCases where edgeHitArea(edge, in: bounds).contains(point) {
+            return .edge(edge)
+        }
         return .body
     }
 
     // MARK: Capsule and badge
 
-    /// Whether the percentage capsule has room on a pin that is `width` wide.
-    static func showsPercent(inWidth width: CGFloat) -> Bool {
-        width >= percentMinimumWidth
+    /// Whether the percentage capsule has room on a pin that is `width` wide. A pin that is
+    /// stretched has two percentages to show, the share of its width and the share of its height.
+    static func showsPercent(inWidth width: CGFloat, isStretched: Bool = false) -> Bool {
+        width >= (isStretched ? stretchedPercentMinimumWidth : percentMinimumWidth)
     }
 
     /// How the badge of an accepted drag looks on a pin of `size`; nil if the pin is too thin for it.

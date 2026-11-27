@@ -142,6 +142,10 @@ struct PinContentViewTests {
     private let unpinButton = NSPoint(x: 180, y: 110)
     private let handle = NSPoint(x: 100, y: 20)
     private let bottomRightCorner = NSPoint(x: 195, y: 5)
+    private let leftEdge = NSPoint(x: 3, y: 65)
+    private let rightEdge = NSPoint(x: 197, y: 65)
+    private let topEdge = NSPoint(x: 100, y: 127)
+    private let bottomEdge = NSPoint(x: 100, y: 3)
     private let initial = NSRect(x: 400, y: 300, width: 200, height: 130)
 
     private func close(_ a: CGFloat, _ b: CGFloat, within tolerance: CGFloat = 0.001) -> Bool {
@@ -397,6 +401,173 @@ struct PinContentViewTests {
         #expect(h.view.look.percent == 75)
     }
 
+    // MARK: Stretching with an edge
+
+    /// A pin that an edge was dragged on: 300 × 130, where its screenshot of 400 × 260 would be
+    /// 200 × 130 at its width.
+    private func stretched() -> Harness {
+        let h = harness()
+        press(h, at: rightEdge)
+        drag(h, to: NSPoint(x: 700, y: 365))
+        release(h)
+        return h
+    }
+
+    @Test("dragging an edge changes the pin in one direction only, and shows both percentages")
+    func edgeStretch() {
+        let h = harness()
+        press(h, at: rightEdge)
+        #expect(!h.view.look.isMoving)
+
+        // The left edge, at 400, stays: 300 wide, as high as before.
+        drag(h, to: NSPoint(x: 700, y: 200))
+        #expect(h.world.frame == NSRect(x: 400, y: 300, width: 300, height: 130))
+        #expect(h.view.look.percent == 75)
+        #expect(h.view.look.heightPercent == 50)
+
+        release(h)
+        #expect(h.world.frame == NSRect(x: 400, y: 300, width: 300, height: 130))
+    }
+
+    @Test("each edge moves itself and holds the edge across, wherever the pointer is along it")
+    func eachEdge() {
+        let cases: [(press: NSPoint, to: NSPoint, expected: NSRect)] = [
+            (leftEdge, NSPoint(x: 350, y: 0), NSRect(x: 350, y: 300, width: 250, height: 130)),
+            (rightEdge, NSPoint(x: 700, y: 900), NSRect(x: 400, y: 300, width: 300, height: 130)),
+            (topEdge, NSPoint(x: 0, y: 450), NSRect(x: 400, y: 300, width: 200, height: 150)),
+            (bottomEdge, NSPoint(x: 900, y: 250), NSRect(x: 400, y: 250, width: 200, height: 180)),
+        ]
+        for example in cases {
+            let h = harness()
+            press(h, at: example.press)
+            drag(h, to: example.to)
+            #expect(h.world.frame == example.expected, "\(example.press)")
+        }
+    }
+
+    @Test("an edge that is dragged stays lit wherever the pointer goes, and goes out at the end")
+    func zoneWhileStretching() {
+        let h = harness()
+        press(h, at: topEdge)
+        #expect(h.view.look.zone == .edge(.top))
+        #expect(h.view.cursor == .resizeEdge(.top))
+        drag(h, to: NSPoint(x: 1400, y: 120))
+        #expect(h.view.look.zone == .edge(.top))
+        #expect(h.view.cursor == .resizeEdge(.top))
+        release(h)
+        // The pointer is outside the pin, which could not follow all the way.
+        #expect(h.view.look.zone == nil)
+        #expect(!h.view.look.showsZone)
+    }
+
+    @Test("an edge dragged back to near the shape of the screenshot gives the pin that shape")
+    func edgeRestoresTheShape() {
+        let h = harness()
+        press(h, at: rightEdge)
+        drag(h, to: NSPoint(x: 700, y: 365))
+        #expect(h.view.look.heightPercent == 50)
+
+        // 203 across and 130 up is 1.5% off the shape of the screenshot: exactly that shape.
+        drag(h, to: NSPoint(x: 603, y: 365))
+        #expect(close(h.world.frame.width, 200))
+        #expect(close(h.world.frame.height, 130))
+        #expect(h.view.look.percent == 50)
+        #expect(h.view.look.heightPercent == nil)
+    }
+
+    @Test("an edge stops at 28 points, and the pin is not made larger than the display")
+    func edgeLimits() {
+        let h = harness()
+        press(h, at: rightEdge)
+        drag(h, to: NSPoint(x: 0, y: 365))
+        #expect(close(h.world.frame.width, 28))
+        #expect(close(h.world.frame.height, 130))
+        drag(h, to: NSPoint(x: 5000, y: 365))
+        #expect(close(h.world.frame.width, 1512))
+
+        let tall = harness()
+        press(tall, at: topEdge)
+        drag(tall, to: NSPoint(x: 500, y: 5000))
+        #expect(close(tall.world.frame.height, 950))
+        #expect(close(tall.world.frame.width, 200))
+    }
+
+    @Test("an edge tells the picture, which makes one that is sharp in the direction stretched")
+    func edgeStretchFitsThePicture() {
+        let h = harness()
+        #expect(h.picture.image.width == 200)
+        press(h, at: topEdge)
+        // 520 points up and down at the shape of the screenshot would be 800 across, where the
+        // pin is 200 across: the picture is made for the larger.
+        drag(h, to: NSPoint(x: 500, y: 820))
+        #expect(close(h.world.frame.height, 520))
+        #expect(h.picture.refinement != nil)
+    }
+
+    @Test("the wheel and a corner keep the shape of a pin that is stretched, and its percentages")
+    func stretchedPinKeepsItsShape() {
+        let h = stretched()
+        #expect(h.view.look.heightPercent == 50)
+        h.view.hidePercent()
+        #expect(h.view.look.percent == nil)
+        #expect(h.view.look.heightPercent == nil)
+
+        // The wheel, about the top-left corner of the pin, which stays.
+        h.world.mouse = NSPoint(x: 400, y: 430)
+        h.view.scrollWheel(with: scroll(lines: 3, flags: .maskCommand))
+        // Three notches of 5% each: 1.05^3 = 1.157625 of the width and of the height.
+        #expect(close(h.world.frame.width, 300 * 1.157625))
+        #expect(close(h.world.frame.height, 130 * 1.157625))
+        #expect(close(h.world.frame.minX, 400))
+        #expect(close(h.world.frame.maxY, 430))
+        #expect(h.view.look.percent == 87)
+        #expect(h.view.look.heightPercent == 58)
+
+        // The corner at the bottom right, with the top-left one across held.
+        let corner = stretched()
+        press(corner, at: NSPoint(x: 295, y: 5))
+        drag(corner, to: NSPoint(x: 1000, y: 100))
+        // 330 down is more than 600 across, once turned into a width by the shape of the pin.
+        #expect(close(corner.world.frame.height, 330, within: 0.01))
+        #expect(close(corner.world.frame.width / corner.world.frame.height, 300.0 / 130))
+        #expect(close(corner.world.frame.minX, 400))
+        #expect(close(corner.world.frame.maxY, 430))
+        #expect(corner.view.look.percent == 190)
+        #expect(corner.view.look.heightPercent == 127)
+    }
+
+    @Test("a corner of a pin that is stretched does not snap to the actual size, which it lacks")
+    func stretchedCornerDoesNotSnap() {
+        let h = stretched()
+        // A corner dragged to 398 across, which is 99.5% of the width of the screenshot, would
+        // snap to 100% on a pin that has the shape of its screenshot.
+        press(h, at: NSPoint(x: 295, y: 5))
+        drag(h, to: NSPoint(x: 400 + 398, y: 400))
+        #expect(close(h.world.frame.width, 398, within: 0.01))
+        #expect(h.view.look.heightPercent != nil)
+    }
+
+    @Test("the wheel on a pin that is stretched does not snap to the actual size either")
+    func stretchedWheelDoesNotSnap() {
+        // From 390 across, a notch lands within 3% of the scale of 1, which a pin that has the
+        // shape of its screenshot would snap to.
+        let wheel = harness(frame: NSRect(x: 400, y: 300, width: 390, height: 130))
+        wheel.world.mouse = NSPoint(x: 400, y: 430)
+        wheel.view.scrollWheel(with: scroll(lines: 1, flags: .maskCommand))
+        #expect(close(wheel.world.frame.width, 409.5))
+        #expect(close(wheel.world.frame.height, 136.5))
+    }
+
+    @Test("Actual Size gives a pin that is stretched the shape of its screenshot, at 100%")
+    func actualSizeOfAStretchedPin() {
+        let h = stretched()
+        h.view.makeMenu().performActionForItem(at: 1)
+        // About the center, (550, 365).
+        #expect(h.world.frame == NSRect(x: 350, y: 235, width: 400, height: 260))
+        #expect(h.view.look.percent == 100)
+        #expect(h.view.look.heightPercent == nil)
+    }
+
     // MARK: Zooming
 
     @Test("command and the wheel zoom about the point under the pointer")
@@ -632,6 +803,9 @@ struct PinContentViewTests {
         #expect(h.view.toolTip(at: unpinButton) == "Unpin")
         #expect(h.view.toolTip(at: handle) == "Drag into another app. The pin stays here.")
         #expect(h.view.toolTip(at: body) == "")
+        for edge in [leftEdge, rightEdge, topEdge, bottomEdge] {
+            #expect(h.view.toolTip(at: edge) == "", "\(edge)")
+        }
         h.view.locale = Locale(identifier: "zh-Hans")
         #expect(h.view.toolTip(at: unpinButton) == "取消钉住")
     }
@@ -647,6 +821,10 @@ struct PinContentViewTests {
         #expect(h.view.cursor == .openHand)
         h.view.mouseMoved(with: mouse(.mouseMoved, at: bottomRightCorner))
         #expect(h.view.cursor == .resize(.bottomRight))
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: leftEdge))
+        #expect(h.view.cursor == .resizeEdge(.left))
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: topEdge))
+        #expect(h.view.cursor == .resizeEdge(.top))
 
         press(h, at: body)
         #expect(h.view.cursor == .closedHand)
@@ -654,7 +832,7 @@ struct PinContentViewTests {
         #expect(h.view.cursor == .openHand)
     }
 
-    @Test("the corner under the pointer lights up, and nothing else does")
+    @Test("the corner or the edge under the pointer lights up, and nothing else does")
     func zone() {
         let h = harness()
         h.view.mouseEntered(with: crossing(.mouseEntered))
@@ -664,6 +842,11 @@ struct PinContentViewTests {
         #expect(h.view.look.showsZone)
         h.view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 5, y: 125)))
         #expect(h.view.look.zone == .corner(.topLeft))
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: rightEdge))
+        #expect(h.view.look.zone == .edge(.right))
+        #expect(h.view.look.showsZone)
+        h.view.mouseMoved(with: mouse(.mouseMoved, at: bottomEdge))
+        #expect(h.view.look.zone == .edge(.bottom))
         for point in [body, handle, unpinButton] {
             h.view.mouseMoved(with: mouse(.mouseMoved, at: point))
             #expect(h.view.look.zone == nil, "\(point)")

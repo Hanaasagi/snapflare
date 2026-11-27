@@ -4,10 +4,10 @@ import SwiftUI
 /// The AppKit side of a pin: the content of its panel.
 ///
 /// It hosts `PinView`, which only draws, and handles everything the mouse does: hover, the unpin
-/// button, moving the pin, resizing it by a corner, zooming it with a pinch or with command and
-/// the wheel, the drag out, and the menu of a right click. A panel that never becomes key is not
-/// a place for SwiftUI's own hover and buttons, so every event goes to this view and none to the
-/// hosted one (the same as the thumbnail, `ThumbnailContentView`).
+/// button, moving the pin, resizing it by a corner or stretching it by an edge, zooming it with a
+/// pinch or with command and the wheel, the drag out, and the menu of a right click. A panel that
+/// never becomes key is not a place for SwiftUI's own hover and buttons, so every event goes to
+/// this view and none to the hosted one (the same as the thumbnail, `ThumbnailContentView`).
 ///
 /// The view does not own the window. Where the pin is, how to set it, where the pointer is and
 /// which displays there are come in as closures, so that the arithmetic of a gesture is the pure
@@ -73,8 +73,11 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         case dragOut(start: NSPoint, grip: CGPoint)
         /// A press on the picture: the pin follows the pointer from where it was.
         case move(startFrame: NSRect, startMouse: NSPoint)
-        /// A press on a corner: the corner across stays where it is.
+        /// A press on a corner: the corner across stays where it is, and so does the shape.
         case resize(corner: PinGeometry.Corner, startFrame: NSRect)
+        /// A press on an edge: the edge across stays where it is, and the other side of the pin
+        /// is not touched, so the picture is stretched.
+        case stretch(edge: PinGeometry.Edge, startFrame: NSRect)
     }
 
     private var gesture: Gesture?
@@ -150,8 +153,11 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     }
 
     private func showPercent(of frame: NSRect) {
-        look.percent = PinResizing.percent(
-            scale: PinResizing.scale(of: frame, imageSize: picture.imageSize))
+        let percents = PinResizing.percents(of: frame, imageSize: picture.imageSize)
+        var next = look
+        next.percent = percents.width
+        next.heightPercent = percents.height
+        look = next
         percentTask?.cancel()
         percentTask = Task { [weak self] in
             try? await Task.sleep(for: Self.percentDuration)
@@ -162,7 +168,10 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
 
     func hidePercent() {
         percentTask?.cancel()
-        look.percent = nil
+        var next = look
+        next.percent = nil
+        next.heightPercent = nil
+        look = next
     }
 
     /// Makes the controls follow where the pointer is, which no enter or exit event reports after
@@ -246,6 +255,8 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
             gesture = .dragOut(start: point, grip: PinControls.handleGrip)
         case .corner(let corner):
             gesture = .resize(corner: corner, startFrame: pinFrame)
+        case .edge(let edge):
+            gesture = .stretch(edge: edge, startFrame: pinFrame)
         case .body:
             // The option key counts at the press: dragging out is a different gesture, not a
             // modifier of the move that could be started or dropped half way.
@@ -279,10 +290,18 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         case .resize(let corner, let startFrame):
             let mouse = screenMouseLocation()
             let display = display(at: mouse)
+            let shape = PinResizing.shape(of: startFrame, imageSize: picture.imageSize)
             let resized = PinResizing.frame(
                 startFrame, imageSize: picture.imageSize, dragging: corner, to: mouse,
-                range: scaleRange(on: display))
+                range: scaleRange(on: display, shape: shape))
             showPercent(of: place(resized, on: display))
+        case .stretch(let edge, let startFrame):
+            let mouse = screenMouseLocation()
+            let display = display(at: mouse)
+            let stretched = PinResizing.frame(
+                startFrame, imageSize: picture.imageSize, dragging: edge, to: mouse,
+                usable: usableSize(on: display))
+            showPercent(of: place(stretched, on: display))
         }
     }
 
@@ -303,15 +322,18 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         updateCursor(at: point)
     }
 
-    // MARK: Cursor and the lit corner
+    // MARK: Cursor and the lit corner or edge
 
-    /// Lights up the corner under the pointer. The pointer of an app that is not in front cannot
-    /// change into a resize cursor, so the border shows where a press would take hold (ADR-023).
-    /// While a corner is dragged it stays the one that was pressed, wherever the pointer is.
+    /// Lights up the corner or the edge under the pointer. The pointer of an app that is not in
+    /// front cannot change into a resize cursor, so the border shows where a press would take
+    /// hold (ADR-023). While one is dragged it stays the one that was pressed, wherever the
+    /// pointer is.
     private func updateZone(at point: NSPoint) {
         switch gesture {
         case .resize(let corner, _)?:
             look.zone = .corner(corner)
+        case .stretch(let edge, _)?:
+            look.zone = .edge(edge)
         case nil:
             let target = PinControls.target(at: point, in: bounds)
             look.zone = look.isHovering && target.resizes ? target : nil
@@ -324,6 +346,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         switch gesture {
         case .move?: cursor = .closedHand
         case .resize(let corner, _)?: cursor = .resize(corner)
+        case .stretch(let edge, _)?: cursor = .resizeEdge(edge)
         default:
             cursor = PinCursor.cursor(
                 over: PinControls.target(at: point, in: bounds), isMoving: false)
@@ -359,10 +382,17 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         PinGeometry.display(at: point, in: displays())
     }
 
-    private func scaleRange(on display: PinGeometry.Display?) -> ClosedRange<CGFloat> {
-        // Without a display (one was just unplugged) there is nothing to be held to.
-        let usable = display?.visibleFrame.size ?? CGSize(width: 1e6, height: 1e6)
-        return PinGeometry.scaleRange(imageSize: picture.imageSize, usable: usable)
+    /// The room a pin has on `display`: its usable area. Without a display (one was just
+    /// unplugged) there is nothing to be held to.
+    private func usableSize(on display: PinGeometry.Display?) -> CGSize {
+        display?.visibleFrame.size ?? CGSize(width: 1e6, height: 1e6)
+    }
+
+    /// The scales a pin of this `shape` can have on `display`.
+    private func scaleRange(
+        on display: PinGeometry.Display?, shape: CGSize
+    ) -> ClosedRange<CGFloat> {
+        PinGeometry.scaleRange(imageSize: shape, usable: usableSize(on: display))
     }
 
     // MARK: Zooming
@@ -399,8 +429,11 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         let mouse = screenMouseLocation()
         let display = display(at: mouse)
         let current = PinResizing.scale(of: frame, imageSize: picture.imageSize)
+        let shape = PinResizing.shape(of: frame, imageSize: picture.imageSize)
         let step = PinResizing.zoomStep(
-            rawScale: rawScale ?? current, factor: factor, in: scaleRange(on: display))
+            rawScale: rawScale ?? current, factor: factor,
+            in: scaleRange(on: display, shape: shape),
+            snaps: !PinResizing.isStretched(frame, imageSize: picture.imageSize))
         rawScale = step.rawScale
         let zoomed = PinResizing.frame(
             frame, imageSize: picture.imageSize, scaledTo: step.scale, about: mouse)
@@ -450,8 +483,10 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
         let center = NSPoint(x: frame.midX, y: frame.midY)
         let display = display(at: center)
         rawScale = nil
+        // The actual size has the shape of the screenshot, whatever the pin has now.
         let actual = PinResizing.actualSize(
-            frame, imageSize: picture.imageSize, range: scaleRange(on: display))
+            frame, imageSize: picture.imageSize,
+            range: scaleRange(on: display, shape: picture.imageSize))
         showPercent(of: place(actual, on: display))
     }
 
@@ -464,12 +499,12 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     }
 
     /// The tooltip for what is under the pointer: the unpin button and the handle say what they
-    /// are; the picture says nothing.
+    /// are; the border and the picture say nothing.
     func toolTip(at point: NSPoint) -> String {
         switch PinControls.target(at: point, in: bounds) {
         case .unpin: PinText.unpinHelp(locale: locale)
         case .dragHandle: PinText.dragOutHelp(locale: locale)
-        case .corner, .body: ""
+        case .corner, .edge, .body: ""
         }
     }
 
