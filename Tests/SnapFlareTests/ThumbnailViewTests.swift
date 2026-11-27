@@ -215,7 +215,8 @@ struct ThumbnailViewTests {
         let button = ThumbnailGeometry.closeButtonFrame(in: bounds)
         let insideX = Int(button.midX) - 6
         let y = Int(bounds.height - button.midY)
-        let outsideX = Int(button.midX) - 20
+        // In the gap between the close button and the pin button, which is to its left.
+        let outsideX = Int(button.minX) - 2
 
         let buttonAtRest = atRest.color(x: insideX, y: y).luminance
         let buttonHovered = hovered.color(x: insideX, y: y).luminance
@@ -243,9 +244,9 @@ struct ThumbnailViewTests {
         #expect(white.color(x: 40, y: 3).luminance > 0.95)
     }
 
-    @Test("the badge has its text from 120 points wide on, and is only a check mark below")
+    @Test("the badge has its text from 136 points wide on, and is only a check mark below")
     func badgeTextLimit() throws {
-        for (width, hasText) in [(120, true), (119, false)] {
+        for (width, hasText) in [(136, true), (135, false)] {
             let shot = Self.solid(1, width: width, height: 80, scale: 1)
             let english = try render(shot, language: "en")
             let chinese = try render(shot, language: "zh-Hans")
@@ -323,7 +324,7 @@ struct ThumbnailViewTests {
             let english = try render(shot, language: "en")
             let chinese = try render(shot, language: "zh-Hans")
 
-            #expect(english.width < 120)
+            #expect(english.width < 136)
             #expect(
                 english.differingPixels(from: chinese, x: 0..<english.width, y: 0..<english.height)
                     == 0)
@@ -332,26 +333,54 @@ struct ThumbnailViewTests {
         }
     }
 
+    @Test("the pin button shows only while hovering, to the left of the close button")
+    func pinButton() throws {
+        let shot = Self.solid(1)
+        let atRest = try render(shot)
+        let hovered = try render(shot, hovering: true)
+        // A point to the side of the center avoids the glyph in the middle of the button.
+        let bounds = CGRect(x: 0, y: 0, width: atRest.width, height: atRest.height)
+        let button = ThumbnailGeometry.pinButtonFrame(in: bounds)
+        let close = ThumbnailGeometry.closeButtonFrame(in: bounds)
+        let insideX = Int(button.midX) - 6
+        let y = Int(bounds.height - button.midY)
+
+        #expect(button.maxX + ThumbnailGeometry.pinButtonGap == close.minX)
+        #expect(atRest.color(x: insideX, y: y).luminance > 0.95)
+        #expect(hovered.color(x: insideX, y: y).luminance < 0.5)
+        // The dimmed image shows between the two buttons.
+        #expect(hovered.color(x: Int((button.maxX + close.minX) / 2), y: y).luminance > 0.6)
+    }
+
     @Test(
-        "on a narrow thumbnail the badge and the close button sit side by side, not on top of each other"
+        "on a narrow thumbnail the badge and the two buttons sit side by side, not on top of each other"
     )
-    func badgeAndCloseButtonDoNotOverlap() throws {
+    func buttonsAndBadgeDoNotOverlap() throws {
         for size in Self.narrowShots {
             let shot = Self.solid(1, width: size.width, height: size.height, scale: 1)
             let hovered = try render(shot, hovering: true)
-            // The row through the middle of both. Between the badge, which ends at 26, and the
-            // button, which starts at 30 on the narrowest thumbnail, the dimmed image shows. The
-            // sample in the badge is off its center, which is the white check mark.
+            let bounds = CGRect(x: 0, y: 0, width: hovered.width, height: hovered.height)
+            let pin = ThumbnailGeometry.pinButtonFrame(in: bounds)
+            let close = ThumbnailGeometry.closeButtonFrame(in: bounds)
+            // The row through the middle of them. The samples in the discs are off their
+            // centers, which are white glyphs; between them the dimmed image shows.
             let row = 16
-            let badgeDisc = hovered.color(x: 8, y: row).luminance
-            let gap = hovered.color(x: 28, y: row).luminance
-            let button = ThumbnailGeometry.closeButtonFrame(
-                in: CGRect(x: 0, y: 0, width: hovered.width, height: hovered.height))
-            let buttonDisc = hovered.color(x: Int(button.midX) - 6, y: row).luminance
+            let pinDisc = hovered.color(x: Int(pin.midX) - 6, y: row).luminance
+            let closeDisc = hovered.color(x: Int(close.midX) - 6, y: row).luminance
+            let between = hovered.color(x: Int((pin.maxX + close.minX) / 2), y: row).luminance
 
-            #expect(badgeDisc < 0.5, "\(size)")
-            #expect(gap > 0.6, "\(size)")
-            #expect(buttonDisc < 0.5, "\(size)")
+            #expect(pinDisc < 0.5, "\(size)")
+            #expect(closeDisc < 0.5, "\(size)")
+            #expect(between > 0.6, "\(size)")
+
+            // The check mark of the badge is to the left of the pin button, where there is room
+            // for it. The smallest thumbnail has none: its pin button is where the badge was.
+            if size.width >= Int(ThumbnailGeometry.badgeCheckMinimumWidth) {
+                let badgeDisc = hovered.color(x: 8, y: row).luminance
+                let gap = hovered.color(x: Int((26 + pin.minX) / 2), y: row).luminance
+                #expect(badgeDisc < 0.5, "\(size)")
+                #expect(gap > 0.6, "\(size)")
+            }
         }
     }
 }

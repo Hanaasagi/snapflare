@@ -14,6 +14,7 @@ struct ThumbnailContentViewTests {
         var hover: [Bool] = []
         var clicks = 0
         var closes = 0
+        var pins = 0
         var dragsBegan = 0
         var dragsEnded: [(accepted: Bool, cursorInside: Bool)] = []
         var dragStarts: [NSEvent] = []
@@ -36,6 +37,8 @@ struct ThumbnailContentViewTests {
         view.onHoverChanged = { reports.hover.append($0) }
         view.onClick = { reports.clicks += 1 }
         view.onClose = { reports.closes += 1 }
+        view.onPin = { reports.pins += 1 }
+        view.locale = Locale(identifier: "en")
         view.onDragBegan = { reports.dragsBegan += 1 }
         view.onDragEnded = { reports.dragsEnded.append(($0, $1)) }
         view.startDrag = { reports.dragStarts.append($0) }
@@ -58,6 +61,14 @@ struct ThumbnailContentViewTests {
     private let center = NSPoint(x: 100, y: 65)
     /// The close button of a 200 x 130 thumbnail is at (174, 104), 20 points wide.
     private let closeButtonCenter = NSPoint(x: 184, y: 114)
+    /// The pin button is 4 points to the left of it, at (150, 104).
+    private let pinButtonCenter = NSPoint(x: 160, y: 114)
+
+    /// A press and a release at `point`.
+    private func click(_ h: Harness, at point: NSPoint) {
+        h.view.mouseDown(with: mouse(.leftMouseDown, at: point))
+        h.view.mouseUp(with: mouse(.leftMouseUp, at: point))
+    }
 
     @Test("the view is as large as the box of its screenshot")
     func size() {
@@ -163,11 +174,90 @@ struct ThumbnailContentViewTests {
         #expect(h.reports.clicks == 0)
     }
 
+    @Test("clicking the pin button hands the thumbnail to a pin and is not a click on it")
+    func pinButton() {
+        let h = harness(hovering: true)
+
+        click(h, at: pinButtonCenter)
+
+        #expect(h.reports.pins == 1)
+        #expect(h.reports.closes == 0)
+        #expect(h.reports.clicks == 0)
+    }
+
+    @Test("the area around the pin button counts as the button, and ends half way to the close one")
+    func pinButtonHitArea() {
+        // The pin button is drawn at 150...170, and its area is 4 points wider on the left. Its
+        // area and the close button's meet in the middle of the 4-point gap, at 172.
+        for x in [146.0, 171.9] {
+            let h = harness(hovering: true)
+            click(h, at: NSPoint(x: x, y: 114))
+            #expect(h.reports.pins == 1, "\(x)")
+            #expect(h.reports.closes == 0, "\(x)")
+        }
+        for x in [172.0, 197.9] {
+            let h = harness(hovering: true)
+            click(h, at: NSPoint(x: x, y: 114))
+            #expect(h.reports.pins == 0, "\(x)")
+            #expect(h.reports.closes == 1, "\(x)")
+        }
+        // Outside both: a click on the thumbnail.
+        let h = harness(hovering: true)
+        click(h, at: NSPoint(x: 145.9, y: 114))
+        #expect(h.reports.pins == 0)
+        #expect(h.reports.clicks == 1)
+    }
+
+    @Test("without the cursor on the thumbnail there is no pin button to click")
+    func pinButtonNeedsHover() {
+        let h = harness(hovering: false)
+
+        click(h, at: pinButtonCenter)
+
+        #expect(h.reports.pins == 0)
+        #expect(h.reports.clicks == 1)
+    }
+
+    @Test("a press on the pin button that is released elsewhere does nothing")
+    func pinButtonReleasedElsewhere() {
+        let h = harness(hovering: true)
+
+        h.view.mouseDown(with: mouse(.leftMouseDown, at: pinButtonCenter))
+        h.view.mouseUp(with: mouse(.leftMouseUp, at: center))
+
+        #expect(h.reports.pins == 0)
+        #expect(h.reports.clicks == 0)
+    }
+
+    @Test("a press on the pin button cannot start a drag")
+    func pinButtonDoesNotDrag() {
+        let h = harness(hovering: true)
+
+        h.view.mouseDown(with: mouse(.leftMouseDown, at: pinButtonCenter))
+        h.view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 100, y: 20)))
+        h.view.mouseUp(with: mouse(.leftMouseUp, at: NSPoint(x: 100, y: 20)))
+
+        #expect(h.reports.dragStarts.isEmpty)
+        #expect(h.reports.pins == 0)
+        #expect(h.reports.clicks == 0)
+    }
+
+    @Test("the tooltip names the pin button, in the language of the app; nothing else has one")
+    func tooltip() {
+        let h = harness(hovering: true)
+        #expect(h.view.toolTip(at: pinButtonCenter) == "Pin to Screen")
+        #expect(h.view.toolTip(at: closeButtonCenter) == "")
+        #expect(h.view.toolTip(at: center) == "")
+        h.view.locale = Locale(identifier: "zh-Hans")
+        #expect(h.view.toolTip(at: pinButtonCenter) == "钉在屏幕上")
+    }
+
     @Test("the area around the close button counts as the button")
     func closeButtonHitArea() {
         let h = harness(hovering: true)
-        // The button is drawn at 174...194 by 104...124; the click area is 4 points wider.
-        let nearEdge = NSPoint(x: 171, y: 101)
+        // The button is drawn at 174...194 by 104...124; the click area is 4 points wider, but on
+        // the side of the pin button only 2: it ends half way across the gap between them.
+        let nearEdge = NSPoint(x: 173, y: 101)
 
         h.view.mouseDown(with: mouse(.leftMouseDown, at: nearEdge))
         h.view.mouseUp(with: mouse(.leftMouseUp, at: nearEdge))

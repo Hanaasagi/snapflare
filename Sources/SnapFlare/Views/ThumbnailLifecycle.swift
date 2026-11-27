@@ -25,6 +25,8 @@ struct ThumbnailLifecycle {
         /// The countdown ran out.
         case timerFired
         case closeClicked
+        /// The pin button was clicked (F-105).
+        case pinClicked
         /// The slide-out animation finished.
         case slideOutFinished
         /// A newer screenshot is waiting to be shown.
@@ -44,6 +46,9 @@ struct ThumbnailLifecycle {
         /// Take the thumbnail off the screen without animation. Also the last step of a slide-out,
         /// so the window is closed in one place only.
         case closeNow
+        /// Hand the screenshot to a pin, which grows from where the thumbnail is (F-105). The
+        /// thumbnail goes without a slide-out: the effect comes before `closeNow`.
+        case handOffToPin
         /// Show the screenshot that was waiting; the latest one wins.
         case showStaged
     }
@@ -69,6 +74,7 @@ struct ThumbnailLifecycle {
             dragEnded(accepted: accepted, cursorInside: cursorInside)
         case .timerFired: timerFired()
         case .closeClicked: closeClicked()
+        case .pinClicked: pinClicked()
         case .slideOutFinished: slideOutFinished()
         case .shotStaged: shotStaged()
         case .displaysChanged, .dismissRequested: closeAtOnce()
@@ -118,6 +124,14 @@ struct ThumbnailLifecycle {
         guard phase == .visible else { return [] }
         phase = .closing
         return [.cancelTimer, .slideOut]
+    }
+
+    /// A click on the pin button hands the thumbnail over at once. A drag holds the thumbnail, and
+    /// a thumbnail that is sliding out cannot be called back.
+    private mutating func pinClicked() -> [Effect] {
+        guard phase == .visible, !isDragging else { return [] }
+        hide()
+        return [.cancelTimer, .handOffToPin, .closeNow]
     }
 
     private mutating func slideOutFinished() -> [Effect] {

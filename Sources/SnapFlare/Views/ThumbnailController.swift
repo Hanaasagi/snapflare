@@ -46,6 +46,7 @@ final class ThumbnailController {
         /// Where the thumbnail rests.
         let frame: CGRect
         let generation: Int
+        let request: Request
     }
 
     private var lifecycle = ThumbnailLifecycle()
@@ -64,9 +65,17 @@ final class ThumbnailController {
     private var retainedPromise: ScreenshotFilePromise?
 
     private let pinning: any ThumbnailPinning
+    /// Gives the screenshot to a pin when the pin button is clicked (F-105).
+    private let handOffToPin: @MainActor (PinController.Request) -> Void
 
-    private init(pinning: any ThumbnailPinning) {
+    private init(
+        pinning: any ThumbnailPinning,
+        handOffToPin: @escaping @MainActor (PinController.Request) -> Void = {
+            PinController.shared.pin($0)
+        }
+    ) {
         self.pinning = pinning
+        self.handOffToPin = handOffToPin
         // The controller lives as long as the app, so this observer is never removed.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -108,6 +117,7 @@ final class ThumbnailController {
         switch effect {
         case .startTimer: startTimer()
         case .cancelTimer: cancelTimer()
+        case .handOffToPin: handOff()
         case .slideOut: slideOut()
         case .closeNow: closePresentation()
         case .showStaged: showStaged()
@@ -158,6 +168,7 @@ final class ThumbnailController {
             self?.handle(hovering ? .cursorEntered : .cursorExited, from: generation)
         }
         view.onClose = { [weak self] in self?.handle(.closeClicked, from: generation) }
+        view.onPin = { [weak self] in self?.handle(.pinClicked, from: generation) }
         view.onClick = { [weak self] in
             // The thumbnail has done its job: it goes the way it goes when it is closed.
             self?.handle(.closeClicked, from: generation)
@@ -183,7 +194,8 @@ final class ThumbnailController {
         // Above full-screen apps and on every Space, like the flash.
         panel.level = pinning.level
         panel.collectionBehavior = pinning.collectionBehavior
-        presentation = Presentation(panel: panel, frame: frame, generation: generation)
+        presentation = Presentation(
+            panel: panel, frame: frame, generation: generation, request: request)
 
         let cursorInside = frame.contains(NSEvent.mouseLocation)
         view.setHovering(cursorInside)
@@ -196,6 +208,18 @@ final class ThumbnailController {
         animate(panel, to: frame, alpha: 1, timing: .easeOut)
 
         handle(.appeared(cursorInside: cursorInside))
+    }
+
+    /// Gives the screenshot to a pin, which grows from where the thumbnail rests. The thumbnail
+    /// itself is closed by the effect that follows.
+    private func handOff() {
+        guard let presentation else { return }
+        let request = presentation.request
+        handOffToPin(
+            PinController.Request(
+                shot: request.shot, png: request.png, capturedAt: request.capturedAt,
+                thumbnailFrame: presentation.frame, displayID: request.displayID,
+                onDragFailure: request.onDragFailure))
     }
 
     private func slideOut() {

@@ -78,9 +78,76 @@ struct ThumbnailGeometryTests {
         let drawn = ThumbnailGeometry.closeButtonFrame(in: bounds)
         #expect(drawn == CGRect(x: 174, y: 104, width: 20, height: 20))
 
+        // 4 points around it, except on the left, where half of the gap to the pin button is its.
         let hit = ThumbnailGeometry.closeButtonHitArea(in: bounds)
-        #expect(hit == CGRect(x: 170, y: 100, width: 28, height: 28))
+        #expect(hit == CGRect(x: 172, y: 100, width: 26, height: 28))
         #expect(hit.contains(drawn))
+    }
+
+    @Test("the pin button is as large as the close button, 4 points to the left of it")
+    func pinButton() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: 130)
+        let drawn = ThumbnailGeometry.pinButtonFrame(in: bounds)
+        #expect(drawn == CGRect(x: 150, y: 104, width: 20, height: 20))
+        // Its right edge is 6 + 20 + 4 = 30 points from the right edge of the thumbnail.
+        #expect(bounds.maxX - drawn.maxX == 30)
+        #expect(bounds.maxY - drawn.maxY == 6)
+
+        let hit = ThumbnailGeometry.pinButtonHitArea(in: bounds)
+        #expect(hit == CGRect(x: 146, y: 100, width: 26, height: 28))
+        #expect(hit.contains(drawn))
+    }
+
+    @Test("a click in the gap between the two buttons belongs to the nearer one")
+    func gapBetweenTheButtons() {
+        let bounds = CGRect(x: 0, y: 0, width: 200, height: 130)
+        let pin = ThumbnailGeometry.pinButtonHitArea(in: bounds)
+        let close = ThumbnailGeometry.closeButtonHitArea(in: bounds)
+
+        // The gap is 170 to 174: the first half is the pin button's, the second half the close
+        // button's, and the dividing line itself belongs to the close button.
+        let y: CGFloat = 114
+        for x in [169.5, 170, 171, 171.9] as [CGFloat] {
+            #expect(pin.contains(CGPoint(x: x, y: y)), "\(x)")
+            #expect(!close.contains(CGPoint(x: x, y: y)), "\(x)")
+        }
+        for x in [172, 172.1, 173, 174] as [CGFloat] {
+            #expect(!pin.contains(CGPoint(x: x, y: y)), "\(x)")
+            #expect(close.contains(CGPoint(x: x, y: y)), "\(x)")
+        }
+        let overlap = pin.intersection(close)
+        #expect(overlap.isNull || overlap.width == 0)
+    }
+
+    @Test("both hit areas stay inside the smallest thumbnail, which is 56 points wide")
+    func pinButtonInASmallThumbnail() {
+        let bounds = CGRect(x: 0, y: 0, width: 56, height: 56)
+        let pin = ThumbnailGeometry.pinButtonHitArea(in: bounds)
+        let close = ThumbnailGeometry.closeButtonHitArea(in: bounds)
+        #expect(bounds.contains(pin))
+        #expect(bounds.contains(close))
+        // 6 + 20 + 4 + 20 + 6: the buttons fill the width exactly.
+        #expect(ThumbnailGeometry.pinButtonFrame(in: bounds).minX == 6)
+    }
+
+    @Test(
+        "the badge has words from 136 points, a check from 80, and gives way below under the pointer",
+        arguments: [
+            (CGFloat(200), true, ThumbnailGeometry.BadgeStyle.text),
+            (200, false, .text),
+            (136, true, .text),
+            (136, false, .text),
+            (135.9, true, .checkOnly),
+            (135.9, false, .checkOnly),
+            (120, false, .checkOnly),
+            (80, true, .checkOnly),
+            (79.9, true, .hidden),
+            (79.9, false, .checkOnly),
+            (56, true, .hidden),
+            (56, false, .checkOnly),
+        ])
+    func badgeStyle(width: CGFloat, isHovering: Bool, expected: ThumbnailGeometry.BadgeStyle) {
+        #expect(ThumbnailGeometry.badgeStyle(width: width, isHovering: isHovering) == expected)
     }
 
     @Test("the hit area of the close button stays inside a small thumbnail")

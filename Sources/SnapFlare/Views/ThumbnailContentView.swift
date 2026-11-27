@@ -4,14 +4,16 @@ import SwiftUI
 /// The AppKit side of the thumbnail: the content of its panel.
 ///
 /// It hosts `ThumbnailView`, which only draws, and handles everything the mouse does: hover, the
-/// close button, a click, and the drag out. A panel that never becomes key is not a place for
+/// pin and close buttons, a click, and the drag out. A panel that never becomes key is not a place for
 /// SwiftUI's own hover and buttons, so every event goes to this view and none to the hosted one.
 @MainActor
-final class ThumbnailContentView: NSView, NSDraggingSource {
+final class ThumbnailContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     /// The cursor entered or left the thumbnail.
     var onHoverChanged: (Bool) -> Void = { _ in }
     /// The close button was clicked.
     var onClose: () -> Void = {}
+    /// The pin button was clicked: the thumbnail goes to a pin (F-105).
+    var onPin: () -> Void = {}
     /// The thumbnail was clicked: a press and a release on it, with no drag in between.
     var onClick: () -> Void = {}
     /// The drag session began.
@@ -22,6 +24,8 @@ final class ThumbnailContentView: NSView, NSDraggingSource {
     /// Starts the drag session for the press that turned into a drag. Nil means the real one;
     /// tests replace it, because a real session needs the screen.
     var startDrag: ((NSEvent) -> Void)?
+    /// The language of the tooltip: the one of the app.
+    var locale = Locale.current
 
     private(set) var isHovering = false
 
@@ -30,8 +34,13 @@ final class ThumbnailContentView: NSView, NSDraggingSource {
     private let hostingView: NSHostingView<ThumbnailView>
     private var trackingArea: NSTrackingArea?
     private var pressStart: NSPoint?
-    private var pressedCloseButton = false
+    private var pressedButton: Button?
     private var dragStarted = false
+
+    private enum Button {
+        case close
+        case pin
+    }
 
     /// - Parameters:
     ///   - shot: The screenshot to show.
@@ -95,16 +104,23 @@ final class ThumbnailContentView: NSView, NSDraggingSource {
         onHoverChanged(false)
     }
 
+    /// The button under `point`. They are there only while the cursor is on the thumbnail.
+    private func button(at point: NSPoint) -> Button? {
+        guard isHovering else { return nil }
+        if ThumbnailGeometry.closeButtonHitArea(in: bounds).contains(point) { return .close }
+        if ThumbnailGeometry.pinButtonHitArea(in: bounds).contains(point) { return .pin }
+        return nil
+    }
+
     override func mouseDown(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         pressStart = point
         dragStarted = false
-        pressedCloseButton =
-            isHovering && ThumbnailGeometry.closeButtonHitArea(in: bounds).contains(point)
+        pressedButton = button(at: point)
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let start = pressStart, !pressedCloseButton, !dragStarted else { return }
+        guard let start = pressStart, pressedButton == nil, !dragStarted else { return }
         guard ThumbnailGeometry.isDrag(from: start, to: convert(event.locationInWindow, from: nil))
         else { return }
         dragStarted = true
@@ -122,15 +138,41 @@ final class ThumbnailContentView: NSView, NSDraggingSource {
     override func mouseUp(with event: NSEvent) {
         defer {
             pressStart = nil
-            pressedCloseButton = false
+            pressedButton = nil
         }
         guard pressStart != nil, !dragStarted else { return }
         let point = convert(event.locationInWindow, from: nil)
-        if pressedCloseButton {
+        // A button counts when the release is on it as well: moving off it cancels the press.
+        switch pressedButton {
+        case .close?:
             if ThumbnailGeometry.closeButtonHitArea(in: bounds).contains(point) { onClose() }
-        } else if bounds.contains(point) {
-            onClick()
+        case .pin?:
+            if ThumbnailGeometry.pinButtonHitArea(in: bounds).contains(point) { onPin() }
+        case nil:
+            if bounds.contains(point) { onClick() }
         }
+    }
+
+    // MARK: Tooltips
+
+    override func layout() {
+        super.layout()
+        removeAllToolTips()
+        if !bounds.isEmpty { addToolTip(bounds, owner: self, userData: nil) }
+    }
+
+    /// The tooltip for what is under the cursor: the pin button says what it does; the rest of the
+    /// thumbnail, and the close button, say nothing.
+    func toolTip(at point: NSPoint) -> String {
+        ThumbnailGeometry.pinButtonHitArea(in: bounds).contains(point)
+            ? PinText.pinButtonHelp(locale: locale) : ""
+    }
+
+    func view(
+        _ view: NSView, stringForToolTip tag: NSView.ToolTipTag, point: NSPoint,
+        userData data: UnsafeMutableRawPointer?
+    ) -> String {
+        toolTip(at: point)
     }
 
     // MARK: Drag out

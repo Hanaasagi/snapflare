@@ -26,24 +26,21 @@ struct ThumbnailPicture: View {
 }
 
 /// What the thumbnail looks like: the screenshot, the "Copied" badge, and on hover a dimmed image
-/// with a close button and the hint to click to edit.
+/// with a pin button, a close button and the hint to click to edit.
 ///
 /// It only draws. Hover, press, drag and the clicks on the close button belong to AppKit
 /// (`ThumbnailContentView`), because the thumbnail lives in a panel that never becomes key, where
-/// SwiftUI's own hover and buttons are not dependable. The close button is drawn where
-/// `ThumbnailGeometry` says it is, so the hit area of the clicks and the picture agree.
+/// SwiftUI's own hover and buttons are not dependable. The buttons are drawn where
+/// `ThumbnailGeometry` says they are, so the hit areas of the clicks and the picture agree.
 struct ThumbnailView: View {
     /// The gap between the badge and the top and left edges.
     private static let badgeInset: CGFloat = 6
-    /// Below this width the badge is only a check mark: the text would run into the close button,
-    /// which takes the top right corner on hover.
-    private static let textBadgeMinimumWidth: CGFloat = 120
     /// How dark the badge and the close button are. They have a fixed dark background with white
     /// content, so they read on a white screenshot and on a black one.
     private static let chromeOpacity = 0.6
 
     let shot: Shot
-    /// The cursor is over the thumbnail: the image dims and the close button shows.
+    /// The cursor is over the thumbnail: the image dims and the buttons show.
     var isHovering = false
 
     var body: some View {
@@ -52,6 +49,7 @@ struct ThumbnailView: View {
             ThumbnailPicture(shot: shot)
             Color.black.opacity(isHovering ? 0.3 : 0)
             badge(boxWidth: box.width)
+            pinButton
             closeButton
             editHint(in: box)
         }
@@ -63,7 +61,8 @@ struct ThumbnailView: View {
 
     @ViewBuilder
     private func badge(boxWidth: CGFloat) -> some View {
-        if boxWidth >= Self.textBadgeMinimumWidth {
+        switch ThumbnailGeometry.badgeStyle(width: boxWidth, isHovering: isHovering) {
+        case .text:
             HStack(spacing: 3) {
                 Image(systemName: "checkmark.circle.fill")
                 Text("thumbnail.badge.copied", bundle: .snapflare)
@@ -76,9 +75,9 @@ struct ThumbnailView: View {
             .padding(.vertical, 3)
             .background(Capsule().fill(Color.black.opacity(Self.chromeOpacity)))
             .padding(Self.badgeInset)
-        } else {
-            // The same size as the close button, so the two fit side by side on the smallest
-            // thumbnail: 6 + 20 + 4 + 20 + 6 = 56.
+        case .checkOnly:
+            // The same size as the buttons, so that it fits beside them: the pin and close
+            // buttons take 6 + 20 + 4 + 20 + 6 = 56 points of a thumbnail.
             Image(systemName: "checkmark.circle.fill")
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(.white)
@@ -88,6 +87,10 @@ struct ThumbnailView: View {
                 )
                 .background(Circle().fill(Color.black.opacity(Self.chromeOpacity)))
                 .padding(Self.badgeInset)
+        case .hidden:
+            // On the smallest thumbnails the pin button takes the place of the badge while the
+            // pointer is over them.
+            EmptyView()
         }
     }
 
@@ -106,6 +109,26 @@ struct ThumbnailView: View {
                 .background(Capsule().fill(Color.black.opacity(Self.chromeOpacity)))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
         }
+    }
+
+    /// Left of the close button, with the gap `ThumbnailGeometry` has between them.
+    private var pinButton: some View {
+        Image(systemName: "pin")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(
+                width: ThumbnailGeometry.closeButtonDiameter,
+                height: ThumbnailGeometry.closeButtonDiameter
+            )
+            .background(Circle().fill(Color.black.opacity(Self.chromeOpacity)))
+            .padding(.top, ThumbnailGeometry.closeButtonInset)
+            .padding(
+                .trailing,
+                ThumbnailGeometry.closeButtonInset + ThumbnailGeometry.closeButtonDiameter
+                    + ThumbnailGeometry.pinButtonGap
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .opacity(isHovering ? 1 : 0)
     }
 
     private var closeButton: some View {
@@ -186,7 +209,7 @@ private struct PreviewStage<Content: View>: View {
     PreviewStage { ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982)) }
 }
 
-#Preview("Hovering: dimmed, with the close button") {
+#Preview("Hovering: dimmed, with the pin and close buttons") {
     PreviewStage {
         ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
     }
@@ -198,6 +221,40 @@ private struct PreviewStage<Content: View>: View {
             ThumbnailView(shot: PreviewShots.desktop(width: 120, height: 80), isHovering: true)
             ThumbnailView(shot: PreviewShots.desktop(width: 119, height: 80), isHovering: true)
             ThumbnailView(shot: PreviewShots.desktop(width: 5120, height: 1440), isHovering: true)
+        }
+    }
+}
+
+#Preview("Hovering: the badge in its three modes, text, check mark and none") {
+    PreviewStage {
+        HStack(alignment: .top, spacing: 16) {
+            // 200 points wide: the words, with room beside the two buttons.
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982), isHovering: true)
+            // From 80 to 135 points: the check mark only.
+            ThumbnailView(shot: PreviewShots.desktop(width: 110, height: 72), isHovering: true)
+            ThumbnailView(shot: PreviewShots.desktop(width: 80, height: 60), isHovering: true)
+            // Below 80 points: the pin button takes the place of the badge.
+            ThumbnailView(shot: PreviewShots.desktop(width: 56, height: 56), isHovering: true)
+        }
+    }
+}
+
+#Preview("The same four at rest: the badge is always there") {
+    PreviewStage {
+        HStack(alignment: .top, spacing: 16) {
+            ThumbnailView(shot: PreviewShots.desktop(width: 1512, height: 982))
+            ThumbnailView(shot: PreviewShots.desktop(width: 110, height: 72))
+            ThumbnailView(shot: PreviewShots.desktop(width: 80, height: 60))
+            ThumbnailView(shot: PreviewShots.desktop(width: 56, height: 56))
+        }
+    }
+}
+
+#Preview("Pin and close buttons on a white and on a black screenshot") {
+    PreviewStage {
+        HStack(spacing: 16) {
+            ThumbnailView(shot: PreviewShots.plain(1), isHovering: true)
+            ThumbnailView(shot: PreviewShots.plain(0), isHovering: true)
         }
     }
 }

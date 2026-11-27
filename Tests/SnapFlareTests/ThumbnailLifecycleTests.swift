@@ -124,6 +124,33 @@ struct ThumbnailLifecycleTests {
         #expect(lifecycle.phase == .hidden)
     }
 
+    @Test("the pin button hands the thumbnail to a pin at once, with no slide-out")
+    func pinButton() {
+        var lifecycle = shown(cursorInside: true)
+        #expect(lifecycle.handle(.pinClicked) == [.cancelTimer, .handOffToPin, .closeNow])
+        #expect(lifecycle.phase == .hidden)
+        // Nothing of the thumbnail is left to act: a late countdown changes nothing.
+        #expect(lifecycle.handle(.timerFired) == [])
+        #expect(lifecycle.handle(.slideOutFinished) == [])
+    }
+
+    @Test("a thumbnail that was pinned leaves nothing behind for the next one")
+    func pinButtonLeavesNothingBehind() {
+        var lifecycle = shown()
+        _ = lifecycle.handle(.pinClicked)
+        #expect(lifecycle.handle(.shotStaged) == [.showStaged])
+        #expect(lifecycle.handle(.appeared(cursorInside: false)) == [.startTimer])
+        #expect(lifecycle.phase == .visible)
+    }
+
+    @Test("a drag holds the thumbnail: a click on the pin button during it does nothing")
+    func pinButtonDuringDrag() {
+        var lifecycle = dragged()
+        #expect(lifecycle.handle(.pinClicked) == [])
+        #expect(lifecycle.phase == .visible)
+        #expect(lifecycle.isDragging)
+    }
+
     @Test("the end of an old slide-out does not close the thumbnail that replaced it")
     func staleSlideOutFinished() {
         var lifecycle = shown()
@@ -141,6 +168,7 @@ struct ThumbnailLifecycleTests {
         #expect(lifecycle.handle(.cursorEntered) == [])
         #expect(lifecycle.handle(.dragBegan) == [])
         #expect(lifecycle.handle(.closeClicked) == [])
+        #expect(lifecycle.handle(.pinClicked) == [])
         #expect(lifecycle.handle(.timerFired) == [])
         #expect(lifecycle.phase == .closing)
     }
@@ -315,6 +343,7 @@ struct ThumbnailLifecycleTests {
         #expect(lifecycle.handle(.dragEnded(accepted: true, cursorInside: false)) == [])
         #expect(lifecycle.handle(.timerFired) == [])
         #expect(lifecycle.handle(.closeClicked) == [])
+        #expect(lifecycle.handle(.pinClicked) == [])
         #expect(lifecycle.handle(.slideOutFinished) == [])
         #expect(lifecycle.handle(.displaysChanged) == [])
         #expect(lifecycle.phase == .hidden)

@@ -1,7 +1,7 @@
 import CoreGraphics
 
 /// Pure geometry of the thumbnail that appears after a screenshot: how large it is, where it goes
-/// and where its close button is. It knows nothing about windows, so plain numbers can test it.
+/// and where its buttons are. It knows nothing about windows, so plain numbers can test it.
 ///
 /// Rects follow AppKit: the origin is the bottom-left corner, and `y` grows upwards.
 enum ThumbnailGeometry {
@@ -20,6 +20,9 @@ enum ThumbnailGeometry {
     /// The button is small, so clicks within this distance around it count as well. Keep it below
     /// `closeButtonInset`, which keeps the area inside the thumbnail.
     static let closeButtonHitSlop: CGFloat = 4
+
+    /// The pin button is as large as the close button, and this far to the left of it (F-105).
+    static let pinButtonGap: CGFloat = 4
 
     /// The size of the thumbnail for a screenshot that is `pointSize` large on its display.
     ///
@@ -52,9 +55,56 @@ enum ThumbnailGeometry {
             height: closeButtonDiameter)
     }
 
-    /// Where a click closes the thumbnail: the button plus a margin around it.
+    /// Where a click closes the thumbnail: the button plus a margin around it, which on the side of
+    /// the pin button is half of the gap between them, so that the two areas meet and do not overlap.
     static func closeButtonHitArea(in bounds: CGRect) -> CGRect {
-        closeButtonFrame(in: bounds).insetBy(dx: -closeButtonHitSlop, dy: -closeButtonHitSlop)
+        let drawn = closeButtonFrame(in: bounds)
+        let towardsPin = pinButtonGap / 2
+        return CGRect(
+            x: drawn.minX - towardsPin, y: drawn.minY - closeButtonHitSlop,
+            width: drawn.width + towardsPin + closeButtonHitSlop,
+            height: drawn.height + 2 * closeButtonHitSlop)
+    }
+
+    /// The pin button in the thumbnail's own coordinates: left of the close button.
+    static func pinButtonFrame(in bounds: CGRect) -> CGRect {
+        closeButtonFrame(in: bounds).offsetBy(dx: -(closeButtonDiameter + pinButtonGap), dy: 0)
+    }
+
+    /// Where a click pins the thumbnail: the button plus a margin around it, which on the side of
+    /// the close button is half of the gap between them.
+    static func pinButtonHitArea(in bounds: CGRect) -> CGRect {
+        let drawn = pinButtonFrame(in: bounds)
+        let towardsClose = pinButtonGap / 2
+        return CGRect(
+            x: drawn.minX - closeButtonHitSlop, y: drawn.minY - closeButtonHitSlop,
+            width: drawn.width + closeButtonHitSlop + towardsClose,
+            height: drawn.height + 2 * closeButtonHitSlop)
+    }
+
+    /// How the badge that says the screenshot was copied looks.
+    enum BadgeStyle: Equatable {
+        /// A check mark and "Copied".
+        case text
+        /// A check mark in a circle.
+        case checkOnly
+        /// Nothing: the pointer is over a thumbnail with no room for the badge beside the buttons.
+        case hidden
+    }
+
+    /// A thumbnail at least this wide has room for the words: with the pin and close buttons on
+    /// the right, the badge is then 8 points or more from them, in English, whose "Copied" is the
+    /// wider badge (70 points; "已复制" is 64).
+    static let badgeTextMinimumWidth: CGFloat = 136
+    /// Below this the circle of the check mark would come within 4 points of the pin button.
+    static let badgeCheckMinimumWidth: CGFloat = 80
+
+    /// How the badge looks on a thumbnail that is `width` wide. The pointer being over it brings the
+    /// two buttons, which the badge makes room for or, on the smallest thumbnails, gives way to.
+    static func badgeStyle(width: CGFloat, isHovering: Bool) -> BadgeStyle {
+        if width >= badgeTextMinimumWidth { return .text }
+        if width >= badgeCheckMinimumWidth || !isHovering { return .checkOnly }
+        return .hidden
     }
 
     /// The least a thumbnail has to be for the hint to click to edit in its middle: wide enough
