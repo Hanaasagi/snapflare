@@ -85,9 +85,10 @@ final class ScrollStitcher {
     private(set) var isIncomplete = false
     private(set) var reachedLimit = false
 
-    /// A capture that starts with `firstFrame`; nil if that cannot be worked with.
+    /// A capture that starts with `firstFrame`; nil if that cannot be worked with: the frame is no
+    /// good, or the limit leaves no room for even one row.
     init?(firstFrame: CGImage, settings: ScrollStitchSettings = .standard) {
-        guard let probe = ScrollProbe(firstFrame),
+        guard settings.maximumHeight >= 1, let probe = ScrollProbe(firstFrame),
             let canvas = ScrollCanvas(
                 width: firstFrame.width, chunkHeight: settings.chunkHeight,
                 colorSpace: firstFrame.colorSpace)

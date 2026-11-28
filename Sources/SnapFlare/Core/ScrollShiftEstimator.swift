@@ -40,6 +40,10 @@ protocol ScrollShiftEstimating: Sendable {
 /// not move with the page, such as a side bar, or something that changes by itself, such as a
 /// video, can spoil a third of the frame without spoiling the search.
 ///
+/// The search looks at some of the rows to be quick, and then looks again, with every row, at the
+/// distances that came out best and at the ones next to them: the rows that were picked may not
+/// be the ones that tell a distance from its neighbor, and a row more or less is a wrong picture.
+///
 /// A distance is only used when it fits well and nothing else fits nearly as well. When in doubt
 /// the answer is that the frames do not match, because a picture that is not put together is a
 /// problem that the user can fix by scrolling back, and one that is put together wrongly is not.
@@ -65,9 +69,14 @@ struct ScrollShiftEstimator: ScrollShiftEstimating {
     /// How much worse than the best a second distance may be, as a mean difference, before the
     /// best is no longer the only answer.
     var ambiguityMargin = 1.0
-    /// Distances closer than this are one distance: the page is not that sharp.
+    /// Distances closer than this are neighbors: they are looked at together, and the best must be
+    /// told from its neighbors with `neighborMargin`, not with `ambiguityMargin`.
     var distinctDistance = 3
-    /// How many of the best distances of the search are looked at again, with every row.
+    /// How much worse than the best a neighbor must fit, as a mean difference, for the best to be
+    /// told from it. A page that does not tell the two apart does not tell how far it moved.
+    var neighborMargin = 0.25
+    /// How many distinct distances of the search are looked at again, with every row, together
+    /// with their neighbors.
     var verifiedCandidates = 3
 
     func estimate(from anchor: ScrollProbe, to frame: ScrollProbe, bands: ScrollBands)
@@ -97,6 +106,8 @@ private struct Fit {
     let ranking: Double
     /// Without the worst rows: this says whether the best distance is good enough.
     let robust: Double
+    /// How many groups of columns had rows enough to say anything.
+    let voters: Int
 }
 
 private struct ShiftSearch {
@@ -144,27 +155,59 @@ private struct ShiftSearch {
         guard !candidates.isEmpty else { return .unmatched(.tooLittleDetail) }
         candidates.sort { $0.score < $1.score }
 
-        var chosen: [Int] = []
+        // The rows that were picked for the search may not be the ones that tell a distance from
+        // its neighbor. So the best distances of the search, and the ones next to them, are looked
+        // at again with every row, and the best of those is the answer.
+        var seeds: [Int] = []
         for candidate in candidates {
-            if chosen.allSatisfy({ abs($0 - candidate.shift) >= settings.distinctDistance }) {
-                chosen.append(candidate.shift)
-                if chosen.count == settings.verifiedCandidates { break }
+            if seeds.allSatisfy({ abs($0 - candidate.shift) >= settings.distinctDistance }) {
+                seeds.append(candidate.shift)
+                if seeds.count == settings.verifiedCandidates { break }
             }
         }
-        let verified = chosen.compactMap { shift -> (shift: Int, fit: Fit)? in
-            guard let fit = fit(shift: shift, rows: textured, minimum: settings.minimumVotes)
-            else { return nil }
-            return (shift, fit)
+        let reach = settings.distinctDistance - 1
+        // How many groups of columns could compare each distance that was looked at: 0 if none.
+        var voters: [Int: Int] = [:]
+        var fits: [(shift: Int, fit: Fit)] = []
+        func look(around shift: Int) {
+            for near in shift - reach...shift + reach where voters[near] == nil {
+                let found = fit(shift: near, rows: textured, minimum: settings.minimumVotes)
+                voters[near] = found?.voters ?? 0
+                if let found { fits.append((near, found)) }
+            }
         }
-        guard let best = verified.min(by: { $0.fit.ranking < $1.fit.ranking }) else {
-            return .unmatched(.tooLittleDetail)
+        for seed in seeds { look(around: seed) }
+        guard var best = Self.best(of: fits) else { return .unmatched(.tooLittleDetail) }
+        // A neighbor can fit better than the best, and has neighbors of its own.
+        while true {
+            look(around: best.shift)
+            guard let better = Self.best(of: fits), better.shift != best.shift else { break }
+            best = better
         }
+
         guard best.fit.robust <= settings.acceptableError else { return .unmatched(.noMatch) }
-        let rivals = verified.contains {
-            $0.shift != best.shift && $0.fit.ranking <= best.fit.ranking + settings.ambiguityMargin
+        // The scores of two distances are only alike if the same groups of columns made them. At
+        // the edge of what the frames have in common a neighbor may have too few rows in a group,
+        // and be left out for it, while the best is not: the wrong one could win by default.
+        for near in best.shift - reach...best.shift + reach where near != best.shift {
+            if voters[near] != best.fit.voters { return .unmatched(.ambiguous) }
         }
-        if rivals { return .unmatched(.ambiguous) }
+        let ambiguous = fits.contains { other in
+            let apart = abs(other.shift - best.shift)
+            guard apart > 0 else { return false }
+            let margin =
+                apart < settings.distinctDistance
+                ? settings.neighborMargin : settings.ambiguityMargin
+            return other.fit.ranking <= best.fit.ranking + margin
+        }
+        if ambiguous { return .unmatched(.ambiguous) }
         return best.shift == 0 ? .unchanged : .moved(best.shift)
+    }
+
+    /// The distance that fits best. Two that fit equally well are neighbors or rivals, and either
+    /// way the answer is that the frames do not match, so it does not matter which one is first.
+    private static func best(of fits: [(shift: Int, fit: Fit)]) -> (shift: Int, fit: Fit)? {
+        fits.min { $0.fit.ranking < $1.fit.ranking }
     }
 
     /// Frames with nothing in them to search with: they are the same if they are plain in the same
@@ -298,6 +341,6 @@ private struct ShiftSearch {
         guard let ranking = Self.combine(rankings), let robust = Self.combine(robusts) else {
             return nil
         }
-        return Fit(ranking: ranking, robust: robust)
+        return Fit(ranking: ranking, robust: robust, voters: rankings.count)
     }
 }

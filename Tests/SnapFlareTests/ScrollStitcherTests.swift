@@ -482,6 +482,16 @@ struct ScrollStitcherTests {
         #expect(try picture(of: stitcher) == page.bytes(0..<100))
     }
 
+    @Test("a limit that leaves no room for a row gives no stitcher, instead of one with no picture")
+    func noRoomForAPicture() {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        for maximumHeight in [0, -1] {
+            let stitcher = ScrollStitcher(
+                firstFrame: scene.frame(at: 0), settings: settings(maximumHeight: maximumHeight))
+            #expect(stitcher == nil)
+        }
+    }
+
     // MARK: Finishing
 
     @Test("a stitcher gives its picture once")
@@ -511,17 +521,53 @@ struct ScrollStitcherTests {
             let stitcher = try #require(
                 ScrollStitcher(firstFrame: scene.frame(at: 0), settings: settings()))
             var height = stitcher.height
+            var refused = 0
+            var afterFarFrame = false
             for number in 1..<60 {
                 offset = min(1_080, max(0, offset + Int.random(in: -45...55, using: &random)))
-                switch stitcher.add(scene.frame(at: offset, number: number)) {
+                let outcome = stitcher.add(scene.frame(at: offset, number: number))
+                switch outcome {
                 case .moved, .unchanged: furthest = max(furthest, offset)
                 case .unmatched, .limitReached, .finished: break
                 }
+                // The frame after a far one is compared with the one before the far one.
+                if afterFarFrame { #expect(!isRefused(outcome), "the frame at \(offset)") }
+                afterFarFrame = false
                 // What was seen is not lost: the picture never gets shorter.
                 #expect(stitcher.height >= height)
                 height = stitcher.height
+
+                // Now and then a frame shows a part of the page far from the others, as when the
+                // window was scrolled too fast to follow. It is not used.
+                if number % 7 == 0 {
+                    let far = farAway(from: offset, using: &random)
+                    let farOutcome = stitcher.add(scene.frame(at: far, number: 100 + number))
+                    #expect(isRefused(farOutcome), "the frame at \(far), after one at \(offset)")
+                    #expect(stitcher.height == height)
+                    refused += 1
+                    afterFarFrame = true
+                }
             }
-            #expect(try picture(of: stitcher) == scene.expectedPicture(through: furthest))
+            #expect(refused == 8)
+            // A last frame that does not fit: the picture is the same, and says that it may stop
+            // short of what the window showed.
+            let far = farAway(from: offset, using: &random)
+            #expect(isRefused(stitcher.add(scene.frame(at: far, number: 200))))
+            let result = try #require(stitcher.finish())
+            #expect(result.isIncomplete)
+            #expect(
+                ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: furthest))
         }
+    }
+
+    /// An offset of the frame that is too far from `offset` to have anything in common with it.
+    private func farAway(from offset: Int, using random: inout ScrollRandom) -> Int {
+        let distance = Int.random(in: 300...450, using: &random)
+        return offset < 540 ? offset + distance : offset - distance
+    }
+
+    private func isRefused(_ outcome: ScrollStitchOutcome) -> Bool {
+        if case .unmatched = outcome { return true }
+        return false
     }
 }
