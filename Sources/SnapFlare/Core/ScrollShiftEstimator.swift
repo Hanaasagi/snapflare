@@ -267,9 +267,11 @@ private struct ShiftSearch {
 
     /// The rows of the first frame that have a row of the second to be compared with when the
     /// page moved by `shift`: row `r` of the first frame shows what row `r - shift` of the second
-    /// shows. Both are inside the moving part.
+    /// shows. Both are inside the moving part. Empty when the frames have nothing in common at that
+    /// distance, which the neighbors of a distance at the edge can be if `minimumVotes` is small.
     private func comparable(shift: Int) -> Range<Int> {
-        max(top, top + shift)..<min(bottom, bottom + shift)
+        let first = max(top, top + shift)
+        return first..<max(first, min(bottom, bottom + shift))
     }
 
     /// The positions in the sorted `rows` of the rows that are in `range`.

@@ -124,4 +124,57 @@ struct ScrollShiftNeighborTests {
             from: later, to: earlier, bands: ScrollBands.between(later, earlier))
         #expect(result == .moved(-47) || result == .unmatched(.ambiguous))
     }
+
+    // MARK: A page that hardly tells a distance from its neighbor
+
+    /// `height` rows of stripes down the page, with a ramp along it: a row is almost the same as
+    /// the one next to it.
+    private func ramp(height: Int) -> [[UInt8]] {
+        (0..<height).map { y in
+            (0..<width).map { column -> UInt8 in
+                let stripe: Int = column / 3 % 2 * 100
+                return UInt8(20 + stripe + y / 2 % 100)
+            }
+        }
+    }
+
+    @Test("a distance that the one next to it fits almost as well is not used")
+    func neighborThatFitsAlmostAsWell() {
+        // With a side bar, a highlight and noise, the right distance and the ones next to it differ
+        // by less than the noise does. The best of them is a row or more off, and the page cannot
+        // say so.
+        let page = ramp(height: 900)
+        let sideBar = gray(ScrollDocument(width: width, height: 400, seed: 77))
+        // (window height, first row, distance, noise of the first frame)
+        for (height, first, distance, noise) in [(60, 598, 14, 40), (100, 616, 48, 103)] {
+            let before = frame(
+                of: page, at: first, height: height, noise: UInt64(noise), spoiled: true,
+                sideBar: sideBar)
+            let after = frame(
+                of: page, at: first + distance, height: height, noise: UInt64(noise + 1),
+                spoiled: true, sideBar: sideBar)
+            let result = estimator.estimate(
+                from: before, to: after, bands: ScrollBands.between(before, after))
+            #expect(result == .moved(distance) || result == .unmatched(.ambiguous))
+        }
+    }
+
+    // MARK: The edge of the search
+
+    @Test("the distances next to one at the edge of what the frames share can be asked about")
+    func edgeOfTheSearch() throws {
+        // If one row is enough for a group to have a say, the best distances of the search are at
+        // the very edge, where the frames have a row in common, and the ones next to them have none.
+        var estimator = ScrollShiftEstimator()
+        estimator.minimumVotes = 1
+        let scene = ScrollScene(page: ScrollDocument(width: 112, height: 600, seed: 5), height: 60)
+        for first in stride(from: 0, to: 300, by: 20) {
+            let before = try #require(ScrollProbe(scene.frame(at: first)))
+            let after = try #require(ScrollProbe(scene.frame(at: first + 25)))
+            _ = estimator.estimate(
+                from: before, to: after, bands: ScrollBands.between(before, after))
+            _ = estimator.estimate(
+                from: after, to: before, bands: ScrollBands.between(after, before))
+        }
+    }
 }
