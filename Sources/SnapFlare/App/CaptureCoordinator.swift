@@ -386,9 +386,13 @@ final class CaptureCoordinator {
             // The area is a region: a window is not something to scroll.
             let chosen = await selection.run(.region, frozen, [], .scrollingCapture)
             guard case .region(let display, let rect) = chosen else { return .cancelled }
-            guard let source = frozen.first(where: { $0.id == display.id }),
-                let first = Self.crop(source, to: rect)
-            else { return .failed(CaptureEngine.Failure.displayNotFound) }
+            guard let source = frozen.first(where: { $0.id == display.id }) else {
+                return .failed(CaptureEngine.Failure.displayNotFound)
+            }
+            // An area with no pixel in the picture cannot be the first picture of a capture.
+            guard let first = Self.crop(source, to: rect) else {
+                return .failed(ScrollFailure.areaUnusable)
+            }
 
             let request = ScrollRequest(display: display, region: rect, first: first, keeping: kept)
             switch await scrolling.run(request) {

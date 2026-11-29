@@ -527,6 +527,24 @@ struct ScrollSessionTests {
         #expect(harness.surface.dismissCount == 1)
     }
 
+    @Test("the system may tell of the change more than once: the capture ends once")
+    func displaysChangeAgain() async throws {
+        let harness = Harness(scene: scene)
+        harness.start()
+
+        harness.triggers.fire()
+        harness.triggers.fire()
+        let failure = try #require(try await harness.outcome().failure)
+        // Where a second outcome would have come from.
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(failure as? ScrollFailure == .displayChanged)
+        #expect(harness.outcomes.count == 1)
+        #expect(harness.surface.dismissCount == 1)
+        #expect(harness.escape.stopped == 1)
+        #expect(harness.triggers.stopped == 1)
+    }
+
     @Test("a display that is gone ends the capture at once, with the error of the system")
     func displayGone() async throws {
         let harness = Harness(

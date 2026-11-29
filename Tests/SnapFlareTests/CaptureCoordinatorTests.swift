@@ -1862,6 +1862,21 @@ struct ScrollCaptureTests {
         #expect(harness.log.all.last == "alert.failure(displayNotFound)")
     }
 
+    @Test("an area with no pixels in the picture is reported as unusable, and nothing starts")
+    func areaWithoutPixels() async {
+        let harness = makeHarness()
+        // Beyond the 4 × 2 points of the display, so that the cut of its picture has no pixel.
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 10, y: 10, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.scrolls.isEmpty)
+        #expect(
+            harness.logWithPins.all.suffix(2) == ["restorePins", "alert.failure(areaUnusable)"])
+    }
+
     // MARK: Permission and busy
 
     @Test("without the permission there is no session: the user is guided, and the pins stay")
