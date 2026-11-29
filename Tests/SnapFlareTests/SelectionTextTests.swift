@@ -49,4 +49,16 @@ struct SelectionTextTests {
         #expect(SelectionText.shortened(String(repeating: "x", count: 25)).count == 24)
         #expect(SelectionText.shortened(String(repeating: "x", count: 25)).contains("…"))
     }
+
+    @Test("the hint of a scrolling capture names it and says what to drag over")
+    func scrollHint() {
+        #expect(
+            SelectionText.scrollHint(locale: english)
+                == SelectionText.Hint(
+                    title: "Scrolling capture",
+                    detail: "Drag over the part of the page that scrolls"))
+        #expect(
+            SelectionText.scrollHint(locale: chinese)
+                == SelectionText.Hint(title: "滚动截图", detail: "拖动框选页面中需要滚动的部分"))
+    }
 }

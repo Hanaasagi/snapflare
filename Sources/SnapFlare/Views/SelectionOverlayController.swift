@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import os
 
 private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
@@ -28,6 +29,8 @@ final class SelectionOverlayController: SelectionSurface {
         let frame: CGRect
         let panel: OverlayPanel
         let picture: SelectionPictureView
+        /// What the overlay says until the user begins to choose; nil when it says nothing.
+        let hint: NSView?
         let events: SelectionEventView
     }
 
@@ -39,6 +42,7 @@ final class SelectionOverlayController: SelectionSurface {
 
     private let mode: SelectionModel.Mode
     private let displays: [FrozenDisplay]
+    private let hint: SelectionText.Hint?
     private let locale: Locale
     private let mouseLocation: @MainActor () -> CGPoint
 
@@ -48,13 +52,17 @@ final class SelectionOverlayController: SelectionSurface {
 
     /// - Parameters:
     ///   - displays: The displays to cover, each with its frozen picture.
+    ///   - hint: What to say over every display until the user begins to choose: the choice is
+    ///     for a scrolling capture, which a plain region cannot tell by looking at it (F-101).
     ///   - mouseLocation: Where the mouse is now, in global coordinates.
     init(
-        mode: SelectionModel.Mode, displays: [FrozenDisplay], locale: Locale = .current,
+        mode: SelectionModel.Mode, displays: [FrozenDisplay], hint: SelectionText.Hint? = nil,
+        locale: Locale = .current,
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
     ) {
         self.mode = mode
         self.displays = displays
+        self.hint = hint
         self.locale = locale
         self.mouseLocation = mouseLocation
     }
@@ -90,8 +98,12 @@ final class SelectionOverlayController: SelectionSurface {
     }
 
     func update(_ scenes: [CGDirectDisplayID: SelectionScene]) {
+        // The hint is for the moment before the user begins: a selection on any display ends it
+        // on all of them.
+        let isChoosing = scenes.values.contains { $0.highlight != nil }
         for piece in pieces {
             piece.picture.scene = scenes[piece.id] ?? SelectionScene()
+            piece.hint?.isHidden = isChoosing
         }
     }
 
@@ -154,13 +166,24 @@ final class SelectionOverlayController: SelectionSurface {
         #else
             events.onInput = onInput
         #endif
+        let hintView = hint.map { makeHintView($0, in: size) }
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.addSubview(picture)
+        // Under the view that takes the mouse, which covers the whole display.
+        if let hintView { container.addSubview(hintView) }
         container.addSubview(events)
         panel.contentView = container
         panel.setFrame(display.frame, display: false)
         return Piece(
-            id: display.id, frame: display.frame, panel: panel, picture: picture, events: events)
+            id: display.id, frame: display.frame, panel: panel, picture: picture, hint: hintView,
+            events: events)
+    }
+
+    private func makeHintView(_ hint: SelectionText.Hint, in size: CGSize) -> NSView {
+        let view = NSHostingView(rootView: SelectionHintView(hint: hint))
+        view.frame = SelectionGeometry.hintFrame(
+            size: view.fittingSize, in: CGRect(origin: .zero, size: size))
+        return view
     }
 
     // MARK: - Polling

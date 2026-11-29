@@ -313,4 +313,54 @@ struct SelectionGeometryTests {
     func topEdgeWithoutDisplays() {
         #expect(!SelectionGeometry.isAtTopEdge(CGPoint(x: 0, y: 0), of: []))
     }
+
+    // MARK: - The hint of a scrolling capture
+
+    @Test("the hint is in the middle of the display, a little below its top edge")
+    func hintFrame() {
+        let frame = SelectionGeometry.hintFrame(
+            size: CGSize(width: 300, height: 56), in: CGRect(x: 0, y: 0, width: 1512, height: 982))
+
+        #expect(
+            frame
+                == CGRect(
+                    x: 606, y: 982 - SelectionGeometry.hintTopInset - 56, width: 300, height: 56))
+    }
+
+    @Test("a display that does not have its origin at zero has the hint in its own middle")
+    func hintFrameOnAnotherDisplay() {
+        let display = CGRect(x: 1470, y: -200, width: 1920, height: 1080)
+
+        let frame = SelectionGeometry.hintFrame(size: CGSize(width: 300, height: 56), in: display)
+
+        let middle: CGFloat = 1470 + (1920 - 300) / 2
+        #expect(frame.minX == middle)
+        #expect(frame.maxY == display.maxY - SelectionGeometry.hintTopInset)
+    }
+
+    @Test("the inset is 64 points, deeper than the menu bar of the development machine, 33 points")
+    func hintIsBelowTheMenuBar() {
+        #expect(SelectionGeometry.hintTopInset == 64)
+        #expect(SelectionGeometry.hintTopInset > 33)
+    }
+
+    @Test("the hint lands on whole points, and a hint wider than the display keeps to the left")
+    func hintFrameEdges() {
+        let display = CGRect(x: 0, y: 0, width: 1512, height: 982)
+
+        #expect(
+            SelectionGeometry.hintFrame(size: CGSize(width: 301, height: 56), in: display).minX
+                == 606)
+        #expect(
+            SelectionGeometry.hintFrame(size: CGSize(width: 2_000, height: 56), in: display).minX
+                == 0)
+    }
+
+    @Test("a display too low for the hint under the inset has it at its bottom edge")
+    func hintFrameInALowDisplay() {
+        let frame = SelectionGeometry.hintFrame(
+            size: CGSize(width: 300, height: 56), in: CGRect(x: 0, y: 0, width: 600, height: 100))
+
+        #expect(frame.minY == 0)
+    }
 }

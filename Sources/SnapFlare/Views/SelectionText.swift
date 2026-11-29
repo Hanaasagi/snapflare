@@ -30,6 +30,20 @@ enum SelectionText {
             Int(size.width.rounded()), Int(size.height.rounded()))
     }
 
+    /// What the overlay says over the picture before the user has begun to choose: the name of
+    /// the capture, and what to do.
+    struct Hint: Equatable {
+        let title: String
+        let detail: String
+    }
+
+    /// The hint of the overlay that chooses the area of a scrolling capture (F-101).
+    static func scrollHint(locale: Locale) -> Hint {
+        Hint(
+            title: RecentsText.string("selection.scrollHint.title", locale: locale),
+            detail: RecentsText.string("selection.scrollHint.detail", locale: locale))
+    }
+
     /// `name`, or its first twelve and last eleven characters around an ellipsis when it is
     /// longer than `appNameLimit`.
     static func shortened(_ name: String) -> String {

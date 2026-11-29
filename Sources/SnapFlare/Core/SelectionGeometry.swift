@@ -136,6 +136,21 @@ enum SelectionGeometry {
         return CGRect(origin: CGPoint(x: x, y: y), size: labelSize)
     }
 
+    // MARK: - Hint
+
+    /// The room between the top edge of a display and the hint of a scrolling capture, which
+    /// keeps it clear of the menu bar and the notch.
+    static let hintTopInset: CGFloat = 64
+
+    /// Where the hint goes: in the middle of the display from side to side, `hintTopInset` below
+    /// its top edge, on whole points. A hint wider than the display keeps to its left edge, and
+    /// on a display too low for the inset it rests on the bottom edge.
+    static func hintFrame(size: CGSize, in display: CGRect) -> CGRect {
+        let x = display.minX + max(0, (display.width - size.width) / 2).rounded()
+        let y = max(display.minY, display.maxY - hintTopInset - size.height)
+        return CGRect(origin: CGPoint(x: x, y: y), size: size)
+    }
+
     // MARK: - Helpers
 
     private static func clamped(_ point: CGPoint, in rect: CGRect) -> CGPoint {
