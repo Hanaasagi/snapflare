@@ -53,15 +53,18 @@ extension CapturePresenter {
 }
 
 /// Runs one capture from the hot key to the clipboard and the screenshot folder: the whole
-/// display under the mouse, a region the user drags out, or a window the user clicks.
+/// display under the mouse, a region the user drags out, a window the user clicks, or a long
+/// picture of a page that the user scrolls under an area they drag out.
 ///
 /// Order of work: check the permission; capture (for a region or a window, first freeze every
 /// display, run the selection session over the pictures, and cut the region from its picture or
-/// capture the window); put the image on the clipboard; flash (the full-screen capture only, the
-/// selection is the feedback of the other two); show the thumbnail; and only then record the
-/// screenshot in the recent ones and save the file in the background. Nothing before the
-/// clipboard write is slower than it has to be, a capture that fails never touches the
-/// clipboard, and a file that cannot be saved never takes the image off it.
+/// capture the window; for a scrolling capture, the same freezing and selection, then a scroll
+/// session over the area that ends with the long picture); put the image on the clipboard; flash
+/// (the full-screen capture only, the selection is the feedback of the others); show the
+/// thumbnail; and only then record the screenshot in the recent ones and save the file in the
+/// background. Nothing before the clipboard write is slower than it has to be, a capture that
+/// fails never touches the clipboard, and a file that cannot be saved never takes the image off
+/// it.
 @MainActor
 final class CaptureCoordinator {
     private let permission: PermissionState
@@ -77,14 +80,15 @@ final class CaptureCoordinator {
     private let selection: SelectionRunner
     private let keptWindows: @MainActor () -> Set<CGWindowID>
     private let windowList: @MainActor (Set<CGWindowID>) -> [WindowCandidate]
+    private let scrolling: ScrollRunner
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
     private var isBusy = false
 
-    /// True while a selection session is under way, and until its screenshot is delivered. An
-    /// alert that is due then waits (`deferredAlerts`): it is modal, and would be on top of the
-    /// overlay, or in front of the screenshot of the user.
+    /// True while a selection session or a scroll session is under way, and until its screenshot
+    /// is delivered. An alert that is due then waits (`deferredAlerts`): it is modal, and would be
+    /// on top of the overlay, or in front of the screenshot of the user.
     private var isSelecting = false
     private var deferredAlerts: [@MainActor () -> Void] = []
 
@@ -124,7 +128,8 @@ final class CaptureCoordinator {
         },
         windowList: @escaping @MainActor (Set<CGWindowID>) -> [WindowCandidate] = {
             WindowList.live(keeping: $0)
-        }
+        },
+        scrolling: ScrollRunner? = nil
     ) {
         self.permission = permission
         self.engine = engine
@@ -139,6 +144,8 @@ final class CaptureCoordinator {
         self.selection = selection
         self.keptWindows = keptWindows
         self.windowList = windowList
+        // A default of its own cannot name the engine, which is another parameter.
+        self.scrolling = scrolling ?? .live(engine: engine)
     }
 
     /// Starts the capture that `kind` is the shortcut of.
@@ -147,6 +154,7 @@ final class CaptureCoordinator {
         case .region: await captureRegion()
         case .window: await captureWindow()
         case .fullScreen: await captureFullScreen()
+        case .scroll: await captureScroll()
         }
     }
 
@@ -254,7 +262,7 @@ final class CaptureCoordinator {
                 """)
         #endif
 
-        let outcome = await selection.run(mode, frozen, candidates)
+        let outcome = await selection.run(mode, frozen, candidates, .screenshot)
         // What follows the session, the cut and the capture of a window, does not need the pins
         // out of the way: the cut is from the frozen picture, and a window is captured alone.
         presenter.restorePins()
@@ -299,6 +307,96 @@ final class CaptureCoordinator {
             #endif
         } catch {
             presenter.showFailure(error)
+        }
+    }
+
+    // MARK: - Scrolling
+
+    /// Lets the user drag out an area over a frozen picture of the screen, then scroll the page
+    /// under it while the pictures are put together, and puts the long picture on the clipboard
+    /// (F-101).
+    func captureScroll() async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+
+        isSelecting = true
+        await captureScrolling()
+        showDeferredAlerts()
+    }
+
+    /// How the choosing and the scrolling ended.
+    private enum ScrollResult {
+        case finished(ScrollCapture)
+        case cancelled
+        case failed(any Error)
+    }
+
+    private func captureScrolling() async {
+        guard hasPermission() else { return }
+
+        // Looked up now, as for the other captures: the pictures keep these windows in them.
+        let kept = keptWindows()
+        presenter.dismissThumbnail()
+        // The pins stay away from here until the capture is over, however often the area is
+        // chosen again: they would be in the way of the page that is scrolled (F-105).
+        presenter.hidePins()
+        let result = await chooseAndScroll(keeping: kept)
+        presenter.restorePins()
+
+        switch result {
+        case .cancelled:
+            return
+        case .failed(let error):
+            presenter.showFailure(error)
+        case .finished(let capture):
+            do {
+                // The thumbnail goes to the display the mouse is on, which is not necessarily
+                // the display of the area.
+                guard
+                    let target = CaptureGeometry.display(
+                        containing: mouseLocation(), in: displays())
+                else { throw CaptureEngine.Failure.displayNotFound }
+                try deliver(capture.shot, capturedAt: now(), on: target.id, flashes: false)
+                #if DEBUG
+                    log.info(
+                        """
+                        scrolling capture delivered: \(capture.shot.image.width) x \
+                        \(capture.shot.image.height) px, incomplete \(capture.isIncomplete), \
+                        reached the limit \(capture.reachedLimit)
+                        """)
+                #endif
+            } catch {
+                presenter.showFailure(error)
+            }
+        }
+    }
+
+    /// Chooses the area over a frozen picture of the screen and scrolls it. Reselect, in the bar
+    /// of the scroll session, throws that session away and goes back to choosing, over a new
+    /// picture of the screen, until the user finishes or gives up.
+    private func chooseAndScroll(keeping kept: Set<CGWindowID>) async -> ScrollResult {
+        while true {
+            let frozen: [FrozenDisplay]
+            do {
+                frozen = try await freezeDisplays(keeping: kept)
+            } catch {
+                return .failed(error)
+            }
+            // The area is a region: a window is not something to scroll.
+            let chosen = await selection.run(.region, frozen, [], .scrollingCapture)
+            guard case .region(let display, let rect) = chosen else { return .cancelled }
+            guard let source = frozen.first(where: { $0.id == display.id }),
+                let first = Self.crop(source, to: rect)
+            else { return .failed(CaptureEngine.Failure.displayNotFound) }
+
+            let request = ScrollRequest(display: display, region: rect, first: first, keeping: kept)
+            switch await scrolling.run(request) {
+            case .finished(let capture): return .finished(capture)
+            case .cancelled: return .cancelled
+            case .reselect: continue
+            case .failed(let error): return .failed(error)
+            }
         }
     }
 

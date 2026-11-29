@@ -17,6 +17,9 @@ private final class Fake {
     static let defaults: [Kind: HotKeyBinding] = [
         .region: .region, .window: .window, .fullScreen: .fullScreen,
     ]
+    /// Every action with its own default, for the tests that go over all of them.
+    static let everyAction = Dictionary(
+        uniqueKeysWithValues: Kind.allCases.map { ($0, $0.defaultBinding) })
 
     /// One try to register a combination for an action.
     private struct Attempt: Hashable {
@@ -235,7 +238,7 @@ struct ShortcutSettingsTests {
     @Test("each action can be recorded", arguments: ScreenshotCaptureKind.allCases)
     func everyActionCanBeRecorded(kind: ScreenshotCaptureKind) {
         let fake = Fake()
-        let settings = fake.makeSettings()
+        let settings = fake.makeSettings(Fake.everyAction)
         settings.beginRecording(kind)
 
         settings.handle(.accept(other))
@@ -244,7 +247,7 @@ struct ShortcutSettingsTests {
         #expect(fake.saved[kind] == .some(other))
         #expect(fake.saved.count == 1)
         #expect(fake.registered[kind] == other)
-        #expect(fake.registered.count == 3)
+        #expect(fake.registered.count == Kind.allCases.count)
     }
 
     @Test("the same combination is registered again, with no check and no notice")
@@ -463,7 +466,7 @@ struct ShortcutSettingsTests {
         for taker in Kind.allCases {
             for loser in Kind.allCases where loser != taker {
                 let fake = Fake()
-                let settings = fake.makeSettings()
+                let settings = fake.makeSettings(Fake.everyAction)
                 settings.beginRecording(taker)
 
                 settings.handle(.accept(loser.defaultBinding))

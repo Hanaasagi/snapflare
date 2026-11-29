@@ -141,6 +141,22 @@ struct HotKeyControllerTests {
             ])
     }
 
+    @Test("the scrolling shortcut is registered last, after the three that were there before")
+    func launchOrderWithScrolling() {
+        let recorder = Recorder()
+
+        let notInPlace = recorder.makeController().applyAtLaunch([
+            .scroll: .scroll, .fullScreen: .fullScreen, .window: .window, .region: .region,
+        ])
+
+        #expect(notInPlace.isEmpty)
+        #expect(
+            recorder.events == [
+                "register(region ⌃⌥A)", "register(window ⌃⌥S)", "register(fullScreen ⌃⌥D)",
+                "register(scroll ⌃⌥F)",
+            ])
+    }
+
     @Test("a shortcut that was removed is skipped, and nothing is said about it")
     func launchSkipsAShortcutThatIsNotSet() {
         let recorder = Recorder()

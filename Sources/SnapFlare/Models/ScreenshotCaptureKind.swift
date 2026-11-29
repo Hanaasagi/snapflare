@@ -8,6 +8,8 @@ enum ScreenshotCaptureKind: String, Codable, CaseIterable, Sendable {
     case region
     case window
     case fullScreen
+    /// A long picture of a page that scrolls (F-101).
+    case scroll
 
     /// The shortcut the kind has until the user changes it.
     var defaultBinding: HotKeyBinding {
@@ -15,6 +17,7 @@ enum ScreenshotCaptureKind: String, Codable, CaseIterable, Sendable {
         case .region: .region
         case .window: .window
         case .fullScreen: .fullScreen
+        case .scroll: .scroll
         }
     }
 }

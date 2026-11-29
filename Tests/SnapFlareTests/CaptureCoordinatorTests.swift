@@ -81,6 +81,7 @@ private struct SelectionRequest {
     let mode: SelectionModel.Mode
     let displays: [FrozenDisplay]
     let candidates: [WindowCandidate]
+    let purpose: SelectionPurpose
 }
 
 /// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
@@ -121,6 +122,10 @@ private final class Harness {
             SelectionOutcome = { _, _, _ in .cancelled }
     /// The sessions the coordinator started, in order.
     private(set) var selections: [SelectionRequest] = []
+    /// What the user does in a scroll session. The default gives up.
+    var scrolling: @MainActor (ScrollRequest) async -> ScrollOutcome = { _ in .cancelled }
+    /// The scroll sessions the coordinator started, in order.
+    private(set) var scrolls: [ScrollRequest] = []
     /// The encoding each screenshot was handed to the clipboard with, in order.
     private(set) var copiedPNGs: [EncodedPNG] = []
     /// The screenshots handed to the clipboard, in order.
@@ -280,10 +285,11 @@ private final class Harness {
             displays: { [unowned self] in self.displays },
             mouseLocation: { [unowned self] in self.mouse },
             now: { [unowned self] in self.now },
-            selection: SelectionRunner { [unowned self] mode, displays, candidates in
+            selection: SelectionRunner { [unowned self] mode, displays, candidates, purpose in
                 log.add("selection(\(mode))")
                 self.selections.append(
-                    SelectionRequest(mode: mode, displays: displays, candidates: candidates))
+                    SelectionRequest(
+                        mode: mode, displays: displays, candidates: candidates, purpose: purpose))
                 return await self.selection(mode, displays, candidates)
             },
             keptWindows: { [unowned self] in self.keptWindows },
@@ -291,6 +297,12 @@ private final class Harness {
                 log.add("windows")
                 self.keptForWindowList.append(kept)
                 return self.windows
+            },
+            // Always a stand-in: the real runner opens windows on the screen.
+            scrolling: ScrollRunner { [unowned self] request in
+                log.add("scroll")
+                self.scrolls.append(request)
+                return await self.scrolling(request)
             }
         )
         self.coordinator = coordinator
@@ -882,7 +894,22 @@ struct SelectionCaptureTests {
             #expect(harness.selections.isEmpty)
             #expect(harness.log.all.contains("flash(1)"))
             #expect(harness.copiedShots.count == 1)
+        case .scroll:
+            // The area is chosen like a region, on an overlay that says what it is for.
+            #expect(harness.selections.map(\.mode) == [.region])
+            #expect(harness.selections.map(\.purpose) == [.scrollingCapture])
         }
+    }
+
+    @Test("a region and a window are chosen for a screenshot, not for a scrolling capture")
+    func screenshotPurpose() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+        await coordinator.captureWindow()
+
+        #expect(harness.selections.map(\.purpose) == [.screenshot, .screenshot])
     }
 
     // MARK: Region
@@ -1517,5 +1544,464 @@ struct SelectionCaptureTests {
         coordinator.reportDragFailure(SomeFailure())
 
         #expect(harness.log.all.last == "alert.dragFailed(SomeFailure())")
+    }
+}
+
+/// The coordinator and a scrolling capture (F-101). What the scroll session does with the
+/// pictures is in `ScrollSessionTests`; here the session is replaced by what the test says its
+/// outcome is.
+@MainActor
+@Suite("CaptureCoordinator, scrolling")
+struct ScrollCaptureTests {
+    /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
+    /// red on the left half and blue on the right half.
+    private static let smallDisplay = DisplayInfo(
+        id: 1, frame: CGRect(x: 0, y: 0, width: 4, height: 2))
+    private static let secondSmallDisplay = DisplayInfo(
+        id: 2, frame: CGRect(x: -4, y: 0, width: 4, height: 2))
+    /// The left half of the small display, which is red.
+    private static let area = CGRect(x: 0, y: 0, width: 2, height: 2)
+
+    /// The long picture of a finished capture: a page much taller than the area.
+    private static func longShot() -> Shot {
+        Shot(image: TestImages.redBlue(width: 4, height: 40), scale: 2)
+    }
+
+    private static func finished(
+        _ shot: Shot, isIncomplete: Bool = false, reachedLimit: Bool = false
+    ) -> ScrollOutcome {
+        .finished(
+            ScrollCapture(shot: shot, isIncomplete: isIncomplete, reachedLimit: reachedLimit))
+    }
+
+    /// A harness on the small display, whose user drags out the left half of it.
+    private func makeHarness(granted: Bool = true) -> Harness {
+        let harness = Harness(granted: granted)
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: Self.area)
+        }
+        return harness
+    }
+
+    // MARK: Delivery
+
+    @Test("a finished capture is copied, shown and saved like a screenshot, and does not flash")
+    func completes() async throws {
+        let harness = makeHarness()
+        let long = Self.longShot()
+        harness.scrolling = { _ in Self.finished(long) }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.log.all == [
+                "dismissThumbnail", "capture(1)", "selection(region)", "scroll", "clipboard",
+                "thumbnail(1)", "save",
+            ])
+        // The long picture goes everywhere, with the one encoding.
+        #expect(harness.copiedShots.first?.image === long.image)
+        #expect(harness.thumbnails.first?.shot.image === long.image)
+        #expect(harness.recorded.first?.shot.image === long.image)
+        #expect(harness.thumbnails.first?.png === harness.copiedPNGs.first)
+        #expect(harness.recorded.first?.png === harness.copiedPNGs.first)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("the thumbnail is on the display the mouse is on, not on the display of the area")
+    func thumbnailOnTheMouseDisplay() async {
+        let harness = makeHarness()
+        harness.displays = [Self.smallDisplay, Self.secondSmallDisplay]
+        harness.scrolling = { [unowned harness] _ in
+            // The user is done with the mouse on the other display.
+            harness.mouse = CGPoint(x: -2, y: 1)
+            return Self.finished(Self.longShot())
+        }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(harness.thumbnails.map(\.displayID) == [2])
+    }
+
+    @Test("a capture that is incomplete, or at its limit, is delivered all the same")
+    func incompleteIsDelivered() async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in
+            Self.finished(Self.longShot(), isIncomplete: true, reachedLimit: true)
+        }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(harness.copiedShots.count == 1)
+        #expect(harness.thumbnails.count == 1)
+        #expect(!harness.log.all.contains { $0.hasPrefix("alert.") })
+    }
+
+    @Test("a long picture whose copy fails is reported, and nothing is shown or recorded")
+    func copyFails() async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in Self.finished(Self.longShot()) }
+        harness.clipboardError = ClipboardWriter.Failure.writeFailed
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(harness.log.all.last == "alert.failure(writeFailed)")
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+    }
+
+    // MARK: The request
+
+    @Test("the capture starts from the area cut from the frozen picture")
+    func requestHasTheFirstPicture() async throws {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureScroll()
+
+        let request = try #require(harness.scrolls.first)
+        #expect(harness.scrolls.count == 1)
+        #expect(request.display == Self.smallDisplay)
+        #expect(request.region == Self.area)
+        // 2 × 2 points at two pixels to the point, from the red half.
+        #expect(request.first.scale == 2)
+        #expect(request.first.image.width == 4)
+        #expect(request.first.image.height == 4)
+        let pixels = RenderedImage(request.first.image)
+        #expect(pixels.pixel(column: 0, row: 0).red == 255)
+        #expect(pixels.pixel(column: 3, row: 3).blue == 0)
+    }
+
+    @Test("the editor windows stay in the frozen pictures and in the pictures of the capture")
+    func keepsEditors() async throws {
+        let harness = makeHarness()
+        harness.keptWindows = [41, 42]
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.keptForDisplays == [[41, 42]])
+        #expect(try #require(harness.scrolls.first).keeping == [41, 42])
+    }
+
+    @Test("the area is a region on an overlay made for scrolling, with no windows to point at")
+    func selectionIsARegion() async throws {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureScroll()
+
+        let request = try #require(harness.selections.first)
+        #expect(harness.selections.count == 1)
+        #expect(request.mode == .region)
+        #expect(request.purpose == .scrollingCapture)
+        #expect(request.candidates.isEmpty)
+        #expect(request.displays.map(\.id) == [1])
+        #expect(harness.log.count("windows") == 0)
+    }
+
+    // MARK: Giving up
+
+    @Test("giving up in the selection leaves everything as it was, and no capture starts")
+    func cancelledInTheSelection() async {
+        let harness = makeHarness()
+        harness.selection = { _, _, _ in .cancelled }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+            ])
+        #expect(harness.scrolls.isEmpty)
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+        #expect(harness.savedPNGs.isEmpty)
+    }
+
+    @Test("giving up while scrolling leaves everything as it was")
+    func cancelledWhileScrolling() async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in .cancelled }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "restorePins",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+        #expect(harness.savedPNGs.isEmpty)
+    }
+
+    // MARK: Choosing again
+
+    @Test("Reselect chooses the area again over a new picture of the screen, with the pins away")
+    func reselect() async {
+        let harness = makeHarness()
+        var answers: [ScrollOutcome] = [.reselect, .reselect, Self.finished(Self.longShot())]
+        harness.scrolling = { _ in answers.removeFirst() }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins",
+                "capture(1)", "selection(region)", "scroll",
+                "capture(1)", "selection(region)", "scroll",
+                "capture(1)", "selection(region)", "scroll",
+                "restorePins", "clipboard", "thumbnail(1)", "save",
+            ])
+        #expect(harness.copiedShots.count == 1)
+        #expect(harness.scrolls.count == 3)
+    }
+
+    @Test("giving up after Reselect leaves everything as it was")
+    func reselectThenGiveUp() async {
+        let harness = makeHarness()
+        var chosen = 0
+        harness.selection = { _, displays, _ in
+            chosen += 1
+            if chosen == 2 { return .cancelled }
+            return .region(display: displays[0].info, rect: Self.area)
+        }
+        harness.scrolling = { _ in .reselect }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins",
+                "capture(1)", "selection(region)", "scroll",
+                "capture(1)", "selection(region)",
+                "restorePins",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+    }
+
+    // MARK: Failures
+
+    @Test(
+        "a capture that fails is reported once the pins are back, and copies nothing",
+        arguments: [
+            ScrollFailure.displayChanged, .areaUnusable, .captureKeepsFailing,
+        ])
+    func failed(failure: ScrollFailure) async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in .failed(failure) }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "restorePins", "alert.failure(\(failure))",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+    }
+
+    @Test("an error of the system is reported as it is")
+    func systemErrorIsReported() async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in .failed(SomeFailure()) }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.log.all.last == "alert.failure(SomeFailure())")
+    }
+
+    @Test("a picture that cannot be taken is reported, and no session starts")
+    func freezeFails() async {
+        let harness = makeHarness()
+        harness.capture = { _ in throw SomeFailure() }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.selections.isEmpty)
+        #expect(harness.scrolls.isEmpty)
+        #expect(
+            harness.logWithPins.all.suffix(2) == ["restorePins", "alert.failure(SomeFailure())"])
+    }
+
+    @Test("with no display there is nothing to freeze, and the user is told")
+    func noDisplays() async {
+        let harness = makeHarness()
+        harness.displays = []
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.selections.isEmpty)
+        #expect(harness.log.all.last == "alert.failure(displayNotFound)")
+    }
+
+    @Test("an area on a display that was not frozen is reported, and no capture starts")
+    func unknownDisplay() async {
+        let harness = makeHarness()
+        harness.selection = { _, _, _ in
+            .region(
+                display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
+                rect: Self.area)
+        }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.scrolls.isEmpty)
+        #expect(harness.log.all.last == "alert.failure(displayNotFound)")
+    }
+
+    // MARK: Permission and busy
+
+    @Test("without the permission there is no session: the user is guided, and the pins stay")
+    func permissionDenied() async {
+        let harness = makeHarness(granted: false)
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.logWithPins.all == ["alert.permission"])
+        #expect(harness.permission.requests == 1)
+        #expect(harness.selections.isEmpty)
+    }
+
+    @Test("permission is checked again before every capture")
+    func permissionIsRechecked() async {
+        let harness = makeHarness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureScroll()
+        harness.permission.setGranted(false)
+        await coordinator.captureScroll()
+
+        #expect(harness.selections.count == 1)
+        #expect(harness.log.count("alert.permission") == 1)
+    }
+
+    @Test("a press of any capture shortcut while the page is scrolled is ignored")
+    func busyWhileScrolling() async {
+        let harness = makeHarness()
+        let gate = Gate()
+        harness.scrolling = { _ in
+            await gate.wait()
+            return .cancelled
+        }
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+
+        let first = Task { await coordinator.captureScroll() }
+        await waitUntil { log.count("scroll") == 1 }
+        // The presses are tasks of their own, counted when they return: a coordinator that let
+        // one of them start a capture would hold it at the gate, and the test has to fail then
+        // instead of waiting for the gate for ever.
+        let returned = OSAllocatedUnfairLock(initialState: 0)
+        let presses = [
+            Task {
+                await coordinator.captureScroll()
+                returned.withLock { $0 += 1 }
+            },
+            Task {
+                await coordinator.captureRegion()
+                returned.withLock { $0 += 1 }
+            },
+            Task {
+                await coordinator.captureWindow()
+                returned.withLock { $0 += 1 }
+            },
+            Task {
+                await coordinator.captureFullScreen()
+                returned.withLock { $0 += 1 }
+            },
+        ]
+        await waitUntil { returned.withLock { $0 } == presses.count }
+
+        // Every press returned at once, and nothing else started: neither a second capture, nor
+        // a selection for a screenshot, nor a picture of the display under the mouse.
+        #expect(returned.withLock { $0 } == presses.count)
+        #expect(log.count("selection(region)") == 1)
+        #expect(log.count("selection(window)") == 0)
+        #expect(log.count("scroll") == 1)
+        #expect(log.count("dismissThumbnail") == 1)
+        #expect(log.count("capture(1)") == 1)
+        #expect(log.count("flash(1)") == 0)
+
+        gate.open()
+        await first.value
+        for press in presses { await press.value }
+    }
+
+    @Test("the next capture starts after one that was given up, and after one that failed")
+    func readyAgain() async {
+        let harness = makeHarness()
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureScroll()
+        harness.scrolling = { _ in .failed(ScrollFailure.displayChanged) }
+        await coordinator.captureScroll()
+        harness.scrolling = { _ in Self.finished(Self.longShot()) }
+        await coordinator.captureScroll()
+        await harness.settle()
+
+        #expect(harness.scrolls.count == 3)
+        #expect(harness.copiedShots.count == 1)
+    }
+
+    // MARK: Alerts during the capture
+
+    @Test("an alert that is due while the page is scrolled waits until the capture is over")
+    func alertsWait() async throws {
+        let harness = makeHarness()
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: SomeFailure())
+        var duringTheCapture: [String] = []
+        harness.scrolling = { _ in
+            coordinator.reportSaveFailure(failure)
+            coordinator.reportDragFailure(SomeFailure())
+            duringTheCapture = log.all
+            return Self.finished(Self.longShot())
+        }
+
+        await coordinator.captureScroll()
+        await harness.settle()
+
+        #expect(!duringTheCapture.contains { $0.hasPrefix("alert.") })
+        let all = log.all
+        let thumbnail = try #require(all.firstIndex(of: "thumbnail(1)"))
+        let alerts = all.enumerated().filter { $0.element.hasPrefix("alert.") }
+        #expect(
+            alerts.map(\.element) == ["alert.saveFailed(Shots)", "alert.dragFailed(SomeFailure())"])
+        // After the clipboard and the thumbnail: the alerts are modal and wait for the user.
+        #expect(alerts.allSatisfy { $0.offset > thumbnail })
+    }
+
+    @Test("an alert that is due while the page is scrolled and the user gives up appears after it")
+    func alertsAfterAGiveUp() async {
+        let harness = makeHarness()
+        let coordinator = harness.makeCoordinator()
+        let log = harness.log
+        var duringTheCapture: [String] = []
+        harness.scrolling = { _ in
+            coordinator.reportDragFailure(SomeFailure())
+            duringTheCapture = log.all
+            return .cancelled
+        }
+
+        await coordinator.captureScroll()
+
+        #expect(!duringTheCapture.contains { $0.hasPrefix("alert.") })
+        #expect(log.all.last == "alert.dragFailed(SomeFailure())")
     }
 }

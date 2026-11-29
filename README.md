@@ -39,11 +39,12 @@ On macOS 26 and later, a build by SwiftPM records the minimum macOS version wher
 
 ## Usage
 
-SnapFlare has three captures, each with a shortcut you can change in Settings:
+SnapFlare has four captures, each with a shortcut you can change in Settings:
 
 - **⌃⌥A** captures a region. The screen freezes and dims; drag out a rectangle and let go. Esc or a right click gives up.
 - **⌃⌥S** captures a window. The window under the mouse is highlighted; click it to capture that window alone, with transparent corners and no shadow. Esc or a right click gives up.
 - **⌃⌥D** captures the display under the mouse at once.
+- **⌃⌥F** captures a page that scrolls, as one tall picture. Drag out the part of the page that scrolls and let go: a thin frame appears round the area, with a small bar next to it. Scroll the page yourself, with the trackpad, the wheel or the keyboard; the bar says how much has been captured, and what to do when the pictures stop fitting together. **Done** finishes, **Reselect** chooses the area again, and **Cancel** or Esc gives up without keeping anything. The picture is at most 30,000 pixels high, and less than that when the area is very wide.
 
 The screenshot goes to the clipboard (the display flashes white once after a full-screen capture), and a thumbnail slides in at the bottom right of the display the mouse is on. A PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), or into the folder you chose in SnapFlare's Settings, named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
 
@@ -55,7 +56,7 @@ Click the menu bar icon to see the last five screenshots, the newest one large a
 
 The editor opens the original of a screenshot in a window of its own, one new window for each click. Pick Select, Arrow, Rectangle, Ellipse, Pen, Text or Mosaic in the top bar and drag to draw; hold ⇧ for arrows at multiples of 45°, squares and circles. The pen draws a smooth line along the way the mouse goes, and its cursor, like the mosaic's, is a ring as wide as the line or the brush. The mosaic is a brush: whatever it goes over, annotations drawn before it included, turns into blocks or a blur, and the picture you copy or save has none of the original pixels there. The text tool puts words where you click: type, press Return for a new line, and click somewhere else or press Esc to finish. The text stays and is selected; while you type, ⌘Z, ⌘X, ⌘C, ⌘V and ⌘A work on the words. A new arrow, rectangle or ellipse stays selected and the tool stays on; a pen line or a mosaic is left unselected, so that scribbling does not leave an outline behind each stroke. With the Select tool, click an annotation to select it, drag it or its handles to move or resize it (a pen line, a mosaic or a text has no handles and can only be moved; click a text with the Text tool, or double-click it with the Select tool, to type in it again), and press Delete to remove it. The second bar sets the color, the line width and, for rectangles and ellipses, the fill; for a mosaic it sets the effect (pixelate or blur), the strength and the width of the brush, and for a text the color, the size and a background, on which the words turn black or white so that they can be read. ⌘Z and ⇧⌘Z undo and redo; ⌘+, ⌘−, ⌘0 (fit the window) and ⌘1 (100%) or a pinch zoom. **Copy** puts the annotated picture on the clipboard and closes the window, and so does ⌘C when no annotation is selected; with one selected, ⌘C copies that annotation and ⌘V pastes it, a step further down and to the right each time, and turns on the Select tool so that you can drag the copy into place. **Save** (⌘S) asks where to write a PNG and closes the window. Nothing is saved on its own: the annotations are gone when the window closes, and closing it asks first if there are any you have not copied or saved. The editor never changes the screenshots in the menu or the files SnapFlare saved.
 
-Click **Settings…** next to Quit in the menu (or press ⌘,) to open the Settings window. **General** shows the folder screenshots are saved in and lets you choose another one, or go back to the system's. **Shortcuts** records a new shortcut for each of the three captures: click a field and press the combination, which needs ⌘, ⌃ or ⌥; Esc cancels, and Delete removes the shortcut. A combination another capture already uses moves to the one you are recording, and the other one is left without a shortcut. **Permission** shows the Screen Recording status and the buttons that fix it, and **About** the version.
+Click **Settings…** next to Quit in the menu (or press ⌘,) to open the Settings window. **General** shows the folder screenshots are saved in and lets you choose another one, or go back to the system's. **Shortcuts** records a new shortcut for each of the four captures: click a field and press the combination, which needs ⌘, ⌃ or ⌥; Esc cancels, and Delete removes the shortcut. A combination another capture already uses moves to the one you are recording, and the other one is left without a shortcut. **Permission** shows the Screen Recording status and the buttons that fix it, and **About** the version.
 
 SnapFlare needs the Screen Recording permission and asks for it on the first capture. While the permission is missing, the menu also shows its status and the buttons that fix it. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
 
@@ -64,6 +65,8 @@ To see how long each capture and each save takes, stream the app's log. The `--l
 ```bash
 /usr/bin/log stream --level info --predicate 'subsystem == "io.github.hanaasagi.snapflare"'
 ```
+
+A dev build can also keep the pictures that a scrolling capture takes, to tune the stitching on real pages: start the app with the environment variable `SNAPFLARE_SCROLL_FRAMES` set to a folder, and each capture saves its pictures, numbered in the order they were taken, into a folder of its own in it. Nothing is saved without the variable, and a release build does not have it.
 
 ## SwiftUI previews
 

@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-/// The state of the shortcut page of Settings (F-009): the saved shortcut of each of the three
+/// The state of the shortcut page of Settings (F-009): the saved shortcut of each of the four
 /// captures, whether it is in effect, what the recorder is doing, and the notice under the row
 /// that was changed.
 ///

@@ -22,6 +22,15 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.window.displayString == "⌃⌥S")
     }
 
+    @Test("the scrolling shortcut is Control-Option-F, and no two defaults are the same")
+    func scrollDefault() {
+        #expect(HotKeyBinding.scroll.keyCode == UInt32(kVK_ANSI_F))
+        #expect(HotKeyBinding.scroll.modifiers == [.control, .option])
+        #expect(HotKeyBinding.scroll.displayString == "⌃⌥F")
+        let defaults = [HotKeyBinding.region, .window, .fullScreen, .scroll]
+        #expect(Set(defaults).count == defaults.count)
+    }
+
     @Test("modifiers are written in the macOS order: control, option, shift, command")
     func modifierOrder() {
         let binding = HotKeyBinding(

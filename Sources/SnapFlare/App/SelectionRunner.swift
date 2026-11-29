@@ -3,6 +3,13 @@ import os
 
 private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
 
+/// What the area that the user chooses is for. The choosing is the same; the overlay of a
+/// scrolling capture says what it is for, which an area alone cannot tell (F-101).
+enum SelectionPurpose: Equatable, Sendable {
+    case screenshot
+    case scrollingCapture
+}
+
 /// Runs one selection session on the real screen and says how it ended (F-001, F-002). The
 /// capture coordinator calls it with what the screen looked like at the start; a test of the
 /// coordinator replaces it with one that answers at once.
@@ -12,17 +19,20 @@ struct SelectionRunner {
     var run:
         @MainActor (
             _ mode: SelectionModel.Mode, _ displays: [FrozenDisplay],
-            _ candidates: [WindowCandidate]
+            _ candidates: [WindowCandidate], _ purpose: SelectionPurpose
         ) async -> SelectionOutcome
 }
 
 extension SelectionRunner {
     /// The real overlays, the real Esc key, the real front app and the system's notifications.
     static var live: SelectionRunner {
-        SelectionRunner { mode, displays, candidates in
+        SelectionRunner { mode, displays, candidates, purpose in
             let session = SelectionSession(
                 mode: mode, displays: displays, candidates: candidates,
-                surface: SelectionOverlayController(mode: mode, displays: displays),
+                surface: SelectionOverlayController(
+                    mode: mode, displays: displays,
+                    hint: purpose == .scrollingCapture
+                        ? SelectionText.scrollHint(locale: .current) : nil),
                 escape: .live, focus: .live, triggers: .live)
             // Only a region session asks for the front; if the system does not grant it, the
             // session goes on, but the cursor may not be a crosshair, which is worth a line in

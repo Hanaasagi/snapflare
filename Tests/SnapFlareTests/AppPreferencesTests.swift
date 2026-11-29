@@ -21,7 +21,7 @@ struct AppPreferencesTests {
         }
         #expect(
             preferences.shortcuts == [
-                .region: .region, .window: .window, .fullScreen: .fullScreen,
+                .region: .region, .window: .window, .fullScreen: .fullScreen, .scroll: .scroll,
             ])
         #expect(preferences.screenshotFolder == nil)
     }
@@ -52,7 +52,7 @@ struct AppPreferencesTests {
         #expect(reread.shortcuts[kind] == nil)
     }
 
-    @Test("the three shortcuts do not touch each other")
+    @Test("the four shortcuts do not touch each other")
     func shortcutsAreIndependent() {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
@@ -65,7 +65,9 @@ struct AppPreferencesTests {
         #expect(reread.shortcut(for: .region) == Self.f13)
         #expect(reread.shortcut(for: .window) == nil)
         #expect(reread.shortcut(for: .fullScreen) == .fullScreen)
-        #expect(reread.shortcuts == [.region: Self.f13, .fullScreen: .fullScreen])
+        #expect(reread.shortcut(for: .scroll) == .scroll)
+        #expect(
+            reread.shortcuts == [.region: Self.f13, .fullScreen: .fullScreen, .scroll: .scroll])
     }
 
     @Test("each shortcut is stored under a key of its own")
@@ -73,6 +75,7 @@ struct AppPreferencesTests {
         #expect(AppPreferences.shortcutKey(for: .region) == "shortcut.region")
         #expect(AppPreferences.shortcutKey(for: .window) == "shortcut.window")
         #expect(AppPreferences.shortcutKey(for: .fullScreen) == "shortcut.fullScreen")
+        #expect(AppPreferences.shortcutKey(for: .scroll) == "shortcut.scroll")
     }
 
     @Test("the shortcut of an earlier version is not carried over: its key is not read")

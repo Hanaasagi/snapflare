@@ -62,6 +62,9 @@ enum SettingsText {
                 "settings.shortcuts.recorder.accessibilityLabel.window", locale: locale)
         case .fullScreen:
             RecentsText.string("settings.shortcuts.recorder.accessibilityLabel", locale: locale)
+        case .scroll:
+            RecentsText.string(
+                "settings.shortcuts.recorder.accessibilityLabel.scroll", locale: locale)
         }
     }
 

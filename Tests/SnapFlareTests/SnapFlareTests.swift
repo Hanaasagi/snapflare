@@ -11,15 +11,17 @@ struct ScreenshotCaptureKindTests {
     @Test("has all expected capture modes")
     func allCases() {
         let cases = ScreenshotCaptureKind.allCases
-        #expect(cases.count == 3)
+        #expect(cases.count == 4)
         #expect(cases.contains(.fullScreen))
         #expect(cases.contains(.region))
         #expect(cases.contains(.window))
+        #expect(cases.contains(.scroll))
     }
 
-    @Test("the kinds come in the order of the shortcut rows: region, window, full screen")
+    @Test(
+        "the kinds come in the order of the shortcut rows: region, window, full screen, scrolling")
     func order() {
-        #expect(ScreenshotCaptureKind.allCases == [.region, .window, .fullScreen])
+        #expect(ScreenshotCaptureKind.allCases == [.region, .window, .fullScreen, .scroll])
     }
 
     @Test("every kind has its own default shortcut")
@@ -27,6 +29,7 @@ struct ScreenshotCaptureKindTests {
         #expect(ScreenshotCaptureKind.region.defaultBinding == .region)
         #expect(ScreenshotCaptureKind.window.defaultBinding == .window)
         #expect(ScreenshotCaptureKind.fullScreen.defaultBinding == .fullScreen)
+        #expect(ScreenshotCaptureKind.scroll.defaultBinding == .scroll)
         let bindings = Set(ScreenshotCaptureKind.allCases.map(\.defaultBinding))
         #expect(bindings.count == ScreenshotCaptureKind.allCases.count)
     }
@@ -44,6 +47,7 @@ struct ScreenshotCaptureKindTests {
             (ScreenshotCaptureKind.fullScreen, "fullScreen"),
             (.region, "region"),
             (.window, "window"),
+            (.scroll, "scroll"),
         ])
     func rawValues(kind: ScreenshotCaptureKind, expected: String) {
         #expect(kind.rawValue == expected)

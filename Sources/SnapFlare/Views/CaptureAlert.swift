@@ -137,6 +137,16 @@ enum CaptureAlert {
                 title: text("alert.clipboardFailed.title"),
                 message: text("alert.clipboardFailed.message"), buttons: ok)
         }
+        if let failure = error as? ScrollFailure {
+            let message: String.LocalizationValue =
+                switch failure {
+                case .displayChanged: "alert.scrollFailed.displayChanged"
+                case .areaUnusable: "alert.scrollFailed.areaUnusable"
+                case .captureKeepsFailing: "alert.scrollFailed.captureFailing"
+                }
+            return Content(
+                title: text("alert.scrollFailed.title"), message: text(message), buttons: ok)
+        }
         return Content(
             title: text("alert.captureFailed.title"), message: error.localizedDescription,
             buttons: ok)

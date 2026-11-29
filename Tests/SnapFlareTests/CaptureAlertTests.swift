@@ -60,6 +60,31 @@ struct CaptureAlertTests {
         #expect(content.message == localized("alert.clipboardFailed.message"))
     }
 
+    @Test(
+        "each way a scrolling capture is given up has its own explanation, under one title",
+        arguments: [
+            (ScrollFailure.displayChanged, "alert.scrollFailed.displayChanged"),
+            (ScrollFailure.areaUnusable, "alert.scrollFailed.areaUnusable"),
+            (ScrollFailure.captureKeepsFailing, "alert.scrollFailed.captureFailing"),
+        ])
+    func scrollFailure(failure: ScrollFailure, key: String) {
+        let content = CaptureAlert.captureFailed(failure).content
+
+        expectResolved(content)
+        #expect(!content.message.hasPrefix("alert."))
+        #expect(content.title == localized("alert.scrollFailed.title"))
+        #expect(content.message == localized(key))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("the three explanations of a scrolling capture differ from each other")
+    func scrollFailuresDiffer() {
+        let messages = [ScrollFailure.displayChanged, .areaUnusable, .captureKeepsFailing]
+            .map { CaptureAlert.captureFailed($0).content.message }
+
+        #expect(Set(messages).count == 3)
+    }
+
     @Test("any other failure shows the system's description of the error")
     func otherFailure() {
         struct Boom: LocalizedError {

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     })
     /// The General page: the folder screenshots are saved in.
     lazy var general = GeneralSettings.live(location: location, preferences: preferences)
-    /// The shortcut page: the shortcuts of the three captures. The popover names the full-screen
+    /// The shortcut page: the shortcuts of the four captures. The popover names the full-screen
     /// one too.
     lazy var shortcuts = ShortcutSettings(
         bindings: preferences.shortcuts,

@@ -26,6 +26,9 @@ struct HotKeyBinding: Hashable, Sendable {
     /// Full-screen capture: Control-Option-D.
     static let fullScreen = HotKeyBinding(keyCode: 0x02, modifiers: [.control, .option])
 
+    /// Scrolling capture: Control-Option-F.
+    static let scroll = HotKeyBinding(keyCode: 0x03, modifiers: [.control, .option])
+
     /// Whether the binding holds one of command, control and option. A global shortcut needs one
     /// of them: with shift alone, or with nothing, it would fire on ordinary typing.
     var hasRequiredModifier: Bool {

@@ -86,8 +86,11 @@ struct SettingsTextTests {
             SettingsText.actionName(for: $0, locale: chinese)
         }
 
-        #expect(english == ["Region capture", "Window capture", "Full-screen capture"])
-        #expect(chinese == ["区域截图", "窗口截图", "全屏截图"])
+        #expect(
+            english == [
+                "Region capture", "Window capture", "Full-screen capture", "Scrolling capture",
+            ])
+        #expect(chinese == ["区域截图", "窗口截图", "全屏截图", "滚动截图"])
     }
 
     @Test("each recorder is named for VoiceOver after its action, in both languages")
@@ -102,9 +105,9 @@ struct SettingsTextTests {
         #expect(
             english == [
                 "Region capture shortcut", "Window capture shortcut",
-                "Full-screen capture shortcut",
+                "Full-screen capture shortcut", "Scrolling capture shortcut",
             ])
-        #expect(chinese == ["区域截图快捷键", "窗口截图快捷键", "全屏截图快捷键"])
+        #expect(chinese == ["区域截图快捷键", "窗口截图快捷键", "全屏截图快捷键", "滚动截图快捷键"])
     }
 
     @Test("the warning for a shortcut that is not in effect names it")

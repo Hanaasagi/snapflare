@@ -1,7 +1,7 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The shortcut tab of Settings: the shortcuts of the three captures, recorded here (F-009).
+/// The shortcut tab of Settings: the shortcuts of the four captures, recorded here (F-009).
 struct ShortcutSettingsView: View {
     @ObservedObject var settings: ShortcutSettings
     var names: KeyNames = .live
@@ -169,6 +169,7 @@ extension ShortcutSettings {
             .region: HotKeyBinding(keyCode: UInt32(kVK_F13), modifiers: [.command, .shift]),
             .window: HotKeyBinding(keyCode: UInt32(kVK_F14), modifiers: [.command, .shift]),
             .fullScreen: HotKeyBinding(keyCode: UInt32(kVK_F15), modifiers: [.command, .shift]),
+            .scroll: HotKeyBinding(keyCode: UInt32(kVK_F16), modifiers: [.command, .shift]),
         ]))
 }
 
