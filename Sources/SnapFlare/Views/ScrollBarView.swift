@@ -94,7 +94,7 @@ struct ScrollBarView: View {
     /// The picture at the left follows the tone of the phase, like the frame round the area.
     private var symbol: String {
         switch display.phase.tone {
-        case .normal: "arrow.down.circle.fill"
+        case .normal: "arrow.up.and.down.circle.fill"
         case .attention: "exclamationmark.triangle.fill"
         case .stop: "exclamationmark.octagon.fill"
         }

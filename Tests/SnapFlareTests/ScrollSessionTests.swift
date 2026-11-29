@@ -206,6 +206,7 @@ private final class Harness {
     private(set) var outcomes: [ScrollOutcome] = []
 
     /// - Parameters:
+    ///   - start: The offset of the page that the window shows when the capture begins.
     ///   - cut: The cut of the frozen picture that the session is given. nil: the first frame of
     ///     the scene, which is what the sampler sees first on a screen that stands still.
     ///   - seeding: Whether the sampler gives the first frame of the scene as its first picture,
@@ -214,12 +215,12 @@ private final class Harness {
     ///   - entries: What the sampler gives. After them it gives the last picture again.
     ///   - settings: The limits of the session; nil for the ones that go with the width.
     init(
-        scene: ScrollScene, cut: CGImage? = nil, seeding: Bool = true,
+        scene: ScrollScene, start: Int = 0, cut: CGImage? = nil, seeding: Bool = true,
         entries: (FakeClock) -> [ScriptedSampler.Entry] = { _ in [] },
         settings: ScrollStitchSettings? = nil
     ) {
         self.scene = scene
-        let first = scene.frame(at: 0)
+        let first = scene.frame(at: start)
         region = CGRect(
             x: 100, y: 200, width: CGFloat(first.width) / Self.scale,
             height: CGFloat(first.height) / Self.scale)
@@ -467,6 +468,23 @@ struct ScrollSessionTests {
 
         #expect(capture.isIncomplete)
         #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 50))
+    }
+
+    @Test("going up, the last picture not fitting makes the long picture incomplete as well")
+    func incompleteScrollingUp() async throws {
+        let harness = Harness(
+            scene: scene, start: 500,
+            entries: { _ in
+                Harness.pictures(of: scene, at: [460, 420, 900], press: .done, atIndex: 1)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(capture.isIncomplete)
+        #expect(
+            ScrollPicture.bytes(of: capture.shot.image)
+                == scene.expectedPicture(from: 420, through: 500))
     }
 
     @Test("a picture that cannot be taken after Done does not spoil what there is")
@@ -785,6 +803,67 @@ struct ScrollSessionTests {
         #expect(heights.contains(220))
         #expect(capture.shot.image.height == 220)
         #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 100))
+    }
+
+    @Test("scrolling up from the first picture makes the picture grow upwards, and delivers it so")
+    func scrollingUp() async throws {
+        let harness = Harness(
+            scene: scene, start: 500,
+            entries: { _ in
+                Harness.pictures(
+                    of: scene, at: [460, 420, 380, 340, 340], press: .done, atIndex: 4)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(harness.surface.presented?.display == ScrollDisplay(phase: .ready, height: 120))
+        let updates = harness.surface.updates
+        #expect(updates.contains(ScrollDisplay(phase: .capturing, height: 160)))
+        #expect(updates.contains(ScrollDisplay(phase: .capturing, height: 280)))
+        #expect(capture.shot.image.height == 280)
+        #expect(
+            ScrollPicture.bytes(of: capture.shot.image)
+                == scene.expectedPicture(from: 340, through: 500))
+    }
+
+    @Test("going back down after going up takes rows out of the picture above the first one")
+    func scrollingBackDown() async throws {
+        let harness = Harness(
+            scene: scene, start: 500,
+            entries: { _ in
+                Harness.pictures(
+                    of: scene, at: [460, 420, 380, 420, 420], press: .done, atIndex: 4)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        let heights = harness.surface.updates.map(\.height)
+        #expect(heights.contains(240))
+        #expect(heights.contains(200))
+        #expect(capture.shot.image.height == 200)
+        #expect(
+            ScrollPicture.bytes(of: capture.shot.image)
+                == scene.expectedPicture(from: 420, through: 500))
+    }
+
+    @Test("a window that goes up and then down past the first picture ends below it")
+    func acrossTheStart() async throws {
+        let harness = Harness(
+            scene: scene, start: 500,
+            entries: { _ in
+                Harness.pictures(
+                    of: scene, at: [460, 420, 460, 500, 540, 540], press: .done, atIndex: 5)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(capture.shot.image.height == 160)
+        #expect(
+            ScrollPicture.bytes(of: capture.shot.image)
+                == scene.expectedPicture(from: 500, through: 540))
     }
 
     @Test("going back from the limit takes the bar back from it, and down again puts it there")

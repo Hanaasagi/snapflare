@@ -48,14 +48,46 @@ struct ScrollStitcherBookkeepingTests {
             ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == page.bytes(0..<170))
     }
 
-    @Test("what is above the first row of the capture is not in the picture")
+    @Test("a frame that would leave a gap above the first frame is not used either")
+    func gapAbove() throws {
+        let estimator = ScriptedEstimator([.moved(-200), .moved(-50)])
+        let stitcher = try stitcher(estimator, firstFrameAt: 300)
+        #expect(stitcher.add(page.image(100..<220)) == .unmatched(.gap))
+        #expect(stitcher.isIncomplete)
+        #expect(stitcher.height == 120)
+        // The next frame is compared with the first one, which is still the one to start from.
+        #expect(stitcher.add(page.image(250..<370)) == .moved(by: -50, appended: 50))
+        #expect(!stitcher.isIncomplete)
+        #expect(
+            ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == page.bytes(250..<420))
+    }
+
+    @Test("a frame that leaves a gap on one side of the first frame is not used on either")
+    func gapAfterGoingUp() throws {
+        // The window went up 100 rows, and the next frame is 150 rows further up: there is a gap
+        // between what the picture has above the first frame and the frame.
+        let estimator = ScriptedEstimator([.moved(-100), .moved(-150), .moved(-50)])
+        let stitcher = try stitcher(estimator, firstFrameAt: 300)
+        #expect(stitcher.add(page.image(200..<320)) == .moved(by: -100, appended: 100))
+        #expect(stitcher.add(page.image(50..<170)) == .unmatched(.gap))
+        #expect(stitcher.height == 220)
+        // The frame that did not fit is not the one to start from: this one is 50 rows above the
+        // frame at 200.
+        #expect(stitcher.add(page.image(150..<270)) == .moved(by: -50, appended: 50))
+        #expect(stitcher.height == 270)
+        #expect(
+            ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == page.bytes(150..<420))
+    }
+
+    @Test("what is above the first row of the capture is in the picture while the window is there")
     func aboveTheStart() throws {
         // The page is seen from row 300 on. The frames go up 100 rows from there, and then down to
         // 50 rows below the first frame.
         let estimator = ScriptedEstimator([.moved(-100), .moved(150)])
         let stitcher = try stitcher(estimator, firstFrameAt: 300)
-        #expect(stitcher.add(page.image(200..<320)) == .moved(by: -100, appended: 0))
-        #expect(stitcher.add(page.image(350..<470)) == .moved(by: 150, appended: 50))
+        #expect(stitcher.add(page.image(200..<320)) == .moved(by: -100, appended: 100))
+        #expect(stitcher.height == 220)
+        #expect(stitcher.add(page.image(350..<470)) == .moved(by: 150, appended: 0))
         #expect(stitcher.height == 170)
         #expect(
             ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == page.bytes(300..<470))

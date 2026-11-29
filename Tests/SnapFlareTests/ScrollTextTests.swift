@@ -78,6 +78,30 @@ struct ScrollTextTests {
         }
     }
 
+    /// The words of `text` that say which way to scroll, or which end of the page to go to.
+    private func directions(in text: String, locale: Locale) -> [String] {
+        if locale == Self.english {
+            let words = text.lowercased().split { !$0.isLetter }.map(String.init)
+            return ["up", "down", "top", "bottom"].filter(words.contains)
+        }
+        return ["向上", "向下", "到顶", "到底"].filter(text.contains)
+    }
+
+    @Test("the texts do not say which way to scroll, but the first, which says it is either")
+    func noDirection() {
+        for locale in Self.locales {
+            for phase in Self.everyPhase {
+                let status = status(phase, in: locale)
+                let named = directions(in: status.title + " " + status.detail, locale: locale)
+                if phase == .ready {
+                    #expect(named.count == 2, "\(phase) in \(locale.identifier): \(named)")
+                } else {
+                    #expect(named.isEmpty, "\(phase) in \(locale.identifier): \(named)")
+                }
+            }
+        }
+    }
+
     @Test("a title and a detail fit a line of the bar")
     func linesFit() {
         // Counted in characters: what the bar is 480 points wide for, with its buttons.

@@ -12,6 +12,10 @@ struct ScrollBands: Equatable, Sendable {
 
     static let none = ScrollBands(top: 0, bottom: 0)
 
+    /// The bands of the same two frames seen upside down: the bar at the top is the one at the
+    /// bottom.
+    var mirrored: ScrollBands { ScrollBands(top: bottom, bottom: top) }
+
     /// How much two rows may differ, as a mean over their pixels, and still be the same: the
     /// frames are scaled and compressed, so a row that did not move is not always the same to
     /// the last digit.

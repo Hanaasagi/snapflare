@@ -7,6 +7,10 @@ import CoreGraphics
 /// so that a long capture does not need one huge block of memory, or a copy of everything every
 /// time that a part is added. At the end the chunks are drawn into the one picture and let go of
 /// as they are drawn, so that the finished picture and the chunks are not in memory twice.
+///
+/// A picture that grows upwards is built upside down: it is written starting at the bottom of the
+/// page, so that the rows are counted the way the picture grows, and it is turned the right way up
+/// when it is finished. Turning the rows round does not touch the pixels of a row.
 final class ScrollCanvas {
     let width: Int
     let chunkHeight: Int
@@ -37,8 +41,9 @@ final class ScrollCanvas {
     }
 
     /// Writes `rows` of `image`, which is as wide as the canvas, from row `row` of the canvas on.
-    /// What was there is replaced, not mixed with the new rows.
-    func write(_ image: CGImage, rows: Range<Int>, to row: Int) {
+    /// What was there is replaced, not mixed with the new rows. With `upsideDown` the last of the
+    /// rows comes first: the first row of the canvas that is written to is the last of `rows`.
+    func write(_ image: CGImage, rows: Range<Int>, to row: Int, upsideDown: Bool = false) {
         precondition(image.width == width, "A canvas is written to with pictures of its width")
         precondition(rows.lowerBound >= 0 && rows.upperBound <= image.height)
         var done = 0
@@ -46,15 +51,19 @@ final class ScrollCanvas {
             let target = row + done
             let inChunk = target % chunkHeight
             let count = min(rows.count - done, chunkHeight - inChunk)
+            // The rows of the image that go to this part of the canvas: from the start of `rows`,
+            // or from its end if they are turned round.
+            let first = upsideDown ? rows.upperBound - done - count : rows.lowerBound + done
             guard
                 let chunk = chunk(target / chunkHeight),
                 let part = image.cropping(
-                    to: CGRect(x: 0, y: rows.lowerBound + done, width: width, height: count))
+                    to: CGRect(x: 0, y: first, width: width, height: count))
             else { return }
             // Coordinates of a context start at the bottom, rows are counted from the top.
-            chunk.draw(
+            draw(
                 part,
-                in: CGRect(x: 0, y: chunkHeight - inChunk - count, width: width, height: count))
+                in: CGRect(x: 0, y: chunkHeight - inChunk - count, width: width, height: count),
+                upsideDown: upsideDown, to: chunk)
             done += count
         }
     }
@@ -72,8 +81,10 @@ final class ScrollCanvas {
     }
 
     /// The picture of the first `height` rows, with `footer` below them. The canvas is empty
-    /// afterwards, and a new picture can be started on it.
-    func finishImage(height: Int, footer: CGImage?) -> CGImage? {
+    /// afterwards, and a new picture can be started on it. With `upsideDown` the rows were written
+    /// upside down: the picture has them turned round, the last of them first, and the footer,
+    /// which is given the way it is to be seen, above them.
+    func finishImage(height: Int, footer: CGImage?, upsideDown: Bool = false) -> CGImage? {
         let footerRows = footer?.height ?? 0
         let total = height + footerRows
         guard height > 0, let output = makeContext(height: total) else { return nil }
@@ -85,17 +96,37 @@ final class ScrollCanvas {
                 let part = snapshot.cropping(
                     to: CGRect(x: 0, y: 0, width: width, height: count))
             {
-                output.draw(
-                    part, in: CGRect(x: 0, y: total - start - count, width: width, height: count))
+                // The first rows are at the top of the picture, at the bottom if it is turned.
+                let y = upsideDown ? start : total - start - count
+                draw(
+                    part, in: CGRect(x: 0, y: y, width: width, height: count),
+                    upsideDown: upsideDown, to: output)
             }
             chunks[start / chunkHeight] = nil
             start += count
         }
         chunks.removeAll()
         if let footer {
-            output.draw(footer, in: CGRect(x: 0, y: 0, width: width, height: footerRows))
+            let y = upsideDown ? total - footerRows : 0
+            output.draw(footer, in: CGRect(x: 0, y: y, width: width, height: footerRows))
         }
         return output.makeImage()
+    }
+
+    /// Draws `part` into `rect` of `context`, with its rows turned round if `upsideDown`: mirrored
+    /// about the middle of `rect`, which is on a whole pixel, so that nothing is smoothed.
+    private func draw(
+        _ part: CGImage, in rect: CGRect, upsideDown: Bool, to context: CGContext
+    ) {
+        guard upsideDown else {
+            context.draw(part, in: rect)
+            return
+        }
+        context.saveGState()
+        context.translateBy(x: 0, y: rect.minY + rect.maxY)
+        context.scaleBy(x: 1, y: -1)
+        context.draw(part, in: rect)
+        context.restoreGState()
     }
 
     private func chunk(_ index: Int) -> CGContext? {

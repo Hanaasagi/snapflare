@@ -86,6 +86,59 @@ struct ScrollCanvasTests {
         #expect(try bytes(of: image) == page.bytes(0..<45) + page.bytes(100..<115))
     }
 
+    // MARK: Upside down
+
+    @Test("rows written upside down come back the right way up when the picture is finished so")
+    func upsideDownRoundTrip() throws {
+        let canvas = try canvas()
+        canvas.write(page.image(0..<50), rows: 0..<50, to: 0, upsideDown: true)
+        let image = try #require(canvas.finishImage(height: 50, footer: nil, upsideDown: true))
+        #expect(try bytes(of: image) == page.bytes(0..<50))
+    }
+
+    @Test("a picture is built upwards from the bottom of the page, a frame after the other")
+    func upsideDownFrames() throws {
+        let canvas = try canvas()
+        // The first frame shows the page from row 60, and the one above it from row 20: the rows
+        // nearest to the bottom of the page come first.
+        canvas.write(page.image(60..<100), rows: 0..<40, to: 0, upsideDown: true)
+        canvas.write(page.image(20..<60), rows: 0..<40, to: 40, upsideDown: true)
+        let image = try #require(canvas.finishImage(height: 80, footer: nil, upsideDown: true))
+        #expect(try bytes(of: image) == page.bytes(20..<100))
+    }
+
+    @Test("a part of a frame that is written upside down goes to the rows it is told to")
+    func upsideDownPart() throws {
+        let canvas = try canvas()
+        canvas.write(page.image(0..<60), rows: 10..<50, to: 5, upsideDown: true)
+        let image = try #require(canvas.finishImage(height: 45, footer: nil, upsideDown: true))
+        // Rows 10 to 50 of the frame, in the 40 rows above the 5 that nothing was written to.
+        let empty = [UInt8](repeating: 0, count: 5 * 40 * 4)
+        #expect(try bytes(of: image) == page.bytes(10..<50) + empty)
+    }
+
+    @Test("the footer of a picture that is upside down is at the top of it, the way it is")
+    func upsideDownFooter() throws {
+        let canvas = try canvas()
+        canvas.write(page.image(0..<60), rows: 0..<60, to: 0, upsideDown: true)
+        let footer = try #require(canvas.copy(100..<115, of: page.image(0..<120)))
+        let image = try #require(canvas.finishImage(height: 45, footer: footer, upsideDown: true))
+        #expect(image.height == 60)
+        #expect(try bytes(of: image) == page.bytes(100..<115) + page.bytes(15..<60))
+    }
+
+    @Test("a height that is not a whole number of chunks, upside down")
+    func upsideDownHeights() throws {
+        for height in [1, 15, 16, 17, 32, 33] {
+            let canvas = try canvas()
+            canvas.write(page.image(0..<40), rows: 0..<40, to: 0, upsideDown: true)
+            let image = try #require(
+                canvas.finishImage(height: height, footer: nil, upsideDown: true))
+            #expect(image.height == height)
+            #expect(try bytes(of: image) == page.bytes((40 - height)..<40))
+        }
+    }
+
     @Test("a height that is not a whole number of chunks, and a chunk that is just full")
     func heights() throws {
         for height in [1, 15, 16, 17, 32, 33] {

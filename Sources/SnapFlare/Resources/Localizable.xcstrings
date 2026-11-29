@@ -2154,13 +2154,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keep scrolling down, or click Done"
+            "value" : "Keep scrolling, or click Done"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "继续向下滚动，或点“完成”"
+            "value" : "继续滚动，或点“完成”"
           }
         }
       }
@@ -2313,7 +2313,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已经到底了吗？"
+            "value" : "已经到头了吗？"
           }
         }
       }
@@ -2330,7 +2330,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "滚动到底后，点“完成”"
+            "value" : "滚到头后，点“完成”"
           }
         }
       }
@@ -2341,13 +2341,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scroll down to start"
+            "value" : "Scroll up or down to start"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "向下滚动即可开始"
+            "value" : "向上或向下滚动即可开始"
           }
         }
       }

@@ -9,7 +9,7 @@ struct ScrollCapture: Sendable {
     /// The last picture did not fit, so the long picture may stop short of what the page showed
     /// at the end.
     let isIncomplete: Bool
-    /// The picture is as tall as it may get, so the page may go on below it.
+    /// The picture is as tall as it may get, so the page may go on past it.
     let reachedLimit: Bool
 }
 

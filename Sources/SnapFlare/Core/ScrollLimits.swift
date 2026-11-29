@@ -4,7 +4,7 @@
 /// and its area. The area is what costs memory and encoding time, and a wide selection reaches it
 /// long before it has as many rows as a narrow one.
 enum ScrollLimits {
-    /// The most rows the finished picture has, the bar at the bottom included.
+    /// The most rows the finished picture has, the bars at its top and bottom included.
     static let maximumRows = 30_000
     /// The most pixels the finished picture has: its width times its height.
     static let maximumPixels = 80_000_000

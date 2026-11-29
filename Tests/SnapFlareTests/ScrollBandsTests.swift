@@ -76,4 +76,11 @@ struct ScrollBandsTests {
         let other = ScrollProbe(rowValues: [10, 20, 30])
         #expect(ScrollBands.between(first, other) == .none)
     }
+
+    @Test("seen upside down, the bar at the top is the bar at the bottom")
+    func mirrored() {
+        #expect(ScrollBands(top: 3, bottom: 1).mirrored == ScrollBands(top: 1, bottom: 3))
+        #expect(ScrollBands(top: 2, bottom: 0).mirrored == ScrollBands(top: 0, bottom: 2))
+        #expect(ScrollBands.none.mirrored == .none)
+    }
 }

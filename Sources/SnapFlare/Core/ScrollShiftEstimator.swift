@@ -3,7 +3,7 @@ enum ScrollShift: Equatable, Sendable {
     /// The page did not move.
     case unchanged
     /// The page moved by this many rows: positive when the window now shows a part of the page
-    /// further down, negative when it went back up.
+    /// further down, negative when it shows a part further up.
     case moved(Int)
     /// The frames cannot be put together safely.
     case unmatched(ScrollMismatch)

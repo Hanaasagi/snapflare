@@ -29,8 +29,8 @@ enum ScrollPhase: Equatable, Sendable {
     case paused
     /// The picture is within a tenth of the limit.
     case nearLimit
-    /// The picture is as tall as it may get. It is only so while the window is as far down as
-    /// that: the picture follows the window, so scrolling back up takes it away.
+    /// The picture is as tall as it may get. It is only so while the window is as far from the
+    /// first picture as that: the picture follows the window, so scrolling back takes it away.
     case atLimit
     /// The user is done, and the picture is being put together. A capture does not get here by
     /// pictures: the session says so when it is told to finish.
