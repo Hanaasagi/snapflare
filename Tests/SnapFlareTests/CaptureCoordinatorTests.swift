@@ -1656,7 +1656,7 @@ struct ScrollCaptureTests {
 
     // MARK: The request
 
-    @Test("the capture starts from the area cut from the frozen picture")
+    @Test("the request carries the area cut from the frozen picture, as the user saw it")
     func requestHasTheFirstPicture() async throws {
         let harness = makeHarness()
 

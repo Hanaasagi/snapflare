@@ -13,6 +13,9 @@ struct CaptureEngine: Sendable {
         case displayNotFound
         /// The window was closed or hidden between choosing it and capturing it.
         case windowNotFound
+        /// The picture of the display has not the pixels that the area of a scrolling capture
+        /// was chosen on: the display changed its mode while the capture went on.
+        case areaNotInPicture
     }
 
     /// Wakes ScreenCaptureKit up so the first real capture is not the slow one. Only call this
@@ -50,11 +53,8 @@ extension CaptureEngine {
             let filter = try await displayFilter(for: displayID, keeping: keeping)
 
             let scale = CGFloat(filter.pointPixelScale)
-            let pixels = CaptureGeometry.pixelSize(of: filter.contentRect.size, scale: scale)
-            let configuration = SCStreamConfiguration()
-            configuration.width = pixels.width
-            configuration.height = pixels.height
-            configuration.showsCursor = false
+            let configuration = displayConfiguration(
+                contentSize: filter.contentRect.size, scale: scale)
 
             let image = try await SCScreenshotManager.captureImage(
                 contentFilter: filter, configuration: configuration)
@@ -100,6 +100,20 @@ extension CaptureEngine {
         let kept = content.windows.filter { keeping.contains($0.windowID) }
         return SCContentFilter(
             display: display, excludingApplications: ownApps, exceptingWindows: kept)
+    }
+
+    /// What a capture of a whole display asks of the system, for a display of `contentSize`
+    /// points with `scale` pixels per point: the pixels of the display, and nothing else. No part
+    /// of the display is asked for: the system resamples a part, so that its picture is not made
+    /// of the pixels of the display, and two pictures of a page that moved by whole rows are not
+    /// made of the same rows, which a scrolling capture cannot put together (F-101).
+    static func displayConfiguration(contentSize: CGSize, scale: CGFloat) -> SCStreamConfiguration {
+        let pixels = CaptureGeometry.pixelSize(of: contentSize, scale: scale)
+        let configuration = SCStreamConfiguration()
+        configuration.width = pixels.width
+        configuration.height = pixels.height
+        configuration.showsCursor = false
+        return configuration
     }
 
     /// What a window capture asks of the system, for a window of `contentSize` points on a

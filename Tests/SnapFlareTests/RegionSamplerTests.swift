@@ -6,8 +6,11 @@ import Testing
 
 /// What can be tried of the sampler without the screen and the permission: the parameters it gives
 /// the system, and what the engine does when nobody gave it a sampler. What the system makes of
-/// them, whether the origin of the source rectangle is where it is taken to be, how fast a picture
-/// comes, and that no window of this app is in the pictures, is for the L4 steps of F-101.
+/// them, how fast a picture comes, and that no window of this app is in the pictures, is for the
+/// L4 steps of F-101; that the pictures of an area are the pixels of the area exactly is tried by
+/// `ScrollSamplingAreaTests` on a picture that is made up, and, on a real Mac, by the log of a
+/// dev build, which sets the first picture of every capture against the cut of the frozen
+/// picture.
 @Suite("RegionSampler")
 struct RegionSamplerTests {
     private let display = DisplayInfo(id: 7, frame: CGRect(x: 0, y: 0, width: 1_512, height: 982))
@@ -16,32 +19,27 @@ struct RegionSamplerTests {
         try #require(ScrollSamplingArea(region: region, in: display, scale: scale))
     }
 
-    @Test("the configuration asks for the area alone, in the pixels it has, and no cursor")
-    func configuration() throws {
-        let area = try area(CGRect(x: 100, y: 200, width: 300, height: 400))
-        let configuration = CaptureEngine.regionConfiguration(for: area)
+    @Test("the configuration asks for the whole display, in its own pixels, and no cursor")
+    func configuration() {
+        let configuration = CaptureEngine.displayConfiguration(
+            contentSize: CGSize(width: 1_512, height: 982), scale: 2)
 
-        #expect(configuration.sourceRect == CGRect(x: 100, y: 382, width: 300, height: 400))
-        #expect(configuration.width == 600)
-        #expect(configuration.height == 800)
+        #expect(configuration.width == 3_024)
+        #expect(configuration.height == 1_964)
         #expect(!configuration.showsCursor)
+        // No part of the display is asked for: the system resamples a part of a display, which
+        // the pictures of a scrolling capture cannot have.
+        #expect(configuration.sourceRect == SCStreamConfiguration().sourceRect)
     }
 
-    @Test("the pictures are as many pixels as the area says, whatever the scale")
-    func pixelsFollowTheArea() throws {
+    @Test("the pixels of the configuration are those of the display, whatever the scale")
+    func pixelsFollowTheDisplay() {
         for scale in [1, 1.5, 2, 3] as [CGFloat] {
-            let area = try area(CGRect(x: 10.4, y: 20.4, width: 333.3, height: 222.2), scale: scale)
-            let configuration = CaptureEngine.regionConfiguration(for: area)
+            let configuration = CaptureEngine.displayConfiguration(
+                contentSize: CGSize(width: 1_470, height: 956), scale: scale)
 
-            #expect(configuration.width == area.pixelWidth, "scale \(scale)")
-            #expect(configuration.height == area.pixelHeight, "scale \(scale)")
-            // The system has nothing to resample: the points are as many pixels as it is asked for.
-            #expect(
-                abs(configuration.sourceRect.width * scale - CGFloat(configuration.width)) < 1e-6,
-                "scale \(scale)")
-            #expect(
-                abs(configuration.sourceRect.height * scale - CGFloat(configuration.height)) < 1e-6,
-                "scale \(scale)")
+            #expect(configuration.width == Int((1_470 * scale).rounded()), "scale \(scale)")
+            #expect(configuration.height == Int((956 * scale).rounded()), "scale \(scale)")
         }
     }
 

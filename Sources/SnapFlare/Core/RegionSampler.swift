@@ -13,25 +13,17 @@ struct RegionSampler: Sendable {
 }
 
 extension CaptureEngine {
-    /// What a picture of `area` asks of the system: the area alone, in the pixels it has on the
-    /// display, so that every picture of it is the size of the first.
-    static func regionConfiguration(for area: ScrollSamplingArea) -> SCStreamConfiguration {
-        let configuration = SCStreamConfiguration()
-        configuration.sourceRect = area.sourceRect
-        configuration.width = area.pixelWidth
-        configuration.height = area.pixelHeight
-        configuration.showsCursor = false
-        return configuration
-    }
-
     /// The sampler of `area` on the real screen, which needs the Screen Recording permission.
-    /// It has no automated test: it is verified on a real Mac (F-101).
+    /// It takes a picture of the whole display each time, as the capture of the display does,
+    /// and cuts the area out of it (`ScrollSamplingArea`). It has no automated test: it is
+    /// verified on a real Mac (F-101).
     static func liveRegionSampler(
         for area: ScrollSamplingArea, keeping: Set<CGWindowID>
     ) async throws -> RegionSampler {
         let filter = try await displayFilter(for: area.displayID, keeping: keeping)
-        let sampling = LiveRegionSampling(
-            filter: filter, configuration: regionConfiguration(for: area))
+        let configuration = displayConfiguration(
+            contentSize: filter.contentRect.size, scale: CGFloat(filter.pointPixelScale))
+        let sampling = LiveRegionSampling(filter: filter, configuration: configuration, area: area)
         return RegionSampler { try await sampling.sample() }
     }
 }
@@ -42,14 +34,23 @@ extension CaptureEngine {
 private actor LiveRegionSampling {
     private let filter: SCContentFilter
     private let configuration: SCStreamConfiguration
+    private let area: ScrollSamplingArea
 
-    init(filter: sending SCContentFilter, configuration: sending SCStreamConfiguration) {
+    init(
+        filter: sending SCContentFilter, configuration: sending SCStreamConfiguration,
+        area: ScrollSamplingArea
+    ) {
         self.filter = filter
         self.configuration = configuration
+        self.area = area
     }
 
     func sample() async throws -> CGImage {
-        try await SCScreenshotManager.captureImage(
+        let display = try await SCScreenshotManager.captureImage(
             contentFilter: filter, configuration: configuration)
+        guard let picture = area.cut(from: display) else {
+            throw CaptureEngine.Failure.areaNotInPicture
+        }
+        return picture
     }
 }

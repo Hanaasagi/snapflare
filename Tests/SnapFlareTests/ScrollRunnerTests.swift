@@ -93,7 +93,6 @@ struct ScrollRunnerTests {
         #expect(calls.first?.0.displayID == 7)
         // The area counts from the top of the display, as a picture of it does: the region is
         // 30 points above the bottom of a display that is 300 points high.
-        #expect(calls.first?.0.sourceRect == CGRect(x: 20, y: 120, width: 200, height: 150))
         #expect(calls.first?.0.pixelRect == CGRect(x: 40, y: 240, width: 400, height: 300))
         #expect(calls.first?.1 == [5, 6])
     }

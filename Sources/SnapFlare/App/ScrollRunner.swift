@@ -7,8 +7,9 @@ struct ScrollRequest: Sendable {
     let display: DisplayInfo
     /// The area, in global points.
     let region: CGRect
-    /// The first picture: the area cut from the frozen picture of the display, so it is what the
-    /// user saw when choosing it. Its scale is the one of the display.
+    /// The area cut from the frozen picture of the display, so it is what the user saw when
+    /// choosing it. The capture stands on it until the sampler takes its first picture, which the
+    /// capture goes on from (`ScrollSession`). Its scale is the one of the display.
     let first: Shot
     /// The windows of this app that stay in the pictures, which are the editor windows on screen.
     let keeping: Set<CGWindowID>

@@ -201,10 +201,16 @@ private final class Harness {
     private(set) var outcomes: [ScrollOutcome] = []
 
     /// - Parameters:
+    ///   - cut: The cut of the frozen picture that the session is given. nil: the first frame of
+    ///     the scene, which is what the sampler sees first on a screen that stands still.
+    ///   - seeding: Whether the sampler gives the first frame of the scene as its first picture,
+    ///     before `entries`, as the first picture of a real capture is the one that the cut was
+    ///     made from. A test of what happens when the first picture does not come turns it off.
     ///   - entries: What the sampler gives. After them it gives the first frame again.
     ///   - settings: The limits of the session; nil for the ones that go with the width.
     init(
-        scene: ScrollScene, entries: (FakeClock) -> [ScriptedSampler.Entry] = { _ in [] },
+        scene: ScrollScene, cut: CGImage? = nil, seeding: Bool = true,
+        entries: (FakeClock) -> [ScriptedSampler.Entry] = { _ in [] },
         settings: ScrollStitchSettings? = nil
     ) {
         self.scene = scene
@@ -213,11 +219,12 @@ private final class Harness {
             x: 100, y: 200, width: CGFloat(first.width) / Self.scale,
             height: CGFloat(first.height) / Self.scale)
         let area = ScrollSamplingArea(region: region, in: screen, scale: Self.scale)!
+        let seed = seeding ? [ScriptedSampler.Entry(result: .success(first))] : []
         sampler = ScriptedSampler(
-            entries: entries(clock), rest: first, clock: clock, surface: surface)
+            entries: seed + entries(clock), rest: first, clock: clock, surface: surface)
         session = ScrollSession(
             area: area, region: region, screen: screen,
-            first: Shot(image: first, scale: Self.scale), sampler: sampler.sampler,
+            first: Shot(image: cut ?? first, scale: Self.scale), sampler: sampler.sampler,
             surface: surface, escape: escape.key, triggers: triggers.triggers,
             timing: ScrollTiming(
                 interval: .milliseconds(1),
@@ -294,6 +301,70 @@ struct ScrollSessionTests {
         #expect(harness.outcomes.count == 1)
     }
 
+    // MARK: The first picture
+
+    @Test("the capture goes on from the first picture the sampler takes, not from the cut")
+    func startsFromThePictureOfTheSampler() async throws {
+        // A cut that does not look like what the sampler sees: another part of the page, like a
+        // cut that is a little off where the sampler is exact, or the other way round.
+        let harness = Harness(
+            scene: scene, cut: scene.frame(at: 700),
+            entries: { _ in
+                Harness.pictures(of: scene, at: [25, 50, 75], press: .done, atIndex: 2)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(!capture.isIncomplete)
+        #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 75))
+        // The cut was not held against the pictures: the bar never said that it lost track.
+        let phases = harness.surface.updates.map(\.phase)
+        #expect(!phases.contains(.lostTrack(.tooFast)))
+        #expect(!phases.contains(.lostTrack(.unclear)))
+    }
+
+    @Test("Done at once gives what the sampler sees, not the cut")
+    func doneAtOnceGivesThePictureOfTheSampler() async throws {
+        let harness = Harness(scene: scene, cut: scene.frame(at: 700))
+        harness.start()
+        harness.surface.press(.done)
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 0))
+    }
+
+    @Test("when no picture can be taken at all, Done gives the cut")
+    func doneWithoutAPicture() async throws {
+        let harness = Harness(
+            scene: scene, seeding: false,
+            entries: { _ in [.init(result: .failure(SomeError()))] })
+        harness.start()
+        harness.surface.press(.done)
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 0))
+    }
+
+    @Test("a first picture that cannot be taken leaves the cut in its place until one can")
+    func firstPictureFailsOnce() async throws {
+        let harness = Harness(
+            scene: scene, cut: scene.frame(at: 700), seeding: false,
+            entries: { _ in
+                var entries = [ScriptedSampler.Entry(result: .failure(SomeError()))]
+                entries += Harness.pictures(
+                    of: scene, at: [0, 25, 50, 75], press: .done, atIndex: 2)
+                return entries
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 75))
+    }
+
     // MARK: Done
 
     @Test("Done puts the pictures together, with the one that is taken after it")
@@ -309,9 +380,10 @@ struct ScrollSessionTests {
 
         let capture = try #require(try await harness.outcome().capture)
 
-        // Twelve pictures, the one that was in flight when the user pressed Done among them, and
-        // one more after that, at 325.
-        #expect(harness.sampler.calls == 13)
+        // The first picture, which the capture starts from, twelve pictures after it, the one
+        // that was in flight when the user pressed Done among them, and one more after that, at
+        // 325.
+        #expect(harness.sampler.calls == 14)
         #expect(!capture.isIncomplete)
         #expect(!capture.reachedLimit)
         #expect(capture.shot.scale == Harness.scale)
@@ -374,7 +446,7 @@ struct ScrollSessionTests {
         _ = try await harness.outcome()
 
         #expect(harness.outcomes.count == 1)
-        #expect(harness.sampler.calls == 3)
+        #expect(harness.sampler.calls == 4)
     }
 
     @Test("the last picture not fitting makes the long picture incomplete, and it is not used")
@@ -548,7 +620,7 @@ struct ScrollSessionTests {
     @Test("a display that is gone ends the capture at once, with the error of the system")
     func displayGone() async throws {
         let harness = Harness(
-            scene: scene,
+            scene: scene, seeding: false,
             entries: { _ in
                 [.init(result: .failure(CaptureEngine.Failure.displayNotFound))]
             })
@@ -559,10 +631,24 @@ struct ScrollSessionTests {
         #expect(harness.sampler.calls == 1)
     }
 
+    @Test("a display that has other pixels than the area was chosen on ends the capture at once")
+    func displayChangedItsPixels() async throws {
+        let harness = Harness(
+            scene: scene, seeding: false,
+            entries: { _ in
+                [.init(result: .failure(CaptureEngine.Failure.areaNotInPicture))]
+            })
+        harness.start()
+
+        let failure = try #require(try await harness.outcome().failure)
+        #expect(failure as? ScrollFailure == .displayChanged)
+        #expect(harness.sampler.calls == 1)
+    }
+
     @Test("pictures that cannot be taken, again and again, end the capture")
     func keepsFailing() async throws {
         let harness = Harness(
-            scene: scene,
+            scene: scene, seeding: false,
             entries: { _ in
                 Array(
                     repeating: .init(result: .failure(SomeError())),
@@ -755,7 +841,7 @@ struct ScrollSessionTests {
         harness.start()
         _ = try await harness.outcome()
 
-        #expect(harness.sampler.calls == 21)
+        #expect(harness.sampler.calls == 22)
         #expect(harness.sampler.peakInFlight == 1)
     }
 
@@ -771,9 +857,10 @@ struct ScrollSessionTests {
         harness.start()
         _ = try await harness.outcome()
 
-        // Twenty pictures before Done, and a pause after each of them but the last.
+        // Twenty-one pictures before Done, the first one among them, and a pause after each of
+        // them but the last.
         let interval = Duration.milliseconds(1)
-        #expect(harness.sleeps.withLock { $0 } == Array(repeating: interval, count: 19))
+        #expect(harness.sleeps.withLock { $0 } == Array(repeating: interval, count: 20))
     }
 
     @Test("the limits are the ones that go with the width of the area, unless others are asked for")

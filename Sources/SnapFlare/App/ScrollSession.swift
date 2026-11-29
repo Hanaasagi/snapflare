@@ -103,6 +103,9 @@ final class ScrollSession {
     private var shown: ScrollDisplay?
     private var beganAt = Duration.zero
     private var failuresInARow = 0
+    /// The capture goes on from the first picture of the sampler, not from the cut: false until
+    /// that picture has come.
+    private var isSeeded = false
     private var isStarted = false
     /// The user pressed Done: one more picture is taken, and the long picture is put together.
     private var isFinishing = false
@@ -119,8 +122,11 @@ final class ScrollSession {
     ///   - area: What is captured, which is what `sampler` takes pictures of.
     ///   - region: The same area in global points, which is where the surface goes.
     ///   - screen: The display the area is on.
-    ///   - first: The first picture, cut from the frozen picture of the display, so it is what
-    ///     the user saw when choosing the area.
+    ///   - first: The cut of the frozen picture of the display, which is what the user saw when
+    ///     choosing the area. It is what the bar and the long picture stand on until the sampler
+    ///     takes its first picture, and what they fall back on if it never does. The capture goes
+    ///     on from the first picture of the sampler, not from this one: the pictures are only ever
+    ///     compared with each other, and a cut may differ from them in what the system did to it.
     ///   - settings: What the capture may do. nil: the limits that go with the width of the area.
     init(
         area: ScrollSamplingArea, region: CGRect, screen: DisplayInfo, first: Shot,
@@ -246,6 +252,10 @@ final class ScrollSession {
             recorder?.record(picture)
             checkFirstPicture(picture)
         #endif
+        guard isSeeded else {
+            seed(with: picture)
+            return
+        }
         let step = await worker.add(picture, at: timing.now() - beganAt)
         guard !isFinished else { return }
         #if DEBUG
@@ -256,12 +266,32 @@ final class ScrollSession {
         if !isFinishing { show(step.display) }
     }
 
+    /// Makes `picture`, the first one the sampler took, the one the capture goes on from. Every
+    /// picture after it is compared with it and with those that follow, all of them from the
+    /// sampler, so none is held against a cut that was made another way.
+    private func seed(with picture: CGImage) {
+        isSeeded = true
+        guard let seeded = ScrollStitchWorker(firstFrame: picture, settings: settings) else {
+            log.error("the first picture a scrolling capture took cannot be worked with")
+            finish(.failed(ScrollFailure.areaUnusable))
+            return
+        }
+        worker = seeded
+        if !isFinishing { show(seeded.initial) }
+    }
+
     private func failedToSample(_ error: any Error) {
         guard !isFinished else { return }
         // The display is gone: waiting will not bring it back.
         if error as? CaptureEngine.Failure == .displayNotFound {
             log.error("scrolling capture: the display is gone")
             finish(.failed(error))
+            return
+        }
+        // The display has other pixels than the area was chosen on: its mode changed.
+        if error as? CaptureEngine.Failure == .areaNotInPicture {
+            log.error("scrolling capture: the area is not in the picture of the display")
+            finish(.failed(ScrollFailure.displayChanged))
             return
         }
         failuresInARow += 1
@@ -288,7 +318,11 @@ final class ScrollSession {
                 #if DEBUG
                     recorder?.record(picture)
                 #endif
-                _ = await worker.add(picture, at: timing.now() - beganAt)
+                if isSeeded {
+                    _ = await worker.add(picture, at: timing.now() - beganAt)
+                } else {
+                    seed(with: picture)
+                }
             }
         } catch {
             // The pictures so far are good: this one is only a bonus.
@@ -368,8 +402,9 @@ final class ScrollSession {
     extension ScrollSession {
         /// The first picture the sampler takes, set against the cut of the frozen picture that the
         /// capture began with: it is the same part of the same screen, so the verdict should be
-        /// that nothing moved. If it is not, the area the sampler looks at is not the one the user
-        /// chose, which is the first thing to suspect about where a source rectangle begins.
+        /// that nothing moved. The capture goes on from the picture of the sampler either way; a
+        /// verdict that is another says that the sampler does not see the pixels the user saw,
+        /// which is the first thing to suspect about a capture that loses track at once.
         fileprivate func checkFirstPicture(_ picture: CGImage) {
             guard isFirstPicture else { return }
             isFirstPicture = false
