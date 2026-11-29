@@ -2,7 +2,7 @@ import CoreGraphics
 import Foundation
 import ScreenCaptureKit
 
-/// Captures a display or a window.
+/// Captures a display or a window, or samples one area of a display over and over.
 ///
 /// A struct of closures, so the capture flow can be tested with a stand-in. `live` talks to
 /// ScreenCaptureKit and needs the Screen Recording permission; it has no automated tests and is
@@ -29,6 +29,15 @@ struct CaptureEngine: Sendable {
     /// in the picture, nor is its shadow or the mouse cursor, and its rounded corners stay
     /// transparent.
     var captureWindow: @Sendable (_ windowID: CGWindowID) async throws -> Shot
+
+    /// Makes the sampler of one area of a display, for a scrolling capture (F-101). Its pictures
+    /// are as the pictures of `captureDisplay` are: without the mouse cursor and without any
+    /// window of this app, except those in `keeping`.
+    ///
+    /// A default that finds no display, so that a test that does not scroll need not pass one.
+    var regionSampler:
+        @Sendable (_ area: ScrollSamplingArea, _ keeping: Set<CGWindowID>) async throws ->
+            RegionSampler = { _, _ in throw Failure.displayNotFound }
 }
 
 extension CaptureEngine {
@@ -38,18 +47,7 @@ extension CaptureEngine {
                 true, onScreenWindowsOnly: true)
         },
         captureDisplay: { displayID, keeping in
-            let content = try await SCShareableContent.excludingDesktopWindows(
-                true, onScreenWindowsOnly: true)
-            guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
-                throw Failure.displayNotFound
-            }
-            let ownApps = content.applications.filter {
-                $0.processID == ProcessInfo.processInfo.processIdentifier
-            }
-            // The windows of an excluded app that are in the picture all the same.
-            let kept = content.windows.filter { keeping.contains($0.windowID) }
-            let filter = SCContentFilter(
-                display: display, excludingApplications: ownApps, exceptingWindows: kept)
+            let filter = try await displayFilter(for: displayID, keeping: keeping)
 
             let scale = CGFloat(filter.pointPixelScale)
             let pixels = CaptureGeometry.pixelSize(of: filter.contentRect.size, scale: scale)
@@ -79,8 +77,30 @@ extension CaptureEngine {
             let image = try await SCScreenshotManager.captureImage(
                 contentFilter: filter, configuration: configuration)
             return Shot(image: image, scale: scale)
+        },
+        regionSampler: { area, keeping in
+            try await liveRegionSampler(for: area, keeping: keeping)
         }
     )
+
+    /// The filter of the whole display `displayID`, without the windows of this app, except those
+    /// in `keeping`. The display is looked up now, so a display that is gone is an error.
+    static func displayFilter(
+        for displayID: CGDirectDisplayID, keeping: Set<CGWindowID>
+    ) async throws -> SCContentFilter {
+        let content = try await SCShareableContent.excludingDesktopWindows(
+            true, onScreenWindowsOnly: true)
+        guard let display = content.displays.first(where: { $0.displayID == displayID }) else {
+            throw Failure.displayNotFound
+        }
+        let ownApps = content.applications.filter {
+            $0.processID == ProcessInfo.processInfo.processIdentifier
+        }
+        // The windows of an excluded app that are in the picture all the same.
+        let kept = content.windows.filter { keeping.contains($0.windowID) }
+        return SCContentFilter(
+            display: display, excludingApplications: ownApps, exceptingWindows: kept)
+    }
 
     /// What a window capture asks of the system, for a window of `contentSize` points on a
     /// display with `scale` pixels per point.
