@@ -15,6 +15,9 @@ final class ScrollCanvas {
     let colorSpace: CGColorSpace
     private var chunks: [Int: CGContext] = [:]
 
+    /// How many rows the canvas has memory for: the chunks that were written to, whole.
+    var heldRows: Int { chunks.count * chunkHeight }
+
     private static let bitmapInfo =
         CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
 

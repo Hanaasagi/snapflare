@@ -29,7 +29,8 @@ enum ScrollPhase: Equatable, Sendable {
     case paused
     /// The picture is within a tenth of the limit.
     case nearLimit
-    /// The picture is as tall as it may get.
+    /// The picture is as tall as it may get. It is only so while the window is as far down as
+    /// that: the picture follows the window, so scrolling back up takes it away.
     case atLimit
     /// The user is done, and the picture is being put together. A capture does not get here by
     /// pictures: the session says so when it is told to finish.
@@ -86,12 +87,14 @@ struct ScrollProgress: Sendable {
 
     var display: ScrollDisplay { ScrollDisplay(phase: phase, height: height) }
 
-    /// Takes what became of a picture, taken `time` after the capture began, and the height of
-    /// the picture now.
+    /// Takes what became of a picture, taken `time` after the capture began, the height of the
+    /// picture now, and whether it is as tall as it may get. The picture follows the window, so
+    /// it can be at the limit and then not be at it any more.
     mutating func record(
         _ outcome: ScrollStitchOutcome, height: Int, reachedLimit: Bool, at time: Duration
     ) {
         self.height = height
+        isAtLimit = reachedLimit
         switch outcome {
         case .moved:
             hasMoved = true
@@ -102,10 +105,9 @@ struct ScrollProgress: Sendable {
         case .unmatched(let reason):
             failuresInARow += 1
             lastFailure = reason
-        case .limitReached, .finished:
+        case .finished:
             break
         }
-        if reachedLimit || outcome == .limitReached { isAtLimit = true }
         phase = derivedPhase(at: time)
     }
 

@@ -90,8 +90,9 @@ private final class FakeClock: @unchecked Sendable {
     }
 }
 
-/// A sampler that gives the pictures it was told to give, one for each call, and the same
-/// picture over and over when it has none left, like a screen that does not change.
+/// A sampler that gives the pictures it was told to give, one for each call, and the last one
+/// over and over when it has none left, like a screen that does not change. Before the first one
+/// it has been given `rest`.
 private final class ScriptedSampler: @unchecked Sendable {
     struct Entry {
         var result: Result<CGImage, any Error>
@@ -106,6 +107,8 @@ private final class ScriptedSampler: @unchecked Sendable {
         var calls = 0
         var inFlight = 0
         var peakInFlight = 0
+        /// The last picture that was given, which a screen that does not change gives again.
+        var last: CGImage?
     }
 
     private let entries: [Entry]
@@ -143,8 +146,10 @@ private final class ScriptedSampler: @unchecked Sendable {
         }
         if let time = entry?.time { clock.set(time) }
         state.withLock { $0.inFlight -= 1 }
-        guard let entry else { return rest }
-        return try entry.result.get()
+        guard let entry else { return state.withLock { $0.last } ?? rest }
+        let picture = try entry.result.get()
+        state.withLock { $0.last = picture }
+        return picture
     }
 }
 
@@ -206,7 +211,7 @@ private final class Harness {
     ///   - seeding: Whether the sampler gives the first frame of the scene as its first picture,
     ///     before `entries`, as the first picture of a real capture is the one that the cut was
     ///     made from. A test of what happens when the first picture does not come turns it off.
-    ///   - entries: What the sampler gives. After them it gives the first frame again.
+    ///   - entries: What the sampler gives. After them it gives the last picture again.
     ///   - settings: The limits of the session; nil for the ones that go with the width.
     init(
         scene: ScrollScene, cut: CGImage? = nil, seeding: Bool = true,
@@ -761,6 +766,49 @@ struct ScrollSessionTests {
         #expect(updates[..<pausedAt].allSatisfy { $0.phase != .paused })
     }
 
+    // MARK: Going back
+
+    @Test("going back up takes rows out of the picture, on the bar and in what is delivered")
+    func scrollingBack() async throws {
+        let harness = Harness(
+            scene: scene,
+            entries: { _ in
+                Harness.pictures(
+                    of: scene, at: [40, 80, 120, 160, 100, 100], press: .done, atIndex: 5)
+            })
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        let heights = harness.surface.updates.map(\.height)
+        #expect(heights.contains(280))
+        #expect(heights.contains(220))
+        #expect(capture.shot.image.height == 220)
+        #expect(ScrollPicture.bytes(of: capture.shot.image) == scene.expectedPicture(through: 100))
+    }
+
+    @Test("going back from the limit takes the bar back from it, and down again puts it there")
+    func scrollingBackFromTheLimit() async throws {
+        let harness = Harness(
+            scene: scene,
+            entries: { _ in
+                Harness.pictures(
+                    of: scene, at: [40, 80, 120, 70, 70, 110, 150, 150], press: .done, atIndex: 7)
+            },
+            settings: ScrollStitchSettings(maximumHeight: 200))
+        harness.start()
+
+        let capture = try #require(try await harness.outcome().capture)
+
+        let phases = harness.surface.updates.map(\.phase)
+        let atLimit = try #require(phases.firstIndex(of: .atLimit))
+        let back = try #require(phases[atLimit...].firstIndex { $0 != .atLimit })
+        #expect(phases[back] == .nearLimit || phases[back] == .capturing)
+        #expect(phases[back...].contains(.atLimit))
+        #expect(capture.reachedLimit)
+        #expect(capture.shot.image.height == 200)
+    }
+
     // MARK: The limit
 
     @Test("a capture that reaches the limit says so, goes on, and ends only when the user is done")
@@ -773,7 +821,7 @@ struct ScrollSessionTests {
         await waitUntil { harness.surface.updates.contains { $0.phase == .atLimit } }
         let calls = harness.sampler.calls
 
-        // It does not end by itself: it goes on taking pictures, which are not used.
+        // It does not end by itself: it goes on taking pictures, which add nothing.
         await waitUntil { harness.sampler.calls >= calls + 3 }
         #expect(harness.outcomes.isEmpty)
         harness.surface.press(.done)

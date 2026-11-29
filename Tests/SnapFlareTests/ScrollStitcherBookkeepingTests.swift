@@ -113,12 +113,14 @@ struct ScrollStitcherBookkeepingTests {
         #expect(stitcher.height == 320)
         // Back to row 80 and on to row 120, which end in blank rows that are the same.
         #expect(stitcher.add(gappy.image(80..<200)) == .moved(by: -120, appended: 0))
-        #expect(stitcher.add(gappy.image(120..<240)) == .moved(by: 40, appended: 0))
+        #expect(stitcher.height == 200)
+        #expect(stitcher.add(gappy.image(120..<240)) == .moved(by: 40, appended: 40))
         // A frame that ends a few rows before the end of the furthest one.
-        #expect(stitcher.add(gappy.image(190..<310)) == .moved(by: 70, appended: 0))
-        #expect(stitcher.height == 320)
+        #expect(stitcher.add(gappy.image(190..<310)) == .moved(by: 70, appended: 70))
+        // The picture ends where the window does, with no bar in the blank rows.
+        #expect(stitcher.height == 310)
         #expect(
-            ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == gappy.bytes(0..<320))
+            ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == gappy.bytes(0..<310))
     }
 
     @Test("rows are held back by a quarter of the frame, but by at least 32 and at most 320")
@@ -143,10 +145,11 @@ struct ScrollStitcherBookkeepingTests {
 
     @Test("a limit that is smaller than a frame still gives a picture")
     func limitInsideTheFirstFrame() throws {
-        let estimator = ScriptedEstimator([])
+        let estimator = ScriptedEstimator([.moved(10)])
         let stitcher = try stitcher(estimator, firstFrameAt: 0, maximumHeight: 50)
         #expect(stitcher.reachedLimit)
-        #expect(stitcher.add(page.image(10..<130)) == .limitReached)
+        // The window moves on, and the picture, which is as tall as it may be, does not.
+        #expect(stitcher.add(page.image(10..<130)) == .moved(by: 10, appended: 0))
         #expect(
             ScrollPicture.bytes(of: try #require(stitcher.finish()).image) == page.bytes(0..<50))
     }

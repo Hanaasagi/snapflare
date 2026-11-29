@@ -25,12 +25,11 @@ struct ScrollStitchSettings: Sendable {
 enum ScrollStitchOutcome: Equatable, Sendable {
     /// The page did not move; the picture is the same.
     case unchanged
-    /// The page moved by this many rows, down if positive, and the picture grew by `appended`.
+    /// The page moved by this many rows, down if positive, and the picture grew by `appended`
+    /// rows, which is none if the window went back up.
     case moved(by: Int, appended: Int)
     /// The frame was not used, and the next one is compared with the last one that was.
     case unmatched(ScrollMismatch)
-    /// The picture is as tall as it may get, and frames are not used any more.
-    case limitReached
     /// The picture was handed out already.
     case finished
 }
@@ -52,10 +51,15 @@ struct ScrollStitchResult: Sendable {
 /// are new are taken from it. Bars that stay on the screen are taken out of the middle of the
 /// picture: a bar at the top is in it once, at the top, and a bar at the bottom once, at the end.
 ///
+/// The picture follows the window: it is the page from the first row of the first frame to the
+/// last row of the last frame that fitted. A user who scrolls past what they wanted and back up
+/// takes the rows they went past out of the picture, and they are put back when the window goes
+/// down again; the frames of that do not add anything twice. The first frame is in the picture
+/// whatever the window does.
+///
 /// A row is not taken from the frame in which it comes into view but from the first one in which it
 /// is `settleMargin` rows further up, when what the page draws there has settled. What is held
-/// back is taken from the frame that reaches furthest down when the picture is finished. The
-/// frames of a user who goes back up and down again do not add anything twice.
+/// back is taken from the frame that reaches furthest down when the picture is finished.
 ///
 /// Not thread safe: it is meant to be used from one place at a time.
 final class ScrollStitcher {
@@ -79,11 +83,11 @@ final class ScrollStitcher {
     /// from it.
     private var frontier: Frame
     private var frontierBands = ScrollBands.none
-    /// The rows from the start of the page that are in the canvas for good.
+    /// The rows from the start of the page that are in the canvas for good. The canvas may have
+    /// more than the picture has: rows that the window went back up from.
     private var committed = 0
     private var finished = false
     private(set) var isIncomplete = false
-    private(set) var reachedLimit = false
 
     /// A capture that starts with `firstFrame`; nil if that cannot be worked with: the frame is no
     /// good, or the limit leaves no room for even one row.
@@ -101,24 +105,37 @@ final class ScrollStitcher {
         let frame = Frame(image: firstFrame, probe: probe, offset: 0)
         anchor = frame
         frontier = frame
-        reachedLimit = firstFrame.height >= settings.maximumHeight
     }
 
     /// The height of the picture as it is now.
     var height: Int { bodyEnd + footerRows }
 
+    /// How many rows the picture is kept in memory in, as it is put together: the rows that were
+    /// written, up to a whole chunk. Nothing is written from the limit on, however far the window
+    /// goes.
+    var heldRows: Int { canvas.heldRows }
+
+    /// Whether the picture is as tall as it may get, so that the page may go on below it. The
+    /// picture follows the window, so it is not so any more when the window goes back up.
+    var reachedLimit: Bool { anchorEnd >= settings.maximumHeight }
+
     /// The rows of the bar at the bottom, which the picture ends with.
     private var footerRows: Int { frontierBands.bottom }
 
-    /// The row after the last row of the page that the picture has.
+    /// The row after the last row of the page that the last frame that fitted shows, the bar at
+    /// the bottom included, but not above the end of the first frame, which is in the picture
+    /// always.
+    private var anchorEnd: Int { max(anchor.offset, 0) + frameHeight }
+
+    /// The row after the last row of the page that the picture has, the bar at the bottom not
+    /// included.
     private var bodyEnd: Int {
-        max(0, min(frontier.offset + frameHeight - footerRows, settings.maximumHeight - footerRows))
+        max(0, min(anchorEnd, settings.maximumHeight) - footerRows)
     }
 
     /// Takes the next frame of the capture.
     func add(_ image: CGImage) -> ScrollStitchOutcome {
         if finished { return .finished }
-        if reachedLimit { return .limitReached }
         guard image.width == width, image.height == frameHeight, let probe = ScrollProbe(image)
         else {
             isIncomplete = true
@@ -151,7 +168,7 @@ final class ScrollStitcher {
         guard !finished else { return nil }
         finished = true
         let end = bodyEnd
-        if committed < end { write(frontier, rows: committed..<end) }
+        commit(frontier, upTo: end)
         let footer =
             footerRows > 0
             ? canvas.copy((frameHeight - footerRows)..<frameHeight, of: frontier.image) : nil
@@ -184,16 +201,9 @@ final class ScrollStitcher {
             committed = min(committed, oldEnd)
             // Rows that the old frame has and the new one does not: they have to come from the
             // old one now.
-            if committed < windowStart {
-                write(frontier, rows: committed..<windowStart)
-                committed = windowStart
-            }
+            commit(frontier, upTo: windowStart)
             // The rows that are far enough from the bottom of the new frame.
-            let settled = windowEnd - margin
-            if max(committed, windowStart) < settled {
-                write(frame, rows: max(committed, windowStart)..<settled)
-                committed = settled
-            }
+            commit(frame, upTo: windowEnd - margin)
             frontier = frame
             frontierBands = bands
         } else {
@@ -202,14 +212,17 @@ final class ScrollStitcher {
 
         anchor = frame
         isIncomplete = false
-        reachedLimit = frontier.offset + frameHeight >= settings.maximumHeight
         return .moved(by: distance, appended: max(0, bodyEnd - before))
     }
 
-    /// Writes `rows` of the page, from the frame that shows them, to the canvas.
-    private func write(_ frame: Frame, rows: Range<Int>) {
+    /// Writes the rows of the page from the last one that is in the canvas up to row `end`, from
+    /// `frame`, which has to show them. Rows from the limit on are not written: they are not in
+    /// the picture, whatever the window does.
+    private func commit(_ frame: Frame, upTo end: Int) {
+        let end = min(end, settings.maximumHeight - footerRows)
+        guard committed < end else { return }
         canvas.write(
-            frame.image, rows: (rows.lowerBound - frame.offset)..<(rows.upperBound - frame.offset),
-            to: rows.lowerBound)
+            frame.image, rows: (committed - frame.offset)..<(end - frame.offset), to: committed)
+        committed = end
     }
 }

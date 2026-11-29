@@ -387,7 +387,7 @@ final class ScrollSession {
             case .moved: moved += 1
             case .unchanged: unchanged += 1
             case .unmatched: unmatched += 1
-            case .limitReached, .finished: break
+            case .finished: break
             }
         }
 
@@ -427,7 +427,7 @@ final class ScrollSession {
                     scroll picture: \(String(describing: step.outcome), privacy: .public), \
                     now \(step.display.height) rows, \(String(describing: step.display.phase), privacy: .public)
                     """)
-            case .unchanged, .limitReached, .finished:
+            case .unchanged, .finished:
                 break
             }
         }

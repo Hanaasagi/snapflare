@@ -147,27 +147,32 @@ struct ScrollProgressTests {
         #expect(progress.phase == .nearLimit)
     }
 
-    @Test("a capture that reached the limit stays there, however the pictures go on")
+    @Test("a capture is at the limit for as long as its picture is as tall as it may get")
     func atLimit() {
         var progress = progress(maximum: 30_000)
-        record(&progress, .limitReached, height: 30_000, atMilliseconds: 50, reachedLimit: true)
+        record(&progress, moved, height: 30_000, atMilliseconds: 50, reachedLimit: true)
         #expect(progress.display == ScrollDisplay(phase: .atLimit, height: 30_000))
-        record(&progress, .unchanged, atMilliseconds: 100)
-        record(&progress, .unmatched(.noMatch), atMilliseconds: 150)
-        record(&progress, .unmatched(.noMatch), atMilliseconds: 200)
-        record(&progress, .unmatched(.noMatch), atMilliseconds: 250)
+        // Pictures that change nothing, or that do not fit, do not take it back.
+        record(&progress, .unchanged, atMilliseconds: 100, reachedLimit: true)
+        record(&progress, .unmatched(.noMatch), atMilliseconds: 150, reachedLimit: true)
+        record(&progress, .unmatched(.noMatch), atMilliseconds: 200, reachedLimit: true)
+        record(&progress, .unmatched(.noMatch), atMilliseconds: 250, reachedLimit: true)
         #expect(progress.phase == .atLimit)
     }
 
-    @Test("the limit is also told by the stitcher, with the outcome alone or the flag alone")
-    func limitFromEitherSignal() {
-        var byOutcome = progress()
-        record(&byOutcome, .limitReached, atMilliseconds: 50)
-        #expect(byOutcome.phase == .atLimit)
+    @Test("a capture is not at the limit any more when the picture gets shorter than it may be")
+    func backFromTheLimit() {
+        var progress = progress(maximum: 30_000)
+        record(&progress, moved, height: 30_000, atMilliseconds: 50, reachedLimit: true)
+        #expect(progress.phase == .atLimit)
 
-        var byFlag = progress()
-        record(&byFlag, moved, height: 30_000, atMilliseconds: 50, reachedLimit: true)
-        #expect(byFlag.phase == .atLimit)
+        record(&progress, moved, height: 29_000, atMilliseconds: 100)
+        #expect(progress.display == ScrollDisplay(phase: .nearLimit, height: 29_000))
+        record(&progress, moved, height: 20_000, atMilliseconds: 150)
+        #expect(progress.display == ScrollDisplay(phase: .capturing, height: 20_000))
+
+        record(&progress, moved, height: 30_000, atMilliseconds: 200, reachedLimit: true)
+        #expect(progress.phase == .atLimit)
     }
 
     @Test("trouble with the pictures is shown before nearness to the limit, the limit before both")
@@ -179,7 +184,7 @@ struct ScrollProgressTests {
             record(&progress, .unmatched(.noMatch), atMilliseconds: 50 + step * 50)
         }
         #expect(progress.phase == .lostTrack(.tooFast))
-        record(&progress, .limitReached, height: 30_000, atMilliseconds: 250, reachedLimit: true)
+        record(&progress, moved, height: 30_000, atMilliseconds: 250, reachedLimit: true)
         #expect(progress.phase == .atLimit)
     }
 

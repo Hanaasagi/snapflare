@@ -109,20 +109,57 @@ struct ScrollStitcherTests {
         #expect(try picture(of: stitcher) == scene.expectedPicture(through: 200))
     }
 
-    @Test("a page that stands still where the user went back to does not shorten the picture")
+    // MARK: The picture follows the window
+
+    @Test("going back up takes what the user scrolled past out of the picture")
+    func scrollingBackShortensThePicture() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let (stitcher, outcomes) = try stitch(scene, [0, 40, 80, 120, 160, 100])
+        #expect(outcomes[3] == .moved(by: 40, appended: 40))
+        #expect(outcomes[4] == .moved(by: -60, appended: 0))
+        #expect(stitcher.height == 100 + frameHeight)
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 100))
+    }
+
+    @Test("a page that stands still where the user went back to ends the picture there")
     func restingAfterGoingBack() throws {
         let scene = ScrollScene(page: page, height: frameHeight)
         let (stitcher, outcomes) = try stitch(scene, [0, 40, 80, 120, 70, 70])
         #expect(outcomes[4] == .unchanged)
-        #expect(stitcher.height == 240)
-        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 120))
+        #expect(stitcher.height == 70 + frameHeight)
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 70))
     }
 
-    @Test("the picture also ends where the user went back to, if that was further than before")
+    @Test("going down again puts back what was taken out, and goes on from there")
+    func scrollingDownAgainLengthensThePicture() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let stitcher = try #require(
+            ScrollStitcher(firstFrame: scene.frame(at: 0), settings: settings()))
+        for offset in [40, 80, 120, 160] { _ = stitcher.add(scene.frame(at: offset)) }
+        #expect(stitcher.height == 280)
+        #expect(stitcher.add(scene.frame(at: 100)) == .moved(by: -60, appended: 0))
+        #expect(stitcher.height == 220)
+        // Back at the furthest row the window has been to, and then further.
+        #expect(stitcher.add(scene.frame(at: 130)) == .moved(by: 30, appended: 30))
+        #expect(stitcher.add(scene.frame(at: 160)) == .moved(by: 30, appended: 30))
+        #expect(stitcher.height == 280)
+        #expect(stitcher.add(scene.frame(at: 200)) == .moved(by: 40, appended: 40))
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 200))
+    }
+
+    @Test("the picture ends where the window is, however far the user went before")
     func goingBackAndFurther() throws {
         let scene = ScrollScene(page: page, height: frameHeight)
         let (stitcher, _) = try stitch(scene, [0, 40, 80, 120, 80, 40, 80, 120, 160, 200, 160])
-        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 200))
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 160))
+    }
+
+    @Test("going back all the way to the first frame leaves the first frame")
+    func backToTheStart() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let (stitcher, _) = try stitch(scene, [0, 40, 80, 120, 80, 40, 0])
+        #expect(stitcher.height == frameHeight)
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 0))
     }
 
     // MARK: Frames that do not fit
@@ -286,7 +323,7 @@ struct ScrollStitcherTests {
                 == without.expectedPicture(through: 120))
     }
 
-    @Test("a frame a few rows back from the furthest one does not shorten a picture with a bar")
+    @Test("a frame a few rows back from the furthest one shortens a picture with a bar by as much")
     func backAFewRowsWithABar() throws {
         let barred = ScrollDocument(width: 112, height: 1_200, footerRows: 15)
         let scene = ScrollScene(page: barred, height: frameHeight)
@@ -296,11 +333,19 @@ struct ScrollStitcherTests {
         #expect(stitcher.height == 210)
         // The window is 10 rows above the furthest, which is less than the bar is tall.
         #expect(stitcher.add(scene.frame(at: 80)) == .moved(by: -10, appended: 0))
-        #expect(stitcher.height == 210)
-        #expect(stitcher.add(scene.frame(at: 100)) == .moved(by: 20, appended: 10))
+        #expect(stitcher.height == 200)
+        #expect(stitcher.add(scene.frame(at: 100)) == .moved(by: 20, appended: 20))
         #expect(
             ScrollPicture.bytes(of: try #require(stitcher.finish()).image)
                 == scene.expectedPicture(through: 100))
+    }
+
+    @Test("a picture with a bar that was taken back to a few rows above the furthest is the page")
+    func finishingBackAFewRowsWithABar() throws {
+        let barred = ScrollDocument(width: 112, height: 1_200, footerRows: 15)
+        let scene = ScrollScene(page: barred, height: frameHeight)
+        let (stitcher, _) = try stitch(scene, [0, 30, 60, 90, 80])
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 80))
     }
 
     // MARK: Things on the screen that do not belong to the page
@@ -442,12 +487,70 @@ struct ScrollStitcherTests {
         #expect(stitcher.add(scene.frame(at: 120)) == .moved(by: 40, appended: 30))
         #expect(stitcher.reachedLimit)
         #expect(stitcher.height == 230)
-        #expect(stitcher.add(scene.frame(at: 160)) == .limitReached)
+        // The window goes on, and the picture does not: what is past the limit is not kept.
+        #expect(stitcher.add(scene.frame(at: 160)) == .moved(by: 40, appended: 0))
+        #expect(stitcher.add(scene.frame(at: 200)) == .moved(by: 40, appended: 0))
+        #expect(stitcher.reachedLimit)
+        #expect(stitcher.height == 230)
         let result = try #require(stitcher.finish())
         #expect(result.reachedLimit)
         #expect(result.image.height == 230)
         let expected = barred.bytes(0..<215) + barred.bytes(1_185..<1_200)
         #expect(ScrollPicture.bytes(of: result.image) == expected)
+    }
+
+    @Test("a window that goes on far past the limit does not make the stitcher keep more rows")
+    func nothingIsKeptPastTheLimit() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let offsets = [0] + Array(stride(from: 30, through: 900, by: 30))
+        let (stitcher, _) = try stitch(scene, offsets, settings: settings(maximumHeight: 200))
+        // The chunks of the canvas are 64 rows tall: the 200 rows of the picture are four.
+        #expect(stitcher.heldRows <= 256)
+        #expect(try picture(of: stitcher) == scene.expectedPicture(through: 80))
+    }
+
+    @Test("going back up from the limit shortens the picture, which is not at the limit then")
+    func backFromTheLimit() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let stitcher = try #require(
+            ScrollStitcher(firstFrame: scene.frame(at: 0), settings: settings(maximumHeight: 200)))
+        for offset in [40, 80, 120] { _ = stitcher.add(scene.frame(at: offset)) }
+        #expect(stitcher.reachedLimit)
+        #expect(stitcher.height == 200)
+
+        #expect(stitcher.add(scene.frame(at: 60)) == .moved(by: -60, appended: 0))
+        #expect(!stitcher.reachedLimit)
+        #expect(stitcher.height == 180)
+        // Down again: the picture is as tall as the limit when the window is 80 rows down, and no
+        // taller when it goes past that.
+        #expect(stitcher.add(scene.frame(at: 90)) == .moved(by: 30, appended: 20))
+        #expect(stitcher.reachedLimit)
+        #expect(stitcher.add(scene.frame(at: 150)) == .moved(by: 60, appended: 0))
+        #expect(stitcher.height == 200)
+        let result = try #require(stitcher.finish())
+        #expect(result.reachedLimit)
+        #expect(ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: 80))
+    }
+
+    @Test("the picture that was taken back from the limit is the page up to where the window is")
+    func finishingBackFromTheLimit() throws {
+        let scene = ScrollScene(page: page, height: frameHeight)
+        let (stitcher, _) = try stitch(
+            scene, [0, 40, 80, 120, 100, 70], settings: settings(maximumHeight: 200))
+        let result = try #require(stitcher.finish())
+        #expect(!result.reachedLimit)
+        #expect(ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: 70))
+    }
+
+    @Test("a picture with a bar that was taken back from the limit has the bar once, at the end")
+    func finishingBackFromTheLimitWithABar() throws {
+        let barred = ScrollDocument(width: 112, height: 1_200, footerRows: 15)
+        let scene = ScrollScene(page: barred, height: frameHeight)
+        let (stitcher, _) = try stitch(
+            scene, [0, 40, 80, 120, 100, 70], settings: settings(maximumHeight: 230))
+        let result = try #require(stitcher.finish())
+        #expect(!result.reachedLimit)
+        #expect(ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: 70))
     }
 
     @Test("a picture that is exactly as tall as the limit has reached it")
@@ -466,7 +569,7 @@ struct ScrollStitcherTests {
         let stitcher = try #require(
             ScrollStitcher(firstFrame: scene.frame(at: 0), settings: settings(maximumHeight: 120)))
         #expect(stitcher.reachedLimit)
-        #expect(stitcher.add(scene.frame(at: 30)) == .limitReached)
+        #expect(stitcher.add(scene.frame(at: 30)) == .moved(by: 30, appended: 0))
         let result = try #require(stitcher.finish())
         #expect(result.reachedLimit)
         #expect(ScrollPicture.bytes(of: result.image) == page.bytes(0..<120))
@@ -517,7 +620,8 @@ struct ScrollStitcherTests {
             let scene = ScrollScene(page: barred, height: frameHeight)
             var random = ScrollRandom(seed: seed)
             var offset = 0
-            var furthest = 0
+            // Where the window was at the last frame that fitted.
+            var fitted = 0
             let stitcher = try #require(
                 ScrollStitcher(firstFrame: scene.frame(at: 0), settings: settings()))
             var height = stitcher.height
@@ -527,14 +631,15 @@ struct ScrollStitcherTests {
                 offset = min(1_080, max(0, offset + Int.random(in: -45...55, using: &random)))
                 let outcome = stitcher.add(scene.frame(at: offset, number: number))
                 switch outcome {
-                case .moved, .unchanged: furthest = max(furthest, offset)
-                case .unmatched, .limitReached, .finished: break
+                case .moved, .unchanged: fitted = offset
+                case .unmatched, .finished: break
                 }
                 // The frame after a far one is compared with the one before the far one.
                 if afterFarFrame { #expect(!isRefused(outcome), "the frame at \(offset)") }
                 afterFarFrame = false
-                // What was seen is not lost: the picture never gets shorter.
-                #expect(stitcher.height >= height)
+                // The picture ends where the window did at the last frame that fitted, whichever
+                // way it went to get there.
+                #expect(stitcher.height == fitted + frameHeight, "the frame at \(offset)")
                 height = stitcher.height
 
                 // Now and then a frame shows a part of the page far from the others, as when the
@@ -556,7 +661,7 @@ struct ScrollStitcherTests {
             let result = try #require(stitcher.finish())
             #expect(result.isIncomplete)
             #expect(
-                ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: furthest))
+                ScrollPicture.bytes(of: result.image) == scene.expectedPicture(through: fitted))
         }
     }
 
