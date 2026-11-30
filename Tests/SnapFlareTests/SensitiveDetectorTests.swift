@@ -196,4 +196,34 @@ struct SensitiveDetectorTests {
         ready.signal()
         await #expect(throws: CancellationError.self) { try await box.value() }
     }
+
+    @Test("A task that is cancelled while the recognizer fails was stopped, it did not fail")
+    func cancelledWhileFailing() async {
+        let ready = DispatchSemaphore(value: 0)
+        let box = TaskBox()
+        let detector = detector([.whole]) { _ in
+            _ = ready.wait(timeout: .now() + 10)
+            box.cancel()
+            throw Failure()
+        }
+        let image = picture(height: 200)
+        box.set(Task { try await detector.detect(in: image, scale: 1) })
+        ready.signal()
+        await #expect(throws: CancellationError.self) { try await box.value() }
+    }
+
+    @Test(
+        "A scale that is not a number of pixels to the point is refused before anything is read",
+        arguments: [0, -1, CGFloat.nan, CGFloat.infinity])
+    func invalidScale(_ scale: CGFloat) async {
+        let calls = Calls()
+        let detector = detector([.whole]) { image in
+            _ = calls.note(image)
+            return []
+        }
+        await #expect(throws: SensitiveDetector.Failure.invalidScale) {
+            try await detector.detect(in: picture(height: 100), scale: scale)
+        }
+        #expect(calls.imageHeights.isEmpty)
+    }
 }

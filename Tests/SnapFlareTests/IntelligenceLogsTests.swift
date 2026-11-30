@@ -24,18 +24,23 @@ struct IntelligenceLogsTests {
             .deletingLastPathComponent()  // package root
     }
 
-    @Test("Log calls in Intelligence/ interpolate nothing that can hold what a picture says")
-    func logsHoldNoText() throws {
+    /// The Swift files of `Intelligence/`, in the order of their paths.
+    private func sources() throws -> [URL] {
         let directory = packageRoot().appendingPathComponent("Sources/SnapFlare/Intelligence")
         let files =
             (FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL } ?? []).filter { $0.pathExtension == "swift" }
         #expect(
             !files.isEmpty, "No Swift files found: the scan would pass without checking anything")
+        return files.sorted(by: { $0.path < $1.path })
+    }
 
+    @Test("Log calls in Intelligence/ interpolate nothing that can hold what a picture says")
+    func logsHoldNoText() throws {
+        let files = try sources()
         var all: [String] = []
         var refused: [String] = []
-        for file in files.sorted(by: { $0.path < $1.path }) {
+        for file in files {
             let found = LogInterpolations.of(try String(contentsOf: file, encoding: .utf8))
             all += found
             refused += found.filter { !Self.allowed.contains($0) }.map {
@@ -47,6 +52,28 @@ struct IntelligenceLogsTests {
             "The scan found no interpolation in any log call: is it still reading them?")
         #expect(
             refused.isEmpty, "Never log what a picture says (F-103); check, then allow: \(refused)")
+    }
+
+    @Test("The scan sees every way of writing in Intelligence/: the one logger is called log")
+    func theOnlyLoggerIsCalledLog() throws {
+        // The scan reads calls on `log`; a logger with another name, or `print`, would be written
+        // to without it looking.
+        let elsewhere = #"(?<![A-Za-z0-9_.])(print|debugPrint|dump|NSLog|os_log)\("#
+        var strays: [String] = []
+        for file in try sources() {
+            for line in try String(contentsOf: file, encoding: .utf8).split(separator: "\n") {
+                let code = line.trimmingCharacters(in: .whitespaces)
+                if code.hasPrefix("//") { continue }
+                let otherLogger = code.contains("Logger(") && !code.contains("let log = Logger(")
+                if otherLogger || code.range(of: elsewhere, options: .regularExpression) != nil {
+                    strays.append("\(file.lastPathComponent): \(code)")
+                }
+            }
+        }
+        #expect(
+            strays.isEmpty,
+            "Write only through `log` (which the scan reads), or teach the scan the new way: \(strays)"
+        )
     }
 
     // MARK: - The scanner itself

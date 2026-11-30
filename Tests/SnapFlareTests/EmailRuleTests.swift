@@ -40,7 +40,7 @@ struct EmailRuleTests {
         "What is not an address is left alone",
         arguments: [
             "@handle", "name@", "name@localhost", "a@b", "a@b.c", "name @ example.com", "2024@2025",
-            "user@example.123",
+            "user@example.123", "example.com", "www.example.com",
         ])
     func notAddresses(_ text: String) {
         #expect(found(text).isEmpty)

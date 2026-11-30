@@ -14,6 +14,8 @@ struct SensitiveDetector: Sendable {
     enum Failure: Error {
         /// A band of the picture could not be cut out of it.
         case cannotCut
+        /// The scale is not a number of pixels to the point: zero, negative or not finite.
+        case invalidScale
     }
 
     /// The detector of the app: the standard plan, read by the system's text recognizer.
@@ -27,16 +29,18 @@ struct SensitiveDetector: Sendable {
     /// The work runs off the thread that asks, and stops soon after the task that asks is
     /// cancelled: between two pieces of the picture, so within the time one piece takes to read
     /// (about a second) and not in the middle of one. A cancelled task gets `CancellationError`
-    /// and no regions, even if the work was done by then.
+    /// and no regions, even if the work was done by then or was failing when the stop came.
     ///
     /// - Parameters:
     ///   - image: The picture, in pixels.
-    ///   - scale: Pixels per point; the regions are in points.
+    ///   - scale: Pixels per point, more than zero; the regions are in points. Anything else is
+    ///     refused with `Failure.invalidScale`.
     ///   - priority: How urgent the work is: what the user waits for is more than what is done
     ///     ahead of time.
     func detect(
         in image: CGImage, scale: CGFloat, priority: TaskPriority = .userInitiated
     ) async throws -> [SensitiveRegion] {
+        guard scale > 0, scale.isFinite else { throw Failure.invalidScale }
         let work = Task.detached(priority: priority) { try read(image, scale: scale) }
         do {
             let regions = try await withTaskCancellationHandler {
@@ -46,9 +50,10 @@ struct SensitiveDetector: Sendable {
             }
             try Task.checkCancellation()
             return regions
-        } catch let cancelled as CancellationError {
-            throw cancelled
         } catch {
+            // A stop is a stop, whatever the work was doing when it came: it is not a failure to
+            // tell anyone about.
+            if error is CancellationError || Task.isCancelled { throw CancellationError() }
             log.error("detection failed: \(String(describing: type(of: error)), privacy: .public)")
             throw error
         }
