@@ -834,6 +834,266 @@
         }
       }
     },
+    "editor.autoMosaic.capsule" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looking for sensitive info…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在识别敏感信息…"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.capsule.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will copy when detection finishes…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别完成后自动复制…"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.capsule.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Will save when detection finishes…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别完成后自动保存…"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.clear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Auto Mosaic · %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除自动马赛克 · %@"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.clear.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the mosaic that was added automatically (%lld). Regions you changed stay."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除自动打上的马赛克（%lld 处），你改过的区域会保留"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.detecting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detecting…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别中…"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.detecting.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detecting. Click to stop."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在识别，点一下停止"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.idle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto Mosaic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动马赛克"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.idle.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find ID numbers, phone numbers, emails, bank card numbers and addresses, and cover them with mosaic"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找出身份证号、手机号、邮箱、银行卡号和地址，并打上马赛克"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.stop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.toast.applied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Covered %1$#@places@ automatically. Detection can miss or misjudge, so please check."
+          },
+          "substitutions" : {
+            "places" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg place"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg places"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已自动打上 %1$lld 处马赛克。识别可能有遗漏或误判，请检查。"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.toast.covered" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything it found already has mosaic on it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "识别到的地方都已经有马赛克了。"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.toast.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auto mosaic didn’t finish and the picture is unchanged. Try again, or use the mosaic tool."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能完成自动马赛克，图片还是原样的。可以再试一次，或用马赛克工具手动涂。"
+          }
+        }
+      }
+    },
+    "editor.autoMosaic.toast.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No sensitive info was found. Detection can miss things, so take a look yourself."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有识别到敏感信息。识别可能有遗漏，请自己再看一眼。"
+          }
+        }
+      }
+    },
     "editor.canvas.a11y" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -60,14 +60,6 @@ enum RecentsText {
     /// The text of `key` in the language of the app that fits `locale` best, English when none
     /// does.
     static func string(_ key: String, locale: Locale) -> String {
-        let bundle = Bundle.snapflare
-        let language = Bundle.preferredLocalizations(
-            from: bundle.localizations, forPreferences: [locale.identifier(.bcp47), "en"]
-        ).first
-        let localized =
-            language
-            .flatMap { bundle.path(forResource: $0, ofType: "lproj") }
-            .flatMap { Bundle(path: $0) }
-        return (localized ?? bundle).localizedString(forKey: key, value: nil, table: nil)
+        Bundle.snapflare(matching: locale).localizedString(forKey: key, value: nil, table: nil)
     }
 }
