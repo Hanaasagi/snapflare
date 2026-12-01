@@ -31,6 +31,51 @@ struct SensitiveDetectorVisionTests {
         #expect(!region.rect.contains(labelCentre), "\(region.rect) \(labelCentre)")
     }
 
+    @Test("The values of a card of labels and values are covered, and its labels and the rest not")
+    func detectsTheValuesOfACard() async throws {
+        // The keys are put together here, so that no line of the source is a key. The first two
+        // are the examples that the documentation of the service gives.
+        let accessKey = "AKIA" + "IOSFODNN7EXAMPLE"
+        let secretKey = "wJalrXUtnFEMI/" + "K7MDENG/bPxRfiCYEXAMPLEKEY"
+        let token = "gh" + "p_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        let rows: [(label: String, value: String, isSensitive: Bool)] = [
+            ("联系人", "林晓宁", true), ("Contact", "Emily Parker", true),
+            ("Phone", "+1 (415) 555-0138", true), ("Access Key ID", accessKey, true),
+            ("Secret Key", secretKey, true), ("GitHub Token", token, true),
+            ("Order", "ORD-20261201-00128", false),
+            ("API Endpoint", "https://api.example.com/v1", false),
+            ("Time zone", "Pacific Time (UTC-08:00)", false),
+        ]
+        // The labels are in a column at the left and the values in another: the recognizer reads
+        // each as a line of its own, and what a value is, only its label says.
+        let labelX: CGFloat = 60
+        let valueX: CGFloat = 800
+        let rowHeight: CGFloat = 110
+        let widest = rows.map { TestImages.width(of: $0.value, size: size) }.max() ?? 0
+        let image = TestImages.page(
+            width: Int(valueX + widest + 60), height: Int(rowHeight * CGFloat(rows.count) + 60),
+            size: size,
+            lines: rows.enumerated().flatMap { index, row -> [(text: String, at: CGPoint)] in
+                let y = 40 + rowHeight * CGFloat(index)
+                return [
+                    (row.label, CGPoint(x: labelX, y: y)), (row.value, CGPoint(x: valueX, y: y)),
+                ]
+            })
+        let found = try await SensitiveDetector.live.detect(in: image, scale: 2)
+
+        // In points, as the regions are.
+        func covered(_ point: CGPoint) -> Bool { found.contains { $0.rect.contains(point) } }
+        for (index, row) in rows.enumerated() {
+            let middle = (40 + rowHeight * CGFloat(index) + size / 2) / 2
+            let label = CGPoint(
+                x: (labelX + TestImages.width(of: row.label, size: size) / 2) / 2, y: middle)
+            let value = CGPoint(
+                x: (valueX + TestImages.width(of: row.value, size: size) / 2) / 2, y: middle)
+            #expect(covered(value) == row.isSensitive, "the value of \(row.label)")
+            #expect(!covered(label), "the label \(row.label)")
+        }
+    }
+
     @Test("A number far down a tall picture is found where it is, and once")
     func detectsInATallPicture() async throws {
         // 1400 × 2600 pixels: the number is in the last band and not in the first.

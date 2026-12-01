@@ -76,6 +76,13 @@ struct SensitiveRulesTests {
         #expect(found(text).map(\.0) == [.phoneNumber, .secret])
     }
 
+    @Test("The name after a label is found with the other kinds, in the order of the text")
+    func nameAndPhone() {
+        let result = found("联系人：林晓宁 电话 13812345678")
+        #expect(result.map(\.0) == [.name, .phoneNumber])
+        #expect(result.map(\.1) == ["林晓宁", "13812345678"])
+    }
+
     @Test("A text with nothing in it that is sensitive gives nothing")
     func nothing() {
         #expect(found("Total: 1,234.56 USD  Order #A12345  2024-01-31 18:30").isEmpty)

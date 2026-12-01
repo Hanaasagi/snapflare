@@ -98,7 +98,7 @@ struct LineRegionsTests {
     @Test("Every line is looked at, and a line with nothing in it gives nothing")
     func severalLines() {
         let lines: [any RecognizedLine] = [
-            UniformLine(text: "客户姓名 张三", box: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.05)),
+            UniformLine(text: "客户备注 加急处理", box: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.05)),
             UniformLine(
                 text: "邮箱 a@example.com", box: CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.05)),
             UniformLine(
@@ -122,5 +122,33 @@ struct LineRegionsTests {
     @Test("No lines, no regions")
     func noLines() {
         #expect(regions([]).isEmpty)
+    }
+
+    // MARK: A value in a line of its own
+
+    @Test("A value in a line of its own is a region of the kind that its label says")
+    func labelAndValueInTwoLines() throws {
+        // A name has no form that a rule could find: only the label says what it is.
+        let lines: [any RecognizedLine] = [
+            FixedLine(text: "联系人", box: CGRect(x: 0.036, y: 0.2, width: 0.06, height: 0.04)),
+            FixedLine(text: "林晓宁", box: CGRect(x: 0.13, y: 0.2, width: 0.06, height: 0.04)),
+        ]
+        let found = regions(lines)
+        let region = try #require(found.first)
+        #expect(found.count == 1)
+        #expect(region.categories == [.name])
+        let value = CGRect(x: 130, y: 100, width: 60, height: 20)
+        #expect(region.rect.isClose(to: value.insetBy(dx: -outset, dy: -outset)), "\(region.rect)")
+    }
+
+    @Test("The regions of the text and the regions of the labels are both there")
+    func textAndLabels() {
+        let lines: [any RecognizedLine] = [
+            UniformLine(
+                text: "手机：13812345678", box: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.04)),
+            FixedLine(text: "联系人", box: CGRect(x: 0.036, y: 0.2, width: 0.06, height: 0.04)),
+            FixedLine(text: "林晓宁", box: CGRect(x: 0.13, y: 0.2, width: 0.06, height: 0.04)),
+        ]
+        #expect(regions(lines).map(\.categories) == [[.phoneNumber], [.name]])
     }
 }
