@@ -109,10 +109,12 @@ enum SecretRule {
     ]
 
     /// The same for the words for other secrets. A value that is a number is a count
-    /// (`max_tokens: 4096`) and is not one.
+    /// (`max_tokens: 4096`) and is not one. A key is written in code with no blank in it
+    /// (`apiKey`, `API_KEY`, `api-key`) and on a page with one (`API Key`, `Secret Key`), and
+    /// both are words for it.
     private static let secretWords: [Pattern] = [
         assignment(
-            words: "secret|token|api[_\\-]?key|apikey|access[_\\-]?key|private[_\\-]?key"),
+            words: "secret|token|api[ _\\-]?key|access[ _\\-]?key|private[ _\\-]?key|secret key"),
         Pattern(#"(?:密钥|秘钥|私钥|令牌)[ \t]*[:：=][ \t]*["“]?([^\s"”',;，；]{3,})"#),
     ]
 

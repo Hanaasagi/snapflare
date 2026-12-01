@@ -125,6 +125,7 @@ struct SecretRuleTests {
             ("Authorization: Bearer abcDEF1234567890xyzQ", "abcDEF1234567890xyzQ"),
             ("curl -H 'Authorization: Bearer abcDEF1234567890xyzQ'", "abcDEF1234567890xyzQ"),
             ("API_KEY=k3y-v4lue-0123", "k3y-v4lue-0123"),
+            (#"const apiKey = "AbC123xyz""#, "AbC123xyz"),
             ("export OPENAI_API_KEY=\"abc-123-def\"", "abc-123-def"),
             ("password=hunter2!", "hunter2!"),
             ("Password: Tr0ub4dor&3", "Tr0ub4dor&3"),
@@ -144,6 +145,19 @@ struct SecretRuleTests {
     }
 
     @Test(
+        "A word for a secret that has a space in it, as the labels of a page do, is a word for it",
+        arguments: [
+            ("API Key: 7f3a9c1d2b8e4f60a1b2c3d4e5f60718", "7f3a9c1d2b8e4f60a1b2c3d4e5f60718"),
+            ("Secret Key: abcd1234efgh", "abcd1234efgh"),
+            ("AWS Secret Access Key = a1b2c3d4e5", "a1b2c3d4e5"),
+            ("Private key: M1gHc2Q3", "M1gHc2Q3"),
+            ("api key: 'k3y-v4lue'", "k3y-v4lue"),
+        ])
+    func withASpace(_ text: String, _ secret: String) {
+        #expect(found(text) == [secret])
+    }
+
+    @Test(
         "Words for a secret with nothing secret after them are left alone",
         arguments: [
             "token_count=128", "max_tokens: 4096", "Tokens: 1,024", "password:", "password: ",
@@ -154,6 +168,17 @@ struct SecretRuleTests {
             "token_url: https://example.com/oauth/token",
         ])
     func nothingAfterTheWord(_ text: String) {
+        #expect(found(text).isEmpty)
+    }
+
+    @Test(
+        "A space in the word is no reason to take what follows for a secret",
+        arguments: [
+            "API key rotation: weekly", "API Key:", "Secret Key: ", "private key: <paste it here>",
+            "Access key: required", "Secret Keys: 1024", "public key: abcd1234ef",
+            "monkey: bananas",
+        ])
+    func nothingAfterTheWordWithASpace(_ text: String) {
         #expect(found(text).isEmpty)
     }
 
