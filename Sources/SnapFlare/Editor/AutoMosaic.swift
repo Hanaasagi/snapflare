@@ -133,12 +133,13 @@ final class AutoMosaic: ObservableObject {
     }
 
     /// Puts regions on: the ones the last detection found, or when there are none, detects. Does
-    /// nothing while it detects. The regions that are known go on as a result that comes in does:
-    /// at once when the editor is idle, and after a drag or a text that is going on, not in the
-    /// middle of it.
+    /// nothing while it detects. The regions that are known go on at once, as the tap asks for: a
+    /// text that is being typed ends first, for a click on the bar is a click outside the text. A
+    /// drag that is going on is waited for, not cut into.
     func start() {
         guard !isDetecting else { return }
         if let lastRegions {
+            state.endTextEditing()
             state.whenIdle { [weak self] in
                 // A second tap that waited too is the same wish: the first has put them on.
                 guard let self, self.state.autoRegionCount == 0 else { return }

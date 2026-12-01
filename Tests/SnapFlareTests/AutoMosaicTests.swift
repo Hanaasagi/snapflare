@@ -738,6 +738,30 @@ struct AutoMosaicTests {
         #expect(rig.gate.calls == 1)
     }
 
+    @Test("a tap that puts the regions on again while a text is typed ends the typing at once")
+    func tapAgainEndsTheTyping() async throws {
+        let rig = makeRig(tool: .text)
+        defer { rig.release() }
+        let detection = try await startDetecting(rig)
+        rig.gate.succeed(found)
+        await detection.value
+        rig.auto.buttonTapped()
+        #expect(rig.state.autoRegionCount == 0)
+        rig.state.pointerDown(at: point(50, 150))
+        rig.state.pointerUp(at: point(50, 150), constrained: false)
+        rig.state.textChanged(to: "Hi")
+        #expect(rig.state.isEditingText)
+
+        // The user asked for it, as a result that comes in does not: the typing ends and the
+        // regions go on, as a tap on the button has always done.
+        rig.auto.buttonTapped()
+
+        #expect(!rig.state.isEditingText)
+        #expect(rig.state.autoRegionCount == 2)
+        #expect(rig.state.annotations.last?.text == "Hi")
+        #expect(rig.auto.toast == .applied(2))
+    }
+
     // MARK: Copy and Save wait for it
 
     @Test("Copy and Save are held while it detects, and are not when it does not")
