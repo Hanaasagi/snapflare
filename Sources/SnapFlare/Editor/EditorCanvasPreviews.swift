@@ -15,16 +15,17 @@ private struct CanvasPreview: NSViewRepresentable {
 
 /// A canvas of `imageSize` points, wide enough that a normal image fits at 100%. With `page` the
 /// picture is the made-up page of writing, which is 800 × 500 points whatever `imageSize` says;
-/// with `blank` as well, it has nothing written on it, which is the place for a text.
+/// with `blank` as well, it has nothing written on it, which is the place for a text; with `dark`
+/// the page is the picture of a window in a dark appearance.
 @MainActor
 private func canvas(
     imageSize: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1,
     viewport: CGSize = CGSize(width: 900, height: 560), state: EditorState? = nil,
-    page: Bool = false, blank: Bool = false
+    page: Bool = false, blank: Bool = false, dark: Bool = false
 ) -> some View {
     let shot =
         page || blank
-        ? PreviewPage.shot(scale: scale, blank: blank)
+        ? PreviewPage.shot(scale: scale, blank: blank, dark: dark)
         : PreviewShots.desktop(
             width: Int(imageSize.width * scale), height: Int(imageSize.height * scale))
     return CanvasPreview(
@@ -492,4 +493,67 @@ private func typing(_ stroke: PreviewEditor.Stroke, scale: CGFloat = 1, zoom: CG
 
 #Preview("Typing, nothing yet, with a background") {
     typing(words("", at: CGPoint(x: 60, y: 200), .red, .pt24, background: true))
+}
+
+// MARK: - The automatic mosaic, on a page of writing
+
+/// The page with the regions of its sensitive words put on by the automatic mosaic. With
+/// `selecting` the user has clicked the region with that number, with `moving` the user has
+/// dragged it a little to the right, and so made it their own.
+@MainActor
+private func autoState(selecting selected: Int? = nil, moving moved: Int? = nil) -> EditorState {
+    let regions = PreviewPage.sensitiveBoxes
+    let state = PreviewEditor.state(autoRegions: regions, tool: .select)
+    func middle(_ index: Int) -> CGPoint {
+        CGPoint(x: regions[index].midX, y: regions[index].midY)
+    }
+    if let moved {
+        let from = middle(moved)
+        state.pointerDown(at: from)
+        state.pointerDragged(to: CGPoint(x: from.x + 8, y: from.y), constrained: false)
+        state.pointerDragged(to: CGPoint(x: from.x + 16, y: from.y), constrained: false)
+        state.pointerUp(at: CGPoint(x: from.x + 16, y: from.y), constrained: false)
+        // A click on the empty bottom of the page lets go of it.
+        state.pointerDown(at: CGPoint(x: 400, y: 480))
+        state.pointerUp(at: CGPoint(x: 400, y: 480), constrained: false)
+    }
+    if let selected {
+        state.pointerDown(at: middle(selected))
+        state.pointerUp(at: middle(selected), constrained: false)
+    }
+    return state
+}
+
+#Preview("Auto mosaic: three regions, with dashes") {
+    canvas(state: autoState(), page: true)
+}
+
+#Preview("Auto mosaic: on a dark page") {
+    canvas(state: autoState(), page: true, dark: true)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Auto mosaic: one region selected") {
+    canvas(state: autoState(selecting: 1), page: true)
+}
+
+#Preview("Auto mosaic: one region moved, so it is the user's and has no dashes") {
+    canvas(state: autoState(moving: 1), page: true)
+}
+
+#Preview("Auto mosaic at 50%") {
+    let state = autoState()
+    state.userZoomed(to: 0.5)
+    return canvas(state: state, page: true)
+}
+
+#Preview("Auto mosaic at 200%") {
+    let state = autoState()
+    state.userZoomed(to: 2)
+    return canvas(state: state, page: true)
+}
+
+#Preview("Auto mosaic: retina, dark") {
+    canvas(scale: 2, state: autoState(), page: true, dark: true)
+        .preferredColorScheme(.dark)
 }

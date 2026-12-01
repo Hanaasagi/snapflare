@@ -38,6 +38,33 @@ enum PreviewEditor {
             style: AnnotationStyle(color: .green, width: .medium, isFilled: true)),
     ]
 
+    /// Five lines of a page, as the regions that detection could find in them, on an image of
+    /// 800 × 500 points.
+    static let sampleRegions: [CGRect] = (0..<5).map {
+        CGRect(x: 120, y: 60 + 70 * CGFloat($0), width: 240, height: 22)
+    }
+
+    /// The automatic mosaic of a state, for a preview of its button, its veil or its note. The
+    /// detector never answers, so that the detection of one that `detecting` has begun goes on for
+    /// as long as the preview is looked at; unless `finding` says what it finds, rects of the
+    /// picture, which it answers with at once. The regions on the picture are the state's, with
+    /// `state(autoRegions:)`.
+    static func auto(
+        for state: EditorState, detecting: Bool = false, finding: [CGRect]? = nil
+    ) -> AutoMosaic {
+        let auto = AutoMosaic(
+            state: state,
+            detect: {
+                if let finding {
+                    return finding.map { SensitiveRegion(rect: $0, categories: [.phoneNumber]) }
+                }
+                try await Task.sleep(for: .seconds(3600))
+                return []
+            })
+        if detecting { auto.buttonTapped() }
+        return auto
+    }
+
     /// A state with `strokes` drawn, then `undone` of them undone.
     ///
     /// - Parameters:
@@ -48,11 +75,13 @@ enum PreviewEditor {
     ///     then the select tool, whatever `tool` says.
     ///   - dragging: A drag that has begun and not ended, as the canvas shows it while the mouse
     ///     is down; for a text, the text with its words typed and not ended.
+    ///   - autoRegions: Regions that the automatic mosaic put on, after the strokes and what was
+    ///     undone: nobody has touched them.
     static func state(
         imageSize: CGSize = CGSize(width: 800, height: 500),
         viewport: CGSize = CGSize(width: 900, height: 620), strokes: [Stroke] = [],
-        undone: Int = 0, tool: EditorTool = .arrow, select: CGPoint? = nil,
-        dragging: Stroke? = nil
+        undone: Int = 0, autoRegions: [CGRect] = [], tool: EditorTool = .arrow,
+        select: CGPoint? = nil, dragging: Stroke? = nil
     ) -> EditorState {
         let state = EditorState(imageSize: imageSize, viewport: viewport)
         for stroke in strokes {
@@ -60,6 +89,7 @@ enum PreviewEditor {
             state.pointerUp(at: stroke.to, constrained: false)
         }
         for _ in 0..<undone { state.undo() }
+        state.addAutoRegions(autoRegions)
         if let select {
             state.selectTool(.select)
             state.pointerDown(at: select)
