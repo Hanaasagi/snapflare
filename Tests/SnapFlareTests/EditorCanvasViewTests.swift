@@ -357,6 +357,187 @@ struct EditorCanvasViewTests {
         #expect(counter.count == afterCover + 1)
     }
 
+    // MARK: Regions of the automatic mosaic
+
+    /// The canvas as AppKit's geometry has it, for `RenderedImage.differences`: the whole of it.
+    private var wholeCanvas: CGRect {
+        CGRect(x: 0, y: 0, width: 800 + 2 * Self.padding, height: 500 + 2 * Self.padding)
+    }
+
+    /// A region over the red half, from (100, 100) to (300, 140), put on as detection does.
+    private func stateWithRegion() -> EditorState {
+        let state = makeState()
+        state.addAutoRegions([CGRect(x: 100, y: 100, width: 200, height: 40)])
+        return state
+    }
+
+    /// The same region after the user has had a hand in it: it looks as it did, and is not
+    /// automatic any more. Nothing is selected.
+    private func stateWithTouchedRegion() -> EditorState {
+        let state = stateWithRegion()
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 200, y: 120))
+        state.pointerUp(at: CGPoint(x: 200, y: 120), constrained: false)
+        state.setEffect(.blur)
+        state.setEffect(.pixelate)
+        state.escape()
+        #expect(state.annotations.first?.isAuto == false)
+        #expect(state.selection == nil)
+        return state
+    }
+
+    @Test("a region that nobody touched has a dashed line round it, and the inside is the picture")
+    func autoRegionHasMarks() throws {
+        let auto = try render(makeView(stateWithRegion()))
+        let touched = try render(makeView(stateWithTouchedRegion()))
+
+        // Along the 480 points of the edge of the box the two pictures differ.
+        #expect(auto.differences(from: touched, in: wholeCanvas) > 200)
+        let top = (100...300).map { pixel(auto, CGFloat($0), 100) }
+        #expect(top.filter { !isRed($0) }.count > 50)
+        let left = (100...140).map { pixel(auto, 100, CGFloat($0)) }
+        #expect(left.filter { !isRed($0) }.count > 15)
+        // It is dashed, with a light line under the dashes: the lightness changes along the edge,
+        // over and over.
+        let greens = top.map { Int($0.green) }
+        #expect(zip(greens, greens.dropFirst()).filter { abs($0 - $1) > 30 }.count > 20)
+
+        // Inside the box, and everywhere else, they do not: the line is all there is.
+        let inside = CGRect(
+            x: Self.padding + 104, y: 500 + Self.padding - 136, width: 192, height: 32)
+        #expect(auto.differences(from: touched, in: inside) == 0)
+        #expect(isRed(pixel(auto, 200, 120)))
+        #expect(isRed(pixel(auto, 200, 160)))
+        #expect(isRed(pixel(auto, 60, 120)))
+    }
+
+    @Test("the line is as thin on the screen at every zoom: less of a point when zoomed in")
+    func marksAreThinOnTheScreen() throws {
+        /// How light the line is on the edge row of the box, away from the corners: the thinner it
+        /// is, the less of the pixel it covers.
+        func brightest(zoom: CGFloat) throws -> Int {
+            let state = stateWithRegion()
+            state.userZoomed(to: zoom)
+            let image = try render(makeView(state))
+            return (110...290).map { Int(pixel(image, CGFloat($0), 100).green) }.max() ?? 0
+        }
+
+        let zoomedOut = try brightest(zoom: 0.5)
+        let atOne = try brightest(zoom: 1)
+        let zoomedIn = try brightest(zoom: 2)
+        #expect(zoomedOut > atOne + 20, "\(zoomedOut) \(atOne)")
+        #expect(atOne > zoomedIn + 20, "\(atOne) \(zoomedIn)")
+    }
+
+    @Test("the line is not drawn outside the image, as with every annotation")
+    func marksAreClippedToTheImage() throws {
+        let state = makeState()
+        state.addAutoRegions([CGRect(x: 0, y: 100, width: 100, height: 40)])
+        let image = try render(makeView(state))
+
+        // The line is on the edge of the box, which is the edge of the image: half of it would be
+        // in the border, which stays empty.
+        #expect(image.pixel(column: 23, row: 24 + 120).alpha == 0)
+        #expect(image.pixel(column: 22, row: 24 + 120).alpha == 0)
+        // And the half that is in the image is there.
+        #expect(!isRed(pixel(image, 0, 120)))
+    }
+
+    @Test("a region that the user has touched has no line round it")
+    func touchedRegionHasNone() throws {
+        let image = try render(makeView(stateWithTouchedRegion()))
+        #expect((100...300).allSatisfy { isRed(pixel(image, CGFloat($0), 100)) })
+        #expect((100...300).allSatisfy { isRed(pixel(image, CGFloat($0), 140)) })
+        #expect((100...140).allSatisfy { isRed(pixel(image, 100, CGFloat($0))) })
+        #expect((100...140).allSatisfy { isRed(pixel(image, 300, CGFloat($0))) })
+    }
+
+    @Test("the dashed line is for the screen: what is saved has none, whoever made the region")
+    func marksAreNotSaved() throws {
+        let shot = Shot(
+            image: TestImages.redBlue(
+                width: Int(Self.imageSize.width), height: Int(Self.imageSize.height)),
+            scale: 1)
+        var region = Annotation(
+            id: 1, kind: .region, start: CGPoint(x: 100, y: 100), end: CGPoint(x: 300, y: 140),
+            style: EditorState.autoRegionStyle, isAuto: true)
+        let saved = RenderedImage(try #require(Renderer.render(shot, annotations: [region])).image)
+        region.isAuto = false
+        let other = RenderedImage(try #require(Renderer.render(shot, annotations: [region])).image)
+
+        #expect((100...300).allSatisfy { isRed(saved.pixel(column: $0, row: 100)) })
+        #expect((100...140).allSatisfy { isRed(saved.pixel(column: 100, row: $0)) })
+        let everything = CGRect(origin: .zero, size: Self.imageSize)
+        #expect(saved.differences(from: other, in: everything) == 0)
+    }
+
+    @Test("a region shows the picture under it as pixels, and the picture is as it was outside")
+    func regionIsDrawn() throws {
+        let state = makeState()
+        state.addAutoRegions([CGRect(x: 300, y: 200, width: 200, height: 100)])
+        // Blocks of 12 points: the line between red and blue is in the middle of one.
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 400, y: 250))
+        state.pointerUp(at: CGPoint(x: 400, y: 250), constrained: false)
+        state.setStrength(.medium)
+        state.escape()
+
+        let image = try render(makeView(state))
+        let mixed = pixel(image, 400, 250)
+        #expect(abs(Int(mixed.red) - 128) <= 8 && abs(Int(mixed.blue) - 128) <= 8)
+        #expect(mixed.green <= 3)
+        #expect(isRed(pixel(image, 290, 250)))
+        #expect(isBlue(pixel(image, 510, 250)))
+        #expect(isRed(pixel(image, 350, 190)))
+    }
+
+    @Test("one picture serves the regions of an effect, and each effect has its own")
+    func onePictureForTheRegions() throws {
+        let counter = PictureCounter()
+        let state = makeState()
+        state.addAutoRegions([
+            CGRect(x: 100, y: 100, width: 200, height: 40),
+            CGRect(x: 100, y: 200, width: 200, height: 40),
+        ])
+        let view = makeView(state, makePicture: counter.make)
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // Selecting a region and moving it, however far, changes nothing it is made from.
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 200, y: 120))
+        for dy in stride(from: 10, through: 100, by: 30) {
+            state.pointerDragged(to: CGPoint(x: 200, y: 120 + CGFloat(dy)), constrained: false)
+            _ = try render(view)
+        }
+        state.pointerUp(at: CGPoint(x: 200, y: 220), constrained: false)
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        // The moved one is the user's now, and another effect is another picture.
+        state.setEffect(.blur)
+        _ = try render(view)
+        #expect(counter.count == 2)
+    }
+
+    @Test("the picture of the regions is let go when none is left, and made again when one is")
+    func pictureIsLetGo() throws {
+        let counter = PictureCounter()
+        let state = stateWithRegion()
+        let view = makeView(state, makePicture: counter.make)
+        _ = try render(view)
+        #expect(counter.count == 1)
+
+        state.clearAutoRegions()
+        _ = try render(view)
+        state.undo()
+        _ = try render(view)
+        #expect(counter.count == 2)
+        // And it is kept for as long as the region is there.
+        _ = try render(view)
+        #expect(counter.count == 2)
+    }
+
     // MARK: The selection
 
     @Test("a stroke that is selected has its outline, and no handles at the corners of its box")

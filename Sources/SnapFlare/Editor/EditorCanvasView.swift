@@ -155,9 +155,12 @@ final class EditorCanvasView: NSView {
         context.clip(to: imageBounds)
         // The draft is on top of everything, so a mosaic that is being drawn hides all of it.
         let shown = state.draft.map { state.annotations + [$0] } ?? state.annotations
-        // The pictures of mosaics that are gone, or never came to be, are let go.
+        // The pictures of mosaics that are gone, or never came to be, are let go, and so are the
+        // pictures of the regions' effects that no region has any more.
         mosaics.keep(only: Set(shown.map(\.id)))
+        mosaics.keepBases(for: shown)
         Renderer.draw(shown, in: context, mosaics: mosaics)
+        drawAutoMarks(of: shown, in: context)
         context.restoreGState()
 
         if let selected = state.selectedAnnotation {
@@ -175,6 +178,29 @@ final class EditorCanvasView: NSView {
         context.translateBy(x: bounds.minX, y: bounds.maxY)
         context.scaleBy(x: 1, y: -1)
         context.draw(shot.image, in: CGRect(origin: .zero, size: bounds.size))
+        context.restoreGState()
+    }
+
+    /// A thin dashed line round each region that the automatic mosaic put on and the user has not
+    /// touched since (F-103): it shows where detection found something. A dark dashed line over
+    /// a light one, so that it shows on any picture. It is as thin on the screen at every zoom,
+    /// and it is only on the screen: the picture that is saved has none, and neither has a
+    /// region that the user has changed.
+    private func drawAutoMarks(of annotations: [Annotation], in context: CGContext) {
+        let regions = annotations.filter { $0.kind == .region && $0.isAuto }
+        guard !regions.isEmpty else { return }
+        let unit = 1 / magnification
+        context.saveGState()
+        for region in regions {
+            context.setLineDash(phase: 0, lengths: [])
+            context.setStrokeColor(CGColor(gray: 1, alpha: 0.9))
+            context.setLineWidth(1.5 * unit)
+            context.stroke(region.box)
+            context.setLineDash(phase: 0, lengths: [3 * unit, 3 * unit])
+            context.setStrokeColor(CGColor(gray: 0, alpha: 0.75))
+            context.setLineWidth(unit)
+            context.stroke(region.box)
+        }
         context.restoreGState()
     }
 
