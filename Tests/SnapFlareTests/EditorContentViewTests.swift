@@ -9,9 +9,12 @@ import Testing
 @MainActor
 @Suite("EditorContentView")
 struct EditorContentViewTests {
+    /// - Parameter auto: The automatic mosaic of the editor, made for the state; by default one
+    ///   that finds nothing.
     private func make(
         image: CGSize = CGSize(width: 800, height: 500),
-        content: CGSize = CGSize(width: 848, height: 628)
+        content: CGSize = CGSize(width: 848, height: 628),
+        auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) }
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
             imageSize: image,
@@ -19,7 +22,8 @@ struct EditorContentViewTests {
         let shot = Shot(
             image: TestImages.redBlue(width: Int(image.width), height: Int(image.height)),
             scale: 1)
-        let view = EditorContentView(shot: shot, state: state, onSave: {}, onCopy: {})
+        let view = EditorContentView(
+            shot: shot, state: state, auto: auto(state), onSave: {}, onCopy: {})
         view.frame = CGRect(origin: .zero, size: content)
         view.layoutSubtreeIfNeeded()
         return (view, state)
@@ -62,6 +66,61 @@ struct EditorContentViewTests {
 
         #expect(view.scrollView.documentView is EditorCanvasView)
         #expect(view.scrollView.contentView is EditorClipView)
+    }
+
+    @Test("the overlay of the automatic mosaic covers the canvas, over it, and not the bars")
+    func overlayCoversTheCanvas() {
+        let (view, _) = make()
+
+        #expect(view.overlay.frame == view.scrollView.frame)
+        #expect(view.subviews.last === view.overlay)
+        #expect(view.overlay.frame.maxY == view.attributeBar.frame.minY)
+
+        view.setFrameSize(CGSize(width: 1200, height: 900))
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.overlay.frame == view.scrollView.frame)
+        #expect(view.overlay.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
+    }
+
+    @Test(
+        "with the veil on, the mouse goes through to the canvas, and only the Stop button is the overlay's"
+    )
+    func veilLetsTheMouseThrough() async throws {
+        let gate = DetectionGate()
+        let sleeper = ManualSleeper()
+        var made: AutoMosaic?
+        let (view, _) = make { state in
+            let auto = AutoMosaic(
+                state: state, detect: { try await gate.detect() },
+                sleep: { await sleeper.sleep($0) })
+            made = auto
+            return auto
+        }
+        let auto = try #require(made)
+        defer {
+            auto.cancel()
+            gate.releaseAll()
+            sleeper.finishAll()
+        }
+        auto.buttonTapped()
+        await gate.untilCalled(1)
+        await sleeper.untilSleeping(1)
+        let timer = try #require(auto.veilTimer)
+        sleeper.finishAll()
+        await timer.value
+        #expect(auto.isVeilShown)
+        #expect(!view.overlay.veil.isHidden)
+        view.layoutSubtreeIfNeeded()
+
+        let canvasPoint = CGPoint(x: view.scrollView.frame.midX, y: view.scrollView.frame.midY)
+        let hit = try #require(view.hitTest(canvasPoint))
+        #expect(hit.isDescendant(of: view.scrollView))
+        #expect(!hit.isDescendant(of: view.overlay))
+
+        let stop = view.overlay.capsule.stopButton
+        let stopPoint = view.convert(CGPoint(x: stop.bounds.midX, y: stop.bounds.midY), from: stop)
+        #expect(view.hitTest(stopPoint) === stop)
     }
 
     @Test("the zoom that fits follows the size of the window")

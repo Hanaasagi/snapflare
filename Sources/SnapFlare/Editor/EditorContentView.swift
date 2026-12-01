@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// What fills the content of the editor window (F-005): the main bar, the attribute bar, and the
-/// canvas in its scroll view.
+/// canvas in its scroll view, with what the automatic mosaic shows over the canvas (F-103).
 ///
 /// The two bars are SwiftUI in a hosting view, as high as `EditorGeometry` says and no higher,
 /// whatever they show. That keeps the canvas where it is when the tool, the selection or the
@@ -11,23 +11,28 @@ final class EditorContentView: NSView {
     let mainBar: NSHostingView<EditorMainBar>
     let attributeBar: NSHostingView<EditorAttributeBar>
     let scrollView: EditorScrollView
+    /// The veil, its capsule and the note: over the canvas and nothing else, and not in the way of
+    /// the mouse except at the Stop button.
+    let overlay: AutoMosaicOverlayView
 
     /// - Parameters:
+    ///   - auto: The automatic mosaic of the editor, whose button is on the main bar.
     ///   - onSave: The Save button of the main bar.
     ///   - onCopy: The Copy button of the main bar.
     @MainActor
     init(
-        shot: Shot, state: EditorState, onSave: @escaping () -> Void,
+        shot: Shot, state: EditorState, auto: AutoMosaic, onSave: @escaping () -> Void,
         onCopy: @escaping () -> Void
     ) {
         mainBar = NSHostingView(
-            rootView: EditorMainBar(state: state, onSave: onSave, onCopy: onCopy))
+            rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
         attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
         scrollView = EditorScrollView(
             canvas: EditorCanvasView(shot: shot, state: state), state: state)
+        overlay = AutoMosaicOverlayView(auto: auto)
         super.init(frame: .zero)
 
-        for subview in [mainBar, attributeBar, scrollView] {
+        for subview in [mainBar, attributeBar, scrollView, overlay] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -45,6 +50,10 @@ final class EditorContentView: NSView {
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            overlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            overlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            overlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            overlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
         ])
     }
 

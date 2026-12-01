@@ -25,6 +25,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
 
     private let window: EditorWindow
     private let session: EditorSession
+    private let auto: AutoMosaic
     private var onClose: (() -> Void)?
 
     /// - Parameters:
@@ -57,6 +58,14 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         let window = EditorWindow(
             contentRect: CGRect(origin: .zero, size: contentSize), styleMask: Self.styleMask,
             backing: .buffered, defer: false)
+        // The automatic mosaic of this window (F-103): it detects when the user asks, in the
+        // window's own picture, and its result goes on the picture through the state.
+        let image = shot.image
+        let scale = shot.scale
+        let auto = AutoMosaic(
+            state: state,
+            detect: { try await SensitiveDetector.live.detect(in: image, scale: scale) })
+        self.auto = auto
         // A session needs the window for its sheets, and the window needs the session for its
         // shortcuts and its close button. The hooks look the window up when they are called.
         self.window = window
@@ -77,7 +86,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 hasSheet: { [weak window] in window?.attachedSheet != nil },
                 isComposing: { [weak window] in
                     (window?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
-                }))
+                }),
+            auto: auto)
         super.init()
 
         window.title = String(localized: "editor.window.title", bundle: .snapflare)
@@ -87,7 +97,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.tabbingMode = .disallowed
         window.collectionBehavior = Self.collectionBehavior
         window.contentView = EditorContentView(
-            shot: shot, state: state,
+            shot: shot, state: state, auto: auto,
             onSave: { [session] in session.save() }, onCopy: { [session] in session.copy() })
         window.commands = { [session] in session.commands }
         window.delegate = self
@@ -139,6 +149,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        // The detection of this window, and the Copy or Save that waits for it, are over.
+        auto.cancel()
         window.delegate = nil
         window.commands = nil
         // Once: the window can only close once, but the launcher must not be told twice.
