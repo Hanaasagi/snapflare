@@ -68,4 +68,67 @@ struct PhoneNumberRuleTests {
         #expect(matches.map(\.category) == [.phoneNumber])
         #expect(matches.texts(in: text) == ["13812345678"])
     }
+
+    // MARK: Other countries
+
+    @Test(
+        "A number of another country is found with its plus sign and country code",
+        arguments: [
+            "+1 (415) 555-0138", "+1 （415） 555-0138", "+1-415-555-0138", "+1 415 555 0138",
+            "+44 20 7946 0958", "+49 30 901820", "+81 3-1234-5678", "+33 1 23 45 67 89",
+            "+65 6123 4567", "＋1 415 555 0138", "+4930901820", "+61 4 1234 5678",
+        ])
+    func internationalForms(_ number: String) {
+        #expect(found("Phone: \(number), thanks") == [number])
+    }
+
+    @Test("A number of North America is found without the country code, when it has its groups")
+    func northAmericanForms() {
+        for number in [
+            "(415) 555-0138", "（415） 555-0138", "415-555-0138", "415.555.0138", "415 555 0138",
+        ] {
+            #expect(found("Call \(number) today") == [number], "\(number)")
+        }
+    }
+
+    @Test("A number with a plus sign for the mainland is still one match, and the same as before")
+    func plusAndMainland() {
+        #expect(PhoneNumberRule.matches(in: "+86 138 1234 5678").count == 1)
+        #expect(found("+86-138-1234-5678") == ["+86-138-1234-5678"])
+        #expect(found("+86 10 12345678") == ["+86 10 12345678"])
+    }
+
+    @Test(
+        "What has a plus sign or groups of digits, and is not a phone number, is left alone",
+        arguments: [
+            "UTC+08:00", "Pacific Time (UTC−08:00)", "Pacific Time （UTC-08:00）", "+2.5%",
+            "+1 more", "v1.2.3+20130313144700", "1+2345678", "+123", "+12 34", "+8613",
+            "+1 23 45 67", "+1234567890123456", "123-456-7890", "415-555-01", "2026-12-01",
+            "2026-12-01 14:35:08", "192.168.100.2345", "255.255.255.255", "v520.530.1234",
+            "(400) 820-8820", "（800）810 8888", "415-155-0138", "415-055-0138",
+        ])
+    func notInternationalNumbers(_ text: String) {
+        #expect(found(text).isEmpty)
+    }
+
+    @Test("A zero after the plus sign is no country code: only the number after it is found")
+    func zeroIsNoCountryCode() {
+        #expect(found("+0 415 555 0138") == ["415 555 0138"])
+    }
+
+    @Test("Digits inside a longer token are not a landline: the token is something else")
+    func landlineInsideAToken() {
+        for text in [
+            "ghp" + "_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", "x0123456789y", "id_01012345678",
+            "token0123456789", "0123456789abcdef",
+        ] {
+            #expect(found(text).isEmpty, "\(text)")
+        }
+    }
+
+    @Test("A landline is still found next to Chinese characters")
+    func landlineNextToChinese() {
+        #expect(found("电话0755-1234567") == ["0755-1234567"])
+        #expect(found("0755-1234567传真") == ["0755-1234567"])
+    }
 }

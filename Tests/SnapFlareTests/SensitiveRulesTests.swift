@@ -59,6 +59,23 @@ struct SensitiveRulesTests {
         #expect(result.map(\.0) == [.phoneNumber, .bankCard])
     }
 
+    @Test(
+        "A token with digits in it is a secret and not a landline, though the digits would be one")
+    func secretIsNotAPhoneNumber() {
+        let token = "gh" + "p_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        let result = found("GitHub Token \(token)")
+        #expect(result.map(\.0) == [.secret])
+        #expect(result.map(\.1) == [token])
+        // The password of a phone is a password.
+        #expect(found("password=13812345678").map(\.0) == [.secret])
+    }
+
+    @Test("The number of another country is a phone number, the secret next to it is a secret")
+    func internationalAndSecret() {
+        let text = "+1 (415) 555-0138 AKIA" + "IOSFODNN7EXAMPLE"
+        #expect(found(text).map(\.0) == [.phoneNumber, .secret])
+    }
+
     @Test("A text with nothing in it that is sensitive gives nothing")
     func nothing() {
         #expect(found("Total: 1,234.56 USD  Order #A12345  2024-01-31 18:30").isEmpty)
