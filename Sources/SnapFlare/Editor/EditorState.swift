@@ -116,6 +116,9 @@ final class EditorState: ObservableObject {
     /// The annotations when the drag began: the history gets them if the drag changed anything,
     /// and Esc puts them back.
     private var beforeDrag: [Annotation] = []
+    /// What waits for the state to be idle: see `whenIdle(_:)`.
+    private var waiting: [@MainActor () -> Void] = []
+    private var isSettling = false
 
     private enum Drag {
         case drawing(kind: AnnotationKind, start: CGPoint, style: AnnotationStyle)
@@ -144,7 +147,13 @@ final class EditorState: ObservableObject {
     }
 
     /// Whether closing the window loses something: the annotations are not saved anywhere else.
-    var hasAnnotations: Bool { !annotations.isEmpty }
+    /// The regions the automatic mosaic put on and the user has not touched are not something to
+    /// lose: one click on the button brings them back.
+    var hasAnnotations: Bool { annotations.contains { !$0.isAuto } }
+
+    /// How many regions the automatic mosaic put on that the user has not touched since (F-103).
+    /// The button of the main bar shows it.
+    var autoRegionCount: Int { annotations.filter(\.isAuto).count }
 
     /// Whether the keyboard is for the words of a text: a text is being typed.
     var isEditingText: Bool { textEditing != nil }
@@ -275,6 +284,7 @@ final class EditorState: ObservableObject {
         }
         draft = nil
         drag = nil
+        settle()
     }
 
     /// Esc: ends the typing of a text, keeping it, or puts the drag in progress back as it was, or
@@ -285,6 +295,7 @@ final class EditorState: ObservableObject {
             endTextEditing()
         } else if drag != nil {
             cancelDrag()
+            settle()
         } else {
             selection = nil
         }
@@ -318,8 +329,16 @@ final class EditorState: ObservableObject {
     /// annotations are not the same as they were; with no text being typed it does nothing.
     ///
     /// Everything that is not the typing ends it through here: another tool, a click on the
-    /// canvas, Esc, undo, copy, export. The text is not lost to any of them.
+    /// canvas, Esc, undo, copy, export. The text is not lost to any of them. What waited for the
+    /// typing to end (`whenIdle(_:)`) runs when it has.
     func endTextEditing() {
+        finishTextEditing()
+        settle()
+    }
+
+    /// `endTextEditing()` without running what waited for it: for undo and redo, which have
+    /// something to do first.
+    private func finishTextEditing() {
         guard let editing = textEditing else { return }
         show(nil)
 
@@ -385,18 +404,23 @@ final class EditorState: ObservableObject {
     // MARK: History
 
     /// A text that is being typed ends first, and the step it makes is the one that is undone.
+    /// What waited for the typing to end runs after the undo, not before it: the step that is
+    /// undone is the user's, and not a result that came in meanwhile.
     func undo() {
         guard !isBusy, drag == nil else { return }
-        endTextEditing()
+        defer { settle() }
+        finishTextEditing()
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(annotations)
         annotations = previous
         dropSelectionIfGone()
     }
 
+    /// The same for what waited as with `undo()`; it would also end what could be redone.
     func redo() {
         guard !isBusy, drag == nil else { return }
-        endTextEditing()
+        defer { settle() }
+        finishTextEditing()
         guard let next = redoStack.popLast() else { return }
         undoStack.append(annotations)
         annotations = next
@@ -464,7 +488,12 @@ final class EditorState: ObservableObject {
             by: CGSize(width: offset, height: offset), within: imageBounds)
         let pasted = shifted.with(id: nextID)
         record(annotations)
-        annotations.append(pasted)
+        // A region goes where the regions are, under the rest: it covers what is drawn before it.
+        if pasted.kind == .region {
+            annotations.insert(pasted, at: 0)
+        } else {
+            annotations.append(pasted)
+        }
         nextID += 1
         selection = pasted.id
         tool = .select
@@ -540,6 +569,8 @@ final class EditorState: ObservableObject {
             record(annotations)
             var changed = selected
             changed.style = style
+            // A region whose look the user changed is no longer the automatic mosaic's.
+            changed.isAuto = false
             if selected.kind == .text {
                 changed = Self.measured(changed).kept(within: imageBounds)
             }
@@ -596,5 +627,83 @@ final class EditorState: ObservableObject {
 
     func endExport() {
         isBusy = false
+        settle()
+    }
+
+    // MARK: The automatic mosaic
+
+    /// How a region that the automatic mosaic puts on looks: pixels, as strong as they go. Covering
+    /// is what it is for, and a weak blur can leave the words readable (F-103, assumption 4).
+    static let autoRegionStyle = AnnotationStyle(effect: .pixelate, strength: .strong)
+
+    /// Puts a region on each of the rectangles of `found`, in image points: the part of it that is
+    /// in the image, and not where mosaics and regions cover most of it already (`RegionCoverage`).
+    /// They go under all the other annotations, and the selection and the tool stay. All of them
+    /// are one step of the history, and with nothing to put on there is no step. A text that is
+    /// being typed ends first.
+    ///
+    /// It does nothing in the middle of a drag, or while Copy or Save is on. A result of
+    /// detection can come in at any time, and goes on the image through `whenIdle(_:)`.
+    ///
+    /// - Returns: How many regions were put on.
+    @discardableResult
+    func addAutoRegions(_ found: [CGRect]) -> Int {
+        guard !isBusy, drag == nil else { return 0 }
+        endTextEditing()
+        let wanted = RegionCoverage.uncovered(
+            found.map { $0.intersection(imageBounds) }, by: annotations)
+        guard !wanted.isEmpty else { return 0 }
+
+        var regions: [Annotation] = []
+        for rect in wanted {
+            regions.append(
+                Annotation(
+                    id: nextID, kind: .region, start: rect.origin,
+                    end: CGPoint(x: rect.maxX, y: rect.maxY), style: Self.autoRegionStyle,
+                    isAuto: true))
+            nextID += 1
+        }
+        record(annotations)
+        annotations.insert(contentsOf: regions, at: 0)
+        return regions.count
+    }
+
+    /// Takes off the regions the automatic mosaic put on that the user has not touched since: one
+    /// step of the history, and none if there are none. What the user made or changed stays. A
+    /// text that is being typed ends first.
+    func clearAutoRegions() {
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        guard annotations.contains(where: \.isAuto) else { return }
+        record(annotations)
+        annotations.removeAll(where: \.isAuto)
+        dropSelectionIfGone()
+    }
+
+    /// Runs `action` at once if nothing is going on that the annotations must not change under: a
+    /// drag, a text being typed, Copy or Save. Otherwise it runs as soon as that is over. What
+    /// waits runs in the order it came, each once.
+    ///
+    /// The result of detection goes on the image through here. Put on in the middle of a drag it
+    /// would shift the annotation the drag is holding, and in the middle of typing the place a
+    /// text goes back to.
+    func whenIdle(_ action: @escaping @MainActor () -> Void) {
+        waiting.append(action)
+        settle()
+    }
+
+    private var isIdle: Bool { !isBusy && drag == nil && textEditing == nil }
+
+    /// Runs what waits, one after the other, as long as the state is idle: one of them may start
+    /// something that is not (a Copy), and the rest wait for the end of that. What runs here can
+    /// end a text or ask for a drag to be put back, and that does not run the rest from inside it:
+    /// the order stays the order it came in.
+    private func settle() {
+        guard !isSettling else { return }
+        isSettling = true
+        defer { isSettling = false }
+        while isIdle, !waiting.isEmpty {
+            waiting.removeFirst()()
+        }
     }
 }
