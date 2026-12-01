@@ -23,27 +23,26 @@ struct AutoMosaicStringsTests {
         return try #require(Bundle(path: path))
     }
 
-    /// Every key of the table "文案" of F-103 that belongs to the editor, except the one with a
-    /// plural.
+    /// Every key of the table "文案" of F-103 that belongs to the editor, except the two with a
+    /// plural (the title of the button that clears, and the note of the places covered), which
+    /// the tests below ask for by count.
     private static let rows: [Row] = [
-        Row(key: "editor.autoMosaic.idle", english: "Auto Mosaic", chinese: "自动马赛克"),
-        Row(key: "editor.autoMosaic.detecting", english: "Detecting…", chinese: "识别中…"),
+        Row(key: "editor.autoMosaic.idle", english: "Smart Mosaic", chinese: "智能马赛克"),
         Row(
-            key: "editor.autoMosaic.clear", english: "Clear Auto Mosaic · %@",
-            chinese: "清除自动马赛克 · %@"),
+            key: "editor.autoMosaic.detecting", english: "Smart Mosaic (detecting…)",
+            chinese: "智能马赛克（识别中…）"),
         Row(
             key: "editor.autoMosaic.idle.help",
-            english:
-                "Find ID numbers, phone numbers, emails, bank card numbers and addresses, and cover them with mosaic",
-            chinese: "找出身份证号、手机号、邮箱、银行卡号和地址，并打上马赛克"),
+            english: "Finds sensitive info in the picture and covers it with mosaic.",
+            chinese: "找出图中的敏感信息并打上马赛克。"),
         Row(
-            key: "editor.autoMosaic.detecting.help", english: "Detecting. Click to stop.",
-            chinese: "正在识别，点一下停止"),
+            key: "editor.autoMosaic.detecting.help",
+            english: "Detecting. To cancel, use Stop on the picture.",
+            chinese: "正在识别。要取消，请点图上的“停止”。"),
         Row(
             key: "editor.autoMosaic.clear.help",
-            english:
-                "Remove the mosaic that was added automatically (%lld). Regions you changed stay.",
-            chinese: "清除自动打上的马赛克（%lld 处），你改过的区域会保留"),
+            english: "Removes the mosaic that was added automatically. Regions you changed stay.",
+            chinese: "清除自动打上的马赛克，你改过的区域会保留。"),
         Row(
             key: "editor.autoMosaic.capsule", english: "Looking for sensitive info…",
             chinese: "正在识别敏感信息…"),
@@ -94,43 +93,38 @@ struct AutoMosaicStringsTests {
         AutoMosaicText.buttonHelp(for: state, bundle: try bundle(language), locale: locale)
     }
 
-    @Test("the button says what a tap does, in each state")
+    @Test("the button says its name, in each state, and with regions how many a tap clears")
     func buttonTitles() throws {
-        #expect(try title(.idle, "en", english) == "Auto Mosaic")
-        #expect(try title(.detecting, "en", english) == "Detecting…")
-        #expect(try title(.hasRegions(5), "en", english) == "Clear Auto Mosaic · 5")
-        #expect(try title(.idle, "zh-Hans", chinese) == "自动马赛克")
-        #expect(try title(.detecting, "zh-Hans", chinese) == "识别中…")
-        #expect(try title(.hasRegions(5), "zh-Hans", chinese) == "清除自动马赛克 · 5")
+        #expect(try title(.idle, "en", english) == "Smart Mosaic")
+        #expect(try title(.detecting, "en", english) == "Smart Mosaic (detecting…)")
+        #expect(try title(.hasRegions(1), "en", english) == "Clear Smart Mosaic (1 place)")
+        #expect(try title(.hasRegions(5), "en", english) == "Clear Smart Mosaic (5 places)")
+        #expect(try title(.idle, "zh-Hans", chinese) == "智能马赛克")
+        #expect(try title(.detecting, "zh-Hans", chinese) == "智能马赛克（识别中…）")
+        #expect(try title(.hasRegions(5), "zh-Hans", chinese) == "清除智能马赛克（5 处）")
     }
 
-    @Test("the number on the button stops at 99+, and the tooltip has the whole number")
+    @Test("the tooltip has the whole number: the button has no room for one, so nothing cuts it")
     func manyRegions() throws {
-        #expect(try title(.hasRegions(99), "en", english) == "Clear Auto Mosaic · 99")
-        #expect(try title(.hasRegions(100), "en", english) == "Clear Auto Mosaic · 99+")
-        #expect(try title(.hasRegions(100), "zh-Hans", chinese) == "清除自动马赛克 · 99+")
         #expect(
-            try help(.hasRegions(1_234), "en", english)
-                == "Remove the mosaic that was added automatically (1,234). Regions you changed stay."
-        )
+            try title(.hasRegions(1_234), "en", english) == "Clear Smart Mosaic (1,234 places)")
+        #expect(try title(.hasRegions(1_234), "zh-Hans", chinese) == "清除智能马赛克（1,234 处）")
     }
 
-    @Test("the tooltip says what the button does, and what it finds")
+    @Test("the hint says what a tap does, and while it detects, how to stop")
     func buttonHelps() throws {
         #expect(
             try help(.idle, "en", english)
-                == "Find ID numbers, phone numbers, emails, bank card numbers and addresses, and cover them with mosaic"
-        )
-        #expect(try help(.detecting, "en", english) == "Detecting. Click to stop.")
+                == "Finds sensitive info in the picture and covers it with mosaic.")
+        #expect(
+            try help(.detecting, "en", english) == "Detecting. To cancel, use Stop on the picture.")
         #expect(
             try help(.hasRegions(5), "en", english)
-                == "Remove the mosaic that was added automatically (5). Regions you changed stay.")
+                == "Removes the mosaic that was added automatically. Regions you changed stay.")
+        #expect(try help(.idle, "zh-Hans", chinese) == "找出图中的敏感信息并打上马赛克。")
+        #expect(try help(.detecting, "zh-Hans", chinese) == "正在识别。要取消，请点图上的“停止”。")
         #expect(
-            try help(.idle, "zh-Hans", chinese) == "找出身份证号、手机号、邮箱、银行卡号和地址，并打上马赛克")
-        #expect(try help(.detecting, "zh-Hans", chinese) == "正在识别，点一下停止")
-        #expect(
-            try help(.hasRegions(5), "zh-Hans", chinese)
-                == "清除自动打上的马赛克（5 处），你改过的区域会保留")
+            try help(.hasRegions(5), "zh-Hans", chinese) == "清除自动打上的马赛克，你改过的区域会保留。")
     }
 
     @Test("the capsule says that it looks, or what waits for it")
@@ -186,13 +180,14 @@ struct AutoMosaicStringsTests {
     func localeChoosesTheLanguage() {
         // A preview in Chinese puts a Chinese locale in the environment of its views, and the
         // app is in English all the while: the words of the view are the locale's.
-        #expect(AutoMosaicText.buttonTitle(for: .idle, locale: english) == "Auto Mosaic")
-        #expect(AutoMosaicText.buttonTitle(for: .idle, locale: chinese) == "自动马赛克")
+        #expect(AutoMosaicText.buttonTitle(for: .idle, locale: english) == "Smart Mosaic")
+        #expect(AutoMosaicText.buttonTitle(for: .idle, locale: chinese) == "智能马赛克")
         #expect(
             AutoMosaicText.buttonTitle(for: .hasRegions(100), locale: chinese)
-                == "清除自动马赛克 · 99+")
+                == "清除智能马赛克（100 处）")
         #expect(
-            AutoMosaicText.buttonHelp(for: .detecting, locale: chinese) == "正在识别，点一下停止")
+            AutoMosaicText.buttonHelp(for: .detecting, locale: chinese)
+                == "正在识别。要取消，请点图上的“停止”。")
         #expect(AutoMosaicText.capsule(waiting: .copy, locale: chinese) == "识别完成后自动复制…")
         #expect(
             AutoMosaicText.toast(.applied(1), locale: english)
@@ -204,7 +199,7 @@ struct AutoMosaicStringsTests {
         // A language the app has no words in is English.
         #expect(
             AutoMosaicText.buttonTitle(for: .idle, locale: Locale(identifier: "fr_FR"))
-                == "Auto Mosaic")
+                == "Smart Mosaic")
     }
 
     @Test("the other notes: nothing found, all covered already, failed")

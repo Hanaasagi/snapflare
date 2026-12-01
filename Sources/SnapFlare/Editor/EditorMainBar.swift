@@ -6,54 +6,35 @@ import SwiftUI
 /// Its height is fixed, so nothing the user does, a new tool or another percentage, moves the
 /// canvas under it. While a copy or a save is going on none of the buttons works.
 ///
-/// The button of the automatic mosaic (F-103) has its words when the window has room for the
-/// bar with them, and only its picture when it has not. The room is what decides; a preview or a
-/// test can say it with `autoMosaicWords`.
+/// The button of the automatic mosaic (F-103) is a picture, as the other buttons are: the room on
+/// the bar is for the buttons, and the name of the button is in its tooltip.
 struct EditorMainBar: View {
     @ObservedObject var state: EditorState
     @ObservedObject var auto: AutoMosaic
-    /// Whether the button of the automatic mosaic has its words: nil lets the room decide, which
-    /// is what the editor does.
-    var autoMosaicWords: Bool?
     let onSave: () -> Void
     let onCopy: () -> Void
 
     @Environment(\.locale) private var locale
 
     init(
-        state: EditorState, auto: AutoMosaic, autoMosaicWords: Bool? = nil,
-        onSave: @escaping () -> Void, onCopy: @escaping () -> Void
+        state: EditorState, auto: AutoMosaic, onSave: @escaping () -> Void,
+        onCopy: @escaping () -> Void
     ) {
         self.state = state
         self.auto = auto
-        self.autoMosaicWords = autoMosaicWords
         self.onSave = onSave
         self.onCopy = onCopy
     }
 
     var body: some View {
-        bar
+        row
             .frame(height: EditorGeometry.mainBarHeight)
             .disabled(state.isBusy)
             .background(.bar)
             .overlay(alignment: .bottom) { Divider() }
     }
 
-    @ViewBuilder
-    private var bar: some View {
-        if let autoMosaicWords {
-            row(words: autoMosaicWords)
-        } else {
-            // The first row that fits the width is the one that is shown: the words go before
-            // anything else is squeezed.
-            ViewThatFits(in: .horizontal) {
-                row(words: true)
-                row(words: false)
-            }
-        }
-    }
-
-    private func row(words: Bool) -> some View {
+    private var row: some View {
         HStack(spacing: 4) {
             ForEach(EditorTool.allCases, id: \.self) { tool in
                 // The text tool is the letter T: `textformat` draws as「格式」in Chinese.
@@ -87,8 +68,7 @@ struct EditorMainBar: View {
                 state.redo()
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
-            AutoMosaicButton(
-                state: auto.buttonState, showsWords: words, action: { auto.buttonTapped() })
+            AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
             Spacer(minLength: 8)
             zoom
             Spacer(minLength: 8)
@@ -141,13 +121,10 @@ extension EditorTool {
 
 // MARK: Previews
 
-/// The width of the narrowest window, where the button of the automatic mosaic has no words. In
-/// English the bar is a little wider than that, and "Save" and "Copy" are cut short: the known
-/// problem `toolbar-width`, which the previews at this width show.
+/// The width of the narrowest window. In English the bar is a little wider than that, and "Save"
+/// and "Copy" are cut short: the known problem `toolbar-width`, which the previews at this width
+/// show.
 private let narrowest = EditorGeometry.minimumContentSize.width
-
-/// The width at which the button has its words, with some to spare.
-private let wide: CGFloat = 900
 
 #Preview("Main bar: arrow, nothing to undo") {
     let state = PreviewEditor.state()
@@ -282,31 +259,22 @@ private struct AutoMosaicBars: View {
     }
 }
 
-#Preview("Main bar: the automatic mosaic, narrowest window") {
+#Preview("Main bar: the automatic mosaic, idle, detecting and with regions") {
     AutoMosaicBars(width: narrowest)
 }
 
-#Preview("Main bar: the automatic mosaic, with its words") {
-    AutoMosaicBars(width: wide)
-}
-
-#Preview("Main bar: the automatic mosaic, narrowest window, dark") {
+#Preview("Main bar: the automatic mosaic, idle, detecting and with regions, dark") {
     AutoMosaicBars(width: narrowest)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Main bar: the automatic mosaic, with its words, dark") {
-    AutoMosaicBars(width: wide)
-        .preferredColorScheme(.dark)
-}
-
-#Preview("Main bar: the automatic mosaic, narrowest window, Simplified Chinese") {
+#Preview("Main bar: the automatic mosaic, Simplified Chinese") {
     AutoMosaicBars(width: narrowest)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Main bar: the automatic mosaic, with its words, Simplified Chinese, dark") {
-    AutoMosaicBars(width: wide)
+#Preview("Main bar: the automatic mosaic, Simplified Chinese, dark") {
+    AutoMosaicBars(width: narrowest)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }

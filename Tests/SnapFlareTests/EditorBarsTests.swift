@@ -21,14 +21,11 @@ struct EditorBarsTests {
         return state
     }
 
-    /// The main bar of a state, with the button of the automatic mosaic as `words` says: with
-    /// the words, with the picture only, or, when it is nil, as the room it has decides.
-    private func mainBar(
-        _ state: EditorState, auto: AutoMosaic? = nil, words: Bool? = nil
-    ) -> EditorMainBar {
+    /// The main bar of a state, with the automatic mosaic of the editor, or one that finds nothing.
+    private func mainBar(_ state: EditorState, auto: AutoMosaic? = nil) -> EditorMainBar {
         EditorMainBar(
-            state: state, auto: auto ?? AutoMosaic(state: state, detect: { [] }),
-            autoMosaicWords: words, onSave: {}, onCopy: {})
+            state: state, auto: auto ?? AutoMosaic(state: state, detect: { [] }), onSave: {},
+            onCopy: {})
     }
 
     /// An editor and its automatic mosaic, in one of the states of the button.
@@ -75,8 +72,8 @@ struct EditorBarsTests {
     }
 
     /// How much wider than the narrowest window the main bar may be, as this process measures it:
-    /// the known problem `toolbar-width`. With the picture only on the button of the automatic
-    /// mosaic the bar needs 608 points in English and 598 in Chinese in the application, and the
+    /// the known problem `toolbar-width`. The button of the automatic mosaic is a picture only,
+    /// and the bar needs 608 points in English and 598 in Chinese in the application, and the
     /// narrowest window is 600: the Chinese bar fits, and in English "Save" and "Copy" are cut
     /// short. This process measures 16 points more than the application does (624 and 614). The
     /// product owner decided on 2026-12-01 to leave it until the toolbar is worked on again. The
@@ -89,7 +86,7 @@ struct EditorBarsTests {
     func mainBarSize() {
         for language in Self.languages {
             for tool in EditorTool.allCases {
-                let size = ideal(mainBar(state(tool: tool), words: false), language: language)
+                let size = ideal(mainBar(state(tool: tool)), language: language)
                 #expect(size.height == EditorGeometry.mainBarHeight, "\(language) \(tool)")
                 #expect(
                     size.width <= Self.smallestWidth + Self.knownOverflow,
@@ -103,65 +100,10 @@ struct EditorBarsTests {
         let cases = buttonCases()
         defer { release(cases) }
         for language in Self.languages {
-            for words in [true, false] {
-                let widths = cases.map {
-                    ideal(mainBar($0.state, auto: $0.auto, words: words), language: language).width
-                }
-                #expect(Set(widths).count == 1, "\(language) words \(words): \(widths)")
+            let widths = cases.map {
+                ideal(mainBar($0.state, auto: $0.auto), language: language).width
             }
-        }
-    }
-
-    /// The main bar as it draws itself at `width`, in a bitmap with no window.
-    private func picture(_ bar: EditorMainBar, width: CGFloat, language: String) throws
-        -> RenderedImage
-    {
-        try #require(
-            RenderedImage(
-                bar.frame(width: width, height: EditorGeometry.mainBarHeight)
-                    .environment(\.locale, Locale(identifier: language))))
-    }
-
-    @Test("The button has its words when the window has room for them, and not when it has not")
-    func wordsWhenThereIsRoom() throws {
-        for language in Self.languages {
-            let editor = state()
-            // How wide the bar with the words is, laid out by the engine that draws the pictures
-            // below, and not by the hosting view that `ideal` asks: that one came out two or three
-            // points narrower in some processes (the first run after a build was one), and a
-            // picture that wide has no room for the words.
-            let wordsWidth = CGFloat(
-                try #require(
-                    RenderedImage(
-                        mainBar(editor, words: true)
-                            .environment(\.locale, Locale(identifier: language)))
-                ).width)
-            let whole = CGRect(
-                x: 0, y: 0, width: wordsWidth, height: EditorGeometry.mainBarHeight)
-            let narrowWhole = CGRect(
-                x: 0, y: 0, width: Self.smallestWidth, height: EditorGeometry.mainBarHeight)
-
-            // As wide as the bar with the words is: it has them.
-            let wide = try picture(mainBar(editor), width: wordsWidth, language: language)
-            let withWords = try picture(
-                mainBar(editor, words: true), width: wordsWidth, language: language)
-            let withoutWords = try picture(
-                mainBar(editor, words: false), width: wordsWidth, language: language)
-            #expect(wide.differences(from: withWords, in: whole) == 0, "\(language) wide")
-            #expect(wide.differences(from: withoutWords, in: whole) > 50, "\(language) wide")
-
-            // At the narrowest window: the picture only.
-            let narrow = try picture(mainBar(editor), width: Self.smallestWidth, language: language)
-            let narrowWithout = try picture(
-                mainBar(editor, words: false), width: Self.smallestWidth, language: language)
-            #expect(
-                narrow.differences(from: narrowWithout, in: narrowWhole) == 0, "\(language) narrow")
-
-            // A little narrower than the bar with the words: the words go.
-            let almost = try picture(mainBar(editor), width: wordsWidth - 1, language: language)
-            let almostWithout = try picture(
-                mainBar(editor, words: false), width: wordsWidth - 1, language: language)
-            #expect(almost.differences(from: almostWithout, in: whole) == 0, "\(language) almost")
+            #expect(Set(widths).count == 1, "\(language): \(widths)")
         }
     }
 
@@ -257,7 +199,7 @@ struct EditorBarsTests {
             })
         defer { auto.cancel() }
         let host = NSHostingView(
-            rootView: mainBar(editor, auto: auto, words: true)
+            rootView: mainBar(editor, auto: auto)
                 .environment(\.locale, Locale(identifier: "en")))
         host.appearance = NSAppearance(named: .aqua)
         host.frame = CGRect(x: 0, y: 0, width: 900, height: EditorGeometry.mainBarHeight)
@@ -266,7 +208,7 @@ struct EditorBarsTests {
         auto.buttonTapped()
         let detecting = try drawn(host)
         let whole = CGRect(x: 0, y: 0, width: idle.width, height: idle.height)
-        #expect(detecting.differences(from: idle, in: whole) > 50, "detecting")
+        #expect(detecting.differences(from: idle, in: whole) > 20, "detecting")
 
         auto.cancel()
         let again = try drawn(host)

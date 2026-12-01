@@ -230,14 +230,12 @@ struct AutoMosaicTests {
         #expect(AutoMosaic.ButtonState(isDetecting: true, regions: 3) == .detecting)
     }
 
-    @Test("the number on the button stops at 99+")
-    func badge() {
-        #expect(AutoMosaic.ButtonState.idle.badge == nil)
-        #expect(AutoMosaic.ButtonState.detecting.badge == nil)
-        #expect(AutoMosaic.ButtonState.hasRegions(1).badge == "1")
-        #expect(AutoMosaic.ButtonState.hasRegions(99).badge == "99")
-        #expect(AutoMosaic.ButtonState.hasRegions(100).badge == "99+")
-        #expect(AutoMosaic.ButtonState.hasRegions(2_000).badge == "99+")
+    @Test("the button can be used in every state but detecting: the Stop is on the picture")
+    func buttonIsEnabledUnlessDetecting() {
+        #expect(AutoMosaic.ButtonState.idle.isEnabled)
+        #expect(AutoMosaic.ButtonState.hasRegions(1).isEnabled)
+        #expect(AutoMosaic.ButtonState.hasRegions(2_000).isEnabled)
+        #expect(!AutoMosaic.ButtonState.detecting.isEnabled)
     }
 
     @Test("the button follows the regions in the state, undo and redo included")
@@ -523,8 +521,24 @@ struct AutoMosaicTests {
 
     // MARK: Stopping
 
-    @Test("a tap while it detects stops it: the button, the veil and the note are as before")
-    func tapStops() async throws {
+    @Test("a stop ends the detection: the button, the veil and the note are as before")
+    func stopStops() async throws {
+        let rig = makeRig()
+        defer { rig.release() }
+        let detection = try await startDetecting(rig)
+        try await showTheVeil(rig)
+
+        rig.auto.stop()
+
+        #expect(!rig.auto.isDetecting)
+        #expect(!rig.auto.isVeilShown)
+        #expect(rig.auto.buttonState == .idle)
+        #expect(rig.auto.toast == nil)
+        #expect(detection.isCancelled)
+    }
+
+    @Test("a tap while it detects does nothing: the button is dimmed, the Stop is the capsule's")
+    func tapWhileDetectingDoesNothing() async throws {
         let rig = makeRig()
         defer { rig.release() }
         let detection = try await startDetecting(rig)
@@ -532,11 +546,12 @@ struct AutoMosaicTests {
 
         rig.auto.buttonTapped()
 
-        #expect(!rig.auto.isDetecting)
-        #expect(!rig.auto.isVeilShown)
-        #expect(rig.auto.buttonState == .idle)
-        #expect(rig.auto.toast == nil)
-        #expect(detection.isCancelled)
+        #expect(rig.auto.isDetecting)
+        #expect(rig.auto.isVeilShown)
+        #expect(rig.auto.buttonState == .detecting)
+        #expect(!detection.isCancelled)
+        #expect(rig.gate.calls == 1)
+        #expect(rig.state.autoRegionCount == 0)
     }
 
     @Test("the detector does not stop at once, and what it finds then is thrown away")
@@ -571,7 +586,7 @@ struct AutoMosaicTests {
         let rig = makeRig()
         defer { rig.release() }
         let first = try await startDetecting(rig)
-        rig.auto.buttonTapped()
+        rig.auto.stop()
         let second = try await startDetecting(rig, call: 2)
         #expect(rig.auto.isDetecting)
 
@@ -866,21 +881,6 @@ struct AutoMosaicTests {
 
         rig.gate.succeed(found)
         await detection.value
-        #expect(rig.log.exports.isEmpty)
-    }
-
-    @Test("a tap on the button while it waits is a stop too")
-    func tapTakesTheQueueBack() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.save)
-
-        rig.auto.buttonTapped()
-        rig.gate.succeed(found)
-        await detection.value
-
-        #expect(rig.auto.queued == nil)
         #expect(rig.log.exports.isEmpty)
     }
 

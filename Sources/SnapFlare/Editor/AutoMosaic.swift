@@ -34,7 +34,8 @@ final class AutoMosaic: ObservableObject {
     enum ButtonState: Equatable {
         /// No regions, not detecting: a tap detects.
         case idle
-        /// Detecting: a tap stops it.
+        /// Detecting: the button is dimmed and a tap does nothing. The capsule on the picture says
+        /// what is going on, and it has the Stop.
         case detecting
         /// Regions that nobody touched are on the picture, so many: a tap takes them off.
         case hasRegions(Int)
@@ -47,14 +48,8 @@ final class AutoMosaic: ObservableObject {
             }
         }
 
-        /// The most the number on the button says: there is only so much room.
-        static let badgeLimit = 99
-
-        /// The number on the button; more than `badgeLimit` is "99+".
-        var badge: String? {
-            guard case .hasRegions(let count) = self else { return nil }
-            return count > Self.badgeLimit ? "\(Self.badgeLimit)+" : "\(count)"
-        }
+        /// Whether the button can be used: in every state but detecting.
+        var isEnabled: Bool { self != .detecting }
     }
 
     /// What finds the regions: the detector, or what an earlier detection of the same picture
@@ -123,10 +118,11 @@ final class AutoMosaic: ObservableObject {
 
     // MARK: What the user does
 
-    /// The button on the main bar: stops the detection, takes the regions off, or puts them on.
+    /// The button on the main bar: takes the regions off, or puts them on. While it detects the
+    /// button is dimmed and does nothing; the way to stop is the Stop on the capsule.
     func buttonTapped() {
         switch buttonState {
-        case .detecting: stop()
+        case .detecting: break
         case .hasRegions: state.clearAutoRegions()
         case .idle: start()
         }

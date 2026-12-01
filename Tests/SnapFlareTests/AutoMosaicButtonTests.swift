@@ -5,9 +5,9 @@ import Testing
 @testable import SnapFlare
 
 /// The button of the automatic mosaic on the main bar (F-103), measured and drawn in no window:
-/// how big it is in each of its states, with the words and without, and that it looks pressed
-/// when there are regions. What it says is tested with the texts (`AutoMosaicStrings`), how it
-/// looks is for its Previews, and the click on it for the L4 steps of F-103.
+/// how big it is in each of its states, that it looks pressed when there are regions, and that it
+/// is dimmed while it detects. What it says is tested with the texts (`AutoMosaicStrings`), how
+/// it looks is for its Previews, and the click on it for the L4 steps of F-103.
 @MainActor
 @Suite("AutoMosaicButton")
 struct AutoMosaicButtonTests {
@@ -16,8 +16,8 @@ struct AutoMosaicButtonTests {
         .idle, .detecting, .hasRegions(5), .hasRegions(150),
     ]
 
-    private func button(_ state: AutoMosaic.ButtonState, words: Bool) -> AutoMosaicButton {
-        AutoMosaicButton(state: state, showsWords: words, action: {})
+    private func button(_ state: AutoMosaic.ButtonState) -> AutoMosaicButton {
+        AutoMosaicButton(state: state, action: {})
     }
 
     /// What the view asks for, in the given language, when nothing limits it.
@@ -27,60 +27,63 @@ struct AutoMosaicButtonTests {
         ).fittingSize
     }
 
-    @Test("with the picture only, the button is as big as the other buttons of the bar")
-    func pictureOnly() {
+    @Test("the button is as big as the other buttons of the bar, in every state and language")
+    func sizedLikeTheOthers() {
         for language in Self.languages {
             let undo = ideal(
                 BarButton(symbol: "arrow.uturn.backward", title: "editor.action.undo", action: {}),
                 language: language)
             for state in Self.states {
-                #expect(
-                    ideal(button(state, words: false), language: language) == undo,
-                    "\(language) \(state)")
+                #expect(ideal(button(state), language: language) == undo, "\(language) \(state)")
             }
-        }
-    }
-
-    @Test("with the words, the button is as wide in every state, so that the bar does not move")
-    func wordsDoNotMoveTheBar() {
-        for language in Self.languages {
-            let pictureOnly = ideal(button(.idle, words: false), language: language)
-            let sizes = Self.states.map { ideal(button($0, words: true), language: language) }
-            #expect(Set(sizes.map(\.width)).count == 1, "\(language): \(sizes)")
-            #expect(Set(sizes.map(\.height)) == [pictureOnly.height], "\(language): \(sizes)")
-            #expect(sizes[0].width > pictureOnly.width + 40, "\(language): \(sizes)")
         }
     }
 
     @Test("it looks pressed when there are regions, and in no other state")
     func pressedWithRegions() throws {
-        for words in [false, true] {
-            // Left of the picture and of the words, inside the rounded corner of the button.
-            func corner(_ state: AutoMosaic.ButtonState) throws -> RenderedImage.Pixel {
-                let image = try #require(RenderedImage(button(state, words: words)))
-                return image.pixel(column: 2, row: image.height / 2)
-            }
-
-            #expect(try corner(.idle).isEmpty, "idle, words \(words)")
-            #expect(try corner(.detecting).isEmpty, "detecting, words \(words)")
-            #expect(!(try corner(.hasRegions(5)).isEmpty), "regions, words \(words)")
+        // Left of the picture, inside the rounded corner of the button.
+        func corner(_ state: AutoMosaic.ButtonState) throws -> RenderedImage.Pixel {
+            let image = try #require(RenderedImage(button(state)))
+            return image.pixel(column: 2, row: image.height / 2)
         }
+
+        #expect(try corner(.idle).isEmpty, "idle")
+        #expect(try corner(.detecting).isEmpty, "detecting")
+        #expect(!(try corner(.hasRegions(5)).isEmpty), "regions")
     }
 
-    @Test("the picture and the words follow the state: no two states look alike")
+    @Test("the picture follows the state, and no number is on it: that is in the tooltip")
     func followTheState() throws {
-        // Without the words the button has no number, so five regions and 150 look alike.
-        let withoutNumbers: [AutoMosaic.ButtonState] = [.idle, .detecting, .hasRegions(5)]
-        for (words, states) in [(false, withoutNumbers), (true, Self.states)] {
-            let images = try states.map { try #require(RenderedImage(button($0, words: words))) }
-            let frame = CGRect(x: 0, y: 0, width: images[0].width, height: images[0].height)
-            for first in images.indices {
-                for second in images.indices where second > first {
-                    #expect(
-                        images[first].differences(from: images[second], in: frame) > 0,
-                        "words \(words): \(states[first]) and \(states[second]) look alike")
-                }
+        let idle = try #require(RenderedImage(button(.idle)))
+        let five = try #require(RenderedImage(button(.hasRegions(5))))
+        let many = try #require(RenderedImage(button(.hasRegions(150))))
+        let frame = CGRect(x: 0, y: 0, width: idle.width, height: idle.height)
+
+        #expect(idle.differences(from: five, in: frame) > 0, "idle and regions look alike")
+        #expect(five.differences(from: many, in: frame) == 0, "the number is on the button")
+    }
+
+    @Test("while it detects, the button draws the picture of the idle one, only dimmer")
+    func dimmedWhileDetecting() throws {
+        // The capsule on the picture says that it detects, so the button says nothing of it:
+        // no spinner, no words. It is dimmed, as a button is that cannot be used.
+        let idle = try #require(RenderedImage(button(.idle)))
+        let detecting = try #require(RenderedImage(button(.detecting)))
+        #expect(idle.width == detecting.width && idle.height == detecting.height)
+
+        func strengths(_ image: RenderedImage) -> [Int] {
+            (0..<image.height).flatMap { row in
+                (0..<image.width).map { Int(image.pixel(column: $0, row: row).alpha) }
             }
         }
+        let pairs = Array(zip(strengths(idle), strengths(detecting)))
+
+        // A symbol is drawn in the label color, which is itself not quite solid: the strongest
+        // pixels of the idle button are about 85 percent. "Solid" here means a quarter or more.
+        #expect(pairs.filter { $0.0 >= 64 }.count > 20, "the picture of the idle button")
+        #expect(pairs.filter { $0.0 == 0 && $0.1 > 0 }.isEmpty, "something that is not there idle")
+        #expect(pairs.filter { $0.0 >= 64 && $0.1 < 10 }.isEmpty, "the picture is not all there")
+        #expect(pairs.filter { $0.1 > $0.0 }.isEmpty, "brighter than idle")
+        #expect(pairs.map(\.1).max() ?? 255 < 128, "not dimmed")
     }
 }

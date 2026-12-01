@@ -891,13 +891,35 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Clear Auto Mosaic · %@"
+            "value" : "Clear Smart Mosaic (%1$#@places@)"
+          },
+          "substitutions" : {
+            "places" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg place"
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg places"
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清除自动马赛克 · %@"
+            "value" : "清除智能马赛克（%1$lld 处）"
           }
         }
       }
@@ -908,13 +930,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove the mosaic that was added automatically (%lld). Regions you changed stay."
+            "value" : "Removes the mosaic that was added automatically. Regions you changed stay."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "清除自动打上的马赛克（%lld 处），你改过的区域会保留"
+            "value" : "清除自动打上的马赛克，你改过的区域会保留。"
           }
         }
       }
@@ -925,13 +947,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detecting…"
+            "value" : "Smart Mosaic (detecting…)"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "识别中…"
+            "value" : "智能马赛克（识别中…）"
           }
         }
       }
@@ -942,13 +964,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Detecting. Click to stop."
+            "value" : "Detecting. To cancel, use Stop on the picture."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在识别，点一下停止"
+            "value" : "正在识别。要取消，请点图上的“停止”。"
           }
         }
       }
@@ -959,13 +981,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto Mosaic"
+            "value" : "Smart Mosaic"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动马赛克"
+            "value" : "智能马赛克"
           }
         }
       }
@@ -976,13 +998,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Find ID numbers, phone numbers, emails, bank card numbers and addresses, and cover them with mosaic"
+            "value" : "Finds sensitive info in the picture and covers it with mosaic."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "找出身份证号、手机号、邮箱、银行卡号和地址，并打上马赛克"
+            "value" : "找出图中的敏感信息并打上马赛克。"
           }
         }
       }

@@ -1,7 +1,8 @@
 import Foundation
 
-/// The texts of the automatic mosaic that depend on a state (F-103, M6.2): what the button says
-/// in each of its states, what the capsule on the veil says, and what the note at the bottom says.
+/// The texts of the automatic mosaic that depend on a state (F-103, M6.2): what the button is
+/// called in each of its states, what the capsule on the veil says, and what the note at the
+/// bottom says.
 /// The views and the tests ask here, so that what is shown for a state is decided in one place.
 /// The words that depend on no state, such as "Stop", are here too, so that every word of the
 /// feature has one home.
@@ -11,7 +12,9 @@ import Foundation
 /// environment, so that a preview in Chinese says its words in Chinese; a test can pass the
 /// bundle of one language instead.
 enum AutoMosaicText {
-    /// The title of the button: "Auto Mosaic", "Detecting…" or "Clear Auto Mosaic · 5".
+    /// The name of the button, which is its tooltip and what VoiceOver says. The button is a
+    /// picture and has no room for words, so the name is all the words it has: "Smart Mosaic";
+    /// with regions on, what a tap does and to how many places; while it detects, that it does.
     static func buttonTitle(
         for state: AutoMosaic.ButtonState, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
@@ -19,22 +22,21 @@ enum AutoMosaicText {
         return switch state {
         case .idle:
             String(
-                localized: "editor.autoMosaic.idle", defaultValue: "Auto Mosaic", bundle: bundle,
+                localized: "editor.autoMosaic.idle", defaultValue: "Smart Mosaic", bundle: bundle,
                 locale: locale)
         case .detecting:
             String(
-                localized: "editor.autoMosaic.detecting", defaultValue: "Detecting…",
+                localized: "editor.autoMosaic.detecting", defaultValue: "Smart Mosaic (detecting…)",
                 bundle: bundle, locale: locale)
-        case .hasRegions:
+        case .hasRegions(let count):
             String(
                 localized: "editor.autoMosaic.clear",
-                defaultValue: "Clear Auto Mosaic · \(state.badge ?? "")", bundle: bundle,
+                defaultValue: "Clear Smart Mosaic (\(count) places)", bundle: bundle,
                 locale: locale)
         }
     }
 
-    /// The tooltip of the button, which says what a tap does. With regions on, it has their whole
-    /// number, which the title cuts at 99+.
+    /// What VoiceOver says after the name: what a tap does, and while it detects, how to stop.
     static func buttonHelp(
         for state: AutoMosaic.ButtonState, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
@@ -43,18 +45,18 @@ enum AutoMosaicText {
         case .idle:
             String(
                 localized: "editor.autoMosaic.idle.help",
-                defaultValue:
-                    "Find ID numbers, phone numbers, emails, bank card numbers and addresses, and cover them with mosaic",
+                defaultValue: "Finds sensitive info in the picture and covers it with mosaic.",
                 bundle: bundle, locale: locale)
         case .detecting:
             String(
                 localized: "editor.autoMosaic.detecting.help",
-                defaultValue: "Detecting. Click to stop.", bundle: bundle, locale: locale)
-        case .hasRegions(let count):
+                defaultValue: "Detecting. To cancel, use Stop on the picture.", bundle: bundle,
+                locale: locale)
+        case .hasRegions:
             String(
                 localized: "editor.autoMosaic.clear.help",
                 defaultValue:
-                    "Remove the mosaic that was added automatically (\(count)). Regions you changed stay.",
+                    "Removes the mosaic that was added automatically. Regions you changed stay.",
                 bundle: bundle, locale: locale)
         }
     }
