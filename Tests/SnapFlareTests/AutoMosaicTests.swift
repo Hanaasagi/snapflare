@@ -707,6 +707,37 @@ struct AutoMosaicTests {
         #expect(notes.shown == [.applied(2), .alreadyCovered])
     }
 
+    @Test(
+        "a tap that puts the regions on again in the middle of a drag waits for the mouse to go up"
+    )
+    func tapAgainWaitsForADrag() async throws {
+        let rig = makeRig(tool: .rectangle)
+        defer { rig.release() }
+        let detection = try await startDetecting(rig)
+        rig.gate.succeed(found)
+        await detection.value
+        rig.auto.buttonTapped()
+        #expect(rig.state.autoRegionCount == 0)
+        let notes = watchNotes(of: rig.auto)
+
+        rig.state.pointerDown(at: point(50, 150))
+        rig.state.pointerDragged(to: point(100, 200), constrained: false)
+        rig.auto.buttonTapped()
+        // A second tap while it waits is the same wish: it does not put them on twice.
+        rig.auto.buttonTapped()
+
+        // Nothing is put on in the middle of the drag, and the note does not say that the places
+        // are covered: they are not, the tap is only waiting.
+        #expect(rig.state.autoRegionCount == 0)
+        #expect(notes.shown.isEmpty)
+
+        rig.state.pointerUp(at: point(100, 200), constrained: false)
+
+        #expect(rig.state.annotations.map(\.kind) == [.region, .region, .rectangle])
+        #expect(notes.shown == [.applied(2)])
+        #expect(rig.gate.calls == 1)
+    }
+
     // MARK: Copy and Save wait for it
 
     @Test("Copy and Save are held while it detects, and are not when it does not")

@@ -132,12 +132,18 @@ final class AutoMosaic: ObservableObject {
         }
     }
 
-    /// Puts regions on: the ones the last detection found, at once, or when there are none,
-    /// detects. Does nothing while it detects.
+    /// Puts regions on: the ones the last detection found, or when there are none, detects. Does
+    /// nothing while it detects. The regions that are known go on as a result that comes in does:
+    /// at once when the editor is idle, and after a drag or a text that is going on, not in the
+    /// middle of it.
     func start() {
         guard !isDetecting else { return }
         if let lastRegions {
-            put(lastRegions)
+            state.whenIdle { [weak self] in
+                // A second tap that waited too is the same wish: the first has put them on.
+                guard let self, self.state.autoRegionCount == 0 else { return }
+                self.put(lastRegions)
+            }
         } else {
             detectAfresh()
         }
