@@ -23,6 +23,8 @@ extension Annotation {
         moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
         moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
         moved.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        // A region that did not go anywhere is still the automatic mosaic's.
+        if dx != 0 || dy != 0 { moved.isAuto = false }
         return moved
     }
 
@@ -63,7 +65,7 @@ extension Annotation {
         switch kind {
         case .arrow:
             return resizedArrow(handle, to: point, within: bounds)
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .region:
             return resizedBox(handle, to: point, within: bounds)
         case .pen, .mosaic, .text:
             return self
@@ -146,6 +148,8 @@ extension Annotation {
         var resized = self
         resized.start = CGPoint(x: minX, y: minY)
         resized.end = CGPoint(x: maxX, y: maxY)
+        // A handle dragged to where it already is leaves a region the automatic mosaic's.
+        if resized.box != box { resized.isAuto = false }
         return resized
     }
 }

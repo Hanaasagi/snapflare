@@ -20,6 +20,10 @@ enum Renderer {
     /// the screenshot with the annotations before it in `annotations`. The context has the
     /// screenshot drawn on it already, and the mosaic replaces it inside its stroke.
     ///
+    /// A region of the automatic mosaic is drawn from the screenshot itself, under its effect:
+    /// it replaces what is in its box with that, so it covers the annotations before it. The
+    /// regions come first in `annotations`, which is what keeps the rest of them on top.
+    ///
     /// An annotation that is not in the part of the context that can be drawn on (the clip) is
     /// left out: it would add nothing, and the canvas asks for only a small part while a stroke
     /// is drawn, so the lines and mosaics that are drawn already cost nothing meanwhile.
@@ -27,10 +31,13 @@ enum Renderer {
         let reachable = context.boundingBoxOfClipPath
         for (index, annotation) in annotations.enumerated() {
             guard annotation.paintedBounds.intersects(reachable) else { continue }
-            if annotation.kind == .mosaic {
+            switch annotation.kind {
+            case .mosaic:
                 drawMosaic(
                     annotation, below: annotations[..<index], in: context, mosaics: mosaics)
-            } else {
+            case .region:
+                drawRegion(annotation, in: context, mosaics: mosaics)
+            case .arrow, .rectangle, .ellipse, .pen, .text:
                 drawShape(annotation, in: context)
             }
         }
@@ -73,8 +80,8 @@ enum Renderer {
             context.setLineJoin(.round)
             context.addPath(StrokePath.path(through: annotation.points))
             context.strokePath()
-        case .mosaic:
-            // Drawn by `drawMosaic`, which needs what is under it.
+        case .mosaic, .region:
+            // Drawn from a picture of what is under it, not with a line: see `draw`.
             break
         case .text:
             drawText(annotation, in: context)
@@ -116,14 +123,39 @@ enum Renderer {
         context.addPath(StrokePath.outline(of: mosaic.points, width: mosaic.lineWidth))
         context.clip()
 
-        guard let picture = mosaics.picture(for: mosaic, below: below) else {
+        put(
+            mosaics.picture(for: mosaic, below: below), effect: mosaic.style.effect, in: context,
+            over: bounds)
+    }
+
+    /// The picture of the screenshot under the effect of the region, let through inside its box.
+    /// It is the same picture for every region that has the effect and the strength.
+    private static func drawRegion(
+        _ region: Annotation, in context: CGContext, mosaics: MosaicEffects
+    ) {
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        context.clip(to: region.box)
+        put(
+            mosaics.basePicture(effect: region.style.effect, strength: region.style.strength),
+            effect: region.style.effect, in: context, over: mosaics.imageBounds)
+    }
+
+    /// Puts `picture`, which is as large as the image, in place of what is in the clip of
+    /// `context`; a flat gray when there is none, so that what it was to hide is never left
+    /// uncovered.
+    private static func put(
+        _ picture: CGImage?, effect: MosaicEffect, in context: CGContext, over bounds: CGRect
+    ) {
+        guard let picture else {
             context.setFillColor(failedMosaic)
             context.fill(bounds)
             return
         }
         context.setBlendMode(.copy)
-        context.interpolationQuality = MosaicPicture.interpolation(for: mosaic.style.effect)
-        // The picture is upright, and this context is turned over: so is the stroke.
+        context.interpolationQuality = MosaicPicture.interpolation(for: effect)
+        // The picture is upright, and this context is turned over.
         context.translateBy(x: bounds.minX, y: bounds.maxY)
         context.scaleBy(x: 1, y: -1)
         context.draw(picture, in: CGRect(origin: .zero, size: bounds.size))

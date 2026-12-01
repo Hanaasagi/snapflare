@@ -54,9 +54,14 @@ struct AnnotationTests {
         #expect(style.strength == .medium)
     }
 
-    @Test("the kinds are the arrow, the rectangle, the ellipse, the pen, the text and the mosaic")
+    @Test(
+        "the kinds are the arrow, the rectangle, the ellipse, the pen, the text, the mosaic and the region"
+    )
     func kinds() {
-        #expect(AnnotationKind.allCases == [.arrow, .rectangle, .ellipse, .pen, .text, .mosaic])
+        #expect(
+            AnnotationKind.allCases == [
+                .arrow, .rectangle, .ellipse, .pen, .text, .mosaic, .region,
+            ])
     }
 
     @Test("a stroke is a pen or a mosaic, and each kind uses some of the style and not the rest")
@@ -67,7 +72,8 @@ struct AnnotationTests {
         // A text has a background where a shape has a fill, which is the same switch of the style.
         #expect(kinds.filter(\.canFill) == [.rectangle, .ellipse])
         #expect(kinds.filter(\.hasBackground) == [.text])
-        #expect(kinds.filter(\.usesEffect) == [.mosaic])
+        // A region of the automatic mosaic has an effect and a strength like a mosaic, and no brush.
+        #expect(kinds.filter(\.usesEffect) == [.mosaic, .region])
     }
 
     @Test("the text on a background is white on the dark colors and black on the light ones")
@@ -176,7 +182,9 @@ struct AnnotationTests {
             let bundle = try #require(Bundle(path: path))
             var keys = AnnotationColor.allCases.map { "editor.color.\($0.rawValue)" }
             keys += AnnotationWidth.allCases.map { "editor.width.\($0.rawValue)" }
-            keys += AnnotationKind.allCases.map { "editor.tool.\($0.rawValue)" }
+            // The kinds a tool makes have a name on the bar; a region is made by the automatic
+            // mosaic, and has no tool.
+            keys += EditorTool.allCases.compactMap(\.kind).map { "editor.tool.\($0.rawValue)" }
             for key in keys {
                 let text = bundle.localizedString(forKey: key, value: "<missing>", table: nil)
                 #expect(text != "<missing>", "\(key) is missing for \(language)")

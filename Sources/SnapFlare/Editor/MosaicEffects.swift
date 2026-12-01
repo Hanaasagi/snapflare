@@ -19,6 +19,11 @@ private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "
 /// There is a slot for each mosaic, and one picture in each, so the memory is the pictures of
 /// the mosaics there are. It is not safe to use from two threads at once: the canvas has one for
 /// the main thread, and an export makes its own.
+///
+/// The regions of the automatic mosaic (F-103) are different: a region covers the screenshot
+/// itself, wherever it is in the order of the annotations, so it needs no picture of its own.
+/// One picture of the screenshot for each effect and strength serves every region that has them,
+/// whether there are two of them or two hundred; see `basePicture(effect:strength:)`.
 final class MosaicEffects {
     /// Makes the picture of `effect` and `strength` from `image`, which is `scale` pixels to the
     /// image point: `MosaicPicture.make`, unless a test puts another in its place.
@@ -34,9 +39,30 @@ final class MosaicEffects {
         let picture: CGImage?
     }
 
+    /// What a picture of the screenshot itself is for: an effect and a strength.
+    private struct BaseKey: Hashable {
+        let effect: MosaicEffect
+        let strength: MosaicStrength
+
+        init(effect: MosaicEffect, strength: MosaicStrength) {
+            self.effect = effect
+            self.strength = strength
+        }
+
+        init(_ region: Annotation) {
+            self.init(effect: region.style.effect, strength: region.style.strength)
+        }
+    }
+
+    /// The picture for one key; nil for one that could not be made.
+    private struct Base {
+        let picture: CGImage?
+    }
+
     let shot: Shot
     private let pictureMaker: PictureMaker
     private var slots: [Annotation.ID: Slot] = [:]
+    private var bases: [BaseKey: Base] = [:]
 
     init(
         shot: Shot,
@@ -70,6 +96,42 @@ final class MosaicEffects {
     /// were deleted, or never drawn because the drag was cancelled.
     func keep(only ids: Set<Annotation.ID>) {
         slots = slots.filter { ids.contains($0.key) }
+    }
+
+    /// The screenshot itself under `effect` at `strength`, for the regions that have them. It is
+    /// made the first time it is asked for, whatever else is drawn on the screenshot: a region
+    /// covers the screenshot, not the annotations under it. Nil when it could not be made, which
+    /// is not tried again until `keepBases(for:)` lets go of it.
+    func basePicture(effect: MosaicEffect, strength: MosaicStrength) -> CGImage? {
+        let key = BaseKey(effect: effect, strength: strength)
+        if let base = bases[key] { return base.picture }
+
+        #if DEBUG
+            let clock = ContinuousClock()
+            let began = clock.now
+        #endif
+        let picture = pictureMaker(shot.image, effect, strength, shot.scale)
+        #if DEBUG
+            if let picture {
+                log.info(
+                    """
+                    region picture: \(effect.rawValue, privacy: .public) \
+                    \(strength.rawValue, privacy: .public), \(picture.width) × \(picture.height) px, \
+                    \((clock.now - began).milliseconds, format: .fixed(precision: 1)) ms
+                    """)
+            }
+        #endif
+        if picture == nil { logFailure(effect, strength) }
+        bases[key] = Base(picture: picture)
+        return picture
+    }
+
+    /// Lets go of the pictures of the screenshot that no region of `annotations` has the effect
+    /// and the strength of: the regions were deleted, or given another style. A mosaic of the
+    /// strokes keeps none.
+    func keepBases(for annotations: [Annotation]) {
+        let used = Set(annotations.filter { $0.kind == .region }.map(BaseKey.init))
+        bases = bases.filter { used.contains($0.key) }
     }
 
     private func buildPicture(for mosaic: Annotation, below: ArraySlice<Annotation>) -> CGImage? {

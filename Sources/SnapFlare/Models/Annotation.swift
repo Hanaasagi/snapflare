@@ -8,13 +8,19 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     case pen
     case text
     case mosaic
+    /// A box the automatic mosaic covers (F-103): the picture under it is turned into pixels or
+    /// blurred, the way a mosaic does it, but the shape is two corners and not a path. No tool
+    /// makes it, detection does; after that it is moved, resized, changed and deleted like a
+    /// rectangle.
+    case region
 
     /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
     /// of, and it is moved as a whole.
     var isStroke: Bool { self == .pen || self == .mosaic }
 
-    /// Whether the color of the style is used. A mosaic has none: it is the picture under it.
-    var usesColor: Bool { self != .mosaic }
+    /// Whether the color of the style is used. A mosaic has none: it is the picture under it, and
+    /// so has a region.
+    var usesColor: Bool { self != .mosaic && self != .region }
 
     /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
     var canFill: Bool { self == .rectangle || self == .ellipse }
@@ -23,12 +29,12 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     /// of a shape, with another name on the bar. Only a text has one.
     var hasBackground: Bool { self == .text }
 
-    /// Whether the effect and the strength of the style are used: only a mosaic has them.
-    var usesEffect: Bool { self == .mosaic }
+    /// Whether the effect and the strength of the style are used: a mosaic and a region have them.
+    var usesEffect: Bool { self == .mosaic || self == .region }
 
     /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
-    /// text has none; it has a size.
-    var usesWidth: Bool { self != .text }
+    /// text has none; it has a size. A region has none either: it is a box.
+    var usesWidth: Bool { self != .text && self != .region }
 
     /// Whether the size of the style is used: the size of the words. Only a text has one.
     var usesTextSize: Bool { self == .text }
@@ -117,9 +123,9 @@ struct AnnotationStyle: Sendable, Equatable {
     /// Filled with the color, without any transparency. Only rectangles and ellipses fill; for a
     /// text it is the background behind it.
     var isFilled = false
-    /// What a mosaic does to the picture under it. Only a mosaic has one.
+    /// What a mosaic does to the picture under it. Only a mosaic and a region have one.
     var effect: MosaicEffect = .pixelate
-    /// How strong a mosaic is. Only a mosaic has one.
+    /// How strong a mosaic is. Only a mosaic and a region have one.
     var strength: MosaicStrength = .medium
 }
 
@@ -144,8 +150,13 @@ struct Annotation: Sendable, Equatable, Identifiable {
     /// What a text says; empty for the other kinds.
     var text = ""
     var style: AnnotationStyle
+    /// A region the automatic mosaic put in, which the user has not touched since: moved, resized
+    /// or given another effect. Clearing the automatic mosaic takes these away and leaves the
+    /// rest, and closing the window does not ask about them. Always false for the other kinds.
+    var isAuto = false
 
-    /// The same annotation under another identity: what a paste makes.
+    /// The same annotation under another identity: what a paste makes. A copy is the user's: they
+    /// made it.
     func with(id: ID) -> Annotation {
         Annotation(
             id: id, kind: kind, start: start, end: end, points: points, text: text, style: style)

@@ -37,9 +37,10 @@ extension Annotation {
     /// The smallest rectangle around all that is painted of the annotation: the line with half its
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
     /// line. The outline of a selection is drawn around it. A text has no line: it is its box,
-    /// which has the room for the background and for the letters that reach out.
+    /// which has the room for the background and for the letters that reach out. A region has no
+    /// line either: it is its box.
     var paintedBounds: CGRect {
-        if kind == .text { return box }
+        if kind == .text || kind == .region { return box }
         let half = lineWidth / 2
         guard let head = arrowHead else { return box.insetBy(dx: -half, dy: -half) }
         let xs = [start.x, head.tip.x, head.first.x, head.second.x]
@@ -56,7 +57,7 @@ extension Annotation {
 
     /// How far `point` is from what is painted of the annotation, 0 on it. For an outline that is
     /// the line, half its width to each side of the edge; for a filled shape, the inside as well;
-    /// for a stroke, the path with half its width to each side; for a text, its box.
+    /// for a stroke, the path with half its width to each side; for a text and a region, its box.
     ///
     /// The distance to an ellipse is a first-order estimate that is closest to the truth near the
     /// edge, where the mouse is when it hits.
@@ -77,7 +78,7 @@ extension Annotation {
             return painted(signedDistance: Plane.signedDistance(from: point, toEllipseIn: box))
         case .pen, .mosaic:
             return max(0, Plane.distance(from: point, toPolyline: points) - half)
-        case .text:
+        case .text, .region:
             return max(0, Plane.signedDistance(from: point, toRectangle: box))
         }
     }
@@ -97,12 +98,13 @@ extension Annotation {
 
     /// The handles of the annotation and where they are. When two are at the same distance from
     /// the mouse the first wins: the corners before the middles of the edges, and the tip before
-    /// the start of an arrow. A stroke has none, and a text has none.
+    /// the start of an arrow. A stroke has none, and a text has none; a region has the eight of a
+    /// rectangle.
     var handlePositions: [(handle: AnnotationHandle, position: CGPoint)] {
         switch kind {
         case .arrow:
             return [(.end, end), (.start, start)]
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .region:
             let box = box
             return [
                 (.topLeft, CGPoint(x: box.minX, y: box.minY)),
