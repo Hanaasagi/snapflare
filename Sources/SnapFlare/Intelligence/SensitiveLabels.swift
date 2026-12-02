@@ -52,10 +52,12 @@ enum SensitiveLabels {
     }
 
     /// Whether `value` can be what a label of `kind` is the label of. A value that is a label
-    /// itself, a button ("复制") and a place for a value ("请输入姓名") are not.
+    /// itself, the heading of a column of a table ("部门"), a button ("复制") and a place for a
+    /// value ("请输入姓名") are not.
     static func accepts(_ value: String, as kind: Kind) -> Bool {
         let text = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty, Self.kind(of: text) == nil else { return false }
+        guard !text.isEmpty, Self.kind(of: text) == nil, !columnHeadings.contains(compact(text))
+        else { return false }
         switch kind {
         case .phoneNumber: return isPhoneNumber(text)
         case .idNumber: return isIDNumber(text)
@@ -160,6 +162,25 @@ enum SensitiveLabels {
     }
 
     // MARK: The values
+
+    /// What a table says at the head of a column, in the languages of the labels. In a row of
+    /// headings, the one beside "姓名" is the heading of the next column ("部门"), and it has the
+    /// form of a name; this and the others like it are the value of no label. The headings that
+    /// are labels themselves ("电话", "手机号") are told by `kind(of:)` and are not listed.
+    ///
+    /// These are the common ones, not all of them. To tell a heading from a value by where the
+    /// lines are on the page, without any words, is the work of the layout layer of ADR-029.
+    private static let columnHeadings: Set<String> = Set(
+        [
+            "部门", "部門", "职位", "職位", "职务", "職務", "岗位", "崗位", "角色", "性别", "性別",
+            "年龄", "年齡", "学号", "學號", "工号", "工號", "班级", "班級", "公司", "单位", "單位",
+            "邮箱", "郵箱", "邮件", "郵件", "电子邮件", "電子郵件", "信箱", "备注", "備註", "状态",
+            "狀態", "类型", "類型", "日期", "时间", "時間", "创建时间", "創建時間", "建立時間",
+            "更新时间", "更新時間", "最后登录", "最後登入", "编号", "編號", "序号", "序號", "操作",
+            "department", "position", "job title", "role", "email", "email address", "e-mail",
+            "company", "company name", "status", "type", "notes", "remarks", "date", "created",
+            "created at", "updated", "updated at", "last login", "last active", "actions",
+        ].map(compact))
 
     /// A digit: the ones of the Latin alphabet and the ones of the full width.
     private static func isDigit(_ character: Character) -> Bool {

@@ -174,6 +174,33 @@ struct LabeledValuesTests {
             ]).map(\.categories) == [[.phoneNumber]])
     }
 
+    @Test("The headings of a table are not the values of the headings beside them")
+    func headingsOfATable() {
+        // "姓名" is the label of a name, and the heading beside it has the form of one.
+        #expect(
+            regions([
+                line("姓名", x: 36, y: 100, width: 40), line("部门", x: 200, y: 100, width: 40),
+                line("邮箱", x: 360, y: 100, width: 40), line("电话", x: 520, y: 100, width: 40),
+            ]).isEmpty)
+        #expect(
+            regions([
+                line("Full Name", x: 36, y: 100, width: 70),
+                line("Job Title", x: 200, y: 100, width: 60),
+                line("Email Address", x: 360, y: 100, width: 90),
+                line("Phone", x: 520, y: 100, width: 40),
+            ]).isEmpty)
+    }
+
+    @Test("A row of a card with two labels in it has the value of each of them")
+    func twoLabelsInARow() {
+        let found = regions([
+            line("联系人", x: 36, y: 100, width: 60), line("林晓宁", x: 130, y: 100, width: 60),
+            line("手机号码", x: 400, y: 100, width: 80),
+            line("13800001234", x: 500, y: 100, width: 100),
+        ])
+        #expect(found.map(\.categories) == [[.name], [.phoneNumber]])
+    }
+
     @Test(
         "A value that is of the wrong form for its label is left alone",
         arguments: [

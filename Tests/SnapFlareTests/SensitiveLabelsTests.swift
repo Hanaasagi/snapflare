@@ -169,6 +169,26 @@ struct SensitiveLabelsTests {
         }
     }
 
+    @Test(
+        "The heading of a column of a table is no value, whatever the label before it is",
+        arguments: [
+            "部门", "部門", "职位", "職位", "职务", "岗位", "性别", "性別", "年龄", "年齡", "学号", "工号",
+            "班级", "备注", "備註", "状态", "狀態", "公司", "单位", "角色", "类型", "邮箱", "電子郵件",
+            "创建时间", "更新时间", "Department", "Job Title", "Email Address", "E-mail", "Status",
+            "Role", "Notes", "Created At", "created_at", "Last Login", "Actions", "Company Name",
+        ])
+    func columnHeadingsAreNoValues(_ heading: String) {
+        for kind in [Kind.name, .partOfName, .address, .secret] {
+            #expect(!SensitiveLabels.accepts(heading, as: kind), "\(heading) as \(kind)")
+        }
+    }
+
+    @Test("Only the whole of a cell is a heading: a longer cell with one in it is still a value")
+    func aHeadingInsideAValue() {
+        #expect(SensitiveLabels.accepts("欧阳部门", as: .name))
+        #expect(SensitiveLabels.accepts("Role1234", as: .secret))
+    }
+
     @Test("A family name or a given name may be one word")
     func partOfNameValues() {
         for value in ["林", "晓宁", "欧阳娜娜", "Emily", "O’Neil", "Parker", "Li"] {

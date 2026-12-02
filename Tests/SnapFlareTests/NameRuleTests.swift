@@ -65,6 +65,13 @@ struct NameRuleTests {
         #expect(found(text).isEmpty, "\(text)")
     }
 
+    @Test("A row of headings, read as one line, has no name in it")
+    func aRowOfHeadings() {
+        for text in ["姓名 部门", "姓名 部門", "联系人 职位", "Contact Job Title", "Full Name Email Address"] {
+            #expect(found(text).isEmpty, "\(text)")
+        }
+    }
+
     @Test("Two names in a line are two matches")
     func twoNames() {
         #expect(found("联系人：林晓宁 收件人：王小明") == ["林晓宁", "王小明"])
