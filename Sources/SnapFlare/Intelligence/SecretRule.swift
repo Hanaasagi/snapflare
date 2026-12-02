@@ -56,6 +56,11 @@ enum SecretRule {
         #"[sr]k_(?:live|test)_[A-Za-z0-9]{16,}"#,
         // OpenAI and Anthropic.
         #"sk-(?:proj-|svcacct-|admin-|ant-[a-z0-9]+-)?[A-Za-z0-9_\-]{32,}"#,
+        // Any other key that begins with `sk-` or `sk_`, which is how a secret key is named at
+        // many services. Names of other things begin so too (`sk-learn`, `sk_buff`, the key type
+        // `sk-ssh-ed25519`), and they are made of words. A key is not: it has a digit, and a run
+        // of 12 letters and digits at least, which no word and no name made of words has.
+        #"sk[-_](?=[A-Za-z0-9_\-]*[0-9])(?=[A-Za-z0-9_\-]*[A-Za-z0-9]{12})[A-Za-z0-9_\-]{16,}"#,
         // npm, PyPI, GitLab, Hugging Face, SendGrid.
         #"npm_[A-Za-z0-9]{36}"#,
         #"pypi-[A-Za-z0-9_\-]{50,}"#,

@@ -23,6 +23,12 @@ struct SecretRuleTests {
         static let stripeRestricted = "rk_" + "test_" + "0123456789abcdefghijklmn"
         static let openAI = "sk-" + "proj-" + "Qm81xKd93LmQz71XvB02nHcT5RwYe46JuPoS1gAbCdEf"
         static let anthropic = "sk-" + "ant-api03-" + "Qm81xKd93LmQz71XvB02nHcT5RwYe46JuPoS1gAbCdEf"
+        /// Keys that begin with `sk-` or `sk_` and are not the OpenAI or the Stripe form: many
+        /// services name a secret key so, and write it with 16 to 30 characters, or a UUID.
+        static let dashLive = "sk-" + "live-" + "51Hh3k2eZvKYlo2CQ9m"
+        static let dashShort = "sk-" + "1234567890abcdef"
+        static let underscore = "sk_" + "Qm81xKd93LmQz71XvB02nH"
+        static let withAUUID = "sk-" + "550e8400-e29b-41d4-a716-446655440000"
         static let npm = "npm" + "_Q8KD93LMQZ71XVB02NHCT5RWYE46JUPOS1GA"
         static let gitlab = "glp" + "at-Qm81xKd93LmQz71XvB02"
         static let huggingFace = "hf" + "_Qm81xKd93LmQz71XvB02nHcT5RwYe46JuP"
@@ -38,8 +44,8 @@ struct SecretRuleTests {
 
         static let withABeginning = [
             githubClassic, githubOauth, githubFineGrained, awsKeyId, awsSessionKeyId, googleKey,
-            slackBot, stripeLive, stripeRestricted, openAI, anthropic, npm, gitlab, huggingFace,
-            sendGrid,
+            slackBot, stripeLive, stripeRestricted, openAI, anthropic, dashLive, dashShort,
+            underscore, withAUUID, npm, gitlab, huggingFace, sendGrid,
         ]
     }
 
@@ -66,6 +72,30 @@ struct SecretRuleTests {
         ])
     func tooLittle(_ text: String) {
         #expect(found("run \(text) now").isEmpty)
+    }
+
+    @Test(
+        "A name that begins with sk- or sk_ and is not made like a key is not one",
+        arguments: [
+            // Words, and the key types of SSH (`sk-ssh-ed25519@openssh.com`).
+            "sk-learn", "sk_buff", "sk_receive_queue_length_limit", "sk-ssh-ed25519@openssh.com",
+            "sk-ecdsa-sha2-nistp256@openssh.com",
+            // A file name and a slug: digits among words, no long run of characters.
+            "sk_20241201_screenshot.png", "sk-1234-5678-abcd-efgh",
+            // The place where a key goes, with nothing in it.
+            "sk-xxxxxxxxxxxxxxxxxxxxxxxx", "sk-proj-xxxxxxxxxxxxxxxxxxxx",
+            // The end of a longer word.
+            "task-1234567890abcdef", "desk_1234567890abcdef",
+        ])
+    func namesThatBeginLikeAKey(_ text: String) {
+        #expect(found("see \(text) here").isEmpty)
+    }
+
+    @Test("A key that begins with sk- is found with what is around it in the line")
+    func skInALine() {
+        #expect(found("api_key = \"\(Fake.dashLive)\"") == [Fake.dashLive])
+        #expect(found("OPENAI=\(Fake.dashShort), next") == [Fake.dashShort])
+        #expect(found("(\(Fake.underscore))") == [Fake.underscore])
     }
 
     @Test("A token that is the end of a longer word is not one")
