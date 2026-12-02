@@ -100,6 +100,41 @@ struct RenderedImage {
         return count
     }
 
+    /// The runs of columns inside `frame`, which is in AppKit's geometry, in which at least one
+    /// pixel differs from the same pixel of `other` by more than `tolerance`, as `differences`
+    /// counts them. Runs that are less than `gap` columns apart are one: the letters of a word
+    /// leave columns between them in which nothing changes.
+    func changedRuns(
+        from other: RenderedImage, in frame: CGRect, tolerance: Int = 40, joiningWithin gap: Int = 6
+    ) -> [Range<Int>] {
+        let rows =
+            max(
+                0, height - Int(frame.maxY.rounded(.up)))..<min(
+                height, height - Int(frame.minY.rounded(.down)))
+        let columns =
+            max(0, Int(frame.minX.rounded(.down)))..<min(width, Int(frame.maxX.rounded(.up)))
+        let changed = runs(count: width) { column in
+            guard columns.contains(column) else { return false }
+            return rows.contains { row in
+                let mine = pixel(column: column, row: row)
+                let theirs = other.pixel(column: column, row: row)
+                return [
+                    Int(mine.red) - Int(theirs.red), Int(mine.green) - Int(theirs.green),
+                    Int(mine.blue) - Int(theirs.blue), Int(mine.alpha) - Int(theirs.alpha),
+                ].contains { abs($0) > tolerance }
+            }
+        }
+        var joined: [Range<Int>] = []
+        for run in changed {
+            if let last = joined.last, run.lowerBound - last.upperBound < gap {
+                joined[joined.count - 1] = last.lowerBound..<run.upperBound
+            } else {
+                joined.append(run)
+            }
+        }
+        return joined
+    }
+
     private func runs(count: Int, where test: (Int) -> Bool) -> [Range<Int>] {
         var runs: [Range<Int>] = []
         var start: Int?

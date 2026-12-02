@@ -171,7 +171,6 @@ private struct CapsulePicture: NSViewRepresentable {
 
 /// The capsule over the top of the sample page, where it is over the picture in the editor.
 private struct CapsuleOverPage: View {
-    var waiting: AutoMosaic.Export?
     var dark = false
     var locale = Locale(identifier: "en")
 
@@ -179,7 +178,7 @@ private struct CapsuleOverPage: View {
         ZStack(alignment: .top) {
             Image(decorative: PreviewPage.shot(dark: dark).image, scale: 1)
             CapsulePicture(
-                text: AutoMosaicText.capsule(waiting: waiting, locale: locale),
+                text: AutoMosaicText.capsule(locale: locale),
                 stopTitle: AutoMosaicText.stop(locale: locale)
             )
             .padding(.top, 12)
@@ -201,19 +200,11 @@ private struct CapsuleOverPage: View {
     CapsuleOverPage().preferredColorScheme(.dark)
 }
 
-#Preview("Capsule: a copy waits") {
-    CapsuleOverPage(waiting: .copy)
-}
-
-#Preview("Capsule: a save waits, dark") {
-    CapsuleOverPage(waiting: .save, dark: true).preferredColorScheme(.dark)
-}
-
 #Preview("Capsule: Simplified Chinese") {
     CapsuleOverPage(locale: Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Capsule: a copy waits, Simplified Chinese, dark") {
-    CapsuleOverPage(waiting: .copy, dark: true, locale: Locale(identifier: "zh-Hans"))
+#Preview("Capsule: Simplified Chinese, dark") {
+    CapsuleOverPage(dark: true, locale: Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }

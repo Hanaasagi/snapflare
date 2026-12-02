@@ -107,6 +107,40 @@ struct EditorBarsTests {
         }
     }
 
+    @Test("Save and Copy are dimmed while it detects, and the tools at the other end are not")
+    func exportButtonsDimWhileDetecting() throws {
+        let cases = buttonCases()
+        defer { release(cases) }
+        func picture(_ each: ButtonCase, disabledAllOver: Bool = false) throws -> RenderedImage {
+            let bar = mainBar(each.state, auto: each.auto)
+            let view = bar.environment(\.locale, Locale(identifier: "en"))
+            return try #require(RenderedImage(view.disabled(disabledAllOver)))
+        }
+        let idle = try picture(cases[0])
+        let detecting = try picture(cases[1])
+        #expect(idle.width == detecting.width && idle.height == detecting.height)
+
+        // The right end of the bar is Save and then Copy, the left end the first of the tools.
+        // The two are dimmed one by one: a bar that dims only one of them changes in one place.
+        let right = CGRect(x: idle.width - 160, y: 0, width: 160, height: idle.height)
+        let left = CGRect(x: 0, y: 0, width: 100, height: idle.height)
+        let dimmed = idle.changedRuns(from: detecting, in: right)
+        #expect(dimmed.count == 2, "Save and Copy are not both dimmed: \(dimmed)")
+        #expect(idle.differences(from: detecting, in: left) == 0, "the tools are not as they were")
+
+        // A bar that is disabled all over shows how this renderer draws a dimmed Save and Copy:
+        // the ones of the bar that detects are drawn so, and the ones of the bar at rest are not.
+        // (Different is not enough: a bar that dims them at rest and not while it detects would
+        // be different too.)
+        let disabled = try picture(cases[0], disabledAllOver: true)
+        for run in dimmed {
+            let frame = CGRect(x: run.lowerBound, y: 0, width: run.count, height: idle.height)
+            #expect(
+                detecting.differences(from: disabled, in: frame) == 0, "\(run): not dimmed")
+            #expect(idle.differences(from: disabled, in: frame) > 10, "\(run): dimmed at rest")
+        }
+    }
+
     @Test("The main bar is as wide for 1600% as for 5%: the percentage never moves a button")
     func mainBarDoesNotDependOnTheZoomText() {
         for language in Self.languages {

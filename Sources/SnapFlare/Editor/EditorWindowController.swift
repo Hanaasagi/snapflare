@@ -149,7 +149,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // The detection of this window, and the Copy or Save that waits for it, are over.
+        // The detection of this window is over.
         auto.cancel()
         window.delegate = nil
         window.commands = nil

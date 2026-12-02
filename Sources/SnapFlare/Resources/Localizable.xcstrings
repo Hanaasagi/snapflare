@@ -851,40 +851,6 @@
         }
       }
     },
-    "editor.autoMosaic.capsule.copy" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Will copy when detection finishes…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "识别完成后自动复制…"
-          }
-        }
-      }
-    },
-    "editor.autoMosaic.capsule.save" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Will save when detection finishes…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "识别完成后自动保存…"
-          }
-        }
-      }
-    },
     "editor.autoMosaic.clear" : {
       "extractionState" : "manual",
       "localizations" : {

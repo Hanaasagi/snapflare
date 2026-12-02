@@ -10,7 +10,7 @@ import Testing
 @Suite("AutoMosaicCapsule")
 struct AutoMosaicCapsuleTests {
     private let plain = "Looking for sensitive info…"
-    private let queued = "Will save when detection finishes…"
+    private let longer = "Looking for sensitive info in a very long picture…"
 
     private func capsule(_ text: String? = nil, onStop: @escaping () -> Void = {})
         -> AutoMosaicCapsuleView
@@ -24,7 +24,7 @@ struct AutoMosaicCapsuleTests {
     @Test("it is 28 points high, whatever it says, and as wide as what it says needs")
     func size() {
         let short = capsule(plain).fittingSize
-        let long = capsule(queued).fittingSize
+        let long = capsule(longer).fittingSize
         #expect(short.height == 28)
         #expect(long.height == 28)
         #expect(long.width > short.width)
@@ -37,10 +37,10 @@ struct AutoMosaicCapsuleTests {
     func newWords() {
         let capsule = capsule(plain)
         let before = capsule.fittingSize.width
-        capsule.text = queued
+        capsule.text = longer
         capsule.layoutSubtreeIfNeeded()
         #expect(capsule.fittingSize.width > before)
-        #expect(capsule.label.stringValue == queued)
+        #expect(capsule.label.stringValue == longer)
     }
 
     @Test("it is round at the ends, with a material behind it that follows the appearance")
@@ -101,10 +101,10 @@ struct AutoMosaicCapsuleTests {
 
     @Test("for VoiceOver it is one element, with the words as its label and the button in it")
     func voiceOver() {
-        let capsule = capsule(queued)
+        let capsule = capsule(longer)
         #expect(capsule.isAccessibilityElement())
         #expect(capsule.accessibilityRole() == .group)
-        #expect(capsule.accessibilityLabel() == queued)
+        #expect(capsule.accessibilityLabel() == longer)
         let children = capsule.accessibilityChildren() as? [NSView]
         #expect(children?.count == 1)
         #expect(children?.first === capsule.stopButton)
@@ -116,8 +116,8 @@ struct AutoMosaicCapsuleTests {
     @Test("new words are the new label for VoiceOver")
     func newLabel() {
         let capsule = capsule(plain)
-        capsule.text = queued
-        #expect(capsule.accessibilityLabel() == queued)
+        capsule.text = longer
+        #expect(capsule.accessibilityLabel() == longer)
     }
 
     @Test("the spinner turns while the capsule is shown, and stands still when it is not")

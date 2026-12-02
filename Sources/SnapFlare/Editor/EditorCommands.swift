@@ -2,7 +2,9 @@
 ///
 /// It is the one place that decides when they do not work: while an export is under way, and
 /// while a sheet is on the window (the confirmation of closing, the save panel), they do nothing.
-/// What they reach is the state, and three things only the window can do.
+/// What they reach is the state, and three things only the window can do. (Copy and Save, which
+/// the session does, also do nothing while the automatic mosaic detects: that is the session's
+/// to say, and the key is the window's all the same, so it is not heard as a beep.)
 ///
 /// While a text is typed the keyboard is the text view's, and the window keeps only the keys that
 /// have nothing to do with typing: ⌘S, ⌘W and the zoom (M3.2b).

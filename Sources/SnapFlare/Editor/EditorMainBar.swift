@@ -7,7 +7,9 @@ import SwiftUI
 /// canvas under it. While a copy or a save is going on none of the buttons works.
 ///
 /// The button of the automatic mosaic (F-103) is a picture, as the other buttons are: the room on
-/// the bar is for the buttons, and the name of the button is in its tooltip.
+/// the bar is for the buttons, and the name of the button is in its tooltip. While it detects,
+/// that button, Save and Copy are dimmed: what the user can do meanwhile is on the picture, in
+/// the capsule, which has the Stop.
 struct EditorMainBar: View {
     @ObservedObject var state: EditorState
     @ObservedObject var auto: AutoMosaic
@@ -75,11 +77,13 @@ struct EditorMainBar: View {
             Button(action: onSave) {
                 Text("editor.action.save", bundle: .snapflare)
             }
+            .disabled(auto.isDetecting)
             .help(Text("editor.action.save.help", bundle: .snapflare))
             Button(action: onCopy) {
                 Text("editor.action.copy", bundle: .snapflare)
             }
             .buttonStyle(.borderedProminent)
+            .disabled(auto.isDetecting)
             .help(Text("editor.action.copy.help", bundle: .snapflare))
         }
         .padding(.horizontal, 12)

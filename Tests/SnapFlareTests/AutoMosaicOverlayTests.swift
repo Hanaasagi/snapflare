@@ -283,21 +283,12 @@ struct AutoMosaicOverlayTests {
 
     // MARK: The words
 
-    @Test("the capsule says what waits for the detection")
+    @Test("the capsule says that it looks, and has the words of the Stop")
     func capsuleWords() async throws {
         let rig = makeRig()
         defer { rig.release() }
         try await showTheVeil(rig)
-        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: nil, locale: english))
-
-        #expect(rig.auto.queueIfDetecting(.copy))
-        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: .copy, locale: english))
-        #expect(rig.auto.queueIfDetecting(.save))
-        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: .save, locale: english))
-
-        rig.auto.stop()
-        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: nil, locale: english))
-        #expect(rig.overlay.capsule.text != AutoMosaicText.capsule(waiting: .save, locale: english))
+        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(locale: english))
         #expect(rig.overlay.capsule.stopButton.title == AutoMosaicText.stop(locale: english))
     }
 
@@ -308,13 +299,10 @@ struct AutoMosaicOverlayTests {
         defer { rig.release() }
         try await showTheVeil(rig)
 
-        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: nil, locale: chinese))
-        #expect(rig.overlay.capsule.text != AutoMosaicText.capsule(waiting: nil, locale: english))
+        #expect(rig.overlay.capsule.text == AutoMosaicText.capsule(locale: chinese))
+        #expect(rig.overlay.capsule.text != AutoMosaicText.capsule(locale: english))
         #expect(rig.overlay.capsule.stopButton.title == AutoMosaicText.stop(locale: chinese))
         #expect(rig.overlay.capsule.stopButton.title != AutoMosaicText.stop(locale: english))
-        #expect(rig.auto.queueIfDetecting(.copy))
-        #expect(
-            rig.overlay.capsule.text == AutoMosaicText.capsule(waiting: .copy, locale: chinese))
 
         try await finish(rig, with: [phone])
 
@@ -325,17 +313,15 @@ struct AutoMosaicOverlayTests {
 
     // MARK: Stop
 
-    @Test("the Stop button of the capsule stops the detection and what waited for it")
+    @Test("the Stop button of the capsule stops the detection")
     func stopButton() async throws {
         let rig = makeRig()
         defer { rig.release() }
         try await showTheVeil(rig)
-        #expect(rig.auto.queueIfDetecting(.copy))
 
         rig.overlay.capsule.stopButton.performClick(nil)
 
         #expect(!rig.auto.isDetecting)
-        #expect(rig.auto.queued == nil)
         #expect(!rig.overlay.isVeilVisible)
     }
 

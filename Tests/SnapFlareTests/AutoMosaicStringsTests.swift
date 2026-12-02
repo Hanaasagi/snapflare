@@ -46,12 +46,6 @@ struct AutoMosaicStringsTests {
         Row(
             key: "editor.autoMosaic.capsule", english: "Looking for sensitive info…",
             chinese: "正在识别敏感信息…"),
-        Row(
-            key: "editor.autoMosaic.capsule.copy",
-            english: "Will copy when detection finishes…", chinese: "识别完成后自动复制…"),
-        Row(
-            key: "editor.autoMosaic.capsule.save",
-            english: "Will save when detection finishes…", chinese: "识别完成后自动保存…"),
         Row(key: "editor.autoMosaic.stop", english: "Stop", chinese: "停止"),
         Row(
             key: "editor.autoMosaic.toast.none",
@@ -127,20 +121,14 @@ struct AutoMosaicStringsTests {
             try help(.hasRegions(5), "zh-Hans", chinese) == "清除自动打上的马赛克，你改过的区域会保留。")
     }
 
-    @Test("the capsule says that it looks, or what waits for it")
+    @Test("the capsule says that it looks")
     func capsule() throws {
-        func text(_ waiting: AutoMosaic.Export?, _ language: String, _ locale: Locale) throws
-            -> String
-        {
-            AutoMosaicText.capsule(waiting: waiting, bundle: try bundle(language), locale: locale)
-        }
-
-        #expect(try text(nil, "en", english) == "Looking for sensitive info…")
-        #expect(try text(.copy, "en", english) == "Will copy when detection finishes…")
-        #expect(try text(.save, "en", english) == "Will save when detection finishes…")
-        #expect(try text(nil, "zh-Hans", chinese) == "正在识别敏感信息…")
-        #expect(try text(.copy, "zh-Hans", chinese) == "识别完成后自动复制…")
-        #expect(try text(.save, "zh-Hans", chinese) == "识别完成后自动保存…")
+        #expect(
+            AutoMosaicText.capsule(bundle: try bundle("en"), locale: english)
+                == "Looking for sensitive info…")
+        #expect(
+            AutoMosaicText.capsule(bundle: try bundle("zh-Hans"), locale: chinese)
+                == "正在识别敏感信息…")
     }
 
     @Test("the button of the capsule says Stop")
@@ -188,7 +176,7 @@ struct AutoMosaicStringsTests {
         #expect(
             AutoMosaicText.buttonHelp(for: .detecting, locale: chinese)
                 == "正在识别。要取消，请点图上的“停止”。")
-        #expect(AutoMosaicText.capsule(waiting: .copy, locale: chinese) == "识别完成后自动复制…")
+        #expect(AutoMosaicText.capsule(locale: chinese) == "正在识别敏感信息…")
         #expect(
             AutoMosaicText.toast(.applied(1), locale: english)
                 == "Covered 1 place automatically. Detection can miss or misjudge, so please check."

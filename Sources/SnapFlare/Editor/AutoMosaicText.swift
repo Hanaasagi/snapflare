@@ -61,25 +61,12 @@ enum AutoMosaicText {
         }
     }
 
-    /// What the capsule on the veil says: that it looks, or that a Copy or a Save waits for it.
-    static func capsule(
-        waiting export: AutoMosaic.Export?, bundle: Bundle? = nil, locale: Locale = .current
-    ) -> String {
+    /// What the capsule on the veil says: that it looks.
+    static func capsule(bundle: Bundle? = nil, locale: Locale = .current) -> String {
         let bundle = bundle ?? .snapflare(matching: locale)
-        return switch export {
-        case nil:
-            String(
-                localized: "editor.autoMosaic.capsule", defaultValue: "Looking for sensitive info…",
-                bundle: bundle, locale: locale)
-        case .copy:
-            String(
-                localized: "editor.autoMosaic.capsule.copy",
-                defaultValue: "Will copy when detection finishes…", bundle: bundle, locale: locale)
-        case .save:
-            String(
-                localized: "editor.autoMosaic.capsule.save",
-                defaultValue: "Will save when detection finishes…", bundle: bundle, locale: locale)
-        }
+        return String(
+            localized: "editor.autoMosaic.capsule", defaultValue: "Looking for sensitive info…",
+            bundle: bundle, locale: locale)
     }
 
     /// The words on the button of the capsule.

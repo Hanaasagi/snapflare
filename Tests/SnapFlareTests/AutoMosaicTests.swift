@@ -118,13 +118,6 @@ final class DetectionGate: @unchecked Sendable {
     }
 }
 
-/// The Copy and the Save that the controller let go, and what the picture had when it did.
-@MainActor
-private final class ExportLog {
-    var exports: [AutoMosaic.Export] = []
-    var regionCounts: [Int] = []
-}
-
 /// The notes that the picture is told of, as the overlay is: every one that is published, and
 /// when it goes. A note that says what the one before said is told of again.
 @MainActor
@@ -133,10 +126,11 @@ private final class NoteLog {
     var subscription: AnyCancellable?
 }
 
-/// The automatic mosaic of one editor window (F-103, M6.2): the button, the veil, the note at the
-/// bottom and the Copy or Save that waits are all worked out in the controller, so that a test
-/// drives the detection and the clock by hand. The real detector has tests of its own (M6.1) and
-/// what the real clock does is for L4; here the detector and the clock are stand-ins.
+/// The automatic mosaic of one editor window (F-103, M6.2): the button, the veil and the note at
+/// the bottom are all worked out in the controller, so that a test drives the detection and the
+/// clock by hand. (That Copy and Save do not work while it detects is the session's: see
+/// `EditorSessionAutoMosaic`.) The real detector has tests of its own (M6.1) and what the real
+/// clock does is for L4; here the detector and the clock are stand-ins.
 @MainActor
 @Suite("AutoMosaic")
 struct AutoMosaicTests {
@@ -160,7 +154,6 @@ struct AutoMosaicTests {
         let state: EditorState
         let gate: DetectionGate
         let sleeper: ManualSleeper
-        let log: ExportLog
 
         /// Ends whatever is still waiting, so that no test leaves a task behind.
         func release() {
@@ -171,21 +164,16 @@ struct AutoMosaicTests {
     }
 
     /// A controller on a 400 × 300 image, with the stand-ins in place of the detector and the
-    /// clock, and a log of the exports it lets go.
+    /// clock.
     private func makeRig(tool: EditorTool = .select) -> Rig {
         let state = EditorState(
             imageSize: CGSize(width: 400, height: 300), viewport: CGSize(width: 800, height: 600))
         state.selectTool(tool)
         let gate = DetectionGate()
         let sleeper = ManualSleeper()
-        let log = ExportLog()
         let auto = AutoMosaic(
             state: state, detect: { try await gate.detect() }, sleep: { await sleeper.sleep($0) })
-        auto.perform = { [state] export in
-            log.exports.append(export)
-            log.regionCounts.append(state.autoRegionCount)
-        }
-        return Rig(auto: auto, state: state, gate: gate, sleeper: sleeper, log: log)
+        return Rig(auto: auto, state: state, gate: gate, sleeper: sleeper)
     }
 
     /// Taps the button, waits until the detector was asked, and gives the task that waits for it.
@@ -777,161 +765,22 @@ struct AutoMosaicTests {
         #expect(rig.auto.toast == .applied(2))
     }
 
-    // MARK: Copy and Save wait for it
+    // MARK: The window closes
 
-    @Test("Copy and Save are held while it detects, and are not when it does not")
-    func queueWhileDetecting() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        #expect(!rig.auto.queueIfDetecting(.copy))
-        #expect(rig.auto.queued == nil)
-
-        _ = try await startDetecting(rig)
-        #expect(rig.auto.queueIfDetecting(.copy))
-        #expect(rig.auto.queued == .copy)
-        #expect(rig.log.exports.isEmpty)
-    }
-
-    @Test("the one that was asked for last is the one that waits")
-    func lastOneWins() async throws {
+    @Test("closing the window ends the detection and drops the result that comes late")
+    func closingDropsTheResult() async throws {
         let rig = makeRig()
         defer { rig.release() }
         let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-        _ = rig.auto.queueIfDetecting(.save)
-        _ = rig.auto.queueIfDetecting(.copy)
-        _ = rig.auto.queueIfDetecting(.save)
-        #expect(rig.auto.queued == .save)
-
-        rig.gate.succeed(found)
-        await detection.value
-        #expect(rig.log.exports == [.save])
-    }
-
-    @Test("when the regions are on the one that waited goes, and the picture has them")
-    func queuedGoesAfterTheRegions() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-
-        rig.gate.succeed(found)
-        await detection.value
-
-        #expect(rig.log.exports == [.copy])
-        #expect(rig.log.regionCounts == [2])
-        #expect(rig.auto.queued == nil)
-        #expect(!rig.auto.isDetecting)
-    }
-
-    @Test("when nothing was found it goes too: detection did finish, and the user wants out")
-    func queuedGoesWhenNothingWasFound() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.save)
-
-        rig.gate.succeed([])
-        await detection.value
-
-        #expect(rig.log.exports == [.save])
-        #expect(rig.log.regionCounts == [0])
-        #expect(rig.auto.queued == nil)
-    }
-
-    @Test("when all of what was found is covered already it goes too")
-    func queuedGoesWhenAllIsCovered() async throws {
-        let rig = makeRig(tool: .mosaic)
-        defer { rig.release() }
-        drag(rig.state, from: point(10, 28), to: point(150, 28))
-        drag(rig.state, from: point(10, 68), to: point(130, 68))
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-
-        rig.gate.succeed(found)
-        await detection.value
-
-        #expect(rig.log.exports == [.copy])
-    }
-
-    @Test("when detection fails it does not go: the picture is not the one the user waited for")
-    func queuedDoesNotGoOnFailure() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-
-        rig.gate.fail()
-        await detection.value
-
-        #expect(rig.log.exports.isEmpty)
-        #expect(rig.auto.queued == nil)
-        #expect(rig.auto.toast == .failed)
-    }
-
-    @Test("a stop takes back what waited, and the result that comes late does not let it go")
-    func stopTakesTheQueueBack() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-
-        rig.auto.stop()
-        #expect(rig.auto.queued == nil)
-
-        rig.gate.succeed(found)
-        await detection.value
-        #expect(rig.log.exports.isEmpty)
-    }
-
-    @Test("closing the window takes back what waited and drops the result")
-    func closingTakesTheQueueBack() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
+        #expect(rig.auto.isDetecting)
 
         rig.auto.cancel()
         rig.gate.succeed(found)
         await detection.value
 
-        #expect(rig.auto.queued == nil)
-        #expect(rig.log.exports.isEmpty)
         #expect(rig.state.autoRegionCount == 0)
         #expect(!rig.auto.isDetecting)
-    }
-
-    @Test("what waited goes after the drag, with the regions, and not before")
-    func queuedWaitsForTheDrag() async throws {
-        let rig = makeRig(tool: .rectangle)
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        rig.state.pointerDown(at: point(50, 150))
-        rig.state.pointerDragged(to: point(100, 200), constrained: false)
-        _ = rig.auto.queueIfDetecting(.copy)
-        rig.gate.succeed(found)
-        await detection.value
-        #expect(rig.log.exports.isEmpty)
-        #expect(rig.auto.queued == .copy)
-
-        rig.state.pointerUp(at: point(100, 200), constrained: false)
-
-        #expect(rig.log.exports == [.copy])
-        #expect(rig.log.regionCounts == [2])
-    }
-
-    @Test("what waited goes once, and what is asked for after the end is not held")
-    func queuedGoesOnce() async throws {
-        let rig = makeRig()
-        defer { rig.release() }
-        let detection = try await startDetecting(rig)
-        _ = rig.auto.queueIfDetecting(.copy)
-        rig.gate.succeed(found)
-        await detection.value
-        #expect(rig.log.exports == [.copy])
-
-        #expect(!rig.auto.queueIfDetecting(.save))
-        #expect(rig.log.exports == [.copy])
+        #expect(rig.auto.toast == nil)
     }
 
     // MARK: The note at the bottom

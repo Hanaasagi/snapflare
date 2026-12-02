@@ -63,7 +63,7 @@ final class AutoMosaicOverlayView: NSView {
         self.announce = announce
         self.fade = fade
         capsule = AutoMosaicCapsuleView(
-            text: AutoMosaicText.capsule(waiting: nil, locale: locale),
+            text: AutoMosaicText.capsule(locale: locale),
             stopTitle: AutoMosaicText.stop(locale: locale), onStop: { auto.stop() })
         super.init(frame: .zero)
 
@@ -88,12 +88,6 @@ final class AutoMosaicOverlayView: NSView {
         // on. The value is the one that is coming: the controller does not have it yet.
         auto.$isVeilShown
             .sink { [weak self] in self?.setVeil($0) }
-            .store(in: &subscriptions)
-        auto.$queued
-            .sink { [weak self] queued in
-                guard let self else { return }
-                capsule.text = AutoMosaicText.capsule(waiting: queued, locale: self.locale)
-            }
             .store(in: &subscriptions)
         auto.$toast
             .sink { [weak self] in self?.setNote($0) }
@@ -214,12 +208,8 @@ final class AutoMosaicOverlayView: NSView {
 /// note stays its 3 seconds, and both fade, as they do in the editor.
 private struct OverlayPicture: NSViewRepresentable {
     enum Scene {
-        /// Detecting, with nothing waiting and no end in sight.
+        /// Detecting, with no end in sight.
         case detecting
-        /// Detecting, with a Copy that waits for it.
-        case copyWaits
-        /// Detecting, with a Save that waits for it.
-        case saveWaits
         /// A detection that ends at once with this many places: the note, and no veil.
         case found(Int)
         /// A detection that ends at once and finds nothing.
@@ -234,7 +224,7 @@ private struct OverlayPicture: NSViewRepresentable {
         let state = PreviewEditor.state()
         let auto: AutoMosaic
         switch scene {
-        case .detecting, .copyWaits, .saveWaits:
+        case .detecting:
             auto = PreviewEditor.auto(for: state, detecting: true)
         case .found(let count):
             auto = PreviewEditor.auto(
@@ -242,11 +232,6 @@ private struct OverlayPicture: NSViewRepresentable {
                 finding: Array(PreviewEditor.sampleRegions.prefix(count)))
         case .nothingFound:
             auto = PreviewEditor.auto(for: state, detecting: true, finding: [])
-        }
-        switch scene {
-        case .copyWaits: _ = auto.queueIfDetecting(.copy)
-        case .saveWaits: _ = auto.queueIfDetecting(.save)
-        default: break
         }
         return AutoMosaicOverlayView(
             auto: auto, locale: locale, reduceMotion: { [reduceMotion] in reduceMotion })
@@ -290,14 +275,6 @@ private struct OverlayOverPage: View {
 
 #Preview("Overlay: detecting, less motion") {
     OverlayOverPage(reduceMotion: true)
-}
-
-#Preview("Overlay: a copy waits") {
-    OverlayOverPage(scene: .copyWaits)
-}
-
-#Preview("Overlay: a save waits, dark") {
-    OverlayOverPage(scene: .saveWaits, dark: true).preferredColorScheme(.dark)
 }
 
 #Preview("Overlay: the note for three places") {
