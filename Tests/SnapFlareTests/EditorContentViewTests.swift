@@ -9,18 +9,24 @@ import Testing
 @MainActor
 @Suite("EditorContentView")
 struct EditorContentViewTests {
-    /// - Parameter auto: The automatic mosaic of the editor, made for the state; by default one
-    ///   that finds nothing.
+    /// - Parameters:
+    ///   - auto: The automatic mosaic of the editor, made for the state; by default one that
+    ///     finds nothing.
+    ///   - picture: What the picture is, at the size of `image`; by default red on the left half
+    ///     and blue on the right, which is dark.
     private func make(
         image: CGSize = CGSize(width: 800, height: 500),
         content: CGSize = CGSize(width: 848, height: 628),
-        auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) }
+        auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) },
+        picture: ((Int, Int) -> CGImage)? = nil
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
             imageSize: image,
             viewport: CGSize(width: content.width, height: content.height - 80))
+        let width = Int(image.width)
+        let height = Int(image.height)
         let shot = Shot(
-            image: TestImages.redBlue(width: Int(image.width), height: Int(image.height)),
+            image: picture?(width, height) ?? TestImages.redBlue(width: width, height: height),
             scale: 1)
         let view = EditorContentView(
             shot: shot, state: state, auto: auto(state), onSave: {}, onCopy: {})
@@ -81,6 +87,19 @@ struct EditorContentViewTests {
 
         #expect(view.overlay.frame == view.scrollView.frame)
         #expect(view.overlay.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
+    }
+
+    @Test(
+        "the veil is of the tone that the picture calls for: white over a dark one, black over a light"
+    )
+    func veilToneFollowsThePicture() {
+        let dark = make()
+        #expect(dark.view.overlay.veil.tone == .white)
+
+        let light = make(picture: { width, height in
+            TestImages.flat(width: width, height: height, red: 1, green: 1, blue: 1)
+        })
+        #expect(light.view.overlay.veil.tone == .black)
     }
 
     @Test(

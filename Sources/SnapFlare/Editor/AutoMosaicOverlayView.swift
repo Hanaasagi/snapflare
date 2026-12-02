@@ -27,7 +27,7 @@ final class AutoMosaicOverlayView: NSView {
             _ completion: @escaping @MainActor () -> Void
         ) -> Void
 
-    let veil = AutoMosaicVeilView(frame: .zero)
+    let veil: AutoMosaicVeilView
     let capsule: AutoMosaicCapsuleView
     let note = AutoMosaicNoteView(text: "")
 
@@ -46,13 +46,14 @@ final class AutoMosaicOverlayView: NSView {
 
     /// - Parameters:
     ///   - auto: The controller whose veil and note this shows.
+    ///   - tone: The color of the veil: the one that the picture under it calls for.
     ///   - locale: The language of the words.
     ///   - reduceMotion: Whether the system asks for less motion; it is asked each time that the
     ///     veil comes.
     ///   - announce: What reads the note out when it comes; by default VoiceOver does.
     ///   - fade: What fades a view; by default the animation of the window.
     init(
-        auto: AutoMosaic, locale: Locale = .current,
+        auto: AutoMosaic, tone: AutoMosaicVeilTone, locale: Locale = .current,
         reduceMotion: @escaping () -> Bool = {
             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         },
@@ -62,6 +63,7 @@ final class AutoMosaicOverlayView: NSView {
         self.reduceMotion = reduceMotion
         self.announce = announce
         self.fade = fade
+        veil = AutoMosaicVeilView(tone: tone)
         capsule = AutoMosaicCapsuleView(
             text: AutoMosaicText.capsule(locale: locale),
             stopTitle: AutoMosaicText.stop(locale: locale), onStop: { auto.stop() })
@@ -228,6 +230,7 @@ private struct OverlayPicture: NSViewRepresentable {
     }
 
     let scene: Scene
+    let tone: AutoMosaicVeilTone
     var locale = Locale(identifier: "en")
     var reduceMotion = false
 
@@ -245,13 +248,15 @@ private struct OverlayPicture: NSViewRepresentable {
             auto = PreviewEditor.auto(for: state, detecting: true, finding: [])
         }
         return AutoMosaicOverlayView(
-            auto: auto, locale: locale, reduceMotion: { [reduceMotion] in reduceMotion })
+            auto: auto, tone: tone, locale: locale,
+            reduceMotion: { [reduceMotion] in reduceMotion })
     }
 
     func updateNSView(_ overlay: AutoMosaicOverlayView, context: Context) {}
 }
 
-/// The overlay over the sample page, as it is over the picture in the editor.
+/// The overlay over the sample page, as it is over the picture in the editor: with the tone that
+/// the picture gets in the editor.
 private struct OverlayOverPage: View {
     var scene: OverlayPicture.Scene = .detecting
     var dark = false
@@ -259,9 +264,12 @@ private struct OverlayOverPage: View {
     var reduceMotion = false
 
     var body: some View {
+        let shot = PreviewPage.shot(dark: dark)
         ZStack {
-            Image(decorative: PreviewPage.shot(dark: dark).image, scale: 1)
-            OverlayPicture(scene: scene, locale: locale, reduceMotion: reduceMotion)
+            Image(decorative: shot.image, scale: 1)
+            OverlayPicture(
+                scene: scene, tone: AutoMosaicVeilTone(picture: shot.image), locale: locale,
+                reduceMotion: reduceMotion)
         }
         .frame(width: PreviewPage.width, height: PreviewPage.height)
     }

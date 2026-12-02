@@ -27,7 +27,9 @@ final class EditorContentView: NSView {
         mainBar = NSHostingView(
             rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
         attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
-        let overlay = AutoMosaicOverlayView(auto: auto)
+        // The tone of the veil is the one that the picture calls for, taken once, here.
+        let overlay = AutoMosaicOverlayView(
+            auto: auto, tone: AutoMosaicVeilTone(picture: shot.image))
         self.overlay = overlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
         // so it asks the overlay where the capsule is: there the pointer is the arrow.
