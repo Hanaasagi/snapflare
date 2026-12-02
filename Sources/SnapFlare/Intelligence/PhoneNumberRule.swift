@@ -32,8 +32,12 @@ enum PhoneNumberRule {
     /// first two groups starts with 0 or 1, which dates, versions and addresses of networks
     /// mostly do. The areas that are service hotlines (`800` and the others of 8, and
     /// `400`, `500`, … as in China) are not personal numbers, as they are not for the mainland.
+    ///
+    /// A mark is needed after the area, as it is after the next 3, unless the area is in brackets:
+    /// they stand for it, as in `(415)555-0138`. Without that, the 6 digits of a goods number
+    /// such as `SKU-202612-1042` would be two groups.
     private static let northAmerican = Pattern(
-        #"(?<![0-9A-Za-z+＋])(?:[(（](?![2-9]00|8)[2-9][0-9]{2}[)）]|(?![2-9]00|8)[2-9][0-9]{2})[ .\-－]?[2-9][0-9]{2}[ .\-－][0-9]{4}(?![0-9A-Za-z])"#
+        #"(?<![0-9A-Za-z+＋])(?:[(（](?![2-9]00|8)[2-9][0-9]{2}[)）][ .\-－]?|(?![2-9]00|8)[2-9][0-9]{2}[ .\-－])[2-9][0-9]{2}[ .\-－][0-9]{4}(?![0-9A-Za-z])"#
     )
 
     static func matches(in text: String) -> [SensitiveMatch] {

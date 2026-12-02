@@ -111,6 +111,24 @@ struct PhoneNumberRuleTests {
         #expect(found(text).isEmpty)
     }
 
+    @Test(
+        "Digits that run on with one hyphen in them are a code and not a number of North America",
+        arguments: [
+            // The goods number of an order page.
+            "SKU-202612-1042", "商品编号 SKU-202612-1042", "202612-1042", "Item 415555-0138",
+            "A-415555-0138", "编号：415555-0138。",
+        ])
+    func codesAreNotNorthAmerican(_ text: String) {
+        #expect(found(text).isEmpty, "\(text)")
+    }
+
+    @Test("The brackets round the area stand for the mark after it: a number needs none then")
+    func bracketsNeedNoMarkAfterThem() {
+        for number in ["(415)555-0138", "（415）555-0138"] {
+            #expect(found("Call \(number) today") == [number], "\(number)")
+        }
+    }
+
     @Test("A zero after the plus sign is no country code: only the number after it is found")
     func zeroIsNoCountryCode() {
         #expect(found("+0 415 555 0138") == ["415 555 0138"])
