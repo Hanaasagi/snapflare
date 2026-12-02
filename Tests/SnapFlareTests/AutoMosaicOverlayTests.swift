@@ -79,7 +79,7 @@ struct AutoMosaicOverlayTests {
     /// An overlay over a view of `size`, pinned to its edges as it is over the canvas, and a
     /// controller with a detector and a clock that the test moves.
     private func makeRig(
-        tone: AutoMosaicVeilTone = .white, locale: Locale? = nil, reduceMotion: Bool = false,
+        dim: AutoMosaicVeilDim = .none, locale: Locale? = nil, reduceMotion: Bool = false,
         holdFades: Bool = false, size: CGSize = CGSize(width: 800, height: 500)
     ) -> Rig {
         let state = EditorState(
@@ -92,7 +92,7 @@ struct AutoMosaicOverlayTests {
         log.reduceMotion = reduceMotion
         log.holdsFades = holdFades
         let overlay = AutoMosaicOverlayView(
-            auto: auto, tone: tone, locale: locale ?? english, reduceMotion: { log.reduceMotion },
+            auto: auto, dim: dim, locale: locale ?? english, reduceMotion: { log.reduceMotion },
             announce: { log.announced.append($0) },
             fade: { view, alpha, duration, completion in
                 log.fade(view, to: alpha, over: duration, then: completion)
@@ -165,13 +165,13 @@ struct AutoMosaicOverlayTests {
     }
 
     @Test(
-        "the veil has the tone that the overlay was made with",
-        arguments: [AutoMosaicVeilTone.white, .black])
-    func veilTone(tone: AutoMosaicVeilTone) {
-        let rig = makeRig(tone: tone)
+        "the veil has the dimming that the overlay was made with",
+        arguments: [AutoMosaicVeilDim.none, AutoMosaicVeilDim(amount: 0.2)])
+    func veilDim(dim: AutoMosaicVeilDim) {
+        let rig = makeRig(dim: dim)
         defer { rig.release() }
 
-        #expect(rig.overlay.veil.tone == tone)
+        #expect(rig.overlay.veil.dim == dim)
     }
 
     @Test("the veil and the capsule come in together, and the band and the spinner begin")
@@ -281,7 +281,7 @@ struct AutoMosaicOverlayTests {
         try await showTheVeil(rig)
 
         let late = AutoMosaicOverlayView(
-            auto: rig.auto, tone: .white, locale: english, reduceMotion: { false },
+            auto: rig.auto, dim: .none, locale: english, reduceMotion: { false },
             announce: { _ in }, fade: { _, _, _, completion in completion() })
 
         #expect(late.isVeilVisible)

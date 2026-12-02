@@ -90,16 +90,16 @@ struct EditorContentViewTests {
     }
 
     @Test(
-        "the veil is of the tone that the picture calls for: white over a dark one, black over a light"
+        "the veil dims the picture as much as the picture calls for: not a dark one, and a light one as much as can be"
     )
-    func veilToneFollowsThePicture() {
+    func veilDimFollowsThePicture() {
         let dark = make()
-        #expect(dark.view.overlay.veil.tone == .white)
+        #expect(dark.view.overlay.veil.dim == .none)
 
         let light = make(picture: { width, height in
             TestImages.flat(width: width, height: height, red: 1, green: 1, blue: 1)
         })
-        #expect(light.view.overlay.veil.tone == .black)
+        #expect(light.view.overlay.veil.dim.amount > AutoMosaicVeilDim.maximum - 0.005)
     }
 
     @Test(
