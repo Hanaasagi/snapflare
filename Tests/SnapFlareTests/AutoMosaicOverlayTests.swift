@@ -390,11 +390,13 @@ struct AutoMosaicOverlayTests {
 
             let bounds = rig.overlay.bounds
             #expect(bounds.size == size)
+            // Centered as far as a frame on whole points can be: a width that is odd leaves half
+            // a point to one side, which is as close as it gets.
             let capsule = rig.overlay.capsule.frame
-            #expect(abs(capsule.midX - bounds.midX) < 0.5)
+            #expect(abs(capsule.midX - bounds.midX) <= 0.5)
             #expect(bounds.maxY - capsule.maxY == 12)
             let note = rig.overlay.note.frame
-            #expect(abs(note.midX - bounds.midX) < 0.5)
+            #expect(abs(note.midX - bounds.midX) <= 0.5)
             #expect(note.minY == 20)
             #expect(rig.overlay.veil.frame == bounds)
         }

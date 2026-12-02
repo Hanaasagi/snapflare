@@ -24,7 +24,7 @@ struct AutoMosaicStringsTests {
     }
 
     /// Every key of the table "文案" of F-103 that belongs to the editor, except the two with a
-    /// plural (the title of the button that clears, and the note of the places covered), which
+    /// plural (the title of the button that clears, and the note of the items covered), which
     /// the tests below ask for by count.
     private static let rows: [Row] = [
         Row(key: "editor.autoMosaic.idle", english: "Smart Mosaic", chinese: "智能马赛克"),
@@ -49,18 +49,17 @@ struct AutoMosaicStringsTests {
         Row(key: "editor.autoMosaic.stop", english: "Stop", chinese: "停止"),
         Row(
             key: "editor.autoMosaic.toast.none",
-            english:
-                "No sensitive info was found. Detection can miss things, so take a look yourself.",
-            chinese: "没有识别到敏感信息。识别可能有遗漏，请自己再看一眼。"),
+            english: "No sensitive info found. Take a quick look yourself to be sure.",
+            chinese: "没有发现敏感信息，请自己再确认一下。"),
         Row(
             key: "editor.autoMosaic.toast.covered",
-            english: "Everything it found already has mosaic on it.",
-            chinese: "识别到的地方都已经有马赛克了。"),
+            english: "The sensitive info found is already covered.",
+            chinese: "发现的敏感信息都已经打上马赛克了。"),
         Row(
             key: "editor.autoMosaic.toast.failed",
             english:
-                "Auto mosaic didn’t finish and the picture is unchanged. Try again, or use the mosaic tool.",
-            chinese: "没能完成自动马赛克，图片还是原样的。可以再试一次，或用马赛克工具手动涂。"),
+                "Smart Mosaic couldn’t finish, so the picture is unchanged. Try again, or use the Mosaic tool.",
+            chinese: "智能马赛克没能完成，图片没有改动。请重试，或用马赛克工具手动涂。"),
     ]
 
     @Test("every text of the specification is in the compiled catalog, in both languages")
@@ -140,7 +139,7 @@ struct AutoMosaicStringsTests {
         #expect(AutoMosaicText.stop(locale: chinese) == "停止")
     }
 
-    @Test("the note says how many places were covered, and English tells one from several")
+    @Test("the note says how many items were covered, and English tells one from several")
     func noteWithTheCount() throws {
         func text(_ count: Int, _ language: String, _ locale: Locale) throws -> String {
             AutoMosaicText.toast(
@@ -149,19 +148,16 @@ struct AutoMosaicStringsTests {
 
         #expect(
             try text(1, "en", english)
-                == "Covered 1 place automatically. Detection can miss or misjudge, so please check."
-        )
+                == "Covered 1 sensitive item. Please check for anything missed.")
         #expect(
             try text(2, "en", english)
-                == "Covered 2 places automatically. Detection can miss or misjudge, so please check."
-        )
+                == "Covered 2 sensitive items. Please check for anything missed.")
         #expect(
             try text(1_200, "en", english)
-                == "Covered 1,200 places automatically. Detection can miss or misjudge, so please check."
-        )
+                == "Covered 1,200 sensitive items. Please check for anything missed.")
         // Chinese has one form for all.
-        #expect(try text(1, "zh-Hans", chinese) == "已自动打上 1 处马赛克。识别可能有遗漏或误判，请检查。")
-        #expect(try text(12, "zh-Hans", chinese) == "已自动打上 12 处马赛克。识别可能有遗漏或误判，请检查。")
+        #expect(try text(1, "zh-Hans", chinese) == "已遮盖 1 处敏感信息，请检查有没有漏掉的。")
+        #expect(try text(12, "zh-Hans", chinese) == "已遮盖 12 处敏感信息，请检查有没有漏掉的。")
     }
 
     @Test("without a bundle the locale chooses the language, as a view given a locale needs")
@@ -179,11 +175,10 @@ struct AutoMosaicStringsTests {
         #expect(AutoMosaicText.capsule(locale: chinese) == "正在识别敏感信息…")
         #expect(
             AutoMosaicText.toast(.applied(1), locale: english)
-                == "Covered 1 place automatically. Detection can miss or misjudge, so please check."
-        )
+                == "Covered 1 sensitive item. Please check for anything missed.")
         #expect(
             AutoMosaicText.toast(.applied(2), locale: chinese)
-                == "已自动打上 2 处马赛克。识别可能有遗漏或误判，请检查。")
+                == "已遮盖 2 处敏感信息，请检查有没有漏掉的。")
         // A language the app has no words in is English.
         #expect(
             AutoMosaicText.buttonTitle(for: .idle, locale: Locale(identifier: "fr_FR"))
@@ -199,20 +194,18 @@ struct AutoMosaicStringsTests {
 
         #expect(
             try text(.nothingFound, "en", english)
-                == "No sensitive info was found. Detection can miss things, so take a look yourself."
-        )
+                == "No sensitive info found. Take a quick look yourself to be sure.")
         #expect(
             try text(.alreadyCovered, "en", english)
-                == "Everything it found already has mosaic on it.")
+                == "The sensitive info found is already covered.")
         #expect(
             try text(.failed, "en", english)
-                == "Auto mosaic didn’t finish and the picture is unchanged. Try again, or use the mosaic tool."
+                == "Smart Mosaic couldn’t finish, so the picture is unchanged. Try again, or use the Mosaic tool."
         )
-        #expect(
-            try text(.nothingFound, "zh-Hans", chinese) == "没有识别到敏感信息。识别可能有遗漏，请自己再看一眼。")
-        #expect(try text(.alreadyCovered, "zh-Hans", chinese) == "识别到的地方都已经有马赛克了。")
+        #expect(try text(.nothingFound, "zh-Hans", chinese) == "没有发现敏感信息，请自己再确认一下。")
+        #expect(try text(.alreadyCovered, "zh-Hans", chinese) == "发现的敏感信息都已经打上马赛克了。")
         #expect(
             try text(.failed, "zh-Hans", chinese)
-                == "没能完成自动马赛克，图片还是原样的。可以再试一次，或用马赛克工具手动涂。")
+                == "智能马赛克没能完成，图片没有改动。请重试，或用马赛克工具手动涂。")
     }
 }

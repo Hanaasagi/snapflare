@@ -77,8 +77,10 @@ enum AutoMosaicText {
             locale: locale)
     }
 
-    /// The note at the bottom. How many places were covered is in the text, and English tells one
-    /// place from several: the key has a plural for it.
+    /// The note at the bottom. It says what happened in the words of the user (sensitive info,
+    /// covered), and at most one thing to do: look for what was missed. It does not speak of the
+    /// detection or of its faults. How many were covered is in the text, and English tells one
+    /// item from several: the key has a plural for it.
     static func toast(
         _ toast: AutoMosaic.Toast, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
@@ -87,25 +89,23 @@ enum AutoMosaicText {
         case .applied(let count):
             String(
                 localized: "editor.autoMosaic.toast.applied",
-                defaultValue:
-                    "Covered \(count) places automatically. Detection can miss or misjudge, so please check.",
+                defaultValue: "Covered \(count) sensitive items. Please check for anything missed.",
                 bundle: bundle, locale: locale)
         case .nothingFound:
             String(
                 localized: "editor.autoMosaic.toast.none",
-                defaultValue:
-                    "No sensitive info was found. Detection can miss things, so take a look yourself.",
+                defaultValue: "No sensitive info found. Take a quick look yourself to be sure.",
                 bundle: bundle, locale: locale)
         case .alreadyCovered:
             String(
                 localized: "editor.autoMosaic.toast.covered",
-                defaultValue: "Everything it found already has mosaic on it.", bundle: bundle,
+                defaultValue: "The sensitive info found is already covered.", bundle: bundle,
                 locale: locale)
         case .failed:
             String(
                 localized: "editor.autoMosaic.toast.failed",
                 defaultValue:
-                    "Auto mosaic didn’t finish and the picture is unchanged. Try again, or use the mosaic tool.",
+                    "Smart Mosaic couldn’t finish, so the picture is unchanged. Try again, or use the Mosaic tool.",
                 bundle: bundle, locale: locale)
         }
     }

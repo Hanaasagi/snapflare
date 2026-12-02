@@ -8,8 +8,7 @@ import Testing
 @MainActor
 @Suite("AutoMosaicNote")
 struct AutoMosaicNoteTests {
-    private let covered =
-        "Covered 3 places automatically. Detection can miss or misjudge, so please check."
+    private let covered = "Covered 3 sensitive items. Please check for anything missed."
 
     private func note(_ text: String) -> AutoMosaicNoteView {
         let note = AutoMosaicNoteView(text: text)
@@ -17,7 +16,7 @@ struct AutoMosaicNoteTests {
         return note
     }
 
-    @Test("the longest note of the app is one line, and the note is as wide as its words")
+    @Test("the note of what was covered is one line, and the note is as wide as its words")
     func oneLine() {
         let short = note("Done.").fittingSize
         let line = note(covered).fittingSize
@@ -34,6 +33,33 @@ struct AutoMosaicNoteTests {
         #expect(size.height > note("Done.").fittingSize.height)
         // Narrower than the narrowest editor window, with room around it.
         #expect(size.width <= EditorGeometry.minimumContentSize.width - 2 * 20)
+    }
+
+    @Test("every note of the app, in both languages, shows to the end: it is two lines at most")
+    func realWordsFit() throws {
+        let toasts: [AutoMosaic.Toast] = [
+            .applied(1), .applied(1_234), .nothingFound, .alreadyCovered, .failed,
+        ]
+        for identifier in ["en", "zh-Hans"] {
+            let locale = Locale(identifier: identifier)
+            for toast in toasts {
+                let text = AutoMosaicText.toast(toast, locale: locale)
+                let view = note(text)
+                let font = try #require(view.label.font)
+                // The label cuts what does not fit in its two lines, so it cannot say that
+                // something was cut: the text is asked how high it needs to be.
+                let needed = (text as NSString).boundingRect(
+                    with: CGSize(
+                        width: AutoMosaicNoteView.textWidth, height: .greatestFiniteMagnitude),
+                    options: [.usesLineFragmentOrigin], attributes: [.font: font]
+                ).height
+                let line = NSLayoutManager().defaultLineHeight(for: font)
+                #expect(needed < 2.5 * line, "\(identifier) \(toast): \(text)")
+                #expect(
+                    view.fittingSize.width < EditorGeometry.minimumContentSize.width - 2 * 20,
+                    "\(identifier) \(toast)")
+            }
+        }
     }
 
     @Test("new words are the words of the note")

@@ -998,10 +998,10 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Covered %1$#@places@ automatically. Detection can miss or misjudge, so please check."
+            "value" : "Covered %1$#@items@. Please check for anything missed."
           },
           "substitutions" : {
-            "places" : {
+            "items" : {
               "argNum" : 1,
               "formatSpecifier" : "lld",
               "variations" : {
@@ -1009,13 +1009,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg place"
+                      "value" : "%arg sensitive item"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "translated",
-                      "value" : "%arg places"
+                      "value" : "%arg sensitive items"
                     }
                   }
                 }
@@ -1026,7 +1026,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已自动打上 %1$lld 处马赛克。识别可能有遗漏或误判，请检查。"
+            "value" : "已遮盖 %1$lld 处敏感信息，请检查有没有漏掉的。"
           }
         }
       }
@@ -1037,13 +1037,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Everything it found already has mosaic on it."
+            "value" : "The sensitive info found is already covered."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "识别到的地方都已经有马赛克了。"
+            "value" : "发现的敏感信息都已经打上马赛克了。"
           }
         }
       }
@@ -1054,13 +1054,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auto mosaic didn’t finish and the picture is unchanged. Try again, or use the mosaic tool."
+            "value" : "Smart Mosaic couldn’t finish, so the picture is unchanged. Try again, or use the Mosaic tool."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没能完成自动马赛克，图片还是原样的。可以再试一次，或用马赛克工具手动涂。"
+            "value" : "智能马赛克没能完成，图片没有改动。请重试，或用马赛克工具手动涂。"
           }
         }
       }
@@ -1071,13 +1071,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No sensitive info was found. Detection can miss things, so take a look yourself."
+            "value" : "No sensitive info found. Take a quick look yourself to be sure."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有识别到敏感信息。识别可能有遗漏，请自己再看一眼。"
+            "value" : "没有发现敏感信息，请自己再确认一下。"
           }
         }
       }
