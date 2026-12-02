@@ -26,9 +26,16 @@ final class EditorCanvasView: NSView {
     /// The view of the text that is being typed, if there is one.
     private var textView: EditorTextView?
 
-    /// - Parameter mosaics: Where the pictures of the mosaics are kept, for `shot`. The window
-    ///   makes its own; a test puts in one that counts what it is asked to make.
-    init(shot: Shot, state: EditorState, mosaics: MosaicEffects? = nil) {
+    /// - Parameters:
+    ///   - mosaics: Where the pictures of the mosaics are kept, for `shot`. The window makes its
+    ///     own; a test puts in one that counts what it is asked to make.
+    ///   - isCovered: Whether something over the canvas has the pointer at a point of the
+    ///     window, so that the pointer there is the arrow and not the tool's (F-103: the capsule
+    ///     of the automatic mosaic). By default nothing does.
+    init(
+        shot: Shot, state: EditorState, mosaics: MosaicEffects? = nil,
+        isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false }
+    ) {
         self.shot = shot
         self.state = state
         self.mosaics = mosaics ?? MosaicEffects(shot: shot)
@@ -38,7 +45,7 @@ final class EditorCanvasView: NSView {
                 x: 0, y: 0, width: state.imageSize.width + 2 * padding,
                 height: state.imageSize.height + 2 * padding))
 
-        let layer = EditorCanvasEventView(state: state)
+        let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
         layer.frame = bounds
         layer.autoresizingMask = [.width, .height]
         addSubview(layer)

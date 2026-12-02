@@ -27,9 +27,14 @@ final class EditorContentView: NSView {
         mainBar = NSHostingView(
             rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
         attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
+        let overlay = AutoMosaicOverlayView(auto: auto)
+        self.overlay = overlay
+        // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
+        // so it asks the overlay where the capsule is: there the pointer is the arrow.
         scrollView = EditorScrollView(
-            canvas: EditorCanvasView(shot: shot, state: state), state: state)
-        overlay = AutoMosaicOverlayView(auto: auto)
+            canvas: EditorCanvasView(
+                shot: shot, state: state, isCovered: { overlay.capsuleCovers(windowPoint: $0) }),
+            state: state)
         super.init(frame: .zero)
 
         for subview in [mainBar, attributeBar, scrollView, overlay] {

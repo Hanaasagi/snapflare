@@ -123,6 +123,58 @@ struct EditorContentViewTests {
         #expect(view.hitTest(stopPoint) === stop)
     }
 
+    @Test(
+        "over the capsule the pointer is the arrow, with a pen in hand; elsewhere it is the pen's")
+    func pointerOverTheCapsule() async throws {
+        let gate = DetectionGate()
+        let sleeper = ManualSleeper()
+        var made: AutoMosaic?
+        let (view, state) = make { state in
+            let auto = AutoMosaic(
+                state: state, detect: { try await gate.detect() },
+                sleep: { await sleeper.sleep($0) })
+            made = auto
+            return auto
+        }
+        let auto = try #require(made)
+        defer {
+            auto.cancel()
+            gate.releaseAll()
+            sleeper.finishAll()
+        }
+        state.selectTool(.pen)
+        let canvas = try #require(view.scrollView.documentView as? EditorCanvasView)
+        let layer = try #require(canvas.subviews.compactMap { $0 as? EditorCanvasEventView }.first)
+        func event(at point: CGPoint) throws -> NSEvent {
+            try #require(
+                NSEvent.mouseEvent(
+                    with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
+                    windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
+        }
+
+        let capsule = view.overlay.capsule
+        func onTheCapsule() -> CGPoint {
+            view.convert(CGPoint(x: capsule.bounds.midX, y: capsule.bounds.midY), from: capsule)
+        }
+        let onTheCanvas = CGPoint(x: view.scrollView.frame.midX, y: view.scrollView.frame.midY)
+
+        // No detection: the capsule is not there, and the pointer is the pen's over its place.
+        view.layoutSubtreeIfNeeded()
+        #expect(try layer.cursor(for: event(at: onTheCapsule())) != .arrow)
+
+        auto.buttonTapped()
+        await gate.untilCalled(1)
+        await sleeper.untilSleeping(1)
+        let timer = try #require(auto.veilTimer)
+        sleeper.finishAll()
+        await timer.value
+        #expect(!capsule.isHidden)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(try layer.cursor(for: event(at: onTheCapsule())) == .arrow)
+        #expect(try layer.cursor(for: event(at: onTheCanvas)) != .arrow)
+    }
+
     @Test("the zoom that fits follows the size of the window")
     func zoomFollowsTheWindow() {
         let (view, state) = make()

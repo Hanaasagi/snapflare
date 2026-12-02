@@ -3,13 +3,22 @@ import AppKit
 /// The transparent layer over the canvas that takes the mouse (F-005). It turns the events into
 /// points of the image for `EditorState`, which decides what they do, and it sets the cursor.
 ///
+/// The cursor is its alone to set, over the whole canvas, also where another view lies over the
+/// canvas: a tracking area hears the mouse move under a view that covers it, so a view that
+/// wants the arrow there says so through `isCovered`, and does not set a cursor of its own.
+///
 /// Keys are not its business: the window handles them itself, with whatever has the focus.
 final class EditorCanvasEventView: NSView {
     private let state: EditorState
+    /// Whether something over the canvas has the pointer at a point of the window.
+    private let isCovered: @MainActor (CGPoint) -> Bool
     private var tracking: NSTrackingArea?
 
-    init(state: EditorState) {
+    init(
+        state: EditorState, isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false }
+    ) {
         self.state = state
+        self.isCovered = isCovered
         super.init(frame: .zero)
     }
 
@@ -52,9 +61,11 @@ final class EditorCanvasEventView: NSView {
 
     // MARK: The cursor
 
-    /// The cursor for where `event` is.
+    /// The cursor for where `event` is: the arrow under what is over the canvas and has the
+    /// pointer, and the tool's everywhere else.
     func cursor(for event: NSEvent) -> EditorCursor {
-        EditorCursor.at(imagePoint(of: event), in: state)
+        if isCovered(event.locationInWindow) { return .arrow }
+        return EditorCursor.at(imagePoint(of: event), in: state)
     }
 
     override func mouseMoved(with event: NSEvent) {

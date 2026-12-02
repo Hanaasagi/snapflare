@@ -372,6 +372,75 @@ struct AutoMosaicOverlayTests {
         #expect(rig.overlay.hitTest(middle(of: stop, in: rig)) == nil)
     }
 
+    // MARK: The pointer
+
+    @Test(
+        "the capsule has the pointer where it is, while it is on; the rest of the picture has not")
+    func capsuleCovers() async throws {
+        let rig = makeRig()
+        defer { rig.release() }
+        let capsule = rig.overlay.capsule
+        let inside = middle(of: capsule, in: rig)
+        // The capsule is not on yet: there is nothing there for the pointer to be over.
+        #expect(!rig.overlay.capsuleCovers(windowPoint: inside))
+
+        try await showTheVeil(rig)
+        #expect(rig.overlay.capsuleCovers(windowPoint: inside))
+
+        // All of it, as far as its edge, and not beyond.
+        let frame = rig.parent.convert(capsule.bounds, from: capsule)
+        let near = [
+            CGPoint(x: frame.minX + 1, y: frame.minY + 1),
+            CGPoint(x: frame.maxX - 1, y: frame.minY + 1),
+            CGPoint(x: frame.minX + 1, y: frame.maxY - 1),
+            CGPoint(x: frame.maxX - 1, y: frame.maxY - 1),
+        ]
+        for point in near { #expect(rig.overlay.capsuleCovers(windowPoint: point), "\(point)") }
+        let beyond = [
+            CGPoint(x: frame.minX - 2, y: frame.midY), CGPoint(x: frame.maxX + 2, y: frame.midY),
+            CGPoint(x: frame.midX, y: frame.minY - 2), CGPoint(x: frame.midX, y: frame.maxY + 2),
+        ]
+        for point in beyond { #expect(!rig.overlay.capsuleCovers(windowPoint: point), "\(point)") }
+
+        // The veil that is around it lets the mouse through, and the pointer with it.
+        #expect(!rig.overlay.capsuleCovers(windowPoint: middle(of: rig.overlay, in: rig)))
+
+        try await finish(rig, with: [phone])
+        #expect(capsule.isHidden)
+        #expect(!rig.overlay.capsuleCovers(windowPoint: inside))
+    }
+
+    @Test("the point is a point of the window, whether or not the picture is at its corner")
+    func capsuleCoversInTheWindow() async throws {
+        let rig = makeRig()
+        defer { rig.release() }
+        // The window is a larger view, and the picture is not at its corner.
+        let window = NSView(frame: CGRect(x: 0, y: 0, width: 1000, height: 700))
+        window.addSubview(rig.parent)
+        rig.parent.setFrameOrigin(CGPoint(x: 60, y: 90))
+        try await showTheVeil(rig)
+
+        let capsule = rig.overlay.capsule
+        let center = CGPoint(x: capsule.bounds.midX, y: capsule.bounds.midY)
+        let inWindow = capsule.convert(center, to: nil)
+        #expect(rig.overlay.capsuleCovers(windowPoint: inWindow))
+
+        // The same place, counted from the corner of the overlay, is another place in the window.
+        let inOverlay = rig.overlay.convert(center, from: capsule)
+        #expect(inOverlay != inWindow)
+        #expect(!rig.overlay.capsuleCovers(windowPoint: inOverlay))
+    }
+
+    @Test("the note does not have the pointer: it lets the mouse through, and the tool goes on")
+    func noteDoesNotCover() async throws {
+        let rig = makeRig()
+        defer { rig.release() }
+        try await showTheVeil(rig)
+        try await finish(rig, with: [phone])
+        #expect(!rig.overlay.note.isHidden)
+        #expect(!rig.overlay.capsuleCovers(windowPoint: middle(of: rig.overlay.note, in: rig)))
+    }
+
     // MARK: Where they are
 
     @Test("the capsule hangs 12 points from the top edge, the note stands 20 above the bottom edge")

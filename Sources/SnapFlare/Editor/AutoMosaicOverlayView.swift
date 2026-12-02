@@ -106,6 +106,17 @@ final class AutoMosaicOverlayView: NSView {
         return hit === capsule.stopButton ? hit : nil
     }
 
+    // MARK: The pointer
+
+    /// Whether the capsule is on the picture at `point`, which is a point of the window. There
+    /// the pointer is the arrow, as it is over any button: the ring of a pen over the capsule
+    /// reads as "not here". The rest of the veil and the note let the mouse through, and the
+    /// pointer with it, so the tool keeps its own there.
+    func capsuleCovers(windowPoint point: CGPoint) -> Bool {
+        guard !capsule.isHidden else { return false }
+        return capsule.bounds.contains(capsule.convert(point, from: nil))
+    }
+
     // MARK: Fades
 
     /// The key of the animation of a fade.

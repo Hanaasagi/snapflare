@@ -17,12 +17,21 @@ struct EditorCanvasEventViewTests {
         let layer: EditorCanvasEventView
     }
 
-    private func harness(tool: EditorTool = .arrow) -> Harness {
+    /// Where something that has the pointer is, for a test that moves it.
+    @MainActor
+    private final class Strip {
+        var rect = CGRect.zero
+    }
+
+    private func harness(
+        tool: EditorTool = .arrow,
+        isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false }
+    ) -> Harness {
         let state = EditorState(
             imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 900, height: 600))
         state.selectTool(tool)
         let shot = Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1)
-        let canvas = EditorCanvasView(shot: shot, state: state)
+        let canvas = EditorCanvasView(shot: shot, state: state, isCovered: isCovered)
         let layer = canvas.subviews.compactMap { $0 as? EditorCanvasEventView }.first!
         return Harness(state: state, canvas: canvas, layer: layer)
     }
@@ -199,6 +208,43 @@ struct EditorCanvasEventViewTests {
 
         h.state.selectTool(.text)
         #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .iBeam)
+    }
+
+    @Test(
+        "where something over the canvas has the pointer, the pointer is the arrow, whatever the tool"
+    )
+    func cursorUnderWhatIsOverTheCanvas() {
+        // A strip of the window that something else has, in the points of the window; it is set
+        // when the canvas is there to say where that is.
+        let strip = Strip()
+        let tools: [EditorTool] = [.pen, .mosaic, .rectangle, .arrow, .text]
+        for tool in tools {
+            let h = harness(tool: tool, isCovered: { strip.rect.contains($0) })
+            strip.rect = h.canvas.convert(CGRect(x: 100, y: 100, width: 200, height: 40), to: nil)
+            let covered = strip.rect
+
+            // The point of the picture (150, 96) is (174, 120) on the canvas, which has a border
+            // of 24 points: in the middle of the strip.
+            let under = mouse(.mouseMoved, at: point(150, 96), in: h)
+            #expect(covered.contains(under.locationInWindow), "\(tool): the event is in the strip")
+            #expect(h.layer.cursor(for: under) == .arrow, "\(tool) over it")
+
+            // Anywhere else the tool has its own: not the arrow, with any of these.
+            let away = mouse(.mouseMoved, at: point(600, 400), in: h)
+            #expect(!covered.contains(away.locationInWindow))
+            #expect(h.layer.cursor(for: away) != .arrow, "\(tool) elsewhere")
+            #expect(
+                h.layer.cursor(for: away)
+                    == EditorCursor.at(CGPoint(x: 600, y: 400), in: h.state), "\(tool) as it was")
+        }
+    }
+
+    @Test("with nothing over the canvas the cursor is the tool's everywhere, as it was")
+    func cursorWithNothingOverTheCanvas() {
+        let h = harness(tool: .pen)
+        for spot in [point(150, 100), point(400, 250), point(790, 490)] {
+            #expect(h.layer.cursor(for: mouse(.mouseMoved, at: spot, in: h)) == .brush(diameter: 8))
+        }
     }
 
     // MARK: Text
