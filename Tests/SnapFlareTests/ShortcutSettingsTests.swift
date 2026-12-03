@@ -17,9 +17,12 @@ private final class Fake {
     static let defaults: [Kind: HotKeyBinding] = [
         .region: .region, .window: .window, .fullScreen: .fullScreen,
     ]
-    /// Every action with its own default, for the tests that go over all of them.
-    static let everyAction = Dictionary(
-        uniqueKeysWithValues: Kind.allCases.map { ($0, $0.defaultBinding) })
+    /// A shortcut for the scrolling capture, which has no default (F-012): the user set this one.
+    static let scrolling = HotKeyBinding(
+        keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
+    /// Every action with a shortcut, for the tests that go over all of them: the defaults, and
+    /// one the user set for the scrolling capture.
+    static let everyAction = defaults.merging([.scroll: scrolling]) { $1 }
 
     /// One try to register a combination for an action.
     private struct Attempt: Hashable {
@@ -462,20 +465,21 @@ struct ShortcutSettingsTests {
     }
 
     @Test("every pair of actions can take the combination of the other")
-    func everyPairCanTake() {
+    func everyPairCanTake() throws {
         for taker in Kind.allCases {
             for loser in Kind.allCases where loser != taker {
                 let fake = Fake()
                 let settings = fake.makeSettings(Fake.everyAction)
+                let combination = try #require(Fake.everyAction[loser])
                 settings.beginRecording(taker)
 
-                settings.handle(.accept(loser.defaultBinding))
+                settings.handle(.accept(combination))
 
-                #expect(settings.binding(for: taker) == loser.defaultBinding)
+                #expect(settings.binding(for: taker) == combination)
                 #expect(settings.binding(for: loser) == nil)
-                #expect(settings.notice == .taken(loser.defaultBinding, from: loser))
+                #expect(settings.notice == .taken(combination, from: loser))
                 #expect(settings.noticeKind == taker)
-                #expect(fake.registered[taker] == loser.defaultBinding)
+                #expect(fake.registered[taker] == combination)
                 #expect(fake.registered[loser] == nil)
             }
         }
@@ -736,6 +740,75 @@ struct ShortcutSettingsTests {
         #expect(!fake.makeSettings().canReset(.fullScreen))
         #expect(fake.makeSettings([.region: other]).canReset(.region))
         #expect(fake.makeSettings([:]).canReset(.fullScreen))
+    }
+
+    @Test("the scrolling capture has no default: Restore Default is for when it has a shortcut")
+    func canResetWithNoDefault() {
+        let fake = Fake()
+        #expect(!fake.makeSettings().canReset(.scroll))
+        #expect(!fake.makeSettings([:]).canReset(.scroll))
+        #expect(fake.makeSettings(Fake.everyAction).canReset(.scroll))
+    }
+
+    @Test("Restore Default of a capture with no default takes its shortcut away, and nothing else")
+    func resetToNoDefault() {
+        let fake = Fake()
+        let settings = fake.makeSettings(Fake.everyAction)
+
+        settings.resetToDefault(.scroll)
+
+        #expect(settings.binding(for: .scroll) == nil)
+        #expect(settings.bindings == Fake.defaults)
+        #expect(fake.events == ["unregister(scroll)", "save(scroll nil)"])
+        #expect(fake.registered == Fake.defaults)
+        #expect(fake.saved[.scroll] == .some(nil))
+        #expect(settings.notice == nil)
+        #expect(!settings.canReset(.scroll))
+    }
+
+    @Test(
+        "Restore Default of a capture with no default clears the warning that its shortcut is off")
+    func resetToNoDefaultWhenNotInEffect() {
+        let fake = Fake()
+        let settings = fake.makeSettings(Fake.everyAction, notInEffect: [.scroll])
+        #expect(settings.isNotInEffect(.scroll))
+
+        settings.resetToDefault(.scroll)
+
+        #expect(settings.binding(for: .scroll) == nil)
+        #expect(!settings.isNotInEffect(.scroll))
+        // Nothing was registered for it, so there is nothing to let go of.
+        #expect(fake.events == ["save(scroll nil)"])
+    }
+
+    @Test("Restore Default of a capture with no default clears the notice that was about it")
+    func resetToNoDefaultClearsTheNotice() {
+        let fake = Fake()
+        fake.systemShortcuts = [other]
+        let settings = fake.makeSettings(Fake.everyAction)
+        settings.beginRecording(.scroll)
+        settings.handle(.accept(other))
+        #expect(settings.notice == .system(other))
+        #expect(settings.noticeKind == .scroll)
+
+        settings.resetToDefault(.scroll)
+
+        #expect(settings.notice == nil)
+        #expect(settings.noticeKind == nil)
+        #expect(settings.binding(for: .scroll) == nil)
+    }
+
+    @Test("Restore Default of a capture with no default does nothing while recording")
+    func resetToNoDefaultWhileRecording() {
+        let fake = Fake()
+        let settings = fake.makeSettings(Fake.everyAction)
+        settings.beginRecording(.window)
+        fake.events = []
+
+        settings.resetToDefault(.scroll)
+
+        #expect(fake.events.isEmpty)
+        #expect(settings.binding(for: .scroll) == Fake.scrolling)
     }
 
     @Test("Restore Default does nothing when the shortcut is the default already")

@@ -46,12 +46,29 @@ enum SettingsText {
         }
     }
 
-    /// What a capture is called next to its shortcut: "Region capture".
+    /// What a capture is called next to its shortcut: "Capture", "Window capture".
     static func actionName(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
         RecentsText.string("settings.shortcuts.\(kind.rawValue).label", locale: locale)
     }
 
-    /// What VoiceOver calls the recorder of a capture: "Region capture shortcut".
+    /// What there is to say under the row of a capture about what it can do: that Space switches
+    /// the region capture to a scrolling one (F-012). Nil for the rows that have nothing to add.
+    static func detail(for kind: ScreenshotCaptureKind, locale: Locale) -> String? {
+        guard kind == .region else { return nil }
+        return RecentsText.string("settings.shortcuts.region.detail", locale: locale)
+    }
+
+    /// The title of the part of the page that lists the optional direct shortcuts.
+    static func directTitle(locale: Locale) -> String {
+        RecentsText.string("settings.shortcuts.direct.title", locale: locale)
+    }
+
+    /// What the direct shortcuts spare the user, and that they may be left empty.
+    static func directDetail(locale: Locale) -> String {
+        RecentsText.string("settings.shortcuts.direct.detail", locale: locale)
+    }
+
+    /// What VoiceOver calls the recorder of a capture: "Capture shortcut".
     static func recorderLabel(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
         switch kind {
         case .region:

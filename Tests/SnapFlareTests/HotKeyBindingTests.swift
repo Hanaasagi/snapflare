@@ -22,13 +22,11 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.window.displayString == "⌃⌥S")
     }
 
-    @Test("the scrolling shortcut is Control-Option-F, and no two defaults are the same")
-    func scrollDefault() {
-        #expect(HotKeyBinding.scroll.keyCode == UInt32(kVK_ANSI_F))
-        #expect(HotKeyBinding.scroll.modifiers == [.control, .option])
-        #expect(HotKeyBinding.scroll.displayString == "⌃⌥F")
-        let defaults = [HotKeyBinding.region, .window, .fullScreen, .scroll]
+    @Test("no two defaults are the same, and the scrolling capture has none (F-012)")
+    func defaultsAreDistinct() {
+        let defaults = [HotKeyBinding.region, .window, .fullScreen]
         #expect(Set(defaults).count == defaults.count)
+        #expect(ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding) == defaults)
     }
 
     @Test("modifiers are written in the macOS order: control, option, shift, command")

@@ -20,10 +20,21 @@ struct AppPreferencesTests {
             #expect(preferences.shortcut(for: kind) == kind.defaultBinding)
         }
         #expect(
-            preferences.shortcuts == [
-                .region: .region, .window: .window, .fullScreen: .fullScreen, .scroll: .scroll,
-            ])
+            preferences.shortcuts == [.region: .region, .window: .window, .fullScreen: .fullScreen])
         #expect(preferences.screenshotFolder == nil)
+    }
+
+    @Test("with nothing stored the scrolling capture has no shortcut, as it has no default (F-012)")
+    func scrollingHasNoShortcutUntilOneIsStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .scroll) == nil)
+
+        // Control-Option-F, which an earlier version gave to the scrolling capture.
+        let earlier = HotKeyBinding(keyCode: 0x03, modifiers: [.control, .option])
+        temporary.defaults.set("3:6144", forKey: AppPreferences.shortcutKey(for: .scroll))
+
+        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .scroll) == earlier)
     }
 
     @Test(
@@ -65,9 +76,8 @@ struct AppPreferencesTests {
         #expect(reread.shortcut(for: .region) == Self.f13)
         #expect(reread.shortcut(for: .window) == nil)
         #expect(reread.shortcut(for: .fullScreen) == .fullScreen)
-        #expect(reread.shortcut(for: .scroll) == .scroll)
-        #expect(
-            reread.shortcuts == [.region: Self.f13, .fullScreen: .fullScreen, .scroll: .scroll])
+        #expect(reread.shortcut(for: .scroll) == nil)
+        #expect(reread.shortcuts == [.region: Self.f13, .fullScreen: .fullScreen])
     }
 
     @Test("each shortcut is stored under a key of its own")

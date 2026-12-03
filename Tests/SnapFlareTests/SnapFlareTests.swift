@@ -24,14 +24,27 @@ struct ScreenshotCaptureKindTests {
         #expect(ScreenshotCaptureKind.allCases == [.region, .window, .fullScreen, .scroll])
     }
 
-    @Test("every kind has its own default shortcut")
+    @Test("the region, window and full-screen captures have a default shortcut of their own")
     func defaultBindings() {
         #expect(ScreenshotCaptureKind.region.defaultBinding == .region)
         #expect(ScreenshotCaptureKind.window.defaultBinding == .window)
         #expect(ScreenshotCaptureKind.fullScreen.defaultBinding == .fullScreen)
-        #expect(ScreenshotCaptureKind.scroll.defaultBinding == .scroll)
-        let bindings = Set(ScreenshotCaptureKind.allCases.map(\.defaultBinding))
-        #expect(bindings.count == ScreenshotCaptureKind.allCases.count)
+        let bindings = ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding)
+        #expect(bindings.count == 3)
+        #expect(Set(bindings).count == bindings.count)
+    }
+
+    @Test("the scrolling capture has no default shortcut: the region capture reaches it (F-012)")
+    func scrollHasNoDefaultBinding() {
+        #expect(ScreenshotCaptureKind.scroll.defaultBinding == nil)
+    }
+
+    @Test("only the scrolling capture is a direct entry, which Settings lists apart")
+    func directEntries() {
+        #expect(ScreenshotCaptureKind.allCases.filter(\.isDirectEntry) == [.scroll])
+        #expect(
+            ScreenshotCaptureKind.allCases.filter { !$0.isDirectEntry }
+                == [.region, .window, .fullScreen])
     }
 
     @Test("round-trips through JSON coding", arguments: ScreenshotCaptureKind.allCases)

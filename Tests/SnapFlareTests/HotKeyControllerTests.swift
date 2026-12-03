@@ -141,12 +141,14 @@ struct HotKeyControllerTests {
             ])
     }
 
-    @Test("the scrolling shortcut is registered last, after the three that were there before")
+    @Test("a scrolling shortcut the user set is registered last, after the other three")
     func launchOrderWithScrolling() {
         let recorder = Recorder()
+        // Control-Option-F: no default of the scrolling capture, but one the user may set.
+        let scrolling = HotKeyBinding(keyCode: 0x03, modifiers: [.control, .option])
 
         let notInPlace = recorder.makeController().applyAtLaunch([
-            .scroll: .scroll, .fullScreen: .fullScreen, .window: .window, .region: .region,
+            .scroll: scrolling, .fullScreen: .fullScreen, .window: .window, .region: .region,
         ])
 
         #expect(notInPlace.isEmpty)

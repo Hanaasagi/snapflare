@@ -3042,6 +3042,40 @@
         }
       }
     },
+    "settings.shortcuts.direct.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts a scrolling capture right away, without the Capture shortcut and Space. Leave it empty if you don’t need it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下后直接开始滚动截图，不必先按“截图”的快捷键再按空格；用不到可以留空。"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.direct.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direct shortcuts (optional)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "直达快捷键（可选）"
+          }
+        }
+      }
+    },
     "settings.shortcuts.error.needsModifier" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3167,13 +3201,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Region capture shortcut"
+            "value" : "Capture shortcut"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "区域截图快捷键"
+            "value" : "截图快捷键"
           }
         }
       }
@@ -3263,19 +3297,36 @@
         }
       }
     },
+    "settings.shortcuts.region.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you press it, drag to choose an area. Press Space to switch to a scrolling capture, and again to switch back."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按下后拖动框选区域；按空格切换到滚动截图，再按一次切回区域。"
+          }
+        }
+      }
+    },
     "settings.shortcuts.region.label" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Region capture"
+            "value" : "Capture"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "区域截图"
+            "value" : "截图"
           }
         }
       }

@@ -65,11 +65,11 @@ struct SettingsTextTests {
         #expect(
             SettingsText.message(
                 for: .taken(.region, from: .region), shortcut: name, locale: english)
-                == "⌃⌥A was used by “Region capture”. “Region capture” now has no shortcut.")
+                == "⌃⌥A was used by “Capture”. “Capture” now has no shortcut.")
         #expect(
             SettingsText.message(
                 for: .taken(.region, from: .region), shortcut: name, locale: chinese)
-                == "⌃⌥A 原来是“区域截图”的快捷键，现在“区域截图”没有快捷键了。")
+                == "⌃⌥A 原来是“截图”的快捷键，现在“截图”没有快捷键了。")
         #expect(
             SettingsText.message(
                 for: .taken(.fullScreen, from: .fullScreen), shortcut: name, locale: english)
@@ -88,9 +88,9 @@ struct SettingsTextTests {
 
         #expect(
             english == [
-                "Region capture", "Window capture", "Full-screen capture", "Scrolling capture",
+                "Capture", "Window capture", "Full-screen capture", "Scrolling capture",
             ])
-        #expect(chinese == ["区域截图", "窗口截图", "全屏截图", "滚动截图"])
+        #expect(chinese == ["截图", "窗口截图", "全屏截图", "滚动截图"])
     }
 
     @Test("each recorder is named for VoiceOver after its action, in both languages")
@@ -104,10 +104,42 @@ struct SettingsTextTests {
 
         #expect(
             english == [
-                "Region capture shortcut", "Window capture shortcut",
+                "Capture shortcut", "Window capture shortcut",
                 "Full-screen capture shortcut", "Scrolling capture shortcut",
             ])
-        #expect(chinese == ["区域截图快捷键", "窗口截图快捷键", "全屏截图快捷键", "滚动截图快捷键"])
+        #expect(chinese == ["截图快捷键", "窗口截图快捷键", "全屏截图快捷键", "滚动截图快捷键"])
+    }
+
+    @Test("the row of the Capture shortcut says that Space switches to a scrolling capture")
+    func captureDetail() {
+        #expect(
+            SettingsText.detail(for: .region, locale: english)
+                == "After you press it, drag to choose an area. Press Space to switch to a scrolling capture, and again to switch back."
+        )
+        #expect(
+            SettingsText.detail(for: .region, locale: chinese)
+                == "按下后拖动框选区域；按空格切换到滚动截图，再按一次切回区域。")
+    }
+
+    @Test("the other rows have nothing to add under them")
+    func noDetailForTheOthers() {
+        for kind in ScreenshotCaptureKind.allCases where kind != .region {
+            #expect(SettingsText.detail(for: kind, locale: english) == nil)
+            #expect(SettingsText.detail(for: kind, locale: chinese) == nil)
+        }
+    }
+
+    @Test("the direct shortcuts are introduced as optional, and say what they spare the user")
+    func directShortcuts() {
+        #expect(SettingsText.directTitle(locale: english) == "Direct shortcuts (optional)")
+        #expect(SettingsText.directTitle(locale: chinese) == "直达快捷键（可选）")
+        #expect(
+            SettingsText.directDetail(locale: english)
+                == "Starts a scrolling capture right away, without the Capture shortcut and Space. Leave it empty if you don’t need it."
+        )
+        #expect(
+            SettingsText.directDetail(locale: chinese)
+                == "按下后直接开始滚动截图，不必先按“截图”的快捷键再按空格；用不到可以留空。")
     }
 
     @Test("the warning for a shortcut that is not in effect names it")

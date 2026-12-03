@@ -2,14 +2,33 @@ import Carbon.HIToolbox
 import SwiftUI
 
 /// The shortcut tab of Settings: the shortcuts of the four captures, recorded here (F-009).
+///
+/// The shortcut that goes straight to a capture the Capture shortcut also reaches, with Space, is
+/// listed apart and may stay empty (F-012).
 struct ShortcutSettingsView: View {
     @ObservedObject var settings: ShortcutSettings
     var names: KeyNames = .live
+    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(ScreenshotCaptureKind.allCases, id: \.self) { kind in
-                ShortcutRow(settings: settings, kind: kind, names: names)
+            ForEach(ScreenshotCaptureKind.allCases.filter { !$0.isDirectEntry }, id: \.self) {
+                ShortcutRow(settings: settings, kind: $0, names: names)
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(SettingsText.directTitle(locale: locale))
+                    .font(.headline)
+                Text(SettingsText.directDetail(locale: locale))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 8)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            ForEach(ScreenshotCaptureKind.allCases.filter(\.isDirectEntry), id: \.self) {
+                ShortcutRow(settings: settings, kind: $0, names: names)
             }
 
             Text("settings.shortcuts.troubleshoot", bundle: .snapflare)
@@ -52,6 +71,12 @@ private struct ShortcutRow: View {
                 .disabled(!settings.canReset(kind) || settings.isRecording)
             }
 
+            if let detail = SettingsText.detail(for: kind, locale: locale) {
+                Text(detail)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if settings.isRecording(kind) {
                 Text("settings.shortcuts.recorder.hint", bundle: .snapflare)
                     .font(.footnote)
@@ -97,9 +122,11 @@ private struct ShortcutRow: View {
 }
 
 extension ShortcutSettings {
-    /// The default shortcut of every capture.
+    /// The default shortcut of every capture that has one.
     static let previewDefaults: [Kind: HotKeyBinding] = Dictionary(
-        uniqueKeysWithValues: Kind.allCases.map { ($0, $0.defaultBinding) })
+        uniqueKeysWithValues: Kind.allCases.compactMap { kind in
+            kind.defaultBinding.map { (kind, $0) }
+        })
 
     /// A page for previews: nothing is registered or saved anywhere.
     ///
@@ -156,6 +183,19 @@ extension ShortcutSettings {
 
 #Preview("Shortcuts: all set") {
     ShortcutSettingsView(settings: .preview())
+}
+
+#Preview("Shortcuts: scrolling shortcut set") {
+    ShortcutSettingsView(
+        settings: .preview(
+            ShortcutSettings.previewDefaults.merging([
+                .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
+            ]) { $1 }))
+}
+
+#Preview("Shortcuts: all set, Simplified Chinese") {
+    ShortcutSettingsView(settings: .preview())
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Shortcuts: one not set") {

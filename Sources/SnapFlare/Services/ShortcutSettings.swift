@@ -85,7 +85,7 @@ final class ShortcutSettings: ObservableObject {
     }
 
     /// Whether Restore Default has something to do for a capture: the shortcut is something else,
-    /// or not set.
+    /// or not set; or, for a capture that has no default, it has a shortcut.
     func canReset(_ kind: Kind) -> Bool {
         bindings[kind] != kind.defaultBinding
     }
@@ -141,11 +141,16 @@ final class ShortcutSettings: ObservableObject {
 
     // MARK: - Other ways to change a shortcut
 
-    /// Sets the default of a capture, through the same checks as a recorded combination.
+    /// Sets the default of a capture, through the same checks as a recorded combination. A capture
+    /// that has no default shortcut loses the one it has.
     func resetToDefault(_ kind: Kind) {
         guard canReset(kind), recording == nil else { return }
+        guard let defaultBinding = kind.defaultBinding else {
+            removeShortcut(of: kind)
+            return
+        }
         pauseHotKeys()
-        attempt(kind, kind.defaultBinding)
+        attempt(kind, defaultBinding)
     }
 
     /// Registers the saved shortcut of a capture again, for when it is not in effect. Does nothing
@@ -177,6 +182,16 @@ final class ShortcutSettings: ObservableObject {
     /// Whether the hot key of a capture is registered, or would be but for a recording.
     private func isRegistered(_ kind: Kind) -> Bool {
         bindings[kind] != nil && !notInEffect.contains(kind)
+    }
+
+    /// Takes the shortcut of a capture away: its hot key is let go, and none is saved. The other
+    /// captures keep what they are registered with, so nothing is paused for this.
+    private func removeShortcut(of kind: Kind) {
+        clearNotice()
+        if isRegistered(kind) { unregister(kind) }
+        bindings[kind] = nil
+        notInEffect.remove(kind)
+        save(kind, nil)
     }
 
     private func pauseHotKeys() {

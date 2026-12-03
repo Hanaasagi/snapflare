@@ -17,7 +17,7 @@ struct HotKeyBinding: Hashable, Sendable {
     let keyCode: UInt32
     let modifiers: Modifiers
 
-    /// Region capture: Control-Option-A.
+    /// Capture, which starts with a region and can switch to a scrolling capture: Control-Option-A.
     static let region = HotKeyBinding(keyCode: 0x00, modifiers: [.control, .option])
 
     /// Window capture: Control-Option-S.
@@ -25,9 +25,6 @@ struct HotKeyBinding: Hashable, Sendable {
 
     /// Full-screen capture: Control-Option-D.
     static let fullScreen = HotKeyBinding(keyCode: 0x02, modifiers: [.control, .option])
-
-    /// Scrolling capture: Control-Option-F.
-    static let scroll = HotKeyBinding(keyCode: 0x03, modifiers: [.control, .option])
 
     /// Whether the binding holds one of command, control and option. A global shortcut needs one
     /// of them: with shift alone, or with nothing, it would fire on ordinary typing.

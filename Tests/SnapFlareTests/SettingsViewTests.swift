@@ -18,6 +18,12 @@ struct SettingsViewTests {
     private static let english = Locale(identifier: "en")
     private static let chinese = Locale(identifier: "zh-Hans")
 
+    /// Every action with a shortcut: the defaults, and one the user set for the scrolling capture,
+    /// which has no default (F-012).
+    private static let everyShortcut = ShortcutSettings.previewDefaults.merging([
+        .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
+    ]) { $1 }
+
     // MARK: - The tabs
 
     @Test("the tabs are General, Shortcuts, Permission and About, in that order, with their icons")
@@ -118,7 +124,7 @@ struct SettingsViewTests {
     @Test("the line for a shortcut that is not in effect makes the page taller, whichever row")
     func notInEffectAddsALine() {
         for kind in ScreenshotCaptureKind.allCases {
-            let settings = ShortcutSettings.preview()
+            let settings = ShortcutSettings.preview(Self.everyShortcut)
             let before = size(of: ShortcutSettingsView(settings: settings))
 
             settings.registrationFailedAtLaunch(kind)
@@ -138,12 +144,13 @@ struct SettingsViewTests {
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > one.height)
     }
 
-    @Test("the page holds a recorder for each of the three actions, one above the other")
-    func threeRows() {
+    @Test("the page holds a recorder for each of the four actions, one above the other")
+    func fourRows() {
         let height = size(of: ShortcutSettingsView(settings: .preview())).height
 
-        // At least the three controls and the padding of the page, 20 points above and below.
-        #expect(height >= 3 * RecorderField.size.height + 2 * 20)
+        // At least the four controls and the padding of the page, 20 points above and below. The
+        // scrolling capture has no shortcut by default, and its recorder is there all the same.
+        #expect(height >= 4 * RecorderField.size.height + 2 * 20)
     }
 
     @Test("the notice about a combination that was taken makes the page taller")

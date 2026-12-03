@@ -132,10 +132,10 @@ struct ShortcutRecorderTests {
             ).accessibilityLabel
         }
 
-        #expect(label(.region, Self.english) == "Region capture shortcut")
+        #expect(label(.region, Self.english) == "Capture shortcut")
         #expect(label(.window, Self.english) == "Window capture shortcut")
         #expect(label(.fullScreen, Self.english) == "Full-screen capture shortcut")
-        #expect(label(.region, Self.chinese) == "区域截图快捷键")
+        #expect(label(.region, Self.chinese) == "截图快捷键")
         #expect(label(.window, Self.chinese) == "窗口截图快捷键")
         #expect(label(.fullScreen, Self.chinese) == "全屏截图快捷键")
     }
