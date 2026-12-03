@@ -243,7 +243,7 @@ struct SecretRuleTests {
         "What is long and made of letters and digits, but is not random, is left alone",
         arguments: [
             // The slug of an address, a path, a name in the camel case, the name of a constant.
-            "com/hc/en-us/articles/206390367-No-Scrolling-Arrows-When-Doing-Snagit-Scrolling-Capture",
+            "com/hc/en-us/articles/206390367-No-Scrolling-Arrows-When-Doing-A-Long-Scrolling-Capture",
             "workflow-tools/experiments/2026-12-01-m62-plan/landing_f103",
             "docs/architecture/decisions/2026-11-24-adr-019-sdk-stamp-and-window-look",
             "/Users/someone/Project/app/Sources/App/Editor/EditorWindowController.swift",
