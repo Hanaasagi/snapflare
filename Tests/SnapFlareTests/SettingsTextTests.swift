@@ -129,19 +129,6 @@ struct SettingsTextTests {
         }
     }
 
-    @Test("the direct shortcuts are introduced as optional, and say what they spare the user")
-    func directShortcuts() {
-        #expect(SettingsText.directTitle(locale: english) == "Direct shortcuts (optional)")
-        #expect(SettingsText.directTitle(locale: chinese) == "直达快捷键（可选）")
-        #expect(
-            SettingsText.directDetail(locale: english)
-                == "Starts a scrolling capture right away, without the Capture shortcut and Space. Leave it empty if you don’t need it."
-        )
-        #expect(
-            SettingsText.directDetail(locale: chinese)
-                == "按下后直接开始滚动截图，不必先按“截图”的快捷键再按空格；用不到可以留空。")
-    }
-
     @Test("the warning for a shortcut that is not in effect names it")
     func notInEffect() {
         #expect(

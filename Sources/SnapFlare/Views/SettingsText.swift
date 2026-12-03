@@ -58,16 +58,6 @@ enum SettingsText {
         return RecentsText.string("settings.shortcuts.region.detail", locale: locale)
     }
 
-    /// The title of the part of the page that lists the optional direct shortcuts.
-    static func directTitle(locale: Locale) -> String {
-        RecentsText.string("settings.shortcuts.direct.title", locale: locale)
-    }
-
-    /// What the direct shortcuts spare the user, and that they may be left empty.
-    static func directDetail(locale: Locale) -> String {
-        RecentsText.string("settings.shortcuts.direct.detail", locale: locale)
-    }
-
     /// What VoiceOver calls the recorder of a capture: "Capture shortcut".
     static func recorderLabel(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
         switch kind {

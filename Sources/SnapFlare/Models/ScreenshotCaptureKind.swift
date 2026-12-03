@@ -23,10 +23,4 @@ enum ScreenshotCaptureKind: String, Codable, CaseIterable, Sendable {
         case .scroll: nil
         }
     }
-
-    /// Whether the region capture also reaches this one, so that its own shortcut only goes
-    /// straight to it. Settings lists these apart, as optional direct shortcuts (F-012).
-    var isDirectEntry: Bool {
-        self == .scroll
-    }
 }

@@ -15,6 +15,24 @@ struct SettingsViewTests {
         NSHostingView(rootView: view).fittingSize
     }
 
+    /// Where the recorders of a page are, from the top down: the middle of each, in points. The
+    /// page is laid out at the size it asks for, in a hosting view that is never shown.
+    private func recorderMiddles(of view: some View) -> [CGFloat] {
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        var fields: [RecorderField] = []
+        func collect(from parent: NSView) {
+            for child in parent.subviews {
+                if let field = child as? RecorderField { fields.append(field) }
+                collect(from: child)
+            }
+        }
+        collect(from: host)
+        let middles = fields.map { host.convert($0.bounds, from: $0).midY }
+        return host.isFlipped ? middles.sorted() : middles.sorted(by: >)
+    }
+
     private static let english = Locale(identifier: "en")
     private static let chinese = Locale(identifier: "zh-Hans")
 
@@ -151,6 +169,19 @@ struct SettingsViewTests {
         // At least the four controls and the padding of the page, 20 points above and below. The
         // scrolling capture has no shortcut by default, and its recorder is there all the same.
         #expect(height >= 4 * RecorderField.size.height + 2 * 20)
+    }
+
+    @Test("the four rows are one list: nothing sits between the rows, whichever has no shortcut")
+    func oneList() {
+        let middles = recorderMiddles(of: ShortcutSettingsView(settings: .preview()))
+
+        #expect(middles.count == 4)
+        guard middles.count == 4 else { return }
+        let steps = zip(middles, middles.dropFirst()).map { $1 - $0 }
+        // Only the row of the Capture shortcut has a line under it, so only its step is longer;
+        // the rows below it, the last of which has no shortcut, are the same distance apart.
+        #expect(steps[0] > steps[1])
+        #expect(abs(steps[1] - steps[2]) < 0.5)
     }
 
     @Test("the notice about a combination that was taken makes the page taller")

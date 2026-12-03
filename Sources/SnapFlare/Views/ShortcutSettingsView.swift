@@ -3,32 +3,16 @@ import SwiftUI
 
 /// The shortcut tab of Settings: the shortcuts of the four captures, recorded here (F-009).
 ///
-/// The shortcut that goes straight to a capture the Capture shortcut also reaches, with Space, is
-/// listed apart and may stay empty (F-012).
+/// The four are listed alike. The scrolling capture has no shortcut until the user records one,
+/// and the page does not say so or ask for one: a row that is not set is plain to see (F-012).
 struct ShortcutSettingsView: View {
     @ObservedObject var settings: ShortcutSettings
     var names: KeyNames = .live
-    @Environment(\.locale) private var locale
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(ScreenshotCaptureKind.allCases.filter { !$0.isDirectEntry }, id: \.self) {
-                ShortcutRow(settings: settings, kind: $0, names: names)
-            }
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(SettingsText.directTitle(locale: locale))
-                    .font(.headline)
-                Text(SettingsText.directDetail(locale: locale))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, 8)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            ForEach(ScreenshotCaptureKind.allCases.filter(\.isDirectEntry), id: \.self) {
-                ShortcutRow(settings: settings, kind: $0, names: names)
+            ForEach(ScreenshotCaptureKind.allCases, id: \.self) { kind in
+                ShortcutRow(settings: settings, kind: kind, names: names)
             }
 
             Text("settings.shortcuts.troubleshoot", bundle: .snapflare)

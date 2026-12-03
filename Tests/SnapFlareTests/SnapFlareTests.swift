@@ -39,14 +39,6 @@ struct ScreenshotCaptureKindTests {
         #expect(ScreenshotCaptureKind.scroll.defaultBinding == nil)
     }
 
-    @Test("only the scrolling capture is a direct entry, which Settings lists apart")
-    func directEntries() {
-        #expect(ScreenshotCaptureKind.allCases.filter(\.isDirectEntry) == [.scroll])
-        #expect(
-            ScreenshotCaptureKind.allCases.filter { !$0.isDirectEntry }
-                == [.region, .window, .fullScreen])
-    }
-
     @Test("round-trips through JSON coding", arguments: ScreenshotCaptureKind.allCases)
     func jsonCoding(kind: ScreenshotCaptureKind) throws {
         let data = try JSONEncoder().encode(kind)
