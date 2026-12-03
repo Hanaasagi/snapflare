@@ -20,6 +20,9 @@ protocol SelectionSurface: AnyObject {
     func present(onInput: @escaping @MainActor (SelectionInput) -> Void)
     /// Shows `scenes`, by display ID.
     func update(_ scenes: [CGDirectDisplayID: SelectionScene])
+    /// Tells the overlays what the choice is for now. The scenes do not change with it; what the
+    /// overlays say before the user begins to choose does.
+    func show(purpose: SelectionPurpose)
     /// Takes all the overlays off the screen at once.
     func dismiss()
 }
@@ -48,17 +51,21 @@ struct SelectionFocus {
 }
 
 /// One selection session, from the overlays going up to the user choosing or giving up
-/// (F-001, F-002).
+/// (F-001, F-002, F-012).
 ///
 /// It joins the parts: `SelectionModel` says what the mouse selects, the surface draws it, the
-/// Esc key and the triggers end it from outside, and the focus is given back at the end of a
-/// region session. It ends exactly once, whatever comes first.
+/// Esc key and the triggers end it from outside, the switch key changes what the choice is for,
+/// and the focus is given back at the end of a region session. It ends exactly once, whatever
+/// comes first.
 @MainActor
 final class SelectionSession {
     private var model: SelectionModel
     private let mode: SelectionModel.Mode
     private let surface: any SelectionSurface
     private let escape: EscapeKey
+    /// Nil when the session cannot be switched: a window session, or a session that is already
+    /// scrolling for good.
+    private let switchKey: SwitchKey?
     private let focus: SelectionFocus
     private let triggers: SelectionTriggers
     private let mouseLocation: @MainActor () -> CGPoint
@@ -74,18 +81,26 @@ final class SelectionSession {
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
 
-    /// - Parameter mouseLocation: Where the mouse is now. A window session highlights the window
-    ///   under it from the first picture on, without waiting for the mouse to move.
+    /// - Parameters:
+    ///   - purpose: What the choice is for at the start.
+    ///   - switchKey: The key that switches the session between its purposes, or nil for a
+    ///     session that cannot be switched. A window session ignores it: it has the one purpose,
+    ///     and it never takes a key from the app in front.
+    ///   - mouseLocation: Where the mouse is now. A window session highlights the window under
+    ///     it from the first picture on, without waiting for the mouse to move.
     init(
         mode: SelectionModel.Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
         surface: any SelectionSurface, escape: EscapeKey, focus: SelectionFocus,
-        triggers: SelectionTriggers,
+        triggers: SelectionTriggers, purpose: SelectionPurpose = .screenshot,
+        switchKey: SwitchKey? = nil,
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
     ) {
         self.mode = mode
-        model = SelectionModel(mode: mode, displays: displays, candidates: candidates)
+        model = SelectionModel(
+            mode: mode, displays: displays, candidates: candidates, purpose: purpose)
         self.surface = surface
         self.escape = escape
+        self.switchKey = mode == .region ? switchKey : nil
         self.focus = focus
         self.triggers = triggers
         self.mouseLocation = mouseLocation
@@ -109,6 +124,10 @@ final class SelectionSession {
         if !escape.start({ [weak self] in self?.cancel() }) {
             // Right click still cancels. Only the key is missing.
             log.error("the Esc hot key could not be registered: the session goes on without it")
+        }
+        if let switchKey, !switchKey.start({ [weak self] in self?.switchPurpose() }) {
+            // The user cannot switch then, and the session is what it was before the key.
+            log.error("the switch key could not be registered: the session goes on without it")
         }
         triggers.start { [weak self] in self?.cancel() }
     }
@@ -157,6 +176,13 @@ final class SelectionSession {
         surface.update(drawn)
     }
 
+    /// The switch key was pressed. Nothing happens while the mouse is down, and nothing after the
+    /// end: the key can be held by the system for a moment longer than the session.
+    private func switchPurpose() {
+        guard !isFinished, model.switchPurpose() else { return }
+        surface.show(purpose: model.purpose)
+    }
+
     // MARK: - Ending
 
     private func finish(_ outcome: SelectionOutcome) {
@@ -164,6 +190,7 @@ final class SelectionSession {
         isFinished = true
         triggers.stop()
         escape.stop()
+        switchKey?.stop()
         surface.dismiss()
         if mode == .region { giveTheFrontBack() }
         let deliver = onFinish

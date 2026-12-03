@@ -29,7 +29,8 @@ final class SelectionOverlayController: SelectionSurface {
         let frame: CGRect
         let panel: OverlayPanel
         let picture: SelectionPictureView
-        /// What the overlay says until the user begins to choose; nil when it says nothing.
+        /// What the overlay says about a scrolling capture until the user begins to choose; nil
+        /// when the session has no words for it. Whether it is shown is `isHintShown`.
         let hint: NSView?
         let events: SelectionEventView
     }
@@ -49,20 +50,28 @@ final class SelectionOverlayController: SelectionSurface {
     private var pieces: [Piece] = []
     private var poller: Timer?
     private var lastPolled: CGPoint?
+    /// What the choice is for now.
+    private var purpose: SelectionPurpose
+    /// Whether a selection is on any display.
+    private var isChoosing = false
 
     /// - Parameters:
     ///   - displays: The displays to cover, each with its frozen picture.
-    ///   - hint: What to say over every display until the user begins to choose: the choice is
-    ///     for a scrolling capture, which a plain region cannot tell by looking at it (F-101).
+    ///   - hint: What to say over every display, while the choice is for a scrolling capture and
+    ///     the user has not begun to choose: a plain region cannot tell by looking at it (F-101).
+    ///     Nil for a session that has no words for it.
+    ///   - purpose: What the choice is for at the start. The session changes it with
+    ///     `show(purpose:)`.
     ///   - mouseLocation: Where the mouse is now, in global coordinates.
     init(
         mode: SelectionModel.Mode, displays: [FrozenDisplay], hint: SelectionText.Hint? = nil,
-        locale: Locale = .current,
+        purpose: SelectionPurpose = .screenshot, locale: Locale = .current,
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
     ) {
         self.mode = mode
         self.displays = displays
         self.hint = hint
+        self.purpose = purpose
         self.locale = locale
         self.mouseLocation = mouseLocation
     }
@@ -100,10 +109,23 @@ final class SelectionOverlayController: SelectionSurface {
     func update(_ scenes: [CGDirectDisplayID: SelectionScene]) {
         // The hint is for the moment before the user begins: a selection on any display ends it
         // on all of them.
-        let isChoosing = scenes.values.contains { $0.highlight != nil }
+        isChoosing = scenes.values.contains { $0.highlight != nil }
         for piece in pieces {
             piece.picture.scene = scenes[piece.id] ?? SelectionScene()
-            piece.hint?.isHidden = isChoosing
+        }
+        applyHint()
+    }
+
+    func show(purpose: SelectionPurpose) {
+        self.purpose = purpose
+        applyHint()
+    }
+
+    /// Shows the hint on every display, or hides it, as the purpose and the selection say.
+    private func applyHint() {
+        let shown = purpose.showsHint(isChoosing: isChoosing)
+        for piece in pieces {
+            piece.hint?.isHidden = !shown
         }
     }
 
@@ -167,6 +189,7 @@ final class SelectionOverlayController: SelectionSurface {
             events.onInput = onInput
         #endif
         let hintView = hint.map { makeHintView($0, in: size) }
+        hintView?.isHidden = !purpose.showsHint(isChoosing: false)
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.addSubview(picture)
         // Under the view that takes the mouse, which covers the whole display.

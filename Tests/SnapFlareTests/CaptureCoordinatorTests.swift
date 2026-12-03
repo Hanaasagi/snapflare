@@ -82,6 +82,7 @@ private struct SelectionRequest {
     let displays: [FrozenDisplay]
     let candidates: [WindowCandidate]
     let purpose: SelectionPurpose
+    let switching: PurposeSwitching?
 }
 
 /// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
@@ -122,6 +123,13 @@ private final class Harness {
             SelectionOutcome = { _, _, _ in .cancelled }
     /// The sessions the coordinator started, in order.
     private(set) var selections: [SelectionRequest] = []
+    /// The modifier keys of the shortcut of each capture, as Settings has them. The shortcuts of
+    /// the region and the scrolling capture differ, so that a session that was given the
+    /// modifiers of the wrong shortcut shows.
+    var triggerModifiers: [ScreenshotCaptureKind: HotKeyBinding.Modifiers] = [
+        .region: [.control, .option], .window: [.control, .option],
+        .fullScreen: [.control, .option], .scroll: [.command, .option],
+    ]
     /// What the user does in a scroll session. The default gives up.
     var scrolling: @MainActor (ScrollRequest) async -> ScrollOutcome = { _ in .cancelled }
     /// The scroll sessions the coordinator started, in order.
@@ -285,11 +293,13 @@ private final class Harness {
             displays: { [unowned self] in self.displays },
             mouseLocation: { [unowned self] in self.mouse },
             now: { [unowned self] in self.now },
-            selection: SelectionRunner { [unowned self] mode, displays, candidates, purpose in
+            selection: SelectionRunner {
+                [unowned self] mode, displays, candidates, purpose, switching in
                 log.add("selection(\(mode))")
                 self.selections.append(
                     SelectionRequest(
-                        mode: mode, displays: displays, candidates: candidates, purpose: purpose))
+                        mode: mode, displays: displays, candidates: candidates, purpose: purpose,
+                        switching: switching))
                 return await self.selection(mode, displays, candidates)
             },
             keptWindows: { [unowned self] in self.keptWindows },
@@ -303,7 +313,8 @@ private final class Harness {
                 log.add("scroll")
                 self.scrolls.append(request)
                 return await self.scrolling(request)
-            }
+            },
+            triggerModifiers: { [unowned self] in self.triggerModifiers[$0] ?? [] }
         )
         self.coordinator = coordinator
         return coordinator
@@ -1579,7 +1590,7 @@ struct ScrollCaptureTests {
         let harness = Harness(granted: granted)
         harness.displays = [Self.smallDisplay]
         harness.selection = { _, displays, _ in
-            .region(display: displays[0].info, rect: Self.area)
+            .scrollRegion(display: displays[0].info, rect: Self.area)
         }
         return harness
     }
@@ -1771,7 +1782,7 @@ struct ScrollCaptureTests {
         harness.selection = { _, displays, _ in
             chosen += 1
             if chosen == 2 { return .cancelled }
-            return .region(display: displays[0].info, rect: Self.area)
+            return .scrollRegion(display: displays[0].info, rect: Self.area)
         }
         harness.scrolling = { _ in .reselect }
 
@@ -1851,7 +1862,7 @@ struct ScrollCaptureTests {
     func unknownDisplay() async {
         let harness = makeHarness()
         harness.selection = { _, _, _ in
-            .region(
+            .scrollRegion(
                 display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
                 rect: Self.area)
         }
@@ -1867,7 +1878,8 @@ struct ScrollCaptureTests {
         let harness = makeHarness()
         // Beyond the 4 × 2 points of the display, so that the cut of its picture has no pixel.
         harness.selection = { _, displays, _ in
-            .region(display: displays[0].info, rect: CGRect(x: 10, y: 10, width: 2, height: 2))
+            .scrollRegion(
+                display: displays[0].info, rect: CGRect(x: 10, y: 10, width: 2, height: 2))
         }
 
         await harness.makeCoordinator().captureScroll()
@@ -2018,5 +2030,130 @@ struct ScrollCaptureTests {
 
         #expect(!duringTheCapture.contains { $0.hasPrefix("alert.") })
         #expect(log.all.last == "alert.dragFailed(SomeFailure())")
+    }
+
+    // MARK: Switching between a screenshot and a scrolling capture (F-012)
+
+    @Test("the capture shortcut starts a session for a screenshot that the user can switch")
+    func captureSessionCanBeSwitched() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.selections.map(\.purpose) == [.screenshot])
+        // With the modifiers of the shortcut of the region capture.
+        #expect(
+            harness.selections.map(\.switching) == [
+                PurposeSwitching(modifiers: [.control, .option])
+            ])
+    }
+
+    @Test("the scrolling shortcut starts a session for scrolling that the user can switch")
+    func scrollingSessionCanBeSwitched() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.selections.map(\.purpose) == [.scrollingCapture])
+        // With the modifiers of the shortcut of the scrolling capture, not of the other one.
+        #expect(
+            harness.selections.map(\.switching) == [
+                PurposeSwitching(modifiers: [.command, .option])
+            ])
+    }
+
+    @Test("a window session is never offered a switch")
+    func windowSessionCannotBeSwitched() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureWindow()
+
+        #expect(harness.selections.map(\.switching) == [nil])
+    }
+
+    @Test("a session switched to scrolling goes on to scroll the area, and the pins stay away")
+    func switchedToScrolling() async throws {
+        let harness = makeHarness()
+        let long = Self.longShot()
+        harness.scrolling = { _ in Self.finished(long) }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "restorePins", "clipboard", "thumbnail(1)", "save",
+            ])
+        #expect(harness.copiedShots.first?.image === long.image)
+        #expect(harness.scrolls.count == 1)
+        #expect(try #require(harness.scrolls.first).region == Self.area)
+    }
+
+    @Test("a session switched to a screenshot cuts the area from the picture, and the pins return")
+    func switchedToAScreenshot() async throws {
+        let harness = makeHarness()
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: Self.area)
+        }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+        #expect(harness.scrolls.isEmpty)
+        // 2 × 2 points at two pixels to the point, from the red half: no flash, no scrolling.
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.scale == 2)
+        #expect(copied.image.width == 4)
+        #expect(copied.image.height == 4)
+        #expect(!harness.log.all.contains("flash(1)"))
+    }
+
+    @Test("a session switched to a screenshot and then given up leaves everything as it was")
+    func switchedThenCancelled() async {
+        let harness = makeHarness()
+        harness.selection = { _, _, _ in .cancelled }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.scrolls.isEmpty)
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.logWithPins.all.suffix(2) == ["selection(region)", "restorePins"])
+    }
+
+    @Test("after Reselect the session is for scrolling and is not offered a switch")
+    func reselectIsForScrollingOnly() async {
+        let harness = makeHarness()
+        var answers: [ScrollOutcome] = [.reselect, Self.finished(Self.longShot())]
+        harness.scrolling = { _ in answers.removeFirst() }
+
+        // Started as a screenshot, which the user switched to scrolling.
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.selections.map(\.purpose) == [.screenshot, .scrollingCapture])
+        #expect(
+            harness.selections.map(\.switching) == [
+                PurposeSwitching(modifiers: [.control, .option]), nil,
+            ])
+    }
+
+    @Test("Reselect after the scrolling shortcut is for scrolling only too")
+    func reselectAfterTheScrollingShortcut() async {
+        let harness = makeHarness()
+        var answers: [ScrollOutcome] = [.reselect, .reselect, Self.finished(Self.longShot())]
+        harness.scrolling = { _ in answers.removeFirst() }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.selections.map(\.purpose) == Array(repeating: .scrollingCapture, count: 3))
+        #expect(
+            harness.selections.map(\.switching) == [
+                PurposeSwitching(modifiers: [.command, .option]), nil, nil,
+            ])
     }
 }

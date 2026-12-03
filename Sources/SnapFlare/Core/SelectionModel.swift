@@ -12,11 +12,30 @@ struct FrozenDisplay: Sendable {
     var scale: CGFloat { shot.scale }
 }
 
+/// What the area that the user chooses is for. The choosing is the same; the overlay of a
+/// scrolling capture says what it is for, which an area alone cannot tell (F-101). A region
+/// session can be switched from one purpose to the other while it goes on (F-012).
+enum SelectionPurpose: Equatable, Sendable {
+    case screenshot
+    case scrollingCapture
+}
+
+extension SelectionPurpose {
+    /// Whether the overlays say what the choice is for. Only a scrolling capture says anything,
+    /// and only until the user begins to choose: a screenshot is what a selection always was.
+    func showsHint(isChoosing: Bool) -> Bool {
+        self == .scrollingCapture && !isChoosing
+    }
+}
+
 /// How a selection session ended.
 enum SelectionOutcome: Equatable, Sendable {
-    /// A rectangle was dragged out on `display`. `rect` is in global points, already rounded to
-    /// the pixels of the display.
+    /// A rectangle was dragged out on `display`, for a screenshot. `rect` is in global points,
+    /// already rounded to the pixels of the display.
     case region(display: DisplayInfo, rect: CGRect)
+    /// A rectangle was dragged out on `display`, for a scrolling capture: the same rectangle as
+    /// `region` has, for the other purpose.
+    case scrollRegion(display: DisplayInfo, rect: CGRect)
     /// A window was clicked.
     case window(WindowCandidate)
     /// The user gave up, or something took the screen away from the session.
@@ -76,6 +95,9 @@ struct SelectionModel {
     private let displays: [FrozenDisplay]
     /// Front to back, and fixed for the whole session.
     private let candidates: [WindowCandidate]
+    /// What a region that is dragged out is for. A window session has the one purpose, a
+    /// screenshot, and a window is never the area of a scrolling capture.
+    private(set) var purpose: SelectionPurpose
 
     /// What every display shows now, by display ID.
     private(set) var scenes: [CGDirectDisplayID: SelectionScene]
@@ -85,11 +107,28 @@ struct SelectionModel {
     private var hovered: WindowCandidate?
     private var isPressed = false
 
-    init(mode: Mode, displays: [FrozenDisplay], candidates: [WindowCandidate]) {
+    init(
+        mode: Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
+        purpose: SelectionPurpose = .screenshot
+    ) {
         self.mode = mode
         self.displays = displays
         self.candidates = candidates
+        self.purpose = purpose
         scenes = Self.dimmed(displays)
+    }
+
+    // MARK: - Purpose
+
+    /// Switches a region session from a screenshot to a scrolling capture, or back. Returns
+    /// whether it did. It does nothing while the mouse is down, for the user is in the middle of
+    /// a drag and the key is not made up for afterwards, and in a window session, which has the
+    /// one purpose. Nothing is drawn differently for either purpose, so the scenes stay as they
+    /// are.
+    mutating func switchPurpose() -> Bool {
+        guard mode == .region, drag == nil else { return false }
+        purpose = purpose == .screenshot ? .scrollingCapture : .screenshot
+        return true
     }
 
     // MARK: - Mouse
@@ -154,7 +193,12 @@ struct SelectionModel {
             scenes = Self.dimmed(displays)
             return nil
         }
-        return .region(display: finished.display.info, rect: finished.rect)
+        switch purpose {
+        case .screenshot:
+            return .region(display: finished.display.info, rect: finished.rect)
+        case .scrollingCapture:
+            return .scrollRegion(display: finished.display.info, rect: finished.rect)
+        }
     }
 
     private mutating func showSelection() {

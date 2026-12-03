@@ -54,7 +54,8 @@ extension CapturePresenter {
 
 /// Runs one capture from the hot key to the clipboard and the screenshot folder: the whole
 /// display under the mouse, a region the user drags out, a window the user clicks, or a long
-/// picture of a page that the user scrolls under an area they drag out.
+/// picture of a page that the user scrolls under an area they drag out. The two that start with
+/// an area are one session, which the user can switch between the two with Space (F-012).
 ///
 /// Order of work: check the permission; capture (for a region or a window, first freeze every
 /// display, run the selection session over the pictures, and cut the region from its picture or
@@ -67,6 +68,9 @@ extension CapturePresenter {
 /// it.
 @MainActor
 final class CaptureCoordinator {
+    /// The modifier keys of the shortcut of a capture, as Settings has them now.
+    typealias TriggerModifiers = @MainActor (ScreenshotCaptureKind) -> HotKeyBinding.Modifiers
+
     private let permission: PermissionState
     private let engine: CaptureEngine
     private let copyToClipboard: @MainActor (Shot, EncodedPNG) throws -> Void
@@ -81,6 +85,7 @@ final class CaptureCoordinator {
     private let keptWindows: @MainActor () -> Set<CGWindowID>
     private let windowList: @MainActor (Set<CGWindowID>) -> [WindowCandidate]
     private let scrolling: ScrollRunner
+    private let triggerModifiers: TriggerModifiers
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
@@ -111,6 +116,9 @@ final class CaptureCoordinator {
     ///     Support folder.
     ///   - openEditor: Opens a screenshot in the editor. It is what a click on the thumbnail of
     ///     that screenshot does. Has no default, so that a test cannot open a window.
+    ///   - triggerModifiers: The modifier keys of the shortcut of a capture, as Settings has them
+    ///     now. A session that the user can switch also takes its switch key with them, for a
+    ///     user who has not let go of them yet.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
@@ -129,7 +137,8 @@ final class CaptureCoordinator {
         windowList: @escaping @MainActor (Set<CGWindowID>) -> [WindowCandidate] = {
             WindowList.live(keeping: $0)
         },
-        scrolling: ScrollRunner? = nil
+        scrolling: ScrollRunner? = nil,
+        triggerModifiers: @escaping TriggerModifiers = { _ in [] }
     ) {
         self.permission = permission
         self.engine = engine
@@ -146,6 +155,7 @@ final class CaptureCoordinator {
         self.windowList = windowList
         // A default of its own cannot name the engine, which is another parameter.
         self.scrolling = scrolling ?? .live(engine: engine)
+        self.triggerModifiers = triggerModifiers
     }
 
     /// Starts the capture that `kind` is the shortcut of.
@@ -200,32 +210,51 @@ final class CaptureCoordinator {
     }
 
     /// Lets the user drag out a region over a frozen picture of the screen, and puts that
-    /// region on the clipboard (F-001).
+    /// region on the clipboard (F-001). The user can switch the session to a scrolling capture
+    /// of the area with Space, and back (F-012).
     func captureRegion() async {
-        await captureBySelection(.region)
+        await captureBySelection(.region, purpose: .screenshot, trigger: .region)
     }
 
     /// Lets the user click a window over a frozen picture of the screen, and puts that window
     /// on the clipboard (F-002).
     func captureWindow() async {
-        await captureBySelection(.window)
+        await captureBySelection(.window, purpose: .screenshot, trigger: nil)
     }
 
     // MARK: - Selection
 
-    /// The flow of a region or a window capture: permission, the frozen pictures, the session,
-    /// and what the session chose.
-    private func captureBySelection(_ mode: SelectionModel.Mode) async {
+    /// Lets the user drag out an area over a frozen picture of the screen, then scroll the page
+    /// under it while the pictures are put together, and puts the long picture on the clipboard
+    /// (F-101). The user can switch the session to a screenshot of the area with Space, and
+    /// back (F-012).
+    func captureScroll() async {
+        await captureBySelection(.region, purpose: .scrollingCapture, trigger: .scroll)
+    }
+
+    /// The flow of a capture that starts with a selection session: permission, the frozen
+    /// pictures, the session, and what the session chose.
+    private func captureBySelection(
+        _ mode: SelectionModel.Mode, purpose: SelectionPurpose, trigger: ScreenshotCaptureKind?
+    ) async {
         guard !isBusy else { return }
         isBusy = true
         defer { isBusy = false }
 
         isSelecting = true
-        await captureChosen(by: mode)
+        await captureChosen(by: mode, purpose: purpose, trigger: trigger)
         showDeferredAlerts()
     }
 
-    private func captureChosen(by mode: SelectionModel.Mode) async {
+    /// - Parameters:
+    ///   - purpose: What the area is for at the start. A region session can be switched to the
+    ///     other purpose, and what the session chose decides which capture it is.
+    ///   - trigger: The capture whose shortcut started the session. Its modifier keys are the
+    ///     ones the switch key is also taken with. Nil for a session that cannot be switched, a
+    ///     window session.
+    private func captureChosen(
+        by mode: SelectionModel.Mode, purpose: SelectionPurpose, trigger: ScreenshotCaptureKind?
+    ) async {
         let clock = ContinuousClock()
         let start = clock.now
 
@@ -239,39 +268,86 @@ final class CaptureCoordinator {
         let candidates = mode == .window ? windowList(kept) : []
         // The thumbnail of the last screenshot is on top of everything the overlay could show.
         presenter.dismissThumbnail()
-        // The pins step aside too, from here until the session is over (F-105).
+        // The pins step aside too, from here until the session is over (F-105). A scrolling
+        // capture is over when the page has been scrolled, however often the area is chosen
+        // again: they would be in the way of the page.
         presenter.hidePins()
 
-        let frozen: [FrozenDisplay]
-        do {
-            frozen = try await freezeDisplays(keeping: kept)
-        } catch {
-            presenter.restorePins()
-            presenter.showFailure(error)
-            return
-        }
-        let frozenAt = clock.now
-
-        // Dev builds only (ADR-011). The time the overlay takes to appear is logged by the
-        // overlay itself; together they are the 200 ms budget.
         #if DEBUG
             log.info(
                 """
-                \(String(describing: mode), privacy: .public) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
-                frozen \((frozenAt - checked).milliseconds, format: .fixed(precision: 1)) ms
+                \(String(describing: mode), privacy: .public) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms
                 """)
         #endif
 
-        let outcome = await selection.run(mode, frozen, candidates, .screenshot)
-        // What follows the session, the cut and the capture of a window, does not need the pins
-        // out of the way: the cut is from the frozen picture, and a window is captured alone.
-        presenter.restorePins()
-        let selected = clock.now
+        var purpose = purpose
+        var switching = trigger.map { PurposeSwitching(modifiers: triggerModifiers($0)) }
 
+        while true {
+            let frozenFrom = clock.now
+            let frozen: [FrozenDisplay]
+            do {
+                frozen = try await freezeDisplays(keeping: kept)
+            } catch {
+                presenter.restorePins()
+                presenter.showFailure(error)
+                return
+            }
+            let frozenAt = clock.now
+
+            // Dev builds only (ADR-011). The time the overlay takes to appear is logged by the
+            // overlay itself; together they are the 200 ms budget.
+            #if DEBUG
+                log.info(
+                    """
+                    \(String(describing: mode), privacy: .public) session: \
+                    frozen \((frozenAt - frozenFrom).milliseconds, format: .fixed(precision: 1)) ms
+                    """)
+            #endif
+
+            let outcome = await selection.run(mode, frozen, candidates, purpose, switching)
+            guard case .scrollRegion(let display, let rect) = outcome else {
+                // What follows the session, the cut and the capture of a window, does not need
+                // the pins out of the way: the cut is from the frozen picture, and a window is
+                // captured alone.
+                presenter.restorePins()
+                await deliverChosen(outcome, from: frozen, mode: mode, selectedAt: clock.now)
+                return
+            }
+
+            switch await scroll(rect, on: display, from: frozen, keeping: kept) {
+            case .reselect:
+                // Back to choosing, over a new picture of the screen. The area is for scrolling
+                // now, and nothing else: there is no screenshot to switch to from here.
+                purpose = .scrollingCapture
+                switching = nil
+            case .cancelled:
+                presenter.restorePins()
+                return
+            case .failed(let error):
+                presenter.restorePins()
+                presenter.showFailure(error)
+                return
+            case .finished(let capture):
+                presenter.restorePins()
+                deliverScrolled(capture)
+                return
+            }
+        }
+    }
+
+    /// Cuts what the session chose from the frozen pictures, or captures the window, and
+    /// delivers it.
+    private func deliverChosen(
+        _ outcome: SelectionOutcome, from frozen: [FrozenDisplay], mode: SelectionModel.Mode,
+        selectedAt selected: ContinuousClock.Instant
+    ) async {
+        let clock = ContinuousClock()
         do {
             let shot: Shot
             switch outcome {
-            case .cancelled:
+            case .cancelled, .scrollRegion:
+                // A scrolling capture is not delivered here: it goes on to scroll.
                 return
             case .region(let display, let rect):
                 guard let source = frozen.first(where: { $0.id == display.id }),
@@ -312,95 +388,43 @@ final class CaptureCoordinator {
 
     // MARK: - Scrolling
 
-    /// Lets the user drag out an area over a frozen picture of the screen, then scroll the page
-    /// under it while the pictures are put together, and puts the long picture on the clipboard
-    /// (F-101).
-    func captureScroll() async {
-        guard !isBusy else { return }
-        isBusy = true
-        defer { isBusy = false }
-
-        isSelecting = true
-        await captureScrolling()
-        showDeferredAlerts()
-    }
-
-    /// How the choosing and the scrolling ended.
-    private enum ScrollResult {
-        case finished(ScrollCapture)
-        case cancelled
-        case failed(any Error)
-    }
-
-    private func captureScrolling() async {
-        guard hasPermission() else { return }
-
-        // Looked up now, as for the other captures: the pictures keep these windows in them.
-        let kept = keptWindows()
-        presenter.dismissThumbnail()
-        // The pins stay away from here until the capture is over, however often the area is
-        // chosen again: they would be in the way of the page that is scrolled (F-105).
-        presenter.hidePins()
-        let result = await chooseAndScroll(keeping: kept)
-        presenter.restorePins()
-
-        switch result {
-        case .cancelled:
-            return
-        case .failed(let error):
-            presenter.showFailure(error)
-        case .finished(let capture):
-            do {
-                // The thumbnail goes to the display the mouse is on, which is not necessarily
-                // the display of the area.
-                guard
-                    let target = CaptureGeometry.display(
-                        containing: mouseLocation(), in: displays())
-                else { throw CaptureEngine.Failure.displayNotFound }
-                try deliver(capture.shot, capturedAt: now(), on: target.id, flashes: false)
-                #if DEBUG
-                    log.info(
-                        """
-                        scrolling capture delivered: \(capture.shot.image.width) x \
-                        \(capture.shot.image.height) px, incomplete \(capture.isIncomplete), \
-                        reached the limit \(capture.reachedLimit)
-                        """)
-                #endif
-            } catch {
-                presenter.showFailure(error)
-            }
+    /// Scrolls the page under `rect`, an area chosen on `display` over the frozen pictures. The
+    /// session ends with the long picture, or the user gives up, or asks to choose the area
+    /// again (Reselect, in the bar of the scroll session), or it fails.
+    private func scroll(
+        _ rect: CGRect, on display: DisplayInfo, from frozen: [FrozenDisplay],
+        keeping kept: Set<CGWindowID>
+    ) async -> ScrollOutcome {
+        guard let source = frozen.first(where: { $0.id == display.id }) else {
+            return .failed(CaptureEngine.Failure.displayNotFound)
         }
+        // An area with no pixel in the picture cannot be the first picture of a capture.
+        guard let first = Self.crop(source, to: rect) else {
+            return .failed(ScrollFailure.areaUnusable)
+        }
+        return await scrolling.run(
+            ScrollRequest(display: display, region: rect, first: first, keeping: kept))
     }
 
-    /// Chooses the area over a frozen picture of the screen and scrolls it. Reselect, in the bar
-    /// of the scroll session, throws that session away and goes back to choosing, over a new
-    /// picture of the screen, until the user finishes or gives up.
-    private func chooseAndScroll(keeping kept: Set<CGWindowID>) async -> ScrollResult {
-        while true {
-            let frozen: [FrozenDisplay]
-            do {
-                frozen = try await freezeDisplays(keeping: kept)
-            } catch {
-                return .failed(error)
-            }
-            // The area is a region: a window is not something to scroll.
-            let chosen = await selection.run(.region, frozen, [], .scrollingCapture)
-            guard case .region(let display, let rect) = chosen else { return .cancelled }
-            guard let source = frozen.first(where: { $0.id == display.id }) else {
-                return .failed(CaptureEngine.Failure.displayNotFound)
-            }
-            // An area with no pixel in the picture cannot be the first picture of a capture.
-            guard let first = Self.crop(source, to: rect) else {
-                return .failed(ScrollFailure.areaUnusable)
-            }
-
-            let request = ScrollRequest(display: display, region: rect, first: first, keeping: kept)
-            switch await scrolling.run(request) {
-            case .finished(let capture): return .finished(capture)
-            case .cancelled: return .cancelled
-            case .reselect: continue
-            case .failed(let error): return .failed(error)
-            }
+    /// Delivers the long picture of a scrolling capture like a screenshot.
+    private func deliverScrolled(_ capture: ScrollCapture) {
+        do {
+            // The thumbnail goes to the display the mouse is on, which is not necessarily the
+            // display of the area.
+            guard
+                let target = CaptureGeometry.display(containing: mouseLocation(), in: displays())
+            else { throw CaptureEngine.Failure.displayNotFound }
+            try deliver(capture.shot, capturedAt: now(), on: target.id, flashes: false)
+            #if DEBUG
+                log.info(
+                    """
+                    scrolling capture delivered: \(capture.shot.image.width) x \
+                    \(capture.shot.image.height) px, incomplete \(capture.isIncomplete), \
+                    reached the limit \(capture.reachedLimit)
+                    """)
+            #endif
+        } catch {
+            presenter.showFailure(error)
         }
     }
 

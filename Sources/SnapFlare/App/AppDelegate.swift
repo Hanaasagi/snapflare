@@ -64,7 +64,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         copyToClipboard: { [clipboard] in try clipboard.write($0, png: $1) },
         saver: .live(location: location),
         recents: .live(recents),
-        openEditor: { [unowned self] in editor.open($0) }
+        openEditor: { [unowned self] in editor.open($0) },
+        // Of the shortcut as Settings has it now, which is not always the default.
+        triggerModifiers: { [unowned self] in shortcuts.bindings[$0]?.modifiers ?? [] }
     )
     /// One hot key for each capture, all of them started by the same flow.
     private lazy var hotKeys: [ScreenshotCaptureKind: HotKey] = Dictionary(

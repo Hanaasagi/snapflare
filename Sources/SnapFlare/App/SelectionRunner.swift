@@ -3,37 +3,37 @@ import os
 
 private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
 
-/// What the area that the user chooses is for. The choosing is the same; the overlay of a
-/// scrolling capture says what it is for, which an area alone cannot tell (F-101).
-enum SelectionPurpose: Equatable, Sendable {
-    case screenshot
-    case scrollingCapture
-}
-
-/// Runs one selection session on the real screen and says how it ended (F-001, F-002). The
-/// capture coordinator calls it with what the screen looked like at the start; a test of the
+/// Runs one selection session on the real screen and says how it ended (F-001, F-002, F-012).
+/// The capture coordinator calls it with what the screen looked like at the start; a test of the
 /// coordinator replaces it with one that answers at once.
 struct SelectionRunner {
     /// Shows the overlays over `displays` and returns when the user has chosen or given up, or
-    /// when something took the screen away.
+    /// when something took the screen away. `purpose` is what the choice is for at the start;
+    /// `switching` says how the user may switch it while the overlays are up, and is nil for a
+    /// session that cannot be switched.
     var run:
         @MainActor (
             _ mode: SelectionModel.Mode, _ displays: [FrozenDisplay],
-            _ candidates: [WindowCandidate], _ purpose: SelectionPurpose
+            _ candidates: [WindowCandidate], _ purpose: SelectionPurpose,
+            _ switching: PurposeSwitching?
         ) async -> SelectionOutcome
 }
 
 extension SelectionRunner {
-    /// The real overlays, the real Esc key, the real front app and the system's notifications.
+    /// The real overlays, the real Esc key and switch key, the real front app and the system's
+    /// notifications.
     static var live: SelectionRunner {
-        SelectionRunner { mode, displays, candidates, purpose in
+        SelectionRunner { mode, displays, candidates, purpose, switching in
             let session = SelectionSession(
                 mode: mode, displays: displays, candidates: candidates,
+                // A region session carries the words of a scrolling capture, for it can be
+                // switched to one; they are shown only while that is what it is for.
                 surface: SelectionOverlayController(
                     mode: mode, displays: displays,
-                    hint: purpose == .scrollingCapture
-                        ? SelectionText.scrollHint(locale: .current) : nil),
-                escape: .live, focus: .live, triggers: .live)
+                    hint: mode == .region ? SelectionText.scrollHint(locale: .current) : nil,
+                    purpose: purpose),
+                escape: .live, focus: .live, triggers: .live, purpose: purpose,
+                switchKey: switching.map { .live(under: $0.modifiers) })
             // Only a region session asks for the front; if the system does not grant it, the
             // session goes on, but the cursor may not be a crosshair, which is worth a line in
             // the log.

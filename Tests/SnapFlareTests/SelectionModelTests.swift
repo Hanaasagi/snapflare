@@ -350,4 +350,154 @@ struct SelectionModelTests {
         #expect(model.scenes[1] == SelectionScene())
         #expect(model.mouseUp(at: CGPoint(x: 300, y: 300)) == nil)
     }
+
+    // MARK: - Purpose
+
+    private func scrollingModel() -> SelectionModel {
+        SelectionModel(
+            mode: .region, displays: [main, right], candidates: [], purpose: .scrollingCapture)
+    }
+
+    @Test("a region session is for a screenshot until it is switched")
+    func purposeStartsAsAScreenshot() {
+        #expect(regionModel().purpose == .screenshot)
+    }
+
+    @Test("a region session can start as a scrolling capture")
+    func purposeCanStartAsScrolling() {
+        #expect(scrollingModel().purpose == .scrollingCapture)
+    }
+
+    @Test("switching goes from a screenshot to a scrolling capture and back")
+    func switchingGoesBackAndForth() {
+        var model = regionModel()
+
+        let did = model.switchPurpose()
+        #expect(did)
+        #expect(model.purpose == .scrollingCapture)
+        let didAgain = model.switchPurpose()
+        #expect(didAgain)
+        #expect(model.purpose == .screenshot)
+    }
+
+    @Test("switching starting from a scrolling capture goes to a screenshot")
+    func switchingFromScrolling() {
+        var model = scrollingModel()
+
+        let did = model.switchPurpose()
+        #expect(did)
+        #expect(model.purpose == .screenshot)
+    }
+
+    @Test("switching draws nothing new: the selection looks the same for both purposes")
+    func switchingChangesNoScene() {
+        var model = regionModel()
+        let before = model.scenes
+
+        _ = model.switchPurpose()
+
+        #expect(model.scenes == before)
+    }
+
+    @Test("with the mouse down, switching does nothing")
+    func noSwitchWhileThePressIsDown() {
+        var model = regionModel()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        let did = model.switchPurpose()
+        #expect(!did)
+
+        model.mouseDragged(to: CGPoint(x: 300, y: 250))
+        let didAgain = model.switchPurpose()
+        #expect(!didAgain)
+        #expect(model.purpose == .screenshot)
+    }
+
+    @Test("a switch that was refused is not made up for when the mouse goes up")
+    func refusedSwitchIsNotRemembered() {
+        var model = regionModel()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        model.mouseDragged(to: CGPoint(x: 300, y: 250))
+        _ = model.switchPurpose()
+
+        let outcome = model.mouseUp(at: CGPoint(x: 300, y: 250))
+
+        #expect(
+            outcome
+                == .region(
+                    display: main.info, rect: CGRect(x: 100, y: 100, width: 200, height: 150)))
+        #expect(model.purpose == .screenshot)
+    }
+
+    @Test("after a mistouch the mouse is up again and switching works")
+    func switchAfterAMistouch() {
+        var model = regionModel()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        _ = model.mouseUp(at: CGPoint(x: 100, y: 100))
+
+        let did = model.switchPurpose()
+        #expect(did)
+        #expect(model.purpose == .scrollingCapture)
+    }
+
+    @Test("a window session has the one purpose and is never switched")
+    func windowDoesNotSwitch() {
+        var model = windowModel([window(1, finder)])
+
+        let did = model.switchPurpose()
+        #expect(!did)
+        #expect(model.purpose == .screenshot)
+    }
+
+    @Test("the drag of a scrolling capture completes with the area for it, which is the same area")
+    func scrollingCompletes() {
+        var model = scrollingModel()
+        model.mouseDown(at: CGPoint(x: 1600, y: 100))
+        model.mouseDragged(to: CGPoint(x: 1700, y: 200))
+
+        let outcome = model.mouseUp(at: CGPoint(x: 1800, y: 300))
+
+        #expect(
+            outcome
+                == .scrollRegion(
+                    display: right.info, rect: CGRect(x: 1600, y: 100, width: 200, height: 200)))
+    }
+
+    @Test("what the drag completes with is decided by the purpose at the moment it is let go")
+    func outcomeFollowsThePurpose() {
+        var model = regionModel()
+        _ = model.switchPurpose()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        model.mouseDragged(to: CGPoint(x: 300, y: 250))
+        let area = CGRect(x: 100, y: 100, width: 200, height: 150)
+
+        #expect(
+            model.mouseUp(at: CGPoint(x: 300, y: 250))
+                == .scrollRegion(display: main.info, rect: area))
+
+        // The mouse is up, so the user can go back, and the next drag is a screenshot.
+        let did = model.switchPurpose()
+        #expect(did)
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        model.mouseDragged(to: CGPoint(x: 300, y: 250))
+        #expect(
+            model.mouseUp(at: CGPoint(x: 300, y: 250)) == .region(display: main.info, rect: area))
+    }
+
+    @Test("only a scrolling capture says what the choice is for, and only until the drag begins")
+    func hintIsForScrollingBeforeTheDrag() {
+        #expect(SelectionPurpose.scrollingCapture.showsHint(isChoosing: false))
+        #expect(!SelectionPurpose.scrollingCapture.showsHint(isChoosing: true))
+        // A screenshot is what a selection always was, and says nothing.
+        #expect(!SelectionPurpose.screenshot.showsHint(isChoosing: false))
+        #expect(!SelectionPurpose.screenshot.showsHint(isChoosing: true))
+    }
+
+    @Test("a mistouch completes nothing, whatever the purpose")
+    func scrollingMistouch() {
+        var model = scrollingModel()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+
+        #expect(model.mouseUp(at: CGPoint(x: 100, y: 100)) == nil)
+        #expect(model.scenes[1] == SelectionScene())
+    }
 }

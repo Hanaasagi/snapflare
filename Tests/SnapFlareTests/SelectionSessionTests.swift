@@ -14,6 +14,8 @@ private final class Log {
 private final class FakeSurface: SelectionSurface {
     let log: Log
     private(set) var updates: [[CGDirectDisplayID: SelectionScene]] = []
+    /// What the overlays were told the choice is for, in order.
+    private(set) var shown: [SelectionPurpose] = []
     private var onInput: (@MainActor (SelectionInput) -> Void)?
 
     init(log: Log) { self.log = log }
@@ -26,6 +28,11 @@ private final class FakeSurface: SelectionSurface {
     func update(_ scenes: [CGDirectDisplayID: SelectionScene]) {
         log.add("update")
         updates.append(scenes)
+    }
+
+    func show(purpose: SelectionPurpose) {
+        log.add("show(\(purpose))")
+        shown.append(purpose)
     }
 
     func dismiss() {
@@ -54,11 +61,17 @@ private final class Harness {
     /// The app that is in front. Tests change it to play what the user does.
     var frontmost: pid_t?
     private var escapeHandler: (@MainActor () -> Void)?
+    private var switchHandler: (@MainActor () -> Void)?
     private var triggerHandler: (@MainActor () -> Void)?
 
+    /// - Parameters:
+    ///   - canSwitch: Whether the session is given a switch key, which the harness stands in for.
+    ///   - switchAccepted: Whether that key says the system accepted it.
     init(
         mode: SelectionModel.Mode, candidates: [WindowCandidate] = [], frontmost: pid_t? = 500,
-        escapeAccepted: Bool = true, mouse: CGPoint = CGPoint(x: 200, y: 200)
+        escapeAccepted: Bool = true, mouse: CGPoint = CGPoint(x: 200, y: 200),
+        purpose: SelectionPurpose = .screenshot, canSwitch: Bool = false,
+        switchAccepted: Bool = true
     ) {
         let log = log
         let surface = FakeSurface(log: log)
@@ -95,6 +108,16 @@ private final class Harness {
                     box.harness?.triggerHandler = handler
                 },
                 stop: { log.add("triggers.stop") }),
+            purpose: purpose,
+            switchKey: canSwitch
+                ? SwitchKey(
+                    start: { handler in
+                        log.add("switch.start")
+                        box.harness?.switchHandler = handler
+                        return switchAccepted
+                    },
+                    stop: { log.add("switch.stop") })
+                : nil,
             mouseLocation: { mouse })
         box.harness = self
     }
@@ -113,6 +136,7 @@ private final class Harness {
     }
 
     func pressEscape() { escapeHandler?() }
+    func pressSwitch() { switchHandler?() }
     func fireTrigger() { triggerHandler?() }
 
     /// A drag from (100, 100) to (300, 250) in region mode, up to but not including the release.
@@ -434,6 +458,203 @@ struct SelectionSessionTests {
         harness.start()
         harness.surface.send(.rightMouseDown)
         #expect(harness.outcomes == [.cancelled])
+    }
+
+    // MARK: - Switching
+
+    private let area = CGRect(x: 100, y: 100, width: 200, height: 150)
+
+    @Test("a session that can be switched takes the switch key after Esc and before the triggers")
+    func switchKeyStarts() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+
+        #expect(
+            harness.log.entries == [
+                "frontmost", "present", "update", "activateSelf", "escape.start", "switch.start",
+                "triggers.start",
+            ])
+    }
+
+    @Test("a session that cannot be switched never touches a switch key")
+    func noSwitchKeyWhenItCannotSwitch() {
+        let harness = Harness(mode: .region)
+        harness.start()
+        harness.pressSwitch()
+        harness.dragRegion()
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(!harness.log.entries.contains("switch.start"))
+        #expect(!harness.log.entries.contains("switch.stop"))
+        #expect(harness.surface.shown.isEmpty)
+        #expect(harness.outcomes == [.region(display: Harness.main.info, rect: area)])
+    }
+
+    @Test("the switch key goes from a screenshot to a scrolling capture and back, on every overlay")
+    func switchKeySwitches() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+
+        harness.pressSwitch()
+        #expect(harness.surface.shown == [.scrollingCapture])
+
+        harness.pressSwitch()
+        #expect(harness.surface.shown == [.scrollingCapture, .screenshot])
+        #expect(harness.outcomes.isEmpty)
+    }
+
+    @Test("a switch draws no scene: the overlays are only told what the choice is for")
+    func switchDrawsNoScene() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        let drawn = harness.surface.updates.count
+
+        harness.pressSwitch()
+
+        #expect(harness.surface.updates.count == drawn)
+        #expect(harness.log.entries.last == "show(scrollingCapture)")
+    }
+
+    @Test("the switch key does nothing while the mouse is down")
+    func switchKeyIsIgnoredDuringTheDrag() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        harness.dragRegion()
+
+        harness.pressSwitch()
+
+        #expect(harness.surface.shown.isEmpty)
+        // The press is not made up for afterwards.
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+        #expect(harness.outcomes == [.region(display: Harness.main.info, rect: area)])
+    }
+
+    @Test("a session that was switched to scrolling completes with the area of a scrolling capture")
+    func switchedSessionCompletesAsScrolling() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        harness.pressSwitch()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.scrollRegion(display: Harness.main.info, rect: area)])
+    }
+
+    @Test("a switch back before the drag completes the drag as a screenshot again")
+    func switchedBackCompletesAsAScreenshot() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        harness.pressSwitch()
+        harness.pressSwitch()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.region(display: Harness.main.info, rect: area)])
+    }
+
+    @Test("a session that starts as a scrolling capture completes as one, and can be switched away")
+    func startsScrolling() {
+        let harness = Harness(mode: .region, purpose: .scrollingCapture, canSwitch: true)
+        harness.start()
+        harness.pressSwitch()
+        #expect(harness.surface.shown == [.screenshot])
+        harness.pressSwitch()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.scrollRegion(display: Harness.main.info, rect: area)])
+    }
+
+    @Test("a scrolling session that cannot be switched stays one")
+    func scrollingStaysScrolling() {
+        let harness = Harness(mode: .region, purpose: .scrollingCapture)
+        harness.start()
+        harness.pressSwitch()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.scrollRegion(display: Harness.main.info, rect: area)])
+    }
+
+    @Test(
+        "however the session ends the switch key is let go, once, after Esc and before the overlays go",
+        arguments: ["complete", "escape", "right", "trigger"])
+    func switchKeyIsLetGo(how: String) {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        harness.dragRegion()
+        let before = harness.log.entries.count
+
+        switch how {
+        case "complete": harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+        case "escape": harness.pressEscape()
+        case "right": harness.surface.send(.rightMouseDown)
+        default: harness.fireTrigger()
+        }
+
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "switch.stop", "dismiss", "frontmost",
+                "activate(500)", "finish",
+            ])
+    }
+
+    @Test("a session that is ended again and again lets the switch key go once")
+    func switchKeyIsLetGoOnce() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+
+        harness.pressEscape()
+        harness.pressEscape()
+        harness.fireTrigger()
+        harness.surface.send(.rightMouseDown)
+
+        #expect(harness.log.entries.filter { $0 == "switch.stop" }.count == 1)
+    }
+
+    @Test("a press of the switch key that comes after the end changes nothing")
+    func switchAfterTheEnd() {
+        let harness = Harness(mode: .region, canSwitch: true)
+        harness.start()
+        harness.pressEscape()
+        let entries = harness.log.entries
+
+        harness.pressSwitch()
+
+        #expect(harness.log.entries == entries)
+        #expect(harness.surface.shown.isEmpty)
+    }
+
+    @Test("a switch key that the system refused does not stop the session")
+    func switchKeyRefused() {
+        let harness = Harness(mode: .region, canSwitch: true, switchAccepted: false)
+        harness.start()
+        harness.dragRegion()
+
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.outcomes == [.region(display: Harness.main.info, rect: area)])
+        // It is let go in any case, whether or not it had been taken.
+        #expect(harness.log.entries.contains("switch.stop"))
+    }
+
+    @Test("a window session never takes the switch key, even when it is given one")
+    func windowSessionDoesNotTakeTheSwitchKey() {
+        let harness = Harness(mode: .window, candidates: [window], canSwitch: true)
+        harness.start()
+        harness.pressSwitch()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(!harness.log.entries.contains("switch.start"))
+        #expect(!harness.log.entries.contains("switch.stop"))
+        #expect(harness.surface.shown.isEmpty)
+        #expect(harness.outcomes == [.window(window)])
     }
 
     // MARK: - Async
