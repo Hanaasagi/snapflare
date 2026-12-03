@@ -1800,6 +1800,34 @@ struct ScrollCaptureTests {
         #expect(harness.thumbnails.isEmpty)
     }
 
+    @Test(
+        "a picture that cannot be taken after Reselect brings the pins back once, before the alert")
+    func reselectThenTheFreezeFails() async {
+        let harness = makeHarness()
+        let log = harness.log
+        let shot = harness.shot
+        harness.capture = { id in
+            log.add("capture(\(id))")
+            // The first picture is taken, the one for choosing again is not.
+            if log.count("capture(\(id))") > 1 { throw SomeFailure() }
+            return shot
+        }
+        harness.scrolling = { _ in .reselect }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "dismissThumbnail", "hidePins",
+                "capture(1)", "selection(region)", "scroll",
+                "capture(1)",
+                "restorePins", "alert.failure(SomeFailure())",
+            ])
+        #expect(harness.scrolls.count == 1)
+        #expect(harness.copiedShots.isEmpty)
+    }
+
     // MARK: Failures
 
     @Test(

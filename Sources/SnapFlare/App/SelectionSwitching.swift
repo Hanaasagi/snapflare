@@ -15,7 +15,8 @@ struct PurposeSwitching: Equatable, Sendable {
 /// user means the key for it, and no other app gets it while it is (ADR-017, ADR-030).
 struct SwitchKey {
     /// Starts listening and calls `handler` for each press. Returns false when the system did not
-    /// accept the key by itself, which leaves the session without a way to switch.
+    /// accept the key by itself, which leaves the session without a way to switch: nothing is
+    /// held then, not even a key that was taken with the modifiers.
     var start: @MainActor (_ handler: @escaping @MainActor () -> Void) -> Bool
     /// Stops listening. Does nothing when nothing is listening.
     var stop: @MainActor () -> Void
@@ -38,12 +39,38 @@ extension SwitchKey {
         return bindings
     }
 
+    /// How one key is taken as a global hot key: it says how to let the key go, or throws when
+    /// the system does not accept it. `live` is given one, so that a test can play the system.
+    typealias Taking =
+        @MainActor (
+            _ binding: HotKeyBinding, _ handler: @escaping @MainActor () -> Void
+        ) throws -> @MainActor () -> Void
+
     /// The switch key as global hot keys, held from `start` to `stop`, for a session that a
     /// shortcut with `modifiers` started.
     @MainActor
     static func live(under modifiers: HotKeyBinding.Modifiers) -> SwitchKey {
-        let holder = SwitchHolder(modifiers: modifiers)
+        live(under: modifiers, taking: takeAsHotKey)
+    }
+
+    /// The same, with the way a key is taken given.
+    @MainActor
+    static func live(
+        under modifiers: HotKeyBinding.Modifiers, taking take: @escaping Taking
+    ) -> SwitchKey {
+        let holder = SwitchHolder(modifiers: modifiers, take: take)
         return SwitchKey(start: { holder.start(handler: $0) }, stop: { holder.stop() })
+    }
+
+    /// The real way to take a key: Carbon's `RegisterEventHotKey`, through `HotKey`. There is no
+    /// L1 for it, since the key would be gone for every app while the test runs.
+    @MainActor
+    private static func takeAsHotKey(
+        _ binding: HotKeyBinding, _ handler: @escaping @MainActor () -> Void
+    ) throws -> @MainActor () -> Void {
+        let key = HotKey(handler: handler)
+        try key.register(binding)
+        return { key.unregister() }
     }
 }
 
@@ -51,33 +78,41 @@ extension SwitchKey {
 @MainActor
 private final class SwitchHolder {
     private let modifiers: HotKeyBinding.Modifiers
-    private var hotKeys: [HotKey] = []
+    private let take: SwitchKey.Taking
+    private var releases: [@MainActor () -> Void] = []
 
-    init(modifiers: HotKeyBinding.Modifiers) {
+    init(modifiers: HotKeyBinding.Modifiers, take: @escaping SwitchKey.Taking) {
         self.modifiers = modifiers
+        self.take = take
     }
 
     func start(handler: @escaping @MainActor () -> Void) -> Bool {
         stop()
-        var plainIsTaken = false
         for binding in SwitchKey.bindings(under: modifiers) {
-            let key = HotKey(handler: handler)
             do {
-                try key.register(binding)
+                releases.append(try take(binding, handler))
             } catch {
-                // The key with the modifiers is a courtesy. Only the plain key is needed.
+                if binding.modifiers.isEmpty {
+                    // Without the plain key the session cannot be switched, and the key with the
+                    // modifiers is not kept alone: it would switch for a user who still holds
+                    // them and for nobody else. The plain key is asked for first, so nothing is
+                    // held yet.
+                    log.error(
+                        "the switch key was refused: \(String(describing: error), privacy: .public)"
+                    )
+                    return false
+                }
+                // The key with the modifiers is a courtesy. The plain key is enough.
                 log.error(
-                    "the switch key was refused: \(String(describing: error), privacy: .public)")
-                continue
+                    "the switch key with the modifiers was refused: \(String(describing: error), privacy: .public)"
+                )
             }
-            hotKeys.append(key)
-            if binding.modifiers.isEmpty { plainIsTaken = true }
         }
-        return plainIsTaken
+        return true
     }
 
     func stop() {
-        for key in hotKeys { key.unregister() }
-        hotKeys = []
+        for release in releases { release() }
+        releases = []
     }
 }
