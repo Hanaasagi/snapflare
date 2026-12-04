@@ -32,8 +32,8 @@ extension SelectionRunner {
                     mode: mode, displays: displays,
                     hint: mode == .region ? SelectionText.scrollHint(locale: .current) : nil,
                     purpose: purpose),
-                escape: .live, focus: .live, triggers: .live, purpose: purpose,
-                switchKey: switching.map { .live(under: $0.modifiers) })
+                escape: .live, focus: .live, triggers: .live, hoverTimer: .live,
+                purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) })
             // Only a region session asks for the front; if the system does not grant it, the
             // session goes on, but the cursor may not be a crosshair, which is worth a line in
             // the log.
@@ -74,6 +74,37 @@ extension EscapeKey {
     static var live: EscapeKey {
         let holder = EscapeHolder()
         return EscapeKey(start: { holder.start(handler: $0) }, stop: { holder.stop() })
+    }
+}
+
+extension HoverTimer {
+    /// The wait as a task that sleeps. A task that is cancelled does not fire, even when it
+    /// wakes up in the same moment.
+    static var live: HoverTimer {
+        let holder = HoverHolder()
+        return HoverTimer(
+            start: { delay, fire in holder.start(after: delay, fire: fire) },
+            cancel: { holder.cancel() })
+    }
+}
+
+/// The wait behind `HoverTimer.live`.
+@MainActor
+private final class HoverHolder {
+    private var task: Task<Void, Never>?
+
+    func start(after delay: Duration, fire: @escaping @MainActor () -> Void) {
+        task?.cancel()
+        task = Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            fire()
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
     }
 }
 

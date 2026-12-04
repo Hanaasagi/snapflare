@@ -63,6 +63,14 @@ private final class Harness {
     private var escapeHandler: (@MainActor () -> Void)?
     private var switchHandler: (@MainActor () -> Void)?
     private var triggerHandler: (@MainActor () -> Void)?
+    /// How long each wait of the hover timer was for, in the order they were started.
+    private(set) var hoverStarts: [Duration] = []
+    private(set) var hoverCancels = 0
+    /// What the hover timer fires when its wait is over; nil when no wait is going on.
+    private var hoverHandler: (@MainActor () -> Void)?
+    /// What every wait that was started fires, in the order they were started, whether or not
+    /// the wait was cancelled or replaced since: a real timer can fire a moment after that.
+    private var startedHovers: [@MainActor () -> Void] = []
 
     /// - Parameters:
     ///   - canSwitch: Whether the session is given a switch key, which the harness stands in for.
@@ -108,6 +116,16 @@ private final class Harness {
                     box.harness?.triggerHandler = handler
                 },
                 stop: { log.add("triggers.stop") }),
+            hoverTimer: HoverTimer(
+                start: { delay, handler in
+                    box.harness?.hoverStarts.append(delay)
+                    box.harness?.hoverHandler = handler
+                    box.harness?.startedHovers.append(handler)
+                },
+                cancel: {
+                    box.harness?.hoverCancels += 1
+                    box.harness?.hoverHandler = nil
+                }),
             purpose: purpose,
             switchKey: canSwitch
                 ? SwitchKey(
@@ -138,6 +156,25 @@ private final class Harness {
     func pressEscape() { escapeHandler?() }
     func pressSwitch() { switchHandler?() }
     func fireTrigger() { triggerHandler?() }
+
+    /// The wait of the hover timer is over. A wait fires once.
+    func fireHover() {
+        let handler = hoverHandler
+        hoverHandler = nil
+        handler?()
+    }
+
+    /// The `index`th wait that was started fires, although it was cancelled or replaced since.
+    /// Returns whether there was such a wait: a test that expects one says so, and fails when the
+    /// session did not start it, instead of crashing the whole run.
+    func fireStartedHover(_ index: Int) -> Bool {
+        guard startedHovers.indices.contains(index) else { return false }
+        startedHovers[index]()
+        return true
+    }
+
+    /// Whether a wait of the hover timer is going on.
+    var isWaitingToHover: Bool { hoverHandler != nil }
 
     /// A drag from (100, 100) to (300, 250) in region mode, up to but not including the release.
     func dragRegion() {
@@ -655,6 +692,261 @@ struct SelectionSessionTests {
         #expect(!harness.log.entries.contains("switch.stop"))
         #expect(harness.surface.shown.isEmpty)
         #expect(harness.outcomes == [.window(window)])
+    }
+
+    // MARK: - A window in a region session
+
+    private let other = WindowCandidate(
+        windowID: 2, ownerPID: 600, appName: "Safari",
+        frame: CGRect(x: 600, y: 100, width: 300, height: 200))
+
+    @Test("with the mouse on a window a region session waits 0.15 seconds, then highlights it")
+    func regionHighlightsAfterTheDelay() throws {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        #expect(harness.hoverStarts == [.milliseconds(150)])
+        #expect(harness.surface.updates == [[1: SelectionScene()]])
+
+        harness.fireHover()
+
+        #expect(harness.surface.updates.count == 2)
+        let last = try #require(harness.surface.updates.last)
+        #expect(last[1]?.highlight?.kind == .window)
+        #expect(last[1]?.highlight?.rect == window.frame)
+        #expect(!harness.isWaitingToHover)
+    }
+
+    @Test("the wait begins when the mouse comes onto the window, and is not started over")
+    func hoverWaitIsNotRestarted() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 900, y: 800))
+        harness.start()
+        #expect(harness.hoverStarts.isEmpty)
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseMoved(CGPoint(x: 210, y: 205)))
+        harness.surface.send(.mouseMoved(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.hoverStarts == [.milliseconds(150)])
+        #expect(harness.hoverCancels == 0)
+        #expect(harness.isWaitingToHover)
+    }
+
+    @Test("another window starts the wait over, and the desktop ends it")
+    func hoverWaitFollowsTheWindow() {
+        let harness = Harness(
+            mode: .region, candidates: [window, other], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 700, y: 200)))
+        #expect(harness.hoverStarts.count == 2)
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 1200, y: 800)))
+        #expect(harness.hoverCancels == 1)
+        #expect(!harness.isWaitingToHover)
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
+        #expect(harness.hoverStarts.count == 3)
+        #expect(harness.isWaitingToHover)
+    }
+
+    @Test("the highlight goes the moment the mouse leaves the window")
+    func highlightGoesWithTheMouse() throws {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.fireHover()
+        #expect(try #require(harness.surface.updates.last)[1]?.highlight != nil)
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 900, y: 800)))
+
+        #expect(try #require(harness.surface.updates.last)[1] == SelectionScene())
+        #expect(!harness.isWaitingToHover)
+    }
+
+    @Test("a wait that fires after the mouse left the window highlights nothing")
+    func staleWaitHighlightsNothing() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.surface.send(.mouseMoved(CGPoint(x: 900, y: 800)))
+        let drawn = harness.surface.updates.count
+
+        #expect(harness.fireStartedHover(0))
+
+        #expect(harness.surface.updates.count == drawn)
+    }
+
+    @Test("a wait for another window than the one under the mouse now highlights nothing")
+    func staleWaitOfAnotherWindow() throws {
+        let harness = Harness(
+            mode: .region, candidates: [window, other], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.surface.send(.mouseMoved(CGPoint(x: 700, y: 200)))
+        let drawn = harness.surface.updates.count
+
+        #expect(harness.fireStartedHover(0))
+
+        #expect(harness.surface.updates.count == drawn)
+        // The wait that is going on is not cut short, and does its work.
+        #expect(harness.isWaitingToHover)
+        harness.fireHover()
+        #expect(try #require(harness.surface.updates.last)[1]?.highlight?.rect == other.frame)
+    }
+
+    @Test("pressing the mouse ends the wait, and a wait that fires after it changes nothing")
+    func pressEndsTheWait() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+
+        #expect(!harness.isWaitingToHover)
+        #expect(harness.hoverCancels == 1)
+        let drawn = harness.surface.updates.count
+        #expect(harness.fireStartedHover(0))
+        #expect(harness.surface.updates.count == drawn)
+    }
+
+    @Test("a click on a window ends a region session with it, and puts everything back as before")
+    func clickOnAWindowEndsTheSession() {
+        let harness = Harness(
+            mode: .region, candidates: [window], frontmost: 500, mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.fireHover()
+        let before = harness.log.entries.count
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(harness.outcomes == [.window(window)])
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "dismiss", "frontmost", "activate(500)", "finish",
+            ])
+    }
+
+    @Test("a click before the delay is over picks the window all the same")
+    func clickBeforeTheDelay() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(harness.outcomes == [.window(window)])
+    }
+
+    @Test("a drag that begins on the highlighted window selects a region and takes the highlight")
+    func dragFromTheHighlightedWindow() throws {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.fireHover()
+        let lit = try #require(harness.surface.updates.last)
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseDragged(CGPoint(x: 202, y: 201)))
+        #expect(try #require(harness.surface.updates.last) == lit)
+
+        harness.surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
+        let dragged = try #require(harness.surface.updates.last)
+        #expect(dragged[1]?.highlight?.kind == .region)
+
+        harness.surface.send(.mouseUp(CGPoint(x: 400, y: 300)))
+        #expect(
+            harness.outcomes == [
+                .region(
+                    display: Harness.main.info,
+                    rect: CGRect(x: 200, y: 200, width: 200, height: 100))
+            ])
+    }
+
+    @Test(
+        "however the session ends, the wait that is going on is cancelled",
+        arguments: ["escape", "right", "trigger"])
+    func endingCancelsTheWait(how: String) {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        #expect(harness.isWaitingToHover)
+
+        switch how {
+        case "escape": harness.pressEscape()
+        case "right": harness.surface.send(.rightMouseDown)
+        default: harness.fireTrigger()
+        }
+
+        #expect(!harness.isWaitingToHover)
+        #expect(harness.hoverCancels == 1)
+    }
+
+    @Test("a wait that fires after the session ended changes nothing")
+    func waitAfterTheEnd() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.pressEscape()
+        let entries = harness.log.entries
+        let drawn = harness.surface.updates.count
+
+        #expect(harness.fireStartedHover(0))
+
+        #expect(harness.log.entries == entries)
+        #expect(harness.surface.updates.count == drawn)
+    }
+
+    @Test("switching to a scrolling capture takes the highlight away, switching back waits again")
+    func switchingHandlesTheHighlight() throws {
+        let harness = Harness(
+            mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200), canSwitch: true)
+        harness.start()
+        harness.fireHover()
+
+        harness.pressSwitch()
+
+        #expect(harness.surface.shown == [.scrollingCapture])
+        #expect(try #require(harness.surface.updates.last) == [1: SelectionScene()])
+        #expect(!harness.isWaitingToHover)
+
+        harness.pressSwitch()
+
+        #expect(harness.surface.shown == [.scrollingCapture, .screenshot])
+        #expect(harness.isWaitingToHover)
+        #expect(harness.hoverStarts.count == 2)
+        harness.fireHover()
+        #expect(try #require(harness.surface.updates.last)[1]?.highlight?.rect == window.frame)
+    }
+
+    @Test("switching to a scrolling capture ends the wait of a window that is not lit yet")
+    func switchingEndsTheWait() {
+        let harness = Harness(
+            mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200), canSwitch: true)
+        harness.start()
+        #expect(harness.isWaitingToHover)
+
+        harness.pressSwitch()
+
+        #expect(!harness.isWaitingToHover)
+        #expect(harness.hoverCancels == 1)
+        #expect(harness.fireStartedHover(0))
+        #expect(harness.surface.updates.last == [1: SelectionScene()])
+    }
+
+    @Test("only a region session for a screenshot with windows to pick from ever waits")
+    func noWaitOutsideAScreenshot() {
+        let scrolling = Harness(
+            mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200),
+            purpose: .scrollingCapture)
+        scrolling.start()
+        scrolling.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        #expect(scrolling.hoverStarts.isEmpty)
+
+        let windowSession = Harness(
+            mode: .window, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        windowSession.start()
+        windowSession.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        #expect(windowSession.hoverStarts.isEmpty)
+
+        let noWindows = Harness(mode: .region, mouse: CGPoint(x: 200, y: 200))
+        noWindows.start()
+        noWindows.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        #expect(noWindows.hoverStarts.isEmpty)
     }
 
     // MARK: - Async
