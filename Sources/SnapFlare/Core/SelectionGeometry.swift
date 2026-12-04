@@ -63,6 +63,17 @@ enum SelectionGeometry {
         selection.width < minimumSide || selection.height < minimumSide
     }
 
+    /// How far the mouse may go from where it was pressed, in points, and the press still be a
+    /// click. It is the radius a thumbnail allows before a press is a drag, so that a shake of the
+    /// hand is a click in both places.
+    static let clickRadius: CGFloat = 4
+
+    /// Whether a press at `start` that is at `point` now is still a click, and not a drag: the
+    /// mouse has not gone further than `clickRadius` as the crow flies.
+    static func isClick(from start: CGPoint, to point: CGPoint) -> Bool {
+        hypot(point.x - start.x, point.y - start.y) <= clickRadius
+    }
+
     /// The pixels of `selection` in the frozen image of `display`, which has `scale` pixels per
     /// point. The rectangle is counted from the top left of the image, the way an image is, and
     /// never reaches beyond it.

@@ -98,6 +98,35 @@ struct SelectionGeometryTests {
         #expect(!SelectionGeometry.isMistouch(CGRect(x: 10, y: 10, width: 640, height: 480)))
     }
 
+    // MARK: - Click
+
+    @Test("a press that has not moved is a click, and so is one that moved four points or less")
+    func clickRadius() {
+        let start = CGPoint(x: 100, y: 100)
+        #expect(SelectionGeometry.isClick(from: start, to: start))
+        #expect(SelectionGeometry.isClick(from: start, to: CGPoint(x: 104, y: 100)))
+        #expect(SelectionGeometry.isClick(from: start, to: CGPoint(x: 100, y: 96)))
+        #expect(SelectionGeometry.isClick(from: start, to: CGPoint(x: 98, y: 98)))
+    }
+
+    @Test("a press that moved more than four points is a drag, in any direction")
+    func dragBeyondTheRadius() {
+        let start = CGPoint(x: 100, y: 100)
+        #expect(!SelectionGeometry.isClick(from: start, to: CGPoint(x: 105, y: 100)))
+        #expect(!SelectionGeometry.isClick(from: start, to: CGPoint(x: 95, y: 100)))
+        #expect(!SelectionGeometry.isClick(from: start, to: CGPoint(x: 100, y: 105)))
+        #expect(!SelectionGeometry.isClick(from: start, to: CGPoint(x: 100, y: 94.5)))
+    }
+
+    @Test("the distance counts as the crow flies, not along each axis")
+    func clickRadiusIsRound() {
+        let start = CGPoint(x: 100, y: 100)
+        // Three along each axis is four points and a quarter away.
+        #expect(!SelectionGeometry.isClick(from: start, to: CGPoint(x: 103, y: 103)))
+        // Two and a half along each is three and a half away.
+        #expect(SelectionGeometry.isClick(from: start, to: CGPoint(x: 102.5, y: 102.5)))
+    }
+
     // MARK: - Crop
 
     @Test("the crop is the selection in pixels of the frozen image, counted from its top left, 2×")
