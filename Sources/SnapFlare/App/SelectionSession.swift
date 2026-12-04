@@ -101,8 +101,8 @@ final class SelectionSession {
     ///     and it never takes a key from the app in front.
     ///   - candidates: The windows the user may click, front to back. A window session
     ///     highlights the one under the mouse at once; a region session for a screenshot does
-    ///     it for the one the mouse has come to rest on, and a click on it picks it. A scrolling
-    ///     capture has no use for windows.
+    ///     it for the one the mouse has come to rest on, and only a click on a window that is
+    ///     highlighted picks it. A scrolling capture has no use for windows.
     ///   - hoverTimer: The wait before a window that the mouse rests on is highlighted in a
     ///     region session.
     ///   - mouseLocation: Where the mouse is now. The window under it is highlighted from the

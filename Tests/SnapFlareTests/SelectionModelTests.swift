@@ -657,37 +657,58 @@ struct SelectionModelTests {
         #expect(model.scenes[1]?.highlight?.rect == CGRect(x: 200, y: 200, width: 100, height: 50))
     }
 
-    @Test("pressing and letting go on a window picks it, highlighted yet or not")
-    func clickPicksTheWindow() {
+    // A click picks a window only when the window is highlighted: the highlight is what tells the
+    // user that a click picks it. A click on a window that is not highlighted is a mistouch, as
+    // it is anywhere else in a region session (product owner, 2026-12-04).
+
+    @Test("pressing and letting go on the highlighted window picks it")
+    func clickPicksTheHighlightedWindow() {
         let candidate = window(1, finder)
+        var model = hoverModel([candidate])
+        rest(&model, at: CGPoint(x: 200, y: 200))
 
-        var lit = hoverModel([candidate])
-        rest(&lit, at: CGPoint(x: 200, y: 200))
-        lit.mouseDown(at: CGPoint(x: 200, y: 200))
-        #expect(lit.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+        model.mouseDown(at: CGPoint(x: 200, y: 200))
 
-        // The window is only waiting: the click does not wait for it.
-        var waiting = hoverModel([candidate])
-        waiting.mouseMoved(to: CGPoint(x: 200, y: 200))
-        waiting.mouseDown(at: CGPoint(x: 200, y: 200))
-        #expect(waiting.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+        #expect(model.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+    }
+
+    @Test("a click on a window that waits, and is not highlighted yet, is a mistouch")
+    func clickOnAWaitingWindowIsAMistouch() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 200, y: 200)
+        var model = hoverModel([candidate])
+        model.mouseMoved(to: place)
+        #expect(model.pendingHover?.window == candidate)
+
+        model.mouseDown(at: place)
+
+        #expect(model.mouseUp(at: place) == nil)
+        // Everything is dimmed, and the window waits again from where the mouse is.
+        #expect(model.scenes[1] == SelectionScene())
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("a click before the mouse has moved is a mistouch, on a window as anywhere else")
+    func clickBeforeAnyMoveIsAMistouch() {
+        let candidate = window(1, finder)
 
         // The mouse was never moved over it before the press.
         var fresh = hoverModel([candidate])
         fresh.mouseDown(at: CGPoint(x: 200, y: 200))
-        #expect(fresh.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+        #expect(fresh.mouseUp(at: CGPoint(x: 200, y: 200)) == nil)
 
         // The session began with the mouse on it, and it has not moved since.
         var began = hoverModel([candidate])
         began.begin(at: CGPoint(x: 200, y: 200))
         began.mouseDown(at: CGPoint(x: 200, y: 200))
-        #expect(began.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+        #expect(began.mouseUp(at: CGPoint(x: 200, y: 200)) == nil)
     }
 
     @Test("a shake of up to four points between the press and the release is still a click")
     func clickToleratesAShake() {
         let candidate = window(1, finder)
         var model = hoverModel([candidate])
+        rest(&model, at: CGPoint(x: 200, y: 200))
         model.mouseDown(at: CGPoint(x: 200, y: 200))
         model.mouseDragged(to: CGPoint(x: 203, y: 202))
         model.mouseDragged(to: CGPoint(x: 198, y: 199))
@@ -698,6 +719,7 @@ struct SelectionModelTests {
     @Test("a press that is let go further away than a click is a selection, not a window")
     func releaseBeyondTheRadiusIsADrag() {
         var model = hoverModel([window(1, finder)])
+        rest(&model, at: CGPoint(x: 200, y: 200))
         model.mouseDown(at: CGPoint(x: 200, y: 200))
 
         let outcome = model.mouseUp(at: CGPoint(x: 230, y: 240))
@@ -707,10 +729,16 @@ struct SelectionModelTests {
                 == .region(display: main.info, rect: CGRect(x: 200, y: 200, width: 30, height: 40)))
     }
 
-    @Test("a press that began on a window and went on to a drag selects the region")
-    func dragFromAWindowSelectsARegion() {
+    @Test(
+        "a press that began on a window and went on to a drag selects the region",
+        arguments: [true, false])
+    func dragFromAWindowSelectsARegion(highlighted: Bool) {
         var model = hoverModel([window(1, finder)])
-        model.mouseMoved(to: CGPoint(x: 200, y: 200))
+        if highlighted {
+            rest(&model, at: CGPoint(x: 200, y: 200))
+        } else {
+            model.mouseMoved(to: CGPoint(x: 200, y: 200))
+        }
         model.mouseDown(at: CGPoint(x: 200, y: 200))
         model.mouseDragged(to: CGPoint(x: 300, y: 250))
 
@@ -722,9 +750,16 @@ struct SelectionModelTests {
                     display: main.info, rect: CGRect(x: 200, y: 200, width: 200, height: 100)))
     }
 
-    @Test("a drag that comes back to where it began does not turn into a click")
-    func dragDoesNotTurnBack() {
+    @Test(
+        "a drag that comes back to where it began does not turn into a click",
+        arguments: [true, false])
+    func dragDoesNotTurnBack(highlighted: Bool) {
         var model = hoverModel([window(1, finder)])
+        if highlighted {
+            rest(&model, at: CGPoint(x: 200, y: 200))
+        } else {
+            model.mouseMoved(to: CGPoint(x: 200, y: 200))
+        }
         model.mouseDown(at: CGPoint(x: 200, y: 200))
         model.mouseDragged(to: CGPoint(x: 300, y: 250))
         model.mouseDragged(to: CGPoint(x: 202, y: 201))
@@ -734,30 +769,45 @@ struct SelectionModelTests {
         #expect(model.scenes[1] == SelectionScene())
     }
 
-    @Test("the window under the mouse at the release is the one that is picked")
-    func clickPicksTheWindowOfTheRelease() {
+    @Test("the window that was highlighted is the one that is picked, wherever the release is")
+    func clickPicksTheHighlightedWindowWhereverItEnds() {
         let left = window(1, CGRect(x: 100, y: 100, width: 400, height: 300))
         let right = window(2, CGRect(x: 500, y: 100, width: 300, height: 300))
         var model = hoverModel([left, right])
+        rest(&model, at: CGPoint(x: 498, y: 200))
+        #expect(model.scenes[1]?.highlight?.rect == left.frame)
+
+        // The shake takes the mouse over the other window, within the reach of a click.
         model.mouseDown(at: CGPoint(x: 498, y: 200))
         model.mouseDragged(to: CGPoint(x: 501, y: 200))
 
-        #expect(model.mouseUp(at: CGPoint(x: 501, y: 200)) == .window(right))
+        #expect(model.mouseUp(at: CGPoint(x: 501, y: 200)) == .window(left))
     }
 
-    @Test("a click that ends where there is no window is a mistouch, and the session goes on")
-    func clickEndingOnTheDesktop() {
+    @Test("a click that ends a few points outside the highlighted window still picks it")
+    func clickEndingOutsideTheHighlightedWindow() {
         let candidate = window(1, finder)
         var model = hoverModel([candidate])
-        model.mouseMoved(to: CGPoint(x: 498, y: 200))
-        model.hoverDelayPassed()
+        rest(&model, at: CGPoint(x: 498, y: 200))
+
         model.mouseDown(at: CGPoint(x: 498, y: 200))
 
-        #expect(model.mouseUp(at: CGPoint(x: 502, y: 200)) == nil)
-        #expect(model.scenes[1] == SelectionScene())
+        #expect(model.mouseUp(at: CGPoint(x: 502, y: 200)) == .window(candidate))
+    }
 
-        model.mouseDown(at: CGPoint(x: 200, y: 200))
-        #expect(model.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+    @Test("a press that is not on the highlight any more is not a click on it")
+    func pressAwayFromTheHighlightIsNotAClick() {
+        let first = window(1, finder, app: "Finder")
+        let second = window(2, safari, app: "Safari")
+        var model = hoverModel([first, second])
+        rest(&model, at: CGPoint(x: 200, y: 200))
+        #expect(model.scenes[1]?.highlight?.rect == finder)
+
+        // The moves in between never came: the system folds the moves of a fast hand together.
+        model.mouseDown(at: CGPoint(x: 700, y: 200))
+
+        #expect(model.scenes[1] == SelectionScene())
+        #expect(model.mouseUp(at: CGPoint(x: 700, y: 200)) == nil)
     }
 
     @Test("a press where there is no window selects from its first point, as it always did")

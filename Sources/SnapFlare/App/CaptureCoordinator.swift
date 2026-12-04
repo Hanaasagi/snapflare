@@ -228,8 +228,8 @@ final class CaptureCoordinator {
 
     /// Lets the user drag out a region over a frozen picture of the screen, and puts that
     /// region on the clipboard (F-001). A window that the mouse rests on is highlighted, and a
-    /// click on it puts that window on the clipboard instead. The user can switch the session to
-    /// a scrolling capture of the area with Space, and back (F-012).
+    /// click on the highlighted window puts that window on the clipboard instead. The user can
+    /// switch the session to a scrolling capture of the area with Space, and back (F-012).
     func captureRegion() async {
         await captureBySelection(.region, purpose: .screenshot, trigger: .region)
     }

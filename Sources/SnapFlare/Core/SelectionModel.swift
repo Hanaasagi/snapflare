@@ -89,8 +89,10 @@ struct SelectionScene: Equatable, Sendable {
 /// session for a screenshot is about the region first: a mouse that is on the move is looking for
 /// where to begin one, and highlights nothing. When the mouse stops over a window, and stays
 /// there for `hoverDelay`, the window is highlighted, and the highlight goes the moment the mouse
-/// moves again. A press on a window that goes no further than a click picks it, highlighted or
-/// not; a press that does is a drag, which selects a region as it always did (F-012).
+/// moves again. A press on the highlighted window that goes no further than a click picks that
+/// window. Any other press, and a press that goes further, selects a region as it always did, and
+/// a click that selects nothing is a mistouch: a window that is not highlighted is not picked by
+/// a click, for the user cannot know that it would be (F-012).
 ///
 /// Points are in AppKit's global coordinates, like `NSEvent.mouseLocation`.
 struct SelectionModel {
@@ -102,9 +104,8 @@ struct SelectionModel {
     /// How long the mouse has to rest on a window in a region session before the window is
     /// highlighted: half a second. Windows waits 400 ms before it takes a mouse for hovering, and
     /// this is a little longer, because the region is the main thing here, and a window that is
-    /// highlighted by mistake costs the user more than one that comes late: a click picks the
-    /// window with no highlight at all. The session asks for `hoverDelayPassed()` when it is
-    /// over.
+    /// highlighted by mistake costs the user more than one that comes late. The session asks for
+    /// `hoverDelayPassed()` when it is over.
     static let hoverDelay: Duration = .milliseconds(500)
 
     /// A drag in region mode: on which display it began, and the selection so far.
@@ -112,10 +113,11 @@ struct SelectionModel {
         let display: FrozenDisplay
         let start: CGPoint
         var rect: CGRect
-        /// Whether the press may still be a click that picks a window: it began on a window, and
-        /// the mouse has not gone further than a click allows. Nothing is selected until this is
-        /// false.
-        var mayBeClick: Bool
+        /// The window that a click picks: the one that was highlighted when the button went down,
+        /// as long as the mouse has not gone further than a click allows. Nil when no window was
+        /// highlighted, and from the moment the mouse goes further. Nothing is selected while it
+        /// is there.
+        var pick: WindowCandidate?
     }
 
     private let mode: Mode
@@ -282,21 +284,34 @@ struct SelectionModel {
         pendingHover = HoverWait(window: window, place: point)
     }
 
+    /// The window that is highlighted, as far as a press at `point` is concerned: the mouse has
+    /// to be where it settled, within the rest radius. A mouse that has moved on has taken the
+    /// highlight away (`rest(at:)`), but the system folds the moves of a fast hand together, and
+    /// a press can be the first the model hears of where the mouse has gone.
+    private func highlighted(at point: CGPoint) -> WindowCandidate? {
+        guard let lit, let place = restPlace, SelectionGeometry.isAtRest(from: place, to: point)
+        else { return nil }
+        return lit
+    }
+
     private mutating func beginDrag(at point: CGPoint) {
         pointer = point
         // A press is the mouse doing something, so what is under it waits after a mistouch.
         hasMoved = true
         pendingHover = nil
         guard let display = display(containing: point) else { return }
-        let window = offersWindows ? WindowCandidate.hit(at: point, in: candidates) : nil
+        // Only the window that is highlighted can be picked by a click: the highlight is what
+        // tells the user that it can be. A press on a window that is not highlighted is a press
+        // like any other in a region session, and a click of it is a mistouch.
+        let window = offersWindows ? highlighted(at: point) : nil
         drag = Drag(
             display: display, start: point,
             rect: SelectionGeometry.region(
                 from: point, to: point, in: display.frame, scale: display.scale),
-            mayBeClick: window != nil)
-        // A press on the window that is highlighted may be a click that picks it, so the
-        // highlight stays until the mouse goes further than a click. Any other press selects.
-        guard window == nil || window != lit else { return }
+            pick: window)
+        // A press on the highlighted window may be a click that picks it, so the highlight stays
+        // until the mouse goes further than a click. Any other press selects.
+        guard window == nil else { return }
         lit = nil
         showSelection()
     }
@@ -304,9 +319,9 @@ struct SelectionModel {
     private mutating func extendDrag(to point: CGPoint) {
         pointer = point
         guard var current = drag else { return }
-        if current.mayBeClick {
+        if current.pick != nil {
             guard !SelectionGeometry.isClick(from: current.start, to: point) else { return }
-            current.mayBeClick = false
+            current.pick = nil
             lit = nil
         }
         current.rect = SelectionGeometry.region(
@@ -318,13 +333,11 @@ struct SelectionModel {
 
     private mutating func endDrag(at point: CGPoint) -> SelectionOutcome? {
         guard let pressed = drag else { return nil }
-        if pressed.mayBeClick, SelectionGeometry.isClick(from: pressed.start, to: point) {
+        if let window = pressed.pick, SelectionGeometry.isClick(from: pressed.start, to: point) {
             drag = nil
             pointer = point
-            // The window under the mouse at the release counts, not the one at the press.
-            guard let window = WindowCandidate.hit(at: point, in: candidates) else {
-                return mistouched(at: point)
-            }
+            // The window that was highlighted is the one the user saw, wherever within the reach
+            // of a click the mouse has come to be.
             return .window(window)
         }
         extendDrag(to: point)

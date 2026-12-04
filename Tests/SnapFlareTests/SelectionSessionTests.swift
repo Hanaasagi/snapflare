@@ -886,8 +886,8 @@ struct SelectionSessionTests {
             ])
     }
 
-    @Test("a click before the delay is over picks the window all the same")
-    func clickBeforeTheDelay() {
+    @Test("a click before the delay is over picks nothing, and the window waits again")
+    func clickBeforeTheDelay() throws {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
         harness.surface.send(.mouseMoved(onTheWindow))
@@ -895,10 +895,13 @@ struct SelectionSessionTests {
         harness.surface.send(.mouseDown(onTheWindow))
         harness.surface.send(.mouseUp(onTheWindow))
 
-        #expect(harness.outcomes == [.window(window)])
+        #expect(harness.outcomes.isEmpty)
+        #expect(harness.isWaitingToHover)
+        harness.fireHover()
+        #expect(try #require(harness.surface.updates.last)[1]?.highlight?.rect == window.frame)
     }
 
-    @Test("a click picks the window with no highlight and no move before it")
+    @Test("a click with no highlight and no move before it picks nothing either")
     func clickWithoutAnyMove() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
@@ -906,8 +909,8 @@ struct SelectionSessionTests {
         harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
         harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
 
-        #expect(harness.outcomes == [.window(window)])
-        #expect(harness.hoverStarts.isEmpty)
+        #expect(harness.outcomes.isEmpty)
+        #expect(harness.isWaitingToHover)
     }
 
     @Test("a drag that begins on the highlighted window selects a region and takes the highlight")
