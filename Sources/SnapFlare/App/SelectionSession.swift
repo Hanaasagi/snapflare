@@ -84,8 +84,8 @@ final class SelectionSession {
     private var onFinish: (@MainActor (SelectionOutcome) -> Void)?
     /// What the surface shows now, so that an input that changes nothing draws nothing.
     private var drawn: [CGDirectDisplayID: SelectionScene] = [:]
-    /// The window that the hover timer is waiting on, or nil when it is not running.
-    private var timedWindow: CGWindowID?
+    /// The wait that the hover timer is running for, or nil when it is not running.
+    private var timedWait: HoverWait?
     /// The app that was in front when a region session began and gets the front back. Nil when
     /// nothing was in front, or when it was this app itself.
     private var previousApp: pid_t?
@@ -101,13 +101,13 @@ final class SelectionSession {
     ///     and it never takes a key from the app in front.
     ///   - candidates: The windows the user may click, front to back. A window session
     ///     highlights the one under the mouse at once; a region session for a screenshot does
-    ///     it for the one the mouse rests on, and a click on it picks it. A scrolling capture
-    ///     has no use for windows.
+    ///     it for the one the mouse has come to rest on, and a click on it picks it. A scrolling
+    ///     capture has no use for windows.
     ///   - hoverTimer: The wait before a window that the mouse rests on is highlighted in a
     ///     region session.
     ///   - mouseLocation: Where the mouse is now. The window under it is highlighted from the
-    ///     first picture on in a window session, and a region session starts waiting for it
-    ///     then, without waiting for the mouse to move.
+    ///     first picture on in a window session. A region session counts the mouse's rest from
+    ///     there, and waits for nothing until the mouse has moved.
     init(
         mode: SelectionModel.Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
         surface: any SelectionSurface, escape: EscapeKey, focus: SelectionFocus,
@@ -138,7 +138,7 @@ final class SelectionSession {
         if mode == .region {
             previousApp = focus.frontmostPID().flatMap { $0 == focus.ownPID ? nil : $0 }
         }
-        model.mouseMoved(to: mouseLocation())
+        model.begin(at: mouseLocation())
         surface.present { [weak self] input in self?.handle(input) }
         sync()
         if mode == .region { focus.activateSelf() }
@@ -203,13 +203,13 @@ final class SelectionSession {
         surface.update(drawn)
     }
 
-    /// Keeps the hover timer running for the window that the model waits to highlight, and for
-    /// no other: it starts when a window begins to wait, is left alone while the mouse stays on
-    /// that window, and stops when no window waits.
+    /// Keeps the hover timer running for the wait that the model has, and for no other: it starts
+    /// when a window begins to wait, starts over when the mouse settles somewhere else, is left
+    /// alone while the mouse rests where it settled, and stops when no window waits.
     private func followHover() {
-        let waiting = model.pendingHover?.windowID
-        guard waiting != timedWindow else { return }
-        timedWindow = waiting
+        let waiting = model.pendingHover
+        guard waiting != timedWait else { return }
+        timedWait = waiting
         if let waiting {
             hoverTimer.start(SelectionModel.hoverDelay) { [weak self] in
                 self?.hoverDelayPassed(for: waiting)
@@ -219,12 +219,22 @@ final class SelectionSession {
         }
     }
 
-    /// The wait for `window` is over. A wait that comes late, for a window that is not the one
-    /// under the mouse any more, or after the session ended, does nothing.
-    private func hoverDelayPassed(for window: CGWindowID) {
-        guard !isFinished, timedWindow == window else { return }
-        timedWindow = nil
+    /// `wait` is over. A wait that comes late, for a window or a place that the mouse has moved
+    /// on from, or after the session ended, does nothing.
+    private func hoverDelayPassed(for wait: HoverWait) {
+        guard !isFinished, timedWait == wait else { return }
+        timedWait = nil
         model.hoverDelayPassed()
+        // Dev builds only (ADR-011): a window that is highlighted when the user did not mean it is
+        // for the L4 to tell, and this says which window, and where the mouse had come to rest.
+        #if DEBUG
+            log.info(
+                """
+                window highlighted: \(wait.window.appName, privacy: .public), the mouse had rested \
+                at \(Double(wait.place.x), format: .fixed(precision: 0)), \
+                \(Double(wait.place.y), format: .fixed(precision: 0))
+                """)
+        #endif
         sync()
     }
 
@@ -242,8 +252,8 @@ final class SelectionSession {
     private func finish(_ outcome: SelectionOutcome) {
         guard isStarted, !isFinished else { return }
         isFinished = true
-        if timedWindow != nil {
-            timedWindow = nil
+        if timedWait != nil {
+            timedWait = nil
             hoverTimer.cancel()
         }
         triggers.stop()

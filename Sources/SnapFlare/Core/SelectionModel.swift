@@ -42,6 +42,14 @@ enum SelectionOutcome: Equatable, Sendable {
     case cancelled
 }
 
+/// A window that waits to be highlighted in a region session: the mouse is on it, and has rested
+/// where it settled, `place`, since the wait began. The place is part of the wait: a mouse that
+/// settles somewhere else begins another wait, even over the same window.
+struct HoverWait: Equatable, Sendable {
+    let window: WindowCandidate
+    let place: CGPoint
+}
+
 /// What the overlay of one display shows over its frozen picture: everything dimmed, except the
 /// part that is highlighted.
 struct SelectionScene: Equatable, Sendable {
@@ -78,9 +86,11 @@ struct SelectionScene: Equatable, Sendable {
 /// `scenes`; the session reads the outcome (F-001, F-002).
 ///
 /// A window session highlights the window under the mouse at once, and a click picks it. A region
-/// session for a screenshot does the same for a window that the mouse has rested on for
-/// `hoverDelay`, and a press on a window that goes no further than a click picks it; a press
-/// that does is a drag, which selects a region as it always did (F-012).
+/// session for a screenshot is about the region first: a mouse that is on the move is looking for
+/// where to begin one, and highlights nothing. When the mouse stops over a window, and stays
+/// there for `hoverDelay`, the window is highlighted, and the highlight goes the moment the mouse
+/// moves again. A press on a window that goes no further than a click picks it, highlighted or
+/// not; a press that does is a drag, which selects a region as it always did (F-012).
 ///
 /// Points are in AppKit's global coordinates, like `NSEvent.mouseLocation`.
 struct SelectionModel {
@@ -90,8 +100,12 @@ struct SelectionModel {
     }
 
     /// How long the mouse has to rest on a window in a region session before the window is
-    /// highlighted. The session asks for `hoverDelayPassed()` when it is over.
-    static let hoverDelay: Duration = .milliseconds(150)
+    /// highlighted: half a second. Windows waits 400 ms before it takes a mouse for hovering, and
+    /// this is a little longer, because the region is the main thing here, and a window that is
+    /// highlighted by mistake costs the user more than one that comes late: a click picks the
+    /// window with no highlight at all. The session asks for `hoverDelayPassed()` when it is
+    /// over.
+    static let hoverDelay: Duration = .milliseconds(500)
 
     /// A drag in region mode: on which display it began, and the selection so far.
     private struct Drag {
@@ -122,12 +136,25 @@ struct SelectionModel {
 
     /// Where the mouse was last seen, in region mode.
     private var pointer: CGPoint?
+    /// Where the mouse last settled, in region mode: the place that a rest is counted from. The
+    /// mouse is at rest while it stays within `SelectionGeometry.restRadius` of it. Counting from
+    /// where it settled, and not from where it was last seen, is what makes a slow drift a move.
+    /// `begin(at:)` sets it. A model that has not begun has none until the mouse moves, and a
+    /// mouse that was not anywhere before has moved.
+    private var restPlace: CGPoint?
+    /// Whether the mouse has moved, or pressed, since the session began. Until it has, it is
+    /// where the shortcut found it, and the user who has just pressed the shortcut is not looking
+    /// at the window under it yet: nothing waits.
+    private var hasMoved = false
     /// The window that is highlighted, in a region session.
     private var lit: WindowCandidate?
     /// The window under the mouse that is waiting to be highlighted, in a region session: the
     /// session lets `hoverDelay` pass, and then calls `hoverDelayPassed()`. It stays the same
-    /// while the mouse stays on the window, so the session can tell that the wait goes on.
-    private(set) var pendingHover: WindowCandidate?
+    /// while the mouse rests where it settled, so the session can tell that the wait goes on, and
+    /// is another wait as soon as the mouse settles somewhere else. A press ends it. So it is
+    /// there only while the mouse is within the rest radius of its place, and a window that is
+    /// highlighted when the delay has passed is the one under a mouse that has not moved.
+    private(set) var pendingHover: HoverWait?
 
     init(
         mode: Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
@@ -146,22 +173,39 @@ struct SelectionModel {
     /// whether it did. It does nothing while the mouse is down, for the user is in the middle of
     /// a drag and the key is not made up for afterwards, and in a window session, which has the
     /// one purpose. A selection is drawn the same for either purpose; a window is highlighted
-    /// for a screenshot only, so the highlight goes with a switch to a scrolling capture, and
-    /// the window under the mouse waits for its turn again when it is switched back.
+    /// for a screenshot only, so the highlight goes with a switch to a scrolling capture. When it
+    /// is switched back, the window under the mouse waits for its turn again, if there is one and
+    /// the mouse has moved since the session began.
     mutating func switchPurpose() -> Bool {
         guard mode == .region, drag == nil else { return false }
         purpose = purpose == .screenshot ? .scrollingCapture : .screenshot
         lit = nil
-        pendingHover = nil
         scenes = Self.dimmed(displays)
-        if let pointer { follow(pointer) }
+        if let pointer {
+            rest(at: pointer)
+        } else {
+            pendingHover = nil
+        }
         return true
     }
 
     // MARK: - Mouse
 
+    /// The session starts with the mouse at `point`, wherever the shortcut found it. A window
+    /// session highlights the window under it at once. A region session waits for nothing: the
+    /// mouse has not moved, and the first thing it does is for the user to say.
+    mutating func begin(at point: CGPoint) {
+        switch mode {
+        case .region:
+            pointer = point
+            restPlace = point
+        case .window:
+            hover(at: point)
+        }
+    }
+
     /// The mouse moved with no button down. Window mode highlights the window under it at once;
-    /// a region session for a screenshot makes it wait for `hoverDelay`.
+    /// a region session for a screenshot waits for the mouse to rest, and then for `hoverDelay`.
     mutating func mouseMoved(to point: CGPoint) {
         switch mode {
         case .region: follow(point)
@@ -169,14 +213,14 @@ struct SelectionModel {
         }
     }
 
-    /// `hoverDelay` has passed since the window that waits, `pendingHover`, came under the mouse:
+    /// `hoverDelay` has passed since the mouse settled on the window that waits, `pendingHover`:
     /// highlights it. Does nothing when no window waits, which is the case when the mouse has
-    /// left it, pressed or gone away from windows in the meantime.
+    /// moved on, pressed or gone away from windows in the meantime.
     mutating func hoverDelayPassed() {
-        guard drag == nil, offersWindows, let window = pendingHover, let pointer else { return }
+        guard drag == nil, offersWindows, let wait = pendingHover, let pointer else { return }
         pendingHover = nil
-        lit = window
-        highlight(window, mouse: pointer)
+        lit = wait.window
+        highlight(wait.window, mouse: pointer)
     }
 
     mutating func mouseDown(at point: CGPoint) {
@@ -212,27 +256,38 @@ struct SelectionModel {
         mode == .region && purpose == .screenshot && !candidates.isEmpty
     }
 
-    /// The mouse is at `point`, with no button down. The highlight goes the moment the mouse is
-    /// no longer on its window, and the window that is under the mouse waits for its turn.
+    /// The mouse is at `point`, with no button down. A mouse that stays within the rest radius of
+    /// where it settled is at rest, and nothing changes: the wait goes on, the highlight stays.
+    /// One that goes further is on the move, and settles where it is (`rest(at:)`). That counts
+    /// whatever the session is for, so that a switch finds out whether the mouse has moved.
     private mutating func follow(_ point: CGPoint) {
         pointer = point
+        if let place = restPlace, SelectionGeometry.isAtRest(from: place, to: point) { return }
+        hasMoved = true
+        rest(at: point)
+    }
+
+    /// The mouse settles at `point`: a rest is counted from here. The highlight goes, for a mouse
+    /// that has moved is looking for a region again, and the window under the mouse waits for its
+    /// turn, if the session offers windows and the mouse has moved before.
+    private mutating func rest(at point: CGPoint) {
+        restPlace = point
+        pendingHover = nil
         guard drag == nil, offersWindows else { return }
-        let under = WindowCandidate.hit(at: point, in: candidates)
-        guard under != lit else {
-            pendingHover = nil
-            return
-        }
         if lit != nil {
             lit = nil
             scenes = Self.dimmed(displays)
         }
-        pendingHover = under
+        guard hasMoved, let window = WindowCandidate.hit(at: point, in: candidates) else { return }
+        pendingHover = HoverWait(window: window, place: point)
     }
 
     private mutating func beginDrag(at point: CGPoint) {
         pointer = point
-        guard let display = display(containing: point) else { return }
+        // A press is the mouse doing something, so what is under it waits after a mistouch.
+        hasMoved = true
         pendingHover = nil
+        guard let display = display(containing: point) else { return }
         let window = offersWindows ? WindowCandidate.hit(at: point, in: candidates) : nil
         drag = Drag(
             display: display, start: point,
@@ -284,12 +339,12 @@ struct SelectionModel {
         }
     }
 
-    /// A press that came to nothing: everything is dimmed again, and the window that is under
-    /// the mouse now waits for its turn.
+    /// A press that came to nothing: everything is dimmed again, and the mouse settles where it
+    /// is, with the window under it waiting for its turn.
     private mutating func mistouched(at point: CGPoint) -> SelectionOutcome? {
         lit = nil
         scenes = Self.dimmed(displays)
-        follow(point)
+        rest(at: point)
         return nil
     }
 

@@ -700,12 +700,28 @@ struct SelectionSessionTests {
         windowID: 2, ownerPID: 600, appName: "Safari",
         frame: CGRect(x: 600, y: 100, width: 300, height: 200))
 
-    @Test("with the mouse on a window a region session waits 0.15 seconds, then highlights it")
-    func regionHighlightsAfterTheDelay() throws {
+    /// Where the mouse goes to be on `window` a little way from where it was at the start
+    /// (200, 200): far enough to have moved, and so to rest.
+    private let onTheWindow = CGPoint(x: 240, y: 230)
+
+    @Test("a region session with the mouse on a window does not wait: the mouse has not moved")
+    func regionStartsWithoutAWait() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
 
-        #expect(harness.hoverStarts == [.milliseconds(150)])
+        #expect(harness.hoverStarts.isEmpty)
+        #expect(!harness.isWaitingToHover)
+        #expect(harness.surface.updates == [[1: SelectionScene()]])
+    }
+
+    @Test("a mouse that moves onto a window and rests there half a second highlights it")
+    func regionHighlightsAfterTheRest() throws {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        harness.surface.send(.mouseMoved(onTheWindow))
+
+        #expect(harness.hoverStarts == [.milliseconds(500)])
         #expect(harness.surface.updates == [[1: SelectionScene()]])
 
         harness.fireHover()
@@ -717,19 +733,49 @@ struct SelectionSessionTests {
         #expect(!harness.isWaitingToHover)
     }
 
-    @Test("the wait begins when the mouse comes onto the window, and is not started over")
-    func hoverWaitIsNotRestarted() {
+    @Test("a mouse that stays within the rest radius of where the session began waits for nothing")
+    func shakeStartsNoWait() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 202, y: 201)))
+        harness.surface.send(.mouseMoved(CGPoint(x: 203, y: 202)))
+
+        #expect(harness.hoverStarts.isEmpty)
+        #expect(!harness.isWaitingToHover)
+    }
+
+    @Test("the wait goes on while the mouse rests, and is not started over by a shake")
+    func hoverWaitIsNotRestartedAtRest() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 900, y: 800))
         harness.start()
         #expect(harness.hoverStarts.isEmpty)
 
-        harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
-        harness.surface.send(.mouseMoved(CGPoint(x: 210, y: 205)))
-        harness.surface.send(.mouseMoved(CGPoint(x: 300, y: 250)))
+        harness.surface.send(.mouseMoved(onTheWindow))
+        harness.surface.send(.mouseMoved(CGPoint(x: 242, y: 231)))
+        harness.surface.send(.mouseMoved(CGPoint(x: 243, y: 232)))
 
-        #expect(harness.hoverStarts == [.milliseconds(150)])
+        #expect(harness.hoverStarts == [.milliseconds(500)])
         #expect(harness.hoverCancels == 0)
         #expect(harness.isWaitingToHover)
+    }
+
+    @Test("a mouse that moves on starts the wait over, and the wait before it does nothing")
+    func movingOnStartsTheWaitOver() throws {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 300, y: 250)))
+
+        #expect(harness.hoverStarts == [.milliseconds(500), .milliseconds(500)])
+        let drawn = harness.surface.updates.count
+        #expect(harness.fireStartedHover(0))
+        #expect(harness.surface.updates.count == drawn)
+        // The wait that is going on is not cut short, and does its work.
+        #expect(harness.isWaitingToHover)
+        harness.fireHover()
+        #expect(try #require(harness.surface.updates.last)[1]?.highlight?.rect == window.frame)
     }
 
     @Test("another window starts the wait over, and the desktop ends it")
@@ -739,27 +785,38 @@ struct SelectionSessionTests {
         harness.start()
 
         harness.surface.send(.mouseMoved(CGPoint(x: 700, y: 200)))
-        #expect(harness.hoverStarts.count == 2)
+        #expect(harness.hoverStarts.count == 1)
 
         harness.surface.send(.mouseMoved(CGPoint(x: 1200, y: 800)))
         #expect(harness.hoverCancels == 1)
         #expect(!harness.isWaitingToHover)
 
         harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
-        #expect(harness.hoverStarts.count == 3)
+        #expect(harness.hoverStarts.count == 2)
         #expect(harness.isWaitingToHover)
     }
 
-    @Test("the highlight goes the moment the mouse leaves the window")
-    func highlightGoesWithTheMouse() throws {
+    @Test("the highlight goes the moment the mouse moves on, over the same window too")
+    func highlightGoesWhenTheMouseMovesOn() throws {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.fireHover()
-        #expect(try #require(harness.surface.updates.last)[1]?.highlight != nil)
+        let lit = try #require(harness.surface.updates.last)
+        #expect(lit[1]?.highlight != nil)
+
+        // A shake of the hand leaves it.
+        harness.surface.send(.mouseMoved(CGPoint(x: 242, y: 231)))
+        #expect(try #require(harness.surface.updates.last) == lit)
+        #expect(!harness.isWaitingToHover)
+
+        harness.surface.send(.mouseMoved(CGPoint(x: 300, y: 250)))
+
+        #expect(try #require(harness.surface.updates.last)[1] == SelectionScene())
+        #expect(harness.isWaitingToHover)
 
         harness.surface.send(.mouseMoved(CGPoint(x: 900, y: 800)))
 
-        #expect(try #require(harness.surface.updates.last)[1] == SelectionScene())
         #expect(!harness.isWaitingToHover)
     }
 
@@ -767,6 +824,7 @@ struct SelectionSessionTests {
     func staleWaitHighlightsNothing() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.surface.send(.mouseMoved(CGPoint(x: 900, y: 800)))
         let drawn = harness.surface.updates.count
 
@@ -780,6 +838,7 @@ struct SelectionSessionTests {
         let harness = Harness(
             mode: .region, candidates: [window, other], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.surface.send(.mouseMoved(CGPoint(x: 700, y: 200)))
         let drawn = harness.surface.updates.count
 
@@ -796,8 +855,10 @@ struct SelectionSessionTests {
     func pressEndsTheWait() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
+        #expect(harness.isWaitingToHover)
 
-        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseDown(onTheWindow))
 
         #expect(!harness.isWaitingToHover)
         #expect(harness.hoverCancels == 1)
@@ -811,11 +872,12 @@ struct SelectionSessionTests {
         let harness = Harness(
             mode: .region, candidates: [window], frontmost: 500, mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.fireHover()
         let before = harness.log.entries.count
 
-        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
-        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseDown(onTheWindow))
+        harness.surface.send(.mouseUp(onTheWindow))
 
         #expect(harness.outcomes == [.window(window)])
         #expect(
@@ -828,22 +890,36 @@ struct SelectionSessionTests {
     func clickBeforeTheDelay() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
+
+        harness.surface.send(.mouseDown(onTheWindow))
+        harness.surface.send(.mouseUp(onTheWindow))
+
+        #expect(harness.outcomes == [.window(window)])
+    }
+
+    @Test("a click picks the window with no highlight and no move before it")
+    func clickWithoutAnyMove() {
+        let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
+        harness.start()
 
         harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
         harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
 
         #expect(harness.outcomes == [.window(window)])
+        #expect(harness.hoverStarts.isEmpty)
     }
 
     @Test("a drag that begins on the highlighted window selects a region and takes the highlight")
     func dragFromTheHighlightedWindow() throws {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.fireHover()
         let lit = try #require(harness.surface.updates.last)
 
-        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
-        harness.surface.send(.mouseDragged(CGPoint(x: 202, y: 201)))
+        harness.surface.send(.mouseDown(onTheWindow))
+        harness.surface.send(.mouseDragged(CGPoint(x: 242, y: 231)))
         #expect(try #require(harness.surface.updates.last) == lit)
 
         harness.surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
@@ -855,7 +931,7 @@ struct SelectionSessionTests {
             harness.outcomes == [
                 .region(
                     display: Harness.main.info,
-                    rect: CGRect(x: 200, y: 200, width: 200, height: 100))
+                    rect: CGRect(x: 240, y: 230, width: 160, height: 70))
             ])
     }
 
@@ -865,6 +941,7 @@ struct SelectionSessionTests {
     func endingCancelsTheWait(how: String) {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         #expect(harness.isWaitingToHover)
 
         switch how {
@@ -881,6 +958,7 @@ struct SelectionSessionTests {
     func waitAfterTheEnd() {
         let harness = Harness(mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.pressEscape()
         let entries = harness.log.entries
         let drawn = harness.surface.updates.count
@@ -896,6 +974,7 @@ struct SelectionSessionTests {
         let harness = Harness(
             mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200), canSwitch: true)
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         harness.fireHover()
 
         harness.pressSwitch()
@@ -918,6 +997,7 @@ struct SelectionSessionTests {
         let harness = Harness(
             mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200), canSwitch: true)
         harness.start()
+        harness.surface.send(.mouseMoved(onTheWindow))
         #expect(harness.isWaitingToHover)
 
         harness.pressSwitch()
@@ -928,24 +1008,38 @@ struct SelectionSessionTests {
         #expect(harness.surface.updates.last == [1: SelectionScene()])
     }
 
+    @Test("a switch before the mouse has moved waits for nothing: it has not moved since the start")
+    func switchingBeforeAnyMoveWaitsForNothing() {
+        let harness = Harness(
+            mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200),
+            purpose: .scrollingCapture, canSwitch: true)
+        harness.start()
+
+        harness.pressSwitch()
+
+        #expect(harness.surface.shown == [.screenshot])
+        #expect(harness.hoverStarts.isEmpty)
+        #expect(!harness.isWaitingToHover)
+    }
+
     @Test("only a region session for a screenshot with windows to pick from ever waits")
     func noWaitOutsideAScreenshot() {
         let scrolling = Harness(
             mode: .region, candidates: [window], mouse: CGPoint(x: 200, y: 200),
             purpose: .scrollingCapture)
         scrolling.start()
-        scrolling.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        scrolling.surface.send(.mouseMoved(CGPoint(x: 240, y: 230)))
         #expect(scrolling.hoverStarts.isEmpty)
 
         let windowSession = Harness(
             mode: .window, candidates: [window], mouse: CGPoint(x: 200, y: 200))
         windowSession.start()
-        windowSession.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        windowSession.surface.send(.mouseMoved(CGPoint(x: 240, y: 230)))
         #expect(windowSession.hoverStarts.isEmpty)
 
         let noWindows = Harness(mode: .region, mouse: CGPoint(x: 200, y: 200))
         noWindows.start()
-        noWindows.surface.send(.mouseMoved(CGPoint(x: 210, y: 210)))
+        noWindows.surface.send(.mouseMoved(CGPoint(x: 240, y: 230)))
         #expect(noWindows.hoverStarts.isEmpty)
     }
 

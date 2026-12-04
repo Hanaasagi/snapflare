@@ -74,6 +74,18 @@ enum SelectionGeometry {
         hypot(point.x - start.x, point.y - start.y) <= clickRadius
     }
 
+    /// How far the mouse may go from where it settled, in points, and still be at rest there.
+    /// Hands and trackpads shake a little when they are held still. It is the radius that a
+    /// click allows, so that a shake is at rest wherever it is a click; for comparison, Windows
+    /// lets the mouse stay within a rectangle four pixels wide before it counts a hover.
+    static let restRadius: CGFloat = 4
+
+    /// Whether the mouse that is at `point` now still rests where it settled, at `place`: it has
+    /// not gone further than `restRadius` as the crow flies.
+    static func isAtRest(from place: CGPoint, to point: CGPoint) -> Bool {
+        hypot(point.x - place.x, point.y - place.y) <= restRadius
+    }
+
     /// The pixels of `selection` in the frozen image of `display`, which has `scale` pixels per
     /// point. The rectangle is counted from the top left of the image, the way an image is, and
     /// never reaches beyond it.

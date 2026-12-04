@@ -127,6 +127,35 @@ struct SelectionGeometryTests {
         #expect(SelectionGeometry.isClick(from: start, to: CGPoint(x: 102.5, y: 102.5)))
     }
 
+    // MARK: - Rest
+
+    @Test("a mouse that has not moved is at rest, and so is one that is four points off or less")
+    func restRadius() {
+        let place = CGPoint(x: 100, y: 100)
+        #expect(SelectionGeometry.isAtRest(from: place, to: place))
+        #expect(SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 104, y: 100)))
+        #expect(SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 100, y: 96)))
+        #expect(SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 98, y: 98)))
+    }
+
+    @Test("a mouse that is more than four points from its place is on the move, in any direction")
+    func movingBeyondTheRestRadius() {
+        let place = CGPoint(x: 100, y: 100)
+        #expect(!SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 105, y: 100)))
+        #expect(!SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 95, y: 100)))
+        #expect(!SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 100, y: 105)))
+        #expect(!SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 100, y: 94.5)))
+    }
+
+    @Test("the distance to the place counts as the crow flies, not along each axis")
+    func restRadiusIsRound() {
+        let place = CGPoint(x: 100, y: 100)
+        // Three along each axis is four points and a quarter away.
+        #expect(!SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 103, y: 103)))
+        // Two and a half along each is three and a half away.
+        #expect(SelectionGeometry.isAtRest(from: place, to: CGPoint(x: 102.5, y: 102.5)))
+    }
+
     // MARK: - Crop
 
     @Test("the crop is the selection in pixels of the frozen image, counted from its top left, 2×")

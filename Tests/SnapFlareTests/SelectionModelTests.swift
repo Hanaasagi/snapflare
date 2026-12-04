@@ -232,6 +232,16 @@ struct SelectionModelTests {
         #expect(model.scenes[1] == SelectionScene())
     }
 
+    @Test("a session that begins with the mouse on a window highlights it from the first picture")
+    func windowBeginHighlightsAtOnce() {
+        var model = windowModel([window(1, finder)])
+
+        model.begin(at: CGPoint(x: 200, y: 200))
+
+        #expect(model.scenes[1]?.highlight?.rect == finder)
+        #expect(model.scenes[1]?.highlight?.kind == .window)
+    }
+
     @Test("the highlight moves to the next window and goes away over the desktop")
     func windowHoverFollowsTheMouse() {
         let other = CGRect(x: 600, y: 100, width: 300, height: 200)
@@ -363,25 +373,27 @@ struct SelectionModelTests {
     }
 
     /// Moves the mouse to `point` and lets the delay pass, as the session does when the mouse
-    /// stays where it is.
+    /// rests there. The mouse has to have been somewhere else before, further than the rest
+    /// radius, or the window under it does not wait.
     private func rest(_ model: inout SelectionModel, at point: CGPoint) {
         model.mouseMoved(to: point)
         model.hoverDelayPassed()
     }
 
-    @Test("a window has to be under the mouse for 0.15 seconds before it is highlighted")
+    @Test("a window is highlighted only under a mouse that has rested on it for half a second")
     func hoverDelay() {
-        #expect(SelectionModel.hoverDelay == .milliseconds(150))
+        #expect(SelectionModel.hoverDelay == .milliseconds(500))
     }
 
     @Test("a window under the mouse waits for the delay, and is highlighted when it has passed")
     func hoverWaitsForTheDelay() {
         let candidate = window(1, finder)
+        let place = CGPoint(x: 200, y: 200)
         var model = hoverModel([candidate])
 
-        model.mouseMoved(to: CGPoint(x: 200, y: 200))
+        model.mouseMoved(to: place)
 
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
         #expect(model.scenes[1] == SelectionScene())
 
         model.hoverDelayPassed()
@@ -434,15 +446,84 @@ struct SelectionModelTests {
         #expect(model.scenes == before)
     }
 
-    @Test("a window that is waiting keeps waiting while the mouse moves on over it")
-    func hoverKeepsTheWait() {
+    // The mouse that has just been put where it is, by a shortcut, is not looking for anything yet.
+
+    @Test("a session that begins with the mouse on a window waits for nothing: it has not moved")
+    func beginWaitsForNothing() {
+        var model = hoverModel([window(1, finder)])
+
+        model.begin(at: CGPoint(x: 200, y: 200))
+        model.hoverDelayPassed()
+
+        #expect(model.pendingHover == nil)
+        #expect(model.scenes[1] == SelectionScene())
+    }
+
+    @Test("a mouse that stays within the rest radius of where the session began has not moved")
+    func smallMovesAfterBeginDoNotCount() {
+        var model = hoverModel([window(1, finder)])
+        model.begin(at: CGPoint(x: 200, y: 200))
+
+        model.mouseMoved(to: CGPoint(x: 202, y: 201))
+        model.mouseMoved(to: CGPoint(x: 204, y: 200))
+
+        #expect(model.pendingHover == nil)
+    }
+
+    @Test("the first move beyond the rest radius makes the window under the mouse wait")
+    func firstRealMoveStartsTheWait() {
         let candidate = window(1, finder)
+        let place = CGPoint(x: 230, y: 220)
+        var model = hoverModel([candidate])
+        model.begin(at: CGPoint(x: 200, y: 200))
+
+        model.mouseMoved(to: place)
+
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    // A mouse that is on the move is looking for where to begin a region; one that stops may be
+    // looking at a window.
+
+    @Test("a mouse that rests within the radius keeps the wait it has, from where it settled")
+    func hoverKeepsTheWaitWhileAtRest() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 200, y: 200)
         var model = hoverModel([candidate])
 
-        model.mouseMoved(to: CGPoint(x: 200, y: 200))
-        model.mouseMoved(to: CGPoint(x: 300, y: 250))
+        model.mouseMoved(to: place)
+        model.mouseMoved(to: CGPoint(x: 202, y: 201))
+        model.mouseMoved(to: CGPoint(x: 204, y: 200))
 
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("a mouse that moves on over the window begins the wait again, from where it settles")
+    func hoverMovingOnBeginsAnotherWait() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 300, y: 250)
+        var model = hoverModel([candidate])
+        model.mouseMoved(to: CGPoint(x: 200, y: 200))
+
+        model.mouseMoved(to: place)
+
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("the radius is counted from where the mouse settled, so a slow drift does not rest")
+    func hoverDriftIsMovement() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 206, y: 200)
+        var model = hoverModel([candidate])
+        model.mouseMoved(to: CGPoint(x: 200, y: 200))
+
+        // Three points at a time: never more than four from the last position, but six from
+        // where the mouse settled.
+        model.mouseMoved(to: CGPoint(x: 203, y: 200))
+        #expect(model.pendingHover?.place == CGPoint(x: 200, y: 200))
+        model.mouseMoved(to: place)
+
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
     }
 
     @Test("the mouse leaving a window that is waiting ends the wait")
@@ -465,7 +546,7 @@ struct SelectionModelTests {
 
         model.mouseMoved(to: CGPoint(x: 200, y: 200))
         model.mouseMoved(to: CGPoint(x: 700, y: 200))
-        #expect(model.pendingHover == second)
+        #expect(model.pendingHover?.window == second)
 
         model.hoverDelayPassed()
 
@@ -473,8 +554,8 @@ struct SelectionModelTests {
         #expect(model.scenes[1]?.highlight?.label == .window(app: "Safari", size: safari.size))
     }
 
-    @Test("the highlight goes the moment the mouse leaves the window, and the next one waits")
-    func hoverLeavingTakesTheHighlightAway() {
+    @Test("the highlight goes the moment the mouse moves on, and the next window waits")
+    func hoverMovingTakesTheHighlightAway() {
         let first = window(1, finder, app: "Finder")
         let second = window(2, safari, app: "Safari")
         var model = hoverModel([first, second])
@@ -483,11 +564,41 @@ struct SelectionModelTests {
         model.mouseMoved(to: CGPoint(x: 700, y: 200))
 
         #expect(model.scenes[1] == SelectionScene())
-        #expect(model.pendingHover == second)
+        #expect(model.pendingHover?.window == second)
 
         model.mouseMoved(to: CGPoint(x: 1200, y: 800))
 
         #expect(model.scenes[1] == SelectionScene())
+        #expect(model.pendingHover == nil)
+    }
+
+    @Test("the highlight goes the moment the mouse moves on over the same window, and comes back")
+    func hoverMovingOverTheSameWindow() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 300, y: 250)
+        var model = hoverModel([candidate])
+        rest(&model, at: CGPoint(x: 200, y: 200))
+
+        model.mouseMoved(to: place)
+
+        #expect(model.scenes[1] == SelectionScene())
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+
+        model.hoverDelayPassed()
+
+        #expect(model.scenes[1]?.highlight?.rect == finder)
+    }
+
+    @Test("a shake of the hand within the radius leaves the highlight up")
+    func hoverShakeKeepsTheHighlight() {
+        var model = hoverModel([window(1, finder)])
+        rest(&model, at: CGPoint(x: 200, y: 200))
+        let lit = model.scenes
+
+        model.mouseMoved(to: CGPoint(x: 203, y: 201))
+        model.mouseMoved(to: CGPoint(x: 200, y: 204))
+
+        #expect(model.scenes == lit)
         #expect(model.pendingHover == nil)
     }
 
@@ -500,23 +611,11 @@ struct SelectionModelTests {
         model.mouseMoved(to: CGPoint(x: 900, y: 800))
         #expect(model.scenes[1] == SelectionScene())
         model.mouseMoved(to: CGPoint(x: 210, y: 210))
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover?.window == candidate)
         #expect(model.scenes[1] == SelectionScene())
         model.hoverDelayPassed()
 
         #expect(model.scenes[1]?.highlight?.rect == finder)
-    }
-
-    @Test("a window that is highlighted stays so while the mouse moves on over it")
-    func hoverStaysWhileOnTheWindow() {
-        var model = hoverModel([window(1, finder)])
-        rest(&model, at: CGPoint(x: 200, y: 200))
-        let lit = model.scenes
-
-        model.mouseMoved(to: CGPoint(x: 300, y: 250))
-
-        #expect(model.scenes == lit)
-        #expect(model.pendingHover == nil)
     }
 
     @Test("in front of another window the front one is the one that waits and is highlighted")
@@ -577,6 +676,12 @@ struct SelectionModelTests {
         var fresh = hoverModel([candidate])
         fresh.mouseDown(at: CGPoint(x: 200, y: 200))
         #expect(fresh.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
+
+        // The session began with the mouse on it, and it has not moved since.
+        var began = hoverModel([candidate])
+        began.begin(at: CGPoint(x: 200, y: 200))
+        began.mouseDown(at: CGPoint(x: 200, y: 200))
+        #expect(began.mouseUp(at: CGPoint(x: 200, y: 200)) == .window(candidate))
     }
 
     @Test("a shake of up to four points between the press and the release is still a click")
@@ -676,17 +781,33 @@ struct SelectionModelTests {
         #expect(model.scenes[1] == SelectionScene())
     }
 
-    @Test("after a mistouch the window under the mouse waits again")
+    @Test("after a mistouch the window under the mouse waits again, from where the mouse is")
     func hoverResumesAfterAMistouch() {
         let candidate = window(1, finder)
+        let place = CGPoint(x: 201, y: 201)
         var model = hoverModel([candidate])
         model.mouseDown(at: CGPoint(x: 200, y: 200))
         model.mouseDragged(to: CGPoint(x: 300, y: 250))
-        model.mouseDragged(to: CGPoint(x: 201, y: 201))
+        model.mouseDragged(to: place)
 
-        #expect(model.mouseUp(at: CGPoint(x: 201, y: 201)) == nil)
+        #expect(model.mouseUp(at: place) == nil)
 
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("a press counts as the mouse having moved, so a mistouch lets the window under it wait")
+    func pressArmsTheWait() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 498, y: 200)
+        var model = hoverModel([candidate])
+        // The press is on the desktop, just outside the window, and the mouse ends up inside.
+        model.begin(at: CGPoint(x: 502, y: 200))
+        model.mouseDown(at: CGPoint(x: 502, y: 200))
+        model.mouseDragged(to: place)
+
+        #expect(model.mouseUp(at: place) == nil)
+
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
     }
 
     @Test("a scrolling capture highlights nothing, and a click on a window picks nothing")
@@ -706,8 +827,9 @@ struct SelectionModelTests {
     @Test("switching to a scrolling capture takes the highlight away, switching back makes it wait")
     func switchingHandlesTheHighlight() {
         let candidate = window(1, finder)
+        let place = CGPoint(x: 200, y: 200)
         var model = hoverModel([candidate])
-        rest(&model, at: CGPoint(x: 200, y: 200))
+        rest(&model, at: place)
         #expect(model.scenes[1]?.highlight != nil)
 
         let did = model.switchPurpose()
@@ -718,7 +840,7 @@ struct SelectionModelTests {
         let didAgain = model.switchPurpose()
         #expect(didAgain)
         #expect(model.scenes[1] == SelectionScene())
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
 
         model.hoverDelayPassed()
         #expect(model.scenes[1]?.highlight?.rect == finder)
@@ -729,7 +851,7 @@ struct SelectionModelTests {
         let candidate = window(1, finder)
         var model = hoverModel([candidate])
         model.mouseMoved(to: CGPoint(x: 200, y: 200))
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover?.window == candidate)
 
         let did = model.switchPurpose()
 
@@ -742,14 +864,40 @@ struct SelectionModelTests {
         "a session that starts as a scrolling capture knows where the mouse is when it is switched")
     func switchingFromScrollingWaitsForTheWindowUnderTheMouse() {
         let candidate = window(1, finder)
+        let place = CGPoint(x: 200, y: 200)
         var model = hoverModel([candidate], purpose: .scrollingCapture)
-        model.mouseMoved(to: CGPoint(x: 200, y: 200))
+        model.mouseMoved(to: place)
         #expect(model.pendingHover == nil)
 
         let did = model.switchPurpose()
 
         #expect(did)
-        #expect(model.pendingHover == candidate)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("a mouse that moved while the session was for a scrolling capture has moved all the same")
+    func movingInAScrollingCaptureCounts() {
+        let candidate = window(1, finder)
+        let place = CGPoint(x: 230, y: 220)
+        var model = hoverModel([candidate], purpose: .scrollingCapture)
+        model.begin(at: CGPoint(x: 200, y: 200))
+        model.mouseMoved(to: place)
+
+        let did = model.switchPurpose()
+
+        #expect(did)
+        #expect(model.pendingHover == HoverWait(window: candidate, place: place))
+    }
+
+    @Test("a mouse that has not moved since the start is not waited for when the session switches")
+    func switchingBeforeAnyMoveWaitsForNothing() {
+        var model = hoverModel([window(1, finder)], purpose: .scrollingCapture)
+        model.begin(at: CGPoint(x: 200, y: 200))
+
+        let did = model.switchPurpose()
+
+        #expect(did)
+        #expect(model.pendingHover == nil)
     }
 
     // MARK: - Purpose
