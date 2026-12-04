@@ -105,6 +105,54 @@ struct SelectionPictureViewTests {
         #expect(compared > everything / 2)
     }
 
+    /// The four small corners of a window, between its rectangle and its rounded outline, are
+    /// dimmed as the rest of the screen is (F-012): the pixels of the screen with no highlight, to
+    /// the last level. The curve is smoothed over about a point, where the outline blends into the
+    /// dimming, so only the pixels whose centers are at least a point and a half outside the curve
+    /// are compared; `windowCorners` looks at the pixels at the edge of the curve.
+    @Test(
+        "the corners outside the rounded outline of a window are dimmed as the rest of the screen",
+        arguments: [CGFloat(1), 2])
+    func windowCornersAreDimmedAlike(scale: CGFloat) {
+        let rect = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let radius = SelectionPictureView.windowCornerRadius
+        let plain = render(makeView(scale: scale), scale: scale)
+        let view = makeView(scale: scale)
+        view.scene = SelectionScene(highlight: .init(kind: .window, rect: rect, label: nil))
+        let lit = render(view, scale: scale)
+
+        var compared = [0, 0, 0, 0]
+        var differing: [String] = []
+        for row in 0..<Int(Self.size.height * scale) {
+            for column in 0..<Int(Self.size.width * scale) {
+                // The center of the pixel, in points from the bottom left corner of the display.
+                let x = (CGFloat(column) + 0.5) / scale
+                let y = Self.size.height - (CGFloat(row) + 0.5) / scale
+                guard rect.contains(CGPoint(x: x, y: y)) else { continue }
+                // The corner the pixel is nearest to, and how far the pixel is from the center of
+                // the arc of that corner, towards the corner: outside the arc when neither is
+                // negative.
+                let left = x < rect.midX
+                let bottom = y < rect.midY
+                let toX = left ? rect.minX + radius - x : x - (rect.maxX - radius)
+                let toY = bottom ? rect.minY + radius - y : y - (rect.maxY - radius)
+                guard toX >= 0, toY >= 0, hypot(toX, toY) >= radius + 1.5 else { continue }
+                compared[(left ? 0 : 1) + (bottom ? 0 : 2)] += 1
+                let one = lit.pixel(column: column, row: row)
+                let other = plain.pixel(column: column, row: row)
+                if one.red != other.red || one.green != other.green || one.blue != other.blue
+                    || one.alpha != other.alpha
+                {
+                    differing.append("(\(column), \(row))")
+                }
+            }
+        }
+
+        #expect(differing.isEmpty, "pixels that differ: \(differing.prefix(5))")
+        // Every corner was looked at, not only some of them.
+        #expect(compared.allSatisfy { $0 >= 6 }, "pixels compared at the four corners: \(compared)")
+    }
+
     @Test("the picture is not stretched or moved: the red and the blue meet in the middle")
     func pictureFillsTheView() {
         let view = makeView()
