@@ -112,6 +112,13 @@ extension ShortcutSettings {
             kind.defaultBinding.map { (kind, $0) }
         })
 
+    /// A shortcut on every row: the defaults, and one the user set for each capture that has
+    /// none.
+    static let previewEvery: [Kind: HotKeyBinding] = previewDefaults.merging([
+        .window: HotKeyBinding(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option]),
+        .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option]),
+    ]) { $1 }
+
     /// A page for previews: nothing is registered or saved anywhere.
     ///
     /// - Parameters:
@@ -165,8 +172,17 @@ extension ShortcutSettings {
     }
 }
 
-#Preview("Shortcuts: all set") {
+#Preview("Shortcuts: defaults, the window and the scrolling capture have none") {
     ShortcutSettingsView(settings: .preview())
+}
+
+#Preview("Shortcuts: defaults, Simplified Chinese") {
+    ShortcutSettingsView(settings: .preview())
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Shortcuts: all set") {
+    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewEvery))
 }
 
 #Preview("Shortcuts: scrolling shortcut set") {
@@ -178,13 +194,13 @@ extension ShortcutSettings {
 }
 
 #Preview("Shortcuts: all set, Simplified Chinese") {
-    ShortcutSettingsView(settings: .preview())
+    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewEvery))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
 #Preview("Shortcuts: one not set") {
     ShortcutSettingsView(
-        settings: .preview(ShortcutSettings.previewDefaults.filter { $0.key != .window }))
+        settings: .preview(ShortcutSettings.previewEvery.filter { $0.key != .region }))
 }
 
 #Preview("Shortcuts: other combinations") {
@@ -224,7 +240,7 @@ extension ShortcutSettings {
 
 #Preview("Shortcuts: not in effect") {
     let settings = ShortcutSettings.preview()
-    settings.registrationFailedAtLaunch(.window)
+    settings.registrationFailedAtLaunch(.region)
     return ShortcutSettingsView(settings: settings)
 }
 
@@ -259,7 +275,7 @@ extension ShortcutSettings {
 
 #Preview("Shortcuts: not in effect, Simplified Chinese") {
     let settings = ShortcutSettings.preview()
-    settings.registrationFailedAtLaunch(.window)
+    settings.registrationFailedAtLaunch(.region)
     return ShortcutSettingsView(settings: settings)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

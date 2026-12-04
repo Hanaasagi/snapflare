@@ -19,9 +19,21 @@ struct AppPreferencesTests {
         for kind in ScreenshotCaptureKind.allCases {
             #expect(preferences.shortcut(for: kind) == kind.defaultBinding)
         }
-        #expect(
-            preferences.shortcuts == [.region: .region, .window: .window, .fullScreen: .fullScreen])
+        #expect(preferences.shortcuts == [.region: .region, .fullScreen: .fullScreen])
         #expect(preferences.screenshotFolder == nil)
+    }
+
+    @Test("with nothing stored the window capture has no shortcut, as it has no default (F-012)")
+    func windowHasNoShortcutUntilOneIsStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .window) == nil)
+
+        // Control-Option-S, which an earlier version gave to the window capture: a user who
+        // recorded it keeps it, as any other one the user recorded.
+        temporary.defaults.set("1:6144", forKey: AppPreferences.shortcutKey(for: .window))
+
+        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .window) == .window)
     }
 
     @Test("with nothing stored the scrolling capture has no shortcut, as it has no default (F-012)")
@@ -70,14 +82,15 @@ struct AppPreferencesTests {
         let preferences = AppPreferences(defaults: temporary.defaults)
 
         preferences.setShortcut(Self.f13, for: .region)
-        preferences.setShortcut(nil, for: .window)
+        preferences.setShortcut(.window, for: .window)
+        preferences.setShortcut(nil, for: .fullScreen)
 
         let reread = AppPreferences(defaults: temporary.defaults)
         #expect(reread.shortcut(for: .region) == Self.f13)
-        #expect(reread.shortcut(for: .window) == nil)
-        #expect(reread.shortcut(for: .fullScreen) == .fullScreen)
+        #expect(reread.shortcut(for: .window) == .window)
+        #expect(reread.shortcut(for: .fullScreen) == nil)
         #expect(reread.shortcut(for: .scroll) == nil)
-        #expect(reread.shortcuts == [.region: Self.f13, .fullScreen: .fullScreen])
+        #expect(reread.shortcuts == [.region: Self.f13, .window: .window])
     }
 
     @Test("each shortcut is stored under a key of its own")
@@ -123,16 +136,20 @@ struct AppPreferencesTests {
             AppPreferences(defaults: temporary.defaults).shortcut(for: kind) == kind.defaultBinding)
     }
 
-    @Test("a stored shortcut of the wrong type means the default")
-    func shortcutOfTheWrongType() {
+    @Test(
+        "a stored shortcut of the wrong type means the default",
+        arguments: ScreenshotCaptureKind.allCases)
+    func shortcutOfTheWrongType(kind: ScreenshotCaptureKind) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
-        let key = AppPreferences.shortcutKey(for: .window)
+        let key = AppPreferences.shortcutKey(for: kind)
         temporary.defaults.set(5, forKey: key)
-        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .window) == .window)
+        #expect(
+            AppPreferences(defaults: temporary.defaults).shortcut(for: kind) == kind.defaultBinding)
 
         temporary.defaults.set([2, 6144], forKey: key)
-        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .window) == .window)
+        #expect(
+            AppPreferences(defaults: temporary.defaults).shortcut(for: kind) == kind.defaultBinding)
     }
 
     @Test("a stored shortcut that cannot be used leaves the others as they were")

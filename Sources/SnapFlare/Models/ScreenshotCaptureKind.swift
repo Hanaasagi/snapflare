@@ -13,12 +13,13 @@ enum ScreenshotCaptureKind: String, Codable, CaseIterable, Sendable {
 
     /// The shortcut the kind has until the user changes it; nil when it has none.
     ///
-    /// The scrolling capture has none: the region capture reaches it with Space (F-012), so a
-    /// shortcut of its own is an extra that the user may set.
+    /// The window and the scrolling captures have none: the region capture reaches both (F-012),
+    /// a window by a click on the one the mouse rests on and the scrolling capture with Space,
+    /// so a shortcut of their own is an extra that the user may set.
     var defaultBinding: HotKeyBinding? {
         switch self {
         case .region: .region
-        case .window: .window
+        case .window: nil
         case .fullScreen: .fullScreen
         case .scroll: nil
         }

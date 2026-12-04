@@ -1,5 +1,4 @@
 import AppKit
-import Carbon.HIToolbox
 import SwiftUI
 import Testing
 
@@ -36,11 +35,9 @@ struct SettingsViewTests {
     private static let english = Locale(identifier: "en")
     private static let chinese = Locale(identifier: "zh-Hans")
 
-    /// Every action with a shortcut: the defaults, and one the user set for the scrolling capture,
-    /// which has no default (F-012).
-    private static let everyShortcut = ShortcutSettings.previewDefaults.merging([
-        .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
-    ]) { $1 }
+    /// Every action with a shortcut: the defaults, and one the user set for each capture that has
+    /// none, the window and the scrolling capture (F-012).
+    private static let everyShortcut = ShortcutSettings.previewEvery
 
     // MARK: - The tabs
 
@@ -157,7 +154,7 @@ struct SettingsViewTests {
         settings.registrationFailedAtLaunch(.region)
         let one = size(of: ShortcutSettingsView(settings: settings))
 
-        settings.registrationFailedAtLaunch(.window)
+        settings.registrationFailedAtLaunch(.fullScreen)
 
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > one.height)
     }

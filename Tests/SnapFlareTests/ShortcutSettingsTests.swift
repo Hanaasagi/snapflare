@@ -14,6 +14,9 @@ import Testing
 private final class Fake {
     typealias Kind = ScreenshotCaptureKind
 
+    /// A shortcut on the three captures that the tests go over: the defaults of the region and
+    /// the full-screen captures, and the one the user set for the window capture, which has no
+    /// default (F-012).
     static let defaults: [Kind: HotKeyBinding] = [
         .region: .region, .window: .window, .fullScreen: .fullScreen,
     ]
@@ -681,17 +684,17 @@ struct ShortcutSettingsTests {
     func resetToDefault() {
         let fake = Fake()
         let settings = fake.makeSettings([
-            .region: .region, .window: other, .fullScreen: .fullScreen,
+            .region: .region, .window: .window, .fullScreen: other,
         ])
-        #expect(settings.canReset(.window))
+        #expect(settings.canReset(.fullScreen))
 
-        settings.resetToDefault(.window)
+        settings.resetToDefault(.fullScreen)
 
-        #expect(settings.binding(for: .window) == .window)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
         #expect(
             fake.events == pausing + [
-                "register(window ⌃⌥S)", "save(window ⌃⌥S)", "register(region ⌃⌥A)",
-                "register(fullScreen ⌃⌥D)",
+                "register(fullScreen ⌃⌥D)", "save(fullScreen ⌃⌥D)", "register(region ⌃⌥A)",
+                "register(window ⌃⌥S)",
             ])
         #expect(fake.registered == Fake.defaults)
     }
@@ -699,35 +702,35 @@ struct ShortcutSettingsTests {
     @Test("Restore Default does not change a shortcut that it cannot register")
     func resetIsRefused() {
         let fake = Fake()
-        fake.refuse(.window, for: [.window])
+        fake.refuse(.fullScreen, for: [.fullScreen])
         let settings = fake.makeSettings([
-            .region: .region, .window: other, .fullScreen: .fullScreen,
+            .region: .region, .window: .window, .fullScreen: other,
         ])
 
-        settings.resetToDefault(.window)
+        settings.resetToDefault(.fullScreen)
 
-        #expect(settings.binding(for: .window) == other)
-        #expect(settings.notice == .refused(.window))
-        #expect(settings.noticeKind == .window)
-        #expect(fake.registered == [.region: .region, .window: other, .fullScreen: .fullScreen])
+        #expect(settings.binding(for: .fullScreen) == other)
+        #expect(settings.notice == .refused(.fullScreen))
+        #expect(settings.noticeKind == .fullScreen)
+        #expect(fake.registered == [.region: .region, .window: .window, .fullScreen: other])
     }
 
     @Test("Restore Default takes the default from the action that uses it now")
     func resetTakesTheDefault() {
         let fake = Fake()
-        // The region action was set to ⌃⌥S, the default of the window action, which has
+        // The region action was set to ⌃⌥D, the default of the full-screen action, which has
         // another combination now.
         let settings = fake.makeSettings([
-            .region: .window, .window: other, .fullScreen: .fullScreen,
+            .region: .fullScreen, .window: .window, .fullScreen: other,
         ])
 
-        settings.resetToDefault(.window)
+        settings.resetToDefault(.fullScreen)
 
-        #expect(settings.binding(for: .window) == .window)
+        #expect(settings.binding(for: .fullScreen) == .fullScreen)
         #expect(settings.binding(for: .region) == nil)
-        #expect(settings.notice == .taken(.window, from: .region))
-        #expect(settings.noticeKind == .window)
-        #expect(fake.saved[.window] == .some(.window))
+        #expect(settings.notice == .taken(.fullScreen, from: .region))
+        #expect(settings.noticeKind == .fullScreen)
+        #expect(fake.saved[.fullScreen] == .some(.fullScreen))
         #expect(fake.saved[.region] == .some(nil))
         #expect(fake.registered == [.window: .window, .fullScreen: .fullScreen])
     }
@@ -736,18 +739,34 @@ struct ShortcutSettingsTests {
     func canReset() {
         let fake = Fake()
         #expect(!fake.makeSettings().canReset(.region))
-        #expect(!fake.makeSettings().canReset(.window))
         #expect(!fake.makeSettings().canReset(.fullScreen))
         #expect(fake.makeSettings([.region: other]).canReset(.region))
         #expect(fake.makeSettings([:]).canReset(.fullScreen))
     }
 
-    @Test("the scrolling capture has no default: Restore Default is for when it has a shortcut")
-    func canResetWithNoDefault() {
+    @Test(
+        "the window and scrolling captures have no default: Restore Default is for when they have a shortcut",
+        arguments: [ScreenshotCaptureKind.window, .scroll])
+    func canResetWithNoDefault(kind: ScreenshotCaptureKind) {
         let fake = Fake()
-        #expect(!fake.makeSettings().canReset(.scroll))
-        #expect(!fake.makeSettings([:]).canReset(.scroll))
-        #expect(fake.makeSettings(Fake.everyAction).canReset(.scroll))
+        #expect(!fake.makeSettings([.region: .region, .fullScreen: .fullScreen]).canReset(kind))
+        #expect(!fake.makeSettings([:]).canReset(kind))
+        #expect(fake.makeSettings(Fake.everyAction).canReset(kind))
+    }
+
+    @Test("Restore Default of the window capture, which has no default, takes its shortcut away")
+    func windowResetToNoDefault() {
+        let fake = Fake()
+        let settings = fake.makeSettings(Fake.everyAction)
+
+        settings.resetToDefault(.window)
+
+        #expect(settings.binding(for: .window) == nil)
+        #expect(settings.bindings == Fake.everyAction.filter { $0.key != .window })
+        #expect(fake.events == ["unregister(window)", "save(window nil)"])
+        #expect(fake.saved[.window] == .some(nil))
+        #expect(settings.notice == nil)
+        #expect(!settings.canReset(.window))
     }
 
     @Test("Restore Default of a capture with no default takes its shortcut away, and nothing else")

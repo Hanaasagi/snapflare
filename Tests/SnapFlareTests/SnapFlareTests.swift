@@ -24,14 +24,18 @@ struct ScreenshotCaptureKindTests {
         #expect(ScreenshotCaptureKind.allCases == [.region, .window, .fullScreen, .scroll])
     }
 
-    @Test("the region, window and full-screen captures have a default shortcut of their own")
+    @Test("the region and full-screen captures have a default shortcut of their own")
     func defaultBindings() {
         #expect(ScreenshotCaptureKind.region.defaultBinding == .region)
-        #expect(ScreenshotCaptureKind.window.defaultBinding == .window)
         #expect(ScreenshotCaptureKind.fullScreen.defaultBinding == .fullScreen)
         let bindings = ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding)
-        #expect(bindings.count == 3)
+        #expect(bindings.count == 2)
         #expect(Set(bindings).count == bindings.count)
+    }
+
+    @Test("the window capture has no default shortcut: the region capture reaches it (F-012)")
+    func windowHasNoDefaultBinding() {
+        #expect(ScreenshotCaptureKind.window.defaultBinding == nil)
     }
 
     @Test("the scrolling capture has no default shortcut: the region capture reaches it (F-012)")

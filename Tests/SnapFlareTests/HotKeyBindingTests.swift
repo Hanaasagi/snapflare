@@ -12,19 +12,16 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.fullScreen.displayString == "⌃⌥D")
     }
 
-    @Test("the region shortcut is Control-Option-A and the window shortcut is Control-Option-S")
-    func regionAndWindowDefaults() {
+    @Test("the region shortcut is Control-Option-A")
+    func regionDefault() {
         #expect(HotKeyBinding.region.keyCode == UInt32(kVK_ANSI_A))
         #expect(HotKeyBinding.region.modifiers == [.control, .option])
         #expect(HotKeyBinding.region.displayString == "⌃⌥A")
-        #expect(HotKeyBinding.window.keyCode == UInt32(kVK_ANSI_S))
-        #expect(HotKeyBinding.window.modifiers == [.control, .option])
-        #expect(HotKeyBinding.window.displayString == "⌃⌥S")
     }
 
-    @Test("no two defaults are the same, and the scrolling capture has none (F-012)")
+    @Test("no two defaults are the same, and the window and scrolling captures have none (F-012)")
     func defaultsAreDistinct() {
-        let defaults = [HotKeyBinding.region, .window, .fullScreen]
+        let defaults = [HotKeyBinding.region, .fullScreen]
         #expect(Set(defaults).count == defaults.count)
         #expect(ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding) == defaults)
     }
