@@ -87,9 +87,6 @@ final class SelectionOverlayController: SelectionSurface {
         pieces = displays.map { makePiece(for: $0, onInput: onInput) }
         for piece in pieces {
             piece.panel.orderFrontRegardless()
-            // Before the session asks for the front, which comes after this: the crosshair set
-            // while the app is behind is lost, so it is set again once the app is in front.
-            piece.events.watchActivation()
         }
         // The panel on the display under the mouse takes the keyboard.
         let mouse = mouseLocation()
@@ -137,7 +134,7 @@ final class SelectionOverlayController: SelectionSurface {
         poller = nil
         lastPolled = nil
         for piece in pieces {
-            piece.events.stopWatchingActivation()
+            piece.events.releaseCursor()
             piece.panel.orderOut(nil)
         }
         for piece in pieces {

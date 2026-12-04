@@ -56,7 +56,7 @@ extension SelectionRunner {
             log.info(
                 """
                 region session, 300 ms in: the app is \(front, privacy: .public); the system's \
-                cursor is \(SelectionEventView.systemCursorKind(), privacy: .public)
+                cursor is \(CursorKeeper.systemCursorKind(), privacy: .public)
                 """)
         #endif
         guard !isActive else { return }

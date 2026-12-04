@@ -136,165 +136,89 @@ struct SelectionEventViewTests {
 
     // MARK: Cursor
 
-    private final class Cursors {
-        var set: [NSCursor] = []
+    /// A view whose keeper writes the cursors it sets into a record, instead of setting them, and
+    /// whose timer ticks when the test says so: a real cursor needs the screen.
+    private func makeViewHoldingCursors(crosshair: Bool = true) -> (
+        SelectionEventView, AppliedCursors, FakeRepeater
+    ) {
+        let applied = AppliedCursors()
+        let timer = FakeRepeater()
+        let view = SelectionEventView(
+            size: Self.size, displayOrigin: .zero, showsCrosshair: crosshair,
+            cursorKeeper: CursorKeeper(apply: applied.apply, repeater: timer.repeater))
+        return (view, applied, timer)
     }
 
-    /// A view that writes the cursors it sets into the record, instead of setting them: a real
-    /// cursor needs the screen.
-    private func makeViewRecordingCursors(crosshair: Bool = true) -> (SelectionEventView, Cursors) {
-        let (view, _) = makeView(crosshair: crosshair)
-        let cursors = Cursors()
-        view.applyCursor = { cursors.set.append($0) }
-        return (view, cursors)
-    }
-
-    // A cursor set before the app is in front is lost, so one that is set with every event is the
-    // one that is there when the app has become the one in front.
-    @Test("every move, press and drag sets the crosshair again")
-    func crosshairWithEveryEvent() {
-        let (view, cursors) = makeViewRecordingCursors()
-
-        view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
-        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 120, y: 80)))
-        view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 150, y: 90)))
-
-        #expect(cursors.set.count == 3)
-        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
-    }
-
-    @Test("the cursor update sets the crosshair as well")
-    func cursorUpdateSetsTheCrosshair() {
-        let (view, cursors) = makeViewRecordingCursors()
+    // The system takes back a cursor that is set in the first moments of a region session, so the
+    // cursor update, which is how it says that the cursor may have changed, starts a hold.
+    @Test("the cursor update holds the crosshair: set at once, and set again for a while")
+    func cursorUpdateHoldsTheCrosshair() {
+        let (view, applied, timer) = makeViewHoldingCursors()
 
         view.cursorUpdate(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
 
-        #expect(cursors.set.count == 1)
-        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
+        #expect(applied.all.count == 1)
+        #expect(timer.isRunning)
+
+        timer.fire(CursorKeeper.repeats)
+
+        #expect(applied.all.count == 1 + CursorKeeper.repeats)
+        #expect(applied.all.allSatisfy { $0 === NSCursor.crosshair })
     }
 
-    @Test("a view for window mode sets no cursor, for only the app in front may")
-    func noCursorInWindowMode() {
-        let (view, cursors) = makeViewRecordingCursors(crosshair: false)
+    @Test("each cursor update starts the hold over, on the same timer")
+    func cursorUpdateAgain() {
+        let (view, applied, timer) = makeViewHoldingCursors()
+        let update = mouse(.mouseMoved, at: NSPoint(x: 120, y: 80))
+
+        view.cursorUpdate(with: update)
+        timer.fire(10)
+        view.cursorUpdate(with: update)
+        timer.fire(CursorKeeper.repeats)
+
+        #expect(applied.all.count == 1 + 10 + 1 + CursorKeeper.repeats)
+        #expect(timer.started == 1)
+    }
+
+    @Test("moves, presses and drags set no cursor: the hold is not tied to the mouse")
+    func mouseEventsSetNoCursor() {
+        let (view, applied, timer) = makeViewHoldingCursors()
 
         view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
         view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 120, y: 80)))
         view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 150, y: 90)))
-        view.keepCrosshair()
+        view.mouseUp(with: mouse(.leftMouseUp, at: NSPoint(x: 150, y: 90)))
 
-        #expect(cursors.set.isEmpty)
+        #expect(applied.all.isEmpty)
+        #expect(timer.started == 0)
     }
 
-    @Test("the crosshair is set again each time the app becomes the one in front")
-    func crosshairWhenTheAppBecomesActive() {
-        let center = NotificationCenter()
-        let (view, cursors) = makeViewRecordingCursors()
-        view.watchActivation(in: center, queue: nil)
+    @Test("a view for window mode holds no cursor, for only the app in front may set one")
+    func noCursorInWindowMode() {
+        let (view, applied, timer) = makeViewHoldingCursors(crosshair: false)
 
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        view.cursorUpdate(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+        view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 120, y: 80)))
 
-        #expect(cursors.set.count == 1)
-        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
-
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-
-        #expect(cursors.set.count == 2)
+        #expect(applied.all.isEmpty)
+        #expect(timer.started == 0)
     }
 
-    @Test("a view that stopped watching leaves the cursor alone when the app becomes active")
-    func stoppedWatchingSetsNothing() {
-        let center = NotificationCenter()
-        let (view, cursors) = makeViewRecordingCursors()
-        view.watchActivation(in: center, queue: nil)
-        view.stopWatchingActivation()
+    @Test("releasing the cursor stops the hold, and a view that holds nothing stays quiet")
+    func releasingTheCursor() {
+        let (view, applied, timer) = makeViewHoldingCursors()
+        view.releaseCursor()
 
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        #expect(timer.stopped == 0)
 
-        #expect(cursors.set.isEmpty)
-        // Stopping what is not running does nothing.
-        view.stopWatchingActivation()
-    }
+        view.cursorUpdate(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+        timer.fire(2)
+        view.releaseCursor()
+        timer.fire(2)
 
-    @Test("watching again replaces the watch, so one activation sets the crosshair once")
-    func watchingAgainReplaces() {
-        let center = NotificationCenter()
-        let (view, cursors) = makeViewRecordingCursors()
-        view.watchActivation(in: center, queue: nil)
-        view.watchActivation(in: center, queue: nil)
-
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-
-        #expect(cursors.set.count == 1)
-    }
-
-    @Test("a view for window mode does not watch the activation: it takes no observer")
-    func windowModeDoesNotWatch() {
-        let center = CountingCenter()
-        let (view, cursors) = makeViewRecordingCursors(crosshair: false)
-        view.watchActivation(in: center, queue: nil)
-
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-
-        #expect(center.observers == 0)
-        #expect(cursors.set.isEmpty)
-    }
-
-    @Test("a view that is gone does not set anything when the app becomes active")
-    func goneViewSetsNothing() {
-        let center = NotificationCenter()
-        let cursors = Cursors()
-        do {
-            let view = SelectionEventView(
-                size: Self.size, displayOrigin: .zero, showsCrosshair: true)
-            view.applyCursor = { cursors.set.append($0) }
-            view.watchActivation(in: center, queue: nil)
-        }
-
-        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
-
-        #expect(cursors.set.isEmpty)
-    }
-
-    /// A center that counts the observers in it, to see that none is left behind.
-    private final class CountingCenter: NotificationCenter, @unchecked Sendable {
-        nonisolated(unsafe) private(set) var observers = 0
-
-        override func addObserver(
-            forName name: NSNotification.Name?, object obj: Any?, queue: OperationQueue?,
-            using block: @escaping @Sendable (Notification) -> Void
-        ) -> any NSObjectProtocol {
-            observers += 1
-            return super.addObserver(forName: name, object: obj, queue: queue, using: block)
-        }
-
-        override func removeObserver(_ observer: Any) {
-            observers -= 1
-            super.removeObserver(observer)
-        }
-    }
-
-    @Test("the observer goes out of the center when the watch ends, or the view goes away")
-    func watchEndsWithItsObserver() {
-        let center = CountingCenter()
-        let (view, _) = makeViewRecordingCursors()
-        view.watchActivation(in: center, queue: nil)
-        #expect(center.observers == 1)
-
-        view.stopWatchingActivation()
-        #expect(center.observers == 0)
-
-        // Watching again replaces the watch: one observer, not two.
-        view.watchActivation(in: center, queue: nil)
-        view.watchActivation(in: center, queue: nil)
-        #expect(center.observers == 1)
-
-        do {
-            let other = SelectionEventView(
-                size: Self.size, displayOrigin: .zero, showsCrosshair: true)
-            other.watchActivation(in: center, queue: nil)
-            withExtendedLifetime(other) { #expect(center.observers == 2) }
-        }
-        #expect(center.observers == 1)
+        #expect(timer.stopped == 1)
+        #expect(applied.all.count == 1 + 2)
     }
 
     // MARK: View behavior
@@ -324,18 +248,35 @@ struct SelectionEventViewTests {
         #expect(!view.isFlipped)
     }
 
-    @Test("the tracking area sends moves in any state of the app and keeps itself current")
-    func trackingArea() {
+    @Test("the tracking areas send moves in any state of the app, and keep themselves current")
+    func trackingAreas() {
         let (view, _) = makeView()
 
         view.updateTrackingAreas()
         view.updateTrackingAreas()
 
-        #expect(view.trackingAreas.count == 1)
-        let options = view.trackingAreas.first?.options ?? []
-        #expect(options.contains(.mouseMoved))
-        #expect(options.contains(.activeAlways))
-        #expect(options.contains(.inVisibleRect))
-        #expect(options.contains(.cursorUpdate))
+        #expect(view.trackingAreas.count == 2)
+        let moves = view.trackingAreas.filter { $0.options.contains(.mouseMoved) }
+        #expect(moves.count == 1)
+        #expect(moves.first?.options.contains(.activeAlways) == true)
+        #expect(moves.first?.options.contains(.inVisibleRect) == true)
+        #expect(moves.first?.owner === view)
+    }
+
+    // NSTrackingArea.h: "NSTrackingActiveAlways ... Not supported for NSTrackingCursorUpdate". The
+    // cursor update has an area of its own, for the app being the active one, which a region
+    // session makes it.
+    @Test("the cursor update has an area with an option the system supports for it")
+    func cursorUpdateArea() {
+        let (view, _) = makeView()
+
+        view.updateTrackingAreas()
+
+        let updates = view.trackingAreas.filter { $0.options.contains(.cursorUpdate) }
+        #expect(updates.count == 1)
+        #expect(updates.first?.options.contains(.activeAlways) == false)
+        #expect(updates.first?.options.contains(.activeInActiveApp) == true)
+        #expect(updates.first?.options.contains(.inVisibleRect) == true)
+        #expect(updates.first?.owner === view)
     }
 }
