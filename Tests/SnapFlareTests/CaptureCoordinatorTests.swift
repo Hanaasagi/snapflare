@@ -308,6 +308,8 @@ private final class Harness {
                 self.keptForWindowList.append(kept)
                 return self.windows
             },
+            // Never the real wait: it is the time the other apps need to look as they did.
+            settleWindows: { log.add("settle") },
             // Always a stand-in: the real runner opens windows on the screen.
             scrolling: ScrollRunner { [unowned self] request in
                 log.add("scroll")
@@ -938,7 +940,7 @@ struct SelectionCaptureTests {
 
         #expect(
             harness.log.all == [
-                "dismissThumbnail", "capture(1)", "selection(region)", "clipboard",
+                "windows", "dismissThumbnail", "capture(1)", "selection(region)", "clipboard",
                 "thumbnail(1)", "save",
             ])
         // The left half of the picture is red: 2 × 2 points are 4 × 4 pixels of it.
@@ -997,7 +999,7 @@ struct SelectionCaptureTests {
         #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
     }
 
-    @Test("the session is started with every display frozen, and no windows in region mode")
+    @Test("the session is started with every display frozen, and the windows listed before that")
     func regionSession() async throws {
         let harness = Harness()
         harness.windows = [finder]
@@ -1011,8 +1013,28 @@ struct SelectionCaptureTests {
         #expect(request.displays.map(\.id).sorted() == [1, 2])
         #expect(request.displays.allSatisfy { $0.shot.image === harness.shot.image })
         #expect(request.displays.first { $0.id == 2 }?.frame == harness.displays[1].frame)
-        #expect(request.candidates.isEmpty)
-        #expect(harness.log.count("windows") == 0)
+        // A window can be picked from a region session: a click on the one the mouse rests on.
+        #expect(request.candidates == [finder])
+        #expect(harness.log.count("windows") == 1)
+        let log = harness.log.all
+        let listed = try #require(log.firstIndex(of: "windows"))
+        let firstPicture = try #require(log.firstIndex { $0.hasPrefix("capture(") })
+        #expect(listed < firstPicture)
+    }
+
+    @Test("a session for a scrolling capture is given the windows too: it can be switched")
+    func scrollSessionGetsTheWindows() async throws {
+        let harness = Harness()
+        harness.windows = [finder]
+        harness.keptWindows = [41]
+
+        await harness.makeCoordinator().captureScroll()
+
+        let request = try #require(harness.selections.first)
+        #expect(request.purpose == .scrollingCapture)
+        #expect(request.switching != nil)
+        #expect(request.candidates == [finder])
+        #expect(harness.keptForWindowList == [[41]])
     }
 
     @Test("the previous thumbnail is put away before the pictures are taken")
@@ -1021,7 +1043,7 @@ struct SelectionCaptureTests {
 
         await harness.makeCoordinator().captureRegion()
 
-        #expect(harness.log.all.first == "dismissThumbnail")
+        #expect(Array(harness.log.all.prefix(2)) == ["windows", "dismissThumbnail"])
         #expect(harness.log.all.last == "selection(region)")
     }
 
@@ -1033,7 +1055,7 @@ struct SelectionCaptureTests {
         await coordinator.captureRegion()
         await harness.settle()
 
-        #expect(steps(harness) == ["dismissThumbnail", "selection(region)"])
+        #expect(steps(harness) == ["windows", "dismissThumbnail", "selection(region)"])
         #expect(harness.copiedShots.isEmpty)
         #expect(harness.thumbnails.isEmpty)
         #expect(harness.recorded.isEmpty)
@@ -1054,7 +1076,8 @@ struct SelectionCaptureTests {
 
         #expect(
             steps(harness) == [
-                "dismissThumbnail", "selection(region)", "alert.failure(displayNotFound)",
+                "windows", "dismissThumbnail", "selection(region)",
+                "alert.failure(displayNotFound)",
             ])
         #expect(harness.copiedShots.isEmpty)
     }
@@ -1073,7 +1096,7 @@ struct SelectionCaptureTests {
 
         #expect(
             steps(harness) == [
-                "dismissThumbnail", "selection(region)", "clipboard",
+                "windows", "dismissThumbnail", "selection(region)", "clipboard",
                 "alert.failure(writeFailed)",
             ])
         #expect(harness.thumbnails.isEmpty)
@@ -1097,7 +1120,8 @@ struct SelectionCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "restorePins",
                 "clipboard", "thumbnail(1)", "save",
             ])
     }
@@ -1111,7 +1135,8 @@ struct SelectionCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "restorePins",
             ])
     }
 
@@ -1125,7 +1150,8 @@ struct SelectionCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "restorePins", "alert.failure(SomeFailure())",
+                "windows", "dismissThumbnail", "hidePins", "restorePins",
+                "alert.failure(SomeFailure())",
             ])
     }
 
@@ -1385,6 +1411,124 @@ struct SelectionCaptureTests {
         #expect(harness.recorded.isEmpty)
     }
 
+    // MARK: Window picked in a region session
+
+    @Test("the windows get 80 milliseconds to look as they do when this app is not in front")
+    func settleTime() {
+        #expect(CaptureCoordinator.settleTime == .milliseconds(80))
+    }
+
+    @Test("a window picked in a region session is captured by the system after the wait")
+    func regionWindowIsCapturedAfterTheWait() async throws {
+        let harness = Harness()
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        // The session handed the front back as it ended, and the window still shows the look it
+        // had with this app in front: it is captured when the other apps have settled.
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(region)", "settle", "captureWindow(77)",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image === harness.shot.image)
+        #expect(harness.recorded.count == 1)
+    }
+
+    @Test("the pins are back before a window picked in a region session is captured")
+    func pinsAreBackBeforeTheWait() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            harness.logWithPins.all == [
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "restorePins", "settle", "captureWindow(77)", "clipboard", "thumbnail(1)", "save",
+            ])
+    }
+
+    @Test("a window picked after a switch from a scrolling capture is captured the same way")
+    func scrollSessionWindowIsCapturedAfterTheWait() async {
+        let harness = Harness()
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureScroll()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(region)", "settle", "captureWindow(77)",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+    }
+
+    @Test("a joined window picked in a region session is cut from the frozen picture, no wait")
+    func regionJoinedWindowIsCutWithoutTheWait() async throws {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        let joined = WindowCandidate(
+            windowID: 77, ownerPID: 500, appName: "Safari",
+            frame: CGRect(x: 0, y: 0, width: 2, height: 2), companionIDs: [78])
+        harness.selection = { _, _, _ in .window(joined) }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(region)", "clipboard", "thumbnail(1)",
+                "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 4)
+    }
+
+    @Test("a window that is gone when it is clicked in a region session is reported")
+    func regionWindowGone() async {
+        let harness = Harness()
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.captureWindow = { _ in throw CaptureEngine.Failure.windowNotFound }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(
+            steps(harness) == [
+                "windows", "dismissThumbnail", "selection(region)", "settle",
+                "alert.failure(windowNotFound)",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+    }
+
+    @Test("a region that is chosen in a region session is cut at once, with no wait")
+    func regionIsCutWithoutTheWait() async {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(!harness.log.all.contains("settle"))
+    }
+
     // MARK: Both
 
     @Test(
@@ -1608,7 +1752,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.log.all == [
-                "dismissThumbnail", "capture(1)", "selection(region)", "scroll", "clipboard",
+                "windows", "dismissThumbnail", "capture(1)", "selection(region)", "scroll",
+                "clipboard",
                 "thumbnail(1)", "save",
             ])
         // The long picture goes everywhere, with the one encoding.
@@ -1697,7 +1842,7 @@ struct ScrollCaptureTests {
         #expect(try #require(harness.scrolls.first).keeping == [41, 42])
     }
 
-    @Test("the area is a region on an overlay made for scrolling, with no windows to point at")
+    @Test("the area is a region on an overlay made for scrolling")
     func selectionIsARegion() async throws {
         let harness = makeHarness()
 
@@ -1707,9 +1852,9 @@ struct ScrollCaptureTests {
         #expect(harness.selections.count == 1)
         #expect(request.mode == .region)
         #expect(request.purpose == .scrollingCapture)
-        #expect(request.candidates.isEmpty)
         #expect(request.displays.map(\.id) == [1])
-        #expect(harness.log.count("windows") == 0)
+        // The windows are listed once, for Space can turn the session into a screenshot.
+        #expect(harness.log.count("windows") == 1)
     }
 
     // MARK: Giving up
@@ -1724,7 +1869,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "restorePins",
             ])
         #expect(harness.scrolls.isEmpty)
         #expect(harness.copiedShots.isEmpty)
@@ -1743,7 +1889,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "scroll",
                 "restorePins",
             ])
         #expect(harness.copiedShots.isEmpty)
@@ -1765,7 +1912,7 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins",
+                "windows", "dismissThumbnail", "hidePins",
                 "capture(1)", "selection(region)", "scroll",
                 "capture(1)", "selection(region)", "scroll",
                 "capture(1)", "selection(region)", "scroll",
@@ -1791,7 +1938,7 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins",
+                "windows", "dismissThumbnail", "hidePins",
                 "capture(1)", "selection(region)", "scroll",
                 "capture(1)", "selection(region)",
                 "restorePins",
@@ -1819,7 +1966,7 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins",
+                "windows", "dismissThumbnail", "hidePins",
                 "capture(1)", "selection(region)", "scroll",
                 "capture(1)",
                 "restorePins", "alert.failure(SomeFailure())",
@@ -1844,7 +1991,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "scroll",
                 "restorePins", "alert.failure(\(failure))",
             ])
         #expect(harness.copiedShots.isEmpty)
@@ -2110,7 +2258,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "scroll",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "scroll",
                 "restorePins", "clipboard", "thumbnail(1)", "save",
             ])
         #expect(harness.copiedShots.first?.image === long.image)
@@ -2130,7 +2279,8 @@ struct ScrollCaptureTests {
 
         #expect(
             harness.logWithPins.all == [
-                "dismissThumbnail", "hidePins", "capture(1)", "selection(region)", "restorePins",
+                "windows", "dismissThumbnail", "hidePins", "capture(1)", "selection(region)",
+                "restorePins",
                 "clipboard", "thumbnail(1)", "save",
             ])
         #expect(harness.scrolls.isEmpty)

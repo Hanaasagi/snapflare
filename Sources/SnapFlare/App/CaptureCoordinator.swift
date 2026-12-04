@@ -84,6 +84,7 @@ final class CaptureCoordinator {
     private let selection: SelectionRunner
     private let keptWindows: @MainActor () -> Set<CGWindowID>
     private let windowList: @MainActor (Set<CGWindowID>) -> [WindowCandidate]
+    private let settleWindows: @MainActor () async -> Void
     private let scrolling: ScrollRunner
     private let triggerModifiers: TriggerModifiers
 
@@ -109,6 +110,15 @@ final class CaptureCoordinator {
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
 
+    /// How long a window that is picked in a region session waits before it is captured. The
+    /// session made this app the one in front, so the windows of the other apps drew themselves
+    /// as inactive ones. Nothing tells when a window has drawn itself as it was again
+    /// (`SCWindow.isActive` is true all the time), so the wait is a time and not a signal. In
+    /// probe P2 (2026-12-04, F-012) a picture asked for 17 milliseconds after the front was
+    /// given back already showed the windows of all ten apps as they were; 80 milliseconds is
+    /// more than four times that.
+    static let settleTime: Duration = .milliseconds(80)
+
     /// - Parameters:
     ///   - saver: Has no default on purpose: a test that forgot to pass one must not write files
     ///     into the real screenshot folder.
@@ -116,6 +126,9 @@ final class CaptureCoordinator {
     ///     Support folder.
     ///   - openEditor: Opens a screenshot in the editor. It is what a click on the thumbnail of
     ///     that screenshot does. Has no default, so that a test cannot open a window.
+    ///   - settleWindows: Waits until the windows of the other apps look as they do when this app
+    ///     is not the one in front, which is what a window picked in a region session needs
+    ///     before it is captured. Tests pass one that does not wait.
     ///   - triggerModifiers: The modifier keys of the shortcut of a capture, as Settings has them
     ///     now. A session that the user can switch also takes its switch key with them, for a
     ///     user who has not let go of them yet.
@@ -137,6 +150,9 @@ final class CaptureCoordinator {
         windowList: @escaping @MainActor (Set<CGWindowID>) -> [WindowCandidate] = {
             WindowList.live(keeping: $0)
         },
+        settleWindows: @escaping @MainActor () async -> Void = {
+            try? await Task.sleep(for: CaptureCoordinator.settleTime)
+        },
         scrolling: ScrollRunner? = nil,
         triggerModifiers: @escaping TriggerModifiers = { _ in [] }
     ) {
@@ -153,6 +169,7 @@ final class CaptureCoordinator {
         self.selection = selection
         self.keptWindows = keptWindows
         self.windowList = windowList
+        self.settleWindows = settleWindows
         // A default of its own cannot name the engine, which is another parameter.
         self.scrolling = scrolling ?? .live(engine: engine)
         self.triggerModifiers = triggerModifiers
@@ -210,8 +227,9 @@ final class CaptureCoordinator {
     }
 
     /// Lets the user drag out a region over a frozen picture of the screen, and puts that
-    /// region on the clipboard (F-001). The user can switch the session to a scrolling capture
-    /// of the area with Space, and back (F-012).
+    /// region on the clipboard (F-001). A window that the mouse rests on is highlighted, and a
+    /// click on it puts that window on the clipboard instead. The user can switch the session to
+    /// a scrolling capture of the area with Space, and back (F-012).
     func captureRegion() async {
         await captureBySelection(.region, purpose: .screenshot, trigger: .region)
     }
@@ -263,9 +281,13 @@ final class CaptureCoordinator {
 
         // The editor windows are looked up now, for this capture: they open and close. The
         // windows are read before the pictures are taken, so the list is as close as it can be in
-        // time to what the pictures show.
+        // time to what the pictures show. A window session picks from them, and so does a region
+        // session for a screenshot, or one that is switched to it (F-012): the list is read for
+        // every session that has a region, the session decides whether it has a use for it.
         let kept = keptWindows()
-        let candidates = mode == .window ? windowList(kept) : []
+        let listedFrom = clock.now
+        let candidates = windowList(kept)
+        let listed = clock.now
         // The thumbnail of the last screenshot is on top of everything the overlay could show.
         presenter.dismissThumbnail()
         // The pins step aside too, from here until the session is over (F-105). A scrolling
@@ -273,10 +295,15 @@ final class CaptureCoordinator {
         // again: they would be in the way of the page.
         presenter.hidePins()
 
+        // Dev builds only (ADR-011). The list is read before the first picture, so what it takes
+        // is added to the time the overlay needs to appear (F-012, ADR-031).
         #if DEBUG
             log.info(
                 """
-                \(String(describing: mode), privacy: .public) session: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms
+                \(String(describing: mode), privacy: .public) session: \
+                permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
+                window list \((listed - listedFrom).milliseconds, format: .fixed(precision: 1)) ms \
+                (\(candidates.count) windows)
                 """)
         #endif
 
@@ -361,6 +388,11 @@ final class CaptureCoordinator {
                 if candidate.isJoined, let cut = Self.crop(window: candidate.frame, from: frozen) {
                     shot = cut
                 } else {
+                    // A region session made this app the one in front and gave the front back as
+                    // it ended. The windows of the other apps drew themselves as inactive ones
+                    // meanwhile, and a window captured now would show that: the capture waits
+                    // for them to be as they were. A window session never took the front.
+                    if mode == .region { await settleWindows() }
                     shot = try await engine.captureWindow(candidate.windowID)
                 }
             }
