@@ -59,6 +59,52 @@ struct SelectionPictureViewTests {
         #expect(isColor(image.pixel(x: 200, y: 150), 0, 0, dimmedFull))
     }
 
+    /// What the user sees outside a highlight must not depend on the highlight: a window that
+    /// the mouse comes to rest on lights up, and the rest of the screen stays as dim as it was
+    /// (F-012). Every pixel at least two points clear of the highlight, whose outline and white
+    /// line sit at its edge, is the pixel of the screen with no highlight at all, to the last
+    /// level; the window and the region are dimmed alike.
+    @Test(
+        "a highlight leaves the dimming outside it as it was, for a window and for a region",
+        arguments: [CGFloat(1), 2], ["window", "region"])
+    func dimmingOutsideIsUnchanged(scale: CGFloat, kind: String) {
+        let plain = render(makeView(scale: scale), scale: scale)
+        let rect = CGRect(x: 100, y: 100, width: 200, height: 100)
+        let view = makeView(scale: scale)
+        view.scene = SelectionScene(
+            highlight: .init(kind: kind == "window" ? .window : .region, rect: rect, label: nil))
+        let lit = render(view, scale: scale)
+
+        let clear = Int(2 * scale)
+        let left = Int(rect.minX * scale) - clear
+        let right = Int(rect.maxX * scale) + clear
+        let top = Int((Self.size.height - rect.maxY) * scale) - clear
+        let bottom = Int((Self.size.height - rect.minY) * scale) + clear
+        var compared = 0
+        var differing: [String] = []
+        for row in 0..<Int(Self.size.height * scale) {
+            for column in 0..<Int(Self.size.width * scale) {
+                guard column < left || column >= right || row < top || row >= bottom else {
+                    continue
+                }
+                compared += 1
+                let one = lit.pixel(column: column, row: row)
+                let other = plain.pixel(column: column, row: row)
+                if one.red != other.red || one.green != other.green || one.blue != other.blue
+                    || one.alpha != other.alpha
+                {
+                    differing.append("(\(column), \(row))")
+                }
+            }
+        }
+
+        #expect(differing.isEmpty, "pixels that differ: \(differing.prefix(5))")
+        // Most of the screen was looked at, not a corner of it.
+        let everything = Int(Self.size.width * scale) * Int(Self.size.height * scale)
+        #expect(compared == everything - (right - left) * (bottom - top))
+        #expect(compared > everything / 2)
+    }
+
     @Test("the picture is not stretched or moved: the red and the blue meet in the middle")
     func pictureFillsTheView() {
         let view = makeView()
