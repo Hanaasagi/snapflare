@@ -47,7 +47,19 @@ extension SelectionRunner {
     @MainActor
     private static func warnIfNotActive() async {
         try? await Task.sleep(for: .milliseconds(300))
-        guard !Task.isCancelled, !NSRunningApplication.current.isActive else { return }
+        guard !Task.isCancelled else { return }
+        let isActive = NSRunningApplication.current.isActive
+        // Dev builds only (ADR-011): the crosshair has been missing now and then, and this is
+        // how the cursor stood by the time the user could have looked at it.
+        #if DEBUG
+            let front = isActive ? "in front" : "not in front"
+            log.info(
+                """
+                region session, 300 ms in: the app is \(front, privacy: .public); the system's \
+                cursor is \(SelectionEventView.systemCursorKind(), privacy: .public)
+                """)
+        #endif
+        guard !isActive else { return }
         log.error(
             "the app was not made the one in front for the region overlay: the cursor may not be a crosshair"
         )

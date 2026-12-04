@@ -134,6 +134,169 @@ struct SelectionEventViewTests {
         #expect(view.acceptsFirstResponder)
     }
 
+    // MARK: Cursor
+
+    private final class Cursors {
+        var set: [NSCursor] = []
+    }
+
+    /// A view that writes the cursors it sets into the record, instead of setting them: a real
+    /// cursor needs the screen.
+    private func makeViewRecordingCursors(crosshair: Bool = true) -> (SelectionEventView, Cursors) {
+        let (view, _) = makeView(crosshair: crosshair)
+        let cursors = Cursors()
+        view.applyCursor = { cursors.set.append($0) }
+        return (view, cursors)
+    }
+
+    // A cursor set before the app is in front is lost, so one that is set with every event is the
+    // one that is there when the app has become the one in front.
+    @Test("every move, press and drag sets the crosshair again")
+    func crosshairWithEveryEvent() {
+        let (view, cursors) = makeViewRecordingCursors()
+
+        view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 120, y: 80)))
+        view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 150, y: 90)))
+
+        #expect(cursors.set.count == 3)
+        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
+    }
+
+    @Test("the cursor update sets the crosshair as well")
+    func cursorUpdateSetsTheCrosshair() {
+        let (view, cursors) = makeViewRecordingCursors()
+
+        view.cursorUpdate(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+
+        #expect(cursors.set.count == 1)
+        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
+    }
+
+    @Test("a view for window mode sets no cursor, for only the app in front may")
+    func noCursorInWindowMode() {
+        let (view, cursors) = makeViewRecordingCursors(crosshair: false)
+
+        view.mouseMoved(with: mouse(.mouseMoved, at: NSPoint(x: 120, y: 80)))
+        view.mouseDown(with: mouse(.leftMouseDown, at: NSPoint(x: 120, y: 80)))
+        view.mouseDragged(with: mouse(.leftMouseDragged, at: NSPoint(x: 150, y: 90)))
+        view.keepCrosshair()
+
+        #expect(cursors.set.isEmpty)
+    }
+
+    @Test("the crosshair is set again each time the app becomes the one in front")
+    func crosshairWhenTheAppBecomesActive() {
+        let center = NotificationCenter()
+        let (view, cursors) = makeViewRecordingCursors()
+        view.watchActivation(in: center, queue: nil)
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(cursors.set.count == 1)
+        #expect(cursors.set.allSatisfy { $0 === NSCursor.crosshair })
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(cursors.set.count == 2)
+    }
+
+    @Test("a view that stopped watching leaves the cursor alone when the app becomes active")
+    func stoppedWatchingSetsNothing() {
+        let center = NotificationCenter()
+        let (view, cursors) = makeViewRecordingCursors()
+        view.watchActivation(in: center, queue: nil)
+        view.stopWatchingActivation()
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(cursors.set.isEmpty)
+        // Stopping what is not running does nothing.
+        view.stopWatchingActivation()
+    }
+
+    @Test("watching again replaces the watch, so one activation sets the crosshair once")
+    func watchingAgainReplaces() {
+        let center = NotificationCenter()
+        let (view, cursors) = makeViewRecordingCursors()
+        view.watchActivation(in: center, queue: nil)
+        view.watchActivation(in: center, queue: nil)
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(cursors.set.count == 1)
+    }
+
+    @Test("a view for window mode does not watch the activation: it takes no observer")
+    func windowModeDoesNotWatch() {
+        let center = CountingCenter()
+        let (view, cursors) = makeViewRecordingCursors(crosshair: false)
+        view.watchActivation(in: center, queue: nil)
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(center.observers == 0)
+        #expect(cursors.set.isEmpty)
+    }
+
+    @Test("a view that is gone does not set anything when the app becomes active")
+    func goneViewSetsNothing() {
+        let center = NotificationCenter()
+        let cursors = Cursors()
+        do {
+            let view = SelectionEventView(
+                size: Self.size, displayOrigin: .zero, showsCrosshair: true)
+            view.applyCursor = { cursors.set.append($0) }
+            view.watchActivation(in: center, queue: nil)
+        }
+
+        center.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+
+        #expect(cursors.set.isEmpty)
+    }
+
+    /// A center that counts the observers in it, to see that none is left behind.
+    private final class CountingCenter: NotificationCenter, @unchecked Sendable {
+        nonisolated(unsafe) private(set) var observers = 0
+
+        override func addObserver(
+            forName name: NSNotification.Name?, object obj: Any?, queue: OperationQueue?,
+            using block: @escaping @Sendable (Notification) -> Void
+        ) -> any NSObjectProtocol {
+            observers += 1
+            return super.addObserver(forName: name, object: obj, queue: queue, using: block)
+        }
+
+        override func removeObserver(_ observer: Any) {
+            observers -= 1
+            super.removeObserver(observer)
+        }
+    }
+
+    @Test("the observer goes out of the center when the watch ends, or the view goes away")
+    func watchEndsWithItsObserver() {
+        let center = CountingCenter()
+        let (view, _) = makeViewRecordingCursors()
+        view.watchActivation(in: center, queue: nil)
+        #expect(center.observers == 1)
+
+        view.stopWatchingActivation()
+        #expect(center.observers == 0)
+
+        // Watching again replaces the watch: one observer, not two.
+        view.watchActivation(in: center, queue: nil)
+        view.watchActivation(in: center, queue: nil)
+        #expect(center.observers == 1)
+
+        do {
+            let other = SelectionEventView(
+                size: Self.size, displayOrigin: .zero, showsCrosshair: true)
+            other.watchActivation(in: center, queue: nil)
+            withExtendedLifetime(other) { #expect(center.observers == 2) }
+        }
+        #expect(center.observers == 1)
+    }
+
     // MARK: View behavior
 
     @Test("the first press counts, so the click that starts a drag needs no focusing click")

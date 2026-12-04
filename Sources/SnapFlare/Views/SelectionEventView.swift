@@ -1,5 +1,11 @@
 import AppKit
 
+#if DEBUG
+    import os
+
+    private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
+#endif
+
 /// The transparent view over the picture of one display, which takes everything the mouse does
 /// during a selection session and passes it on in global coordinates (F-001, F-002).
 ///
@@ -18,6 +24,77 @@ final class SelectionEventView: NSView {
     /// the app in front change it, and window mode does not take the front.
     private let showsCrosshair: Bool
     private var trackingArea: NSTrackingArea?
+
+    /// Sets a cursor. Whether it takes is for the system to say: it only lets the app in front
+    /// change the cursor (ADR-017), so a cursor set before this app is in front is lost. A test
+    /// replaces it to see what was set, for a real cursor needs the screen.
+    var applyCursor: (NSCursor) -> Void = { $0.set() }
+
+    /// What `watchActivation(in:queue:)` set going. Letting go of it, which stopping does and a
+    /// view that goes away does too, takes the observer out of the center.
+    private final class ActivationWatch {
+        private let center: NotificationCenter
+        private let token: any NSObjectProtocol
+
+        init(center: NotificationCenter, token: any NSObjectProtocol) {
+            self.center = center
+            self.token = token
+        }
+
+        deinit { center.removeObserver(token) }
+    }
+
+    private var activation: ActivationWatch?
+
+    /// Sets the crosshair, in region mode. Window mode leaves the cursor alone.
+    ///
+    /// A region session shows the overlay first and asks for the front after, and the system only
+    /// lets the app in front change the cursor. The crosshair that the cursor rect and the cursor
+    /// update set before the app is in front is lost, and nothing sets it again while the mouse
+    /// stays in the one view that covers the display. That is the likely reason why the cursor
+    /// was now and then what the app before had made it (L4 of M7.2, 2026-12-04; the log of a
+    /// developer build says what the cursor was). It is set again when the app becomes the one in
+    /// front and with every mouse event, so whichever comes after the front is taken puts it
+    /// right.
+    func keepCrosshair() {
+        guard showsCrosshair else { return }
+        applyCursor(.crosshair)
+    }
+
+    /// Sets the crosshair again each time the app becomes the one in front, until
+    /// `stopWatchingActivation()`. A view for window mode never does: it sets no cursor.
+    ///
+    /// - Parameters:
+    ///   - center: Where the app's own notifications are posted.
+    ///   - queue: Where the notification is handled. Tests pass nil to have it handled in the
+    ///     thread that posts it.
+    func watchActivation(
+        in center: NotificationCenter = .default, queue: OperationQueue? = .main
+    ) {
+        guard showsCrosshair else { return }
+        let token = center.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: queue
+        ) { [weak self] _ in
+            // The queue is the main queue, or the posting thread, which is the main one in tests.
+            MainActor.assumeIsolated {
+                #if DEBUG
+                    log.info(
+                        """
+                        the app became the one in front; until now the system's cursor was \
+                        \(Self.systemCursorKind(), privacy: .public)
+                        """)
+                #endif
+                self?.keepCrosshair()
+            }
+        }
+        // Replaces an earlier watch, which takes its observer out of the center as it goes.
+        activation = ActivationWatch(center: center, token: token)
+    }
+
+    /// Stops what `watchActivation(in:queue:)` started. Does nothing when nothing was started.
+    func stopWatchingActivation() {
+        activation = nil
+    }
 
     /// - Parameters:
     ///   - size: The size of the display in points.
@@ -53,7 +130,7 @@ final class SelectionEventView: NSView {
 
     override func cursorUpdate(with event: NSEvent) {
         if showsCrosshair {
-            NSCursor.crosshair.set()
+            applyCursor(.crosshair)
         } else {
             super.cursorUpdate(with: event)
         }
@@ -73,10 +150,12 @@ final class SelectionEventView: NSView {
     // MARK: - Events
 
     override func mouseMoved(with event: NSEvent) {
+        keepCrosshair()
         onInput(.mouseMoved(globalPoint(of: event)))
     }
 
     override func mouseDown(with event: NSEvent) {
+        keepCrosshair()
         // A click with Control held is a right click, which gives up.
         if event.modifierFlags.contains(.control) {
             onInput(.rightMouseDown)
@@ -86,6 +165,7 @@ final class SelectionEventView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        keepCrosshair()
         onInput(.mouseDragged(globalPoint(of: event)))
     }
 
@@ -121,3 +201,20 @@ final class SelectionEventView: NSView {
         return CGPoint(x: local.x + displayOrigin.x, y: local.y + displayOrigin.y)
     }
 }
+
+#if DEBUG
+    extension SelectionEventView {
+        /// What the system's cursor is just now, as far as the cursors this app sets go. For the
+        /// log of a developer build only (ADR-011): the crosshair that now and then is not there
+        /// shows in it, with the moment it was seen.
+        static func systemCursorKind() -> String {
+            guard let system = NSCursor.currentSystem else { return "not reported" }
+            func isSystem(_ cursor: NSCursor) -> Bool {
+                cursor.hotSpot == system.hotSpot && cursor.image.size == system.image.size
+            }
+            if isSystem(.crosshair) { return "the crosshair" }
+            if isSystem(.arrow) { return "the arrow" }
+            return "another one (hot spot \(system.hotSpot), \(system.image.size))"
+        }
+    }
+#endif
