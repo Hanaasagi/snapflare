@@ -156,6 +156,24 @@ struct RecentThumbnailsTests {
         #expect(await decodes.started == ids)
     }
 
+    @Test("a picture is decoded away from the main thread, where the loader itself lives")
+    func decodingLeavesTheMainThread() async {
+        let onMainThread = CallLog<Bool>()
+        let picture = picture
+        let thumbnails = RecentThumbnails(budget: RecentThumbnails.defaultBudget, concurrency: 3) {
+            _ in
+            onMainThread.append(pthread_main_np() != 0)
+            return picture
+        }
+        let answers = CallLog<Int>()
+
+        thumbnails.request("a") { answers.append($0?.width ?? -1) }
+        await wait { answers.values.count == 1 }
+
+        #expect(onMainThread.values == [false])
+        #expect(answers.values == [40])
+    }
+
     // MARK: - Taking requests back
 
     @Test("a request that was taken back is not answered, and its picture is kept all the same")
