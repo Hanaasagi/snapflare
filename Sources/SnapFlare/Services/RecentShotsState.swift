@@ -20,12 +20,14 @@ extension RecentsRecorder {
     }
 }
 
-/// The list of recent screenshots as the popover shows it, and what the user can do with it:
-/// edit, copy, drag out, delete, clear. See F-010.
+/// The recent screenshots, and what the user can do with them: edit, copy, drag out, delete,
+/// clear. The popover shows the newest few of them. See F-010 and F-013.
 ///
-/// The list lives in memory. It is read from disk once, at launch, and after that only changes
-/// through what the app itself does, so opening the popover never touches the disk. The slow
-/// work (encoding, making thumbnails, reading and writing files, the Trash) runs off the main
+/// The records live in memory: all of them, which after a week can be hundreds, each only a time
+/// and a size. They are read from disk once, at launch, and after that only change through what
+/// the app itself does, so opening the popover never touches the disk. Only the newest
+/// `RecentStore.limit` keep a decoded thumbnail, because those are what the popover draws. The
+/// slow work (encoding, making thumbnails, reading and writing files, the Trash) runs off the main
 /// thread; what comes back is applied here.
 @MainActor
 final class RecentShotsState: ObservableObject {
@@ -58,8 +60,16 @@ final class RecentShotsState: ObservableObject {
         }
     }
 
-    /// The records, newest first. At most `RecentStore.limit`.
-    @Published private(set) var items: [RecentItem] = []
+    /// Every record that is kept, newest first. Each is only a time and a size, without a picture.
+    @Published private(set) var records: [RecentRecord] = []
+    /// The decoded thumbnails of the newest `RecentStore.limit` records, by name. No other record
+    /// keeps one: the decoded thumbnails of hundreds of records would take hundreds of megabytes.
+    @Published private var pictures: [String: CGImage] = [:]
+    /// What the popover shows: the newest `RecentStore.limit` records, each with its decoded
+    /// thumbnail. A record whose thumbnail is still being decoded is left out until it is there.
+    var items: [RecentItem] {
+        records.prefix(RecentStore.limit).compactMap { $0.item(thumbnail: pictures[$0.id]) }
+    }
     /// The record whose copy button shows a checkmark.
     @Published private(set) var copiedID: String?
     /// How many background operations are running. Tests wait for it to reach zero.
@@ -89,6 +99,9 @@ final class RecentShotsState: ObservableObject {
     private var removedWhileSaving: Set<String> = []
     /// The records that are being deleted right now.
     private var removing: Set<String> = []
+    /// The records whose thumbnail is being decoded right now, because they moved up into the
+    /// newest few.
+    private var pulling: Set<String> = []
     private var copiedToken = 0
     /// What the latest drag carries. The receiver may ask for the file after the drag is over.
     private var retainedPromise: ScreenshotFilePromise?
@@ -143,7 +156,8 @@ final class RecentShotsState: ObservableObject {
     }
 
     /// A state that shows `items` and writes nothing anywhere, for previews. Its buttons work on
-    /// the list in memory only.
+    /// the records in memory only. It is for at most `RecentStore.limit` items, which is all a
+    /// state shows.
     static func preview(items: [RecentItem], copiedID: String? = nil) -> RecentShotsState {
         let state = RecentShotsState(
             store: RecentStore(
@@ -155,7 +169,10 @@ final class RecentShotsState: ObservableObject {
             openEditor: { _ in },
             abandonOpeningEditor: {},
             reporter: .silent)
-        state.items = items
+        state.records = items.map(RecentRecord.init)
+        state.pictures = Dictionary(
+            items.compactMap { item in item.details.map { (item.id, $0.thumbnail) } },
+            uniquingKeysWith: { first, _ in first })
         state.copiedID = copiedID
         return state
     }
@@ -167,27 +184,32 @@ final class RecentShotsState: ObservableObject {
     func load() async {
         if loading == nil {
             loading = Task { [store] in
-                let loaded = await store.load()
+                // Only the thumbnails of the records the popover shows are decoded.
+                let loaded = await store.load(decodingNewest: RecentStore.limit)
                 merge(loaded)
             }
         }
         await loading?.value
     }
 
-    private func merge(_ loaded: [RecentItem]) {
-        var byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        for item in loaded where byID[item.id] == nil {
-            byID[item.id] = item
+    private func merge(_ loaded: RecentStore.Loaded) {
+        var byID = Dictionary(records.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for record in loaded.records where byID[record.id] == nil {
+            byID[record.id] = record
         }
-        items = Array(byID.values.sorted { $0.id > $1.id }.prefix(RecentStore.limit))
+        records = byID.values.sorted { $0.id > $1.id }
+        for (id, picture) in loaded.pictures where pictures[id] == nil {
+            pictures[id] = picture
+        }
+        settlePictures()
     }
 
     // MARK: - Recording
 
     /// Writes the record of a new screenshot in the background: the original (the PNG the
     /// clipboard and the screenshot file use too, not encoded again), a thumbnail and the
-    /// metadata. Returns at once. When it is done the record is first in the list and the ones
-    /// beyond the limit are gone.
+    /// metadata. Returns at once. When it is done the record is first in the list, and the records
+    /// that have expired or no longer fit (`RecentRetention`) are gone.
     func record(_ id: String, shot: Shot, png: EncodedPNG) {
         saving.insert(id)
         operations += 1
@@ -242,14 +264,65 @@ final class RecentShotsState: ObservableObject {
 
     private func insert(_ prepared: Prepared, evicted: [String]) {
         let id = prepared.record.id
-        items.removeAll { evicted.contains($0.id) }
-        guard !evicted.contains(id), let capturedAt = RecentID.date(of: id) else { return }
-        let details = RecentItem.Details(
-            pixelWidth: prepared.record.pixelWidth, pixelHeight: prepared.record.pixelHeight,
-            scale: prepared.record.scale, thumbnail: prepared.thumbnail)
-        items.append(RecentItem(id: id, capturedAt: capturedAt, details: details))
-        items.sort { $0.id > $1.id }
-        items = Array(items.prefix(RecentStore.limit))
+        drop(evicted)
+        if !evicted.contains(id), let capturedAt = RecentID.date(of: id) {
+            records.append(
+                RecentRecord(
+                    id: id, capturedAt: capturedAt,
+                    details: RecentRecord.Details(
+                        pixelWidth: prepared.record.pixelWidth,
+                        pixelHeight: prepared.record.pixelHeight, scale: prepared.record.scale)))
+            records.sort { $0.id > $1.id }
+            pictures[id] = prepared.thumbnail
+        }
+        settlePictures()
+    }
+
+    /// Takes records out of the list, with their pictures.
+    private func drop(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        records.removeAll { ids.contains($0.id) }
+        pictures = pictures.filter { !ids.contains($0.key) }
+    }
+
+    /// Brings the pictures in line with the records: only the newest `RecentStore.limit` have
+    /// one. The pictures of the others are dropped; the ones that are missing, because a record
+    /// moved up when another went, are decoded in the background.
+    private func settlePictures() {
+        let shown = records.prefix(RecentStore.limit)
+        let names = Set(shown.map(\.id))
+        if pictures.keys.contains(where: { !names.contains($0) }) {
+            pictures = pictures.filter { names.contains($0.key) }
+        }
+        for record in shown
+        where !record.isDamaged && pictures[record.id] == nil && !pulling.contains(record.id)
+            && !removing.contains(record.id)
+        {
+            pullPicture(of: record.id)
+        }
+    }
+
+    private func pullPicture(of id: String) {
+        pulling.insert(id)
+        operations += 1
+        Task { [store] in
+            defer {
+                pulling.remove(id)
+                operations -= 1
+            }
+            let picture = await store.thumbnail(of: id)
+            // The record may be gone by now, or no longer one of the newest.
+            guard let index = records.firstIndex(where: { $0.id == id }) else { return }
+            guard let picture else {
+                // The thumbnail cannot be read: the record is damaged after all.
+                records[index] = RecentRecord(
+                    id: id, capturedAt: records[index].capturedAt, details: nil)
+                return
+            }
+            if index < RecentStore.limit {
+                pictures[id] = picture
+            }
+        }
     }
 
     /// Tells the state where the screenshot file of a record was saved, or that it could not be
@@ -272,7 +345,7 @@ final class RecentShotsState: ObservableObject {
             if let write = writing[id] {
                 await write.value
             }
-            if items.contains(where: { $0.id == id }) {
+            if records.contains(where: { $0.id == id }) {
                 do {
                     try await store.recordSavedFile(file, for: id)
                 } catch {
@@ -293,51 +366,53 @@ final class RecentShotsState: ObservableObject {
     /// the record knows one and there is a regular file at that path. No confirmation: the file
     /// can be put back from the Trash.
     func delete(_ id: String) {
-        guard let item = items.first(where: { $0.id == id }) else { return }
-        remove([item])
+        guard let record = records.first(where: { $0.id == id }) else { return }
+        remove([record])
     }
 
-    /// Deletes every record, each as `delete` does.
+    /// Deletes every record, each as `delete` does: not only the few the popover shows.
     func clear() {
-        remove(items)
+        remove(records)
     }
 
-    private func remove(_ targets: [RecentItem]) {
+    private func remove(_ targets: [RecentRecord]) {
         let fresh = targets.filter { !removing.contains($0.id) }
         guard !fresh.isEmpty else { return }
-        for item in fresh {
-            removing.insert(item.id)
-            if saving.contains(item.id) {
-                removedWhileSaving.insert(item.id)
+        for record in fresh {
+            removing.insert(record.id)
+            if saving.contains(record.id) {
+                removedWhileSaving.insert(record.id)
             }
         }
         operations += 1
         Task {
             defer { operations -= 1 }
-            for item in fresh {
-                await removeRecord(item)
-                removing.remove(item.id)
+            for record in fresh {
+                await removeRecord(record)
+                removing.remove(record.id)
             }
         }
     }
 
-    private func removeRecord(_ item: RecentItem) async {
+    private func removeRecord(_ record: RecentRecord) async {
         do {
-            let saved = try await store.remove(item.id)
-            items.removeAll { $0.id == item.id }
-            if copiedID == item.id {
+            let saved = try await store.remove(record.id)
+            drop([record.id])
+            // The next record may have moved up into the newest few.
+            settlePictures()
+            if copiedID == record.id {
                 copiedID = nil
             }
             // A damaged record cannot say which screenshot it was, so its file is left alone.
-            if !item.isDamaged, let saved {
+            if !record.isDamaged, let saved {
                 await trashSavedFile(saved)
             }
         } catch {
             log.error(
-                "could not delete the record \(item.id, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                "could not delete the record \(record.id, privacy: .public): \(error.localizedDescription, privacy: .public)"
             )
             // The record stays, and so does its file.
-            removedWhileSaving.remove(item.id)
+            removedWhileSaving.remove(record.id)
         }
     }
 
@@ -375,9 +450,8 @@ final class RecentShotsState: ObservableObject {
     /// Puts the original of a record on the clipboard, as the screenshot was put there when it
     /// was taken. The button of the record shows a checkmark for a moment.
     func copy(_ id: String) {
-        guard let item = items.first(where: { $0.id == id }), let details = item.details else {
-            return
-        }
+        guard let record = records.first(where: { $0.id == id }), let details = record.details
+        else { return }
         let url = store.originalURL(for: id)
         let pixelCount = details.pixelWidth * details.pixelHeight
         let scale = details.scale
@@ -441,9 +515,8 @@ final class RecentShotsState: ObservableObject {
     /// nothing opens and the failure is reported. The editor is told at once, before the reading
     /// starts, so that it comes forward during the click (`beginOpeningEditor`).
     func edit(_ id: String) {
-        guard let item = items.first(where: { $0.id == id }), let details = item.details else {
-            return
-        }
+        guard let record = records.first(where: { $0.id == id }), let details = record.details
+        else { return }
         let url = store.originalURL(for: id)
         let scale = CGFloat(details.scale)
         operations += 1
@@ -516,11 +589,13 @@ final class RecentShotsState: ObservableObject {
     /// the same as the thumbnail of a new screenshot (ADR-013), with the original of the record
     /// as the content. Nil for a record that is damaged, which cannot be dragged.
     func dragPromise(for id: String) -> ScreenshotFilePromise? {
-        guard let item = items.first(where: { $0.id == id }), !item.isDamaged else { return nil }
+        guard let record = records.first(where: { $0.id == id }), !record.isDamaged else {
+            return nil
+        }
         let url = store.originalURL(for: id)
         let promise = ScreenshotFilePromise(
             png: EncodedPNG { try? Data(contentsOf: url) },
-            capturedAt: item.capturedAt, template: fileNameTemplate(), timeZone: timeZone,
+            capturedAt: record.capturedAt, template: fileNameTemplate(), timeZone: timeZone,
             folder: dragFolder, onFailure: reporter.dragFailed)
         retainedPromise = promise
         return promise

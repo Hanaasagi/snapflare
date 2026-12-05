@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import Testing
+import os
 
 @testable import SnapFlare
 
@@ -38,12 +39,25 @@ private enum Damage: String, CaseIterable, CustomTestStringConvertible {
 
 @Suite("RecentStore")
 struct RecentStoreTests {
+    private let day: TimeInterval = 24 * 60 * 60
+    private let week = RecentRetention.standard.maxAge
+
     private func names(in folder: URL) -> [String] {
         ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).sorted()
     }
 
     private func directory(of id: String, in store: RecentStore) -> URL {
         store.root.appendingPathComponent(id, isDirectory: true)
+    }
+
+    /// The names of `count` records taken a second apart, the first one second after the moment.
+    private func makeIDs(_ count: Int) -> [String] {
+        (1...count).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+    }
+
+    /// The time at which the record that was taken `seconds` after the moment is a week old.
+    private func weekOld(_ seconds: TimeInterval) -> Date {
+        RecentFixtures.moment + seconds + week
     }
 
     // MARK: - Writing and reading
@@ -94,7 +108,7 @@ struct RecentStoreTests {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let root = folder.url.appendingPathComponent("a/b/Recents", isDirectory: true)
-        let store = RecentStore(root: root)
+        let store = RecentStore.test(root: root)
 
         try await store.add(RecentFixtures.record(RecentFixtures.id()))
 
@@ -106,7 +120,10 @@ struct RecentStoreTests {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
 
-        #expect(await RecentStore.test(in: folder).load().isEmpty)
+        let loaded = await RecentStore.test(in: folder).load(decodingNewest: 5)
+
+        #expect(loaded.records.isEmpty)
+        #expect(loaded.pictures.isEmpty)
     }
 
     @Test("records are listed newest first, whatever the order they were written in")
@@ -117,12 +134,12 @@ struct RecentStoreTests {
         let ids = [10, 30, 20].map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
         for id in ids { try await store.add(RecentFixtures.record(id)) }
 
-        let items = await store.load()
+        let records = await store.load().records
 
-        #expect(items.map(\.id) == [ids[1], ids[2], ids[0]])
+        #expect(records.map(\.id) == [ids[1], ids[2], ids[0]])
     }
 
-    @Test("a listed record has its size, scale, capture time and a decoded thumbnail")
+    @Test("a listed record has its size, scale and capture time, and no picture")
     func loadedRecordCarriesItsDetails() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
@@ -130,17 +147,32 @@ struct RecentStoreTests {
         let id = RecentFixtures.id(secondsAfter: 5)
         try await store.add(RecentFixtures.record(id, width: 2560, height: 1440, scale: 1))
 
-        let item = try #require(await store.load().first)
-        let details = try #require(item.details)
+        let loaded = await store.load()
+        let record = try #require(loaded.records.first)
 
-        #expect(item.id == id)
-        #expect(!item.isDamaged)
-        #expect(abs(item.capturedAt.timeIntervalSince(RecentFixtures.moment + 5)) < 0.001)
-        #expect(details.pixelWidth == 2560)
-        #expect(details.pixelHeight == 1440)
-        #expect(details.scale == 1)
-        #expect(details.thumbnail.width == 120)
-        #expect(details.thumbnail.height == 76)
+        #expect(record.id == id)
+        #expect(!record.isDamaged)
+        #expect(abs(record.capturedAt.timeIntervalSince(RecentFixtures.moment + 5)) < 0.001)
+        #expect(
+            record.details == RecentRecord.Details(pixelWidth: 2560, pixelHeight: 1440, scale: 1))
+        #expect(loaded.pictures.isEmpty)
+    }
+
+    @Test("only the newest records that were asked for come with a decoded thumbnail")
+    func loadDecodesTheNewestOnly() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let store = RecentStore.test(in: folder)
+        let ids = makeIDs(4)
+        for id in ids { try await store.add(RecentFixtures.record(id)) }
+
+        let loaded = await store.load(decodingNewest: 2)
+
+        #expect(loaded.records.map(\.id) == ids.reversed())
+        #expect(loaded.pictures.keys.sorted() == [ids[2], ids[3]])
+        let picture = try #require(loaded.pictures[ids[3]])
+        #expect(picture.width == 120)
+        #expect(picture.height == 76)
     }
 
     @Test("a new store on the same folder lists the same records in the same order")
@@ -148,81 +180,268 @@ struct RecentStoreTests {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let first = RecentStore.test(in: folder)
-        let ids = [1, 2, 3].map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let ids = makeIDs(3)
         for id in ids { try await first.add(RecentFixtures.record(id)) }
 
-        let items = await RecentStore.test(in: folder).load()
+        let records = await RecentStore.test(in: folder).load().records
 
-        #expect(items.map(\.id) == ids.reversed())
-        #expect(items.allSatisfy { !$0.isDamaged })
+        #expect(records.map(\.id) == ids.reversed())
+        #expect(records.allSatisfy { !$0.isDamaged })
     }
 
-    // MARK: - The limit
+    // MARK: - How many are kept
 
-    @Test("the product keeps five records")
-    func limitIsFive() {
+    @Test("the popover shows the newest five")
+    func listLimitIsFive() {
         #expect(RecentStore.limit == 5)
     }
 
-    @Test("the sixth record pushes out the oldest one and deletes its folder")
-    func sixthRecordEvictsTheOldest() async throws {
+    @Test("records beyond the five of the popover are kept")
+    func recordsBeyondTheListLimitAreKept() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let store = RecentStore.test(in: folder)
-        let ids = (1...6).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
-        for id in ids.dropLast() {
+        let ids = makeIDs(8)
+        for id in ids {
             #expect(try await store.add(RecentFixtures.record(id)).isEmpty)
         }
 
-        let evicted = try await store.add(RecentFixtures.record(ids[5]))
-
-        #expect(evicted == [ids[0]])
-        #expect(names(in: store.root) == Array(ids.dropFirst()))
-        #expect(await store.load().map(\.id) == ids.dropFirst().reversed())
+        #expect(names(in: store.root) == ids)
+        #expect(await store.load().records.map(\.id) == ids.reversed())
     }
 
-    @Test("a record older than the five that are kept is pushed out at once")
-    func olderRecordIsEvictedAtOnce() async throws {
+    // MARK: - Age
+
+    @Test("a record that is already a week old when it is added is deleted at once")
+    func addDeletesAnExpiredRecordAtOnce() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let store = RecentStore.test(in: folder)
-        let kept = (10...14).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let kept = makeIDs(3)
         for id in kept { try await store.add(RecentFixtures.record(id)) }
-        let late = RecentFixtures.id(secondsAfter: 1)
+        let old = RecentFixtures.id(secondsAfter: -8 * day)
 
-        let evicted = try await store.add(RecentFixtures.record(late))
+        let evicted = try await store.add(RecentFixtures.record(old))
 
-        #expect(evicted == [late])
+        #expect(evicted == [old])
         #expect(names(in: store.root) == kept)
     }
 
-    @Test("loading deletes the records beyond the limit, oldest first")
-    func loadEvictsTheExtraRecords() async throws {
+    @Test("a write deletes the records that have become a week old while the app was running")
+    func addDeletesTheRecordsThatExpired() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
-        let wide = RecentStore.test(in: folder, limit: 8)
-        let ids = (1...7).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
-        for id in ids { try await wide.add(RecentFixtures.record(id)) }
+        let clock = TestClock()
+        let store = RecentStore.test(in: folder, now: { clock.now })
+        let ids = makeIDs(2)
+        for id in ids { try await store.add(RecentFixtures.record(id)) }
 
-        let items = await RecentStore.test(in: folder).load()
+        // The first record is exactly a week old, the second a second younger.
+        clock.move(to: weekOld(1))
+        let newest = RecentFixtures.id(secondsAfter: week)
+        let evicted = try await store.add(RecentFixtures.record(newest))
 
-        #expect(items.map(\.id) == ids.dropFirst(2).reversed())
-        #expect(names(in: wide.root) == Array(ids.dropFirst(2)))
+        #expect(evicted == [ids[0]])
+        #expect(names(in: store.root) == [ids[1], newest])
     }
 
-    @Test("pushing a record out never touches the screenshot file it points to")
-    func evictionLeavesTheScreenshotFile() async throws {
+    @Test("loading deletes the records that are a week old, and lists the others")
+    func loadDeletesTheExpiredRecords() async throws {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
-        let store = RecentStore.test(in: folder)
-        let ids = (1...6).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let ids = makeIDs(5)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id)) }
+
+        // The second record is exactly a week old by now, the third is not.
+        let later = RecentStore.test(in: folder, now: { weekOld(2) })
+        let records = await later.load().records
+
+        #expect(records.map(\.id) == ids.dropFirst(2).reversed())
+        #expect(names(in: later.root) == Array(ids.dropFirst(2)))
+    }
+
+    @Test("pruning deletes the expired records and says which, oldest first")
+    func pruneReportsWhatItDeleted() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(4)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id)) }
+        let later = RecentStore.test(in: folder, now: { weekOld(3) })
+
+        #expect(await later.prune() == [ids[0], ids[1], ids[2]])
+        #expect(names(in: later.root) == [ids[3]])
+        // Nothing is left to delete the second time.
+        #expect(await later.prune().isEmpty)
+    }
+
+    @Test("a clock that was set back loses nothing: records taken after now are kept")
+    func clockSetBackKeepsEveryRecord() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(3)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id)) }
+
+        let earlier = RecentStore.test(in: folder, now: { RecentFixtures.moment - 30 * day })
+
+        #expect(await earlier.prune().isEmpty)
+        #expect(await earlier.load().records.map(\.id) == ids.reversed())
+    }
+
+    @Test("a record that is damaged is deleted when it expires, like any other")
+    func damagedRecordExpiresLikeAnyOther() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(3)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id)) }
+        try Damage.noMeta.apply(to: directory(of: ids[0], in: writer))
+
+        let later = RecentStore.test(in: folder, now: { weekOld(2) })
+
+        #expect(await later.prune() == [ids[0], ids[1]])
+        #expect(names(in: later.root) == [ids[2]])
+    }
+
+    @Test("expiring a record never touches the screenshot file it points to")
+    func expiryLeavesTheScreenshotFile() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let writer = RecentStore.test(in: folder)
+        let ids = makeIDs(2)
         let screenshot = folder.url.appendingPathComponent("Screenshot 1.png")
         try Data("a screenshot".utf8).write(to: screenshot)
-        try await store.add(RecentFixtures.record(ids[0]))
-        try await store.recordSavedFile(screenshot, for: ids[0])
-        for id in ids.dropFirst() { try await store.add(RecentFixtures.record(id)) }
+        try await writer.add(RecentFixtures.record(ids[0]))
+        try await writer.recordSavedFile(screenshot, for: ids[0])
+        try await writer.add(RecentFixtures.record(ids[1]))
 
-        #expect(!names(in: store.root).contains(ids[0]))
+        let later = RecentStore.test(in: folder, now: { weekOld(1) })
+
+        #expect(await later.prune() == [ids[0]])
+        #expect(!names(in: later.root).contains(ids[0]))
+        #expect(try Data(contentsOf: screenshot) == Data("a screenshot".utf8))
+    }
+
+    @Test("a record whose folder cannot be deleted is not listed, not reported, and tried again")
+    func stuckRecordIsRetried() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        struct StuckError: Error {}
+        let stuck = OSAllocatedUnfairLock(initialState: true)
+        let ids = makeIDs(2)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id)) }
+        let later = RecentStore.test(
+            in: folder, now: { weekOld(1) },
+            removeItem: {
+                if stuck.withLock({ $0 }) { throw StuckError() }
+                try FileManager.default.removeItem(at: $0)
+            })
+
+        #expect(await later.load().records.map(\.id) == [ids[1]])
+        #expect(await later.prune().isEmpty)
+        #expect(names(in: later.root) == ids)
+
+        stuck.withLock { $0 = false }
+        #expect(await later.prune() == [ids[0]])
+        #expect(names(in: later.root) == [ids[1]])
+    }
+
+    // MARK: - Size
+
+    @Test("when the records take too much room the oldest are deleted, and the newest stay")
+    func pruneDeletesTheOldestOverTheSizeLimit() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(3)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id, originalBytes: 1_000)) }
+        let size = RecentFixtures.bytes(in: directory(of: ids[0], in: writer))
+
+        // Room for two records and a half: the third takes the room of the first.
+        let capped = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: 2 * size + size / 2))
+
+        #expect(await capped.prune() == [ids[0]])
+        #expect(names(in: capped.root) == [ids[1], ids[2]])
+    }
+
+    @Test("a write that makes the records too big deletes the oldest ones at once")
+    func addDeletesTheOldestOverTheSizeLimit() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(3)
+        let measure = RecentStore.test(in: folder)
+        try await measure.add(RecentFixtures.record(ids[0], originalBytes: 1_000))
+        let size = RecentFixtures.bytes(in: directory(of: ids[0], in: measure))
+        let store = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: 2 * size + size / 2))
+
+        #expect(try await store.add(RecentFixtures.record(ids[1], originalBytes: 1_000)).isEmpty)
+        let evicted = try await store.add(RecentFixtures.record(ids[2], originalBytes: 1_000))
+
+        #expect(evicted == [ids[0]])
+        #expect(names(in: store.root) == [ids[1], ids[2]])
+    }
+
+    @Test("what a record takes is every file in its folder, not only the three it was written with")
+    func sizeCountsEveryFileOfARecord() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(2)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id, originalBytes: 1_000)) }
+        let size = RecentFixtures.bytes(in: directory(of: ids[1], in: writer))
+        try Data(count: 5_000).write(
+            to: directory(of: ids[0], in: writer).appendingPathComponent("saved-file.json"))
+
+        // Room for two ordinary records: the extra bytes of the older one are what is too much.
+        let capped = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: 2 * size + 100))
+
+        #expect(await capped.prune() == [ids[0]])
+    }
+
+    @Test("the size limit is a number of bytes the records may take together, not one record")
+    func sizeLimitIsForAllRecordsTogether() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(3)
+        let writer = RecentStore.test(in: folder)
+        for id in ids { try await writer.add(RecentFixtures.record(id, originalBytes: 1_000)) }
+        let total = ids.reduce(Int64(0)) {
+            $0 + RecentFixtures.bytes(in: directory(of: $1, in: writer))
+        }
+
+        let exactly = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: total))
+        let oneByteLess = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: total - 1))
+
+        #expect(await exactly.prune().isEmpty)
+        #expect(await oneByteLess.prune() == [ids[0]])
+    }
+
+    // MARK: - Pushing a record out leaves the user's file
+
+    @Test("deleting a record for its size never touches the screenshot file it points to")
+    func sizeLimitLeavesTheScreenshotFile() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let ids = makeIDs(2)
+        let writer = RecentStore.test(in: folder)
+        let screenshot = folder.url.appendingPathComponent("Screenshot 1.png")
+        try Data("a screenshot".utf8).write(to: screenshot)
+        try await writer.add(RecentFixtures.record(ids[0], originalBytes: 1_000))
+        try await writer.recordSavedFile(screenshot, for: ids[0])
+        try await writer.add(RecentFixtures.record(ids[1], originalBytes: 1_000))
+        let size = RecentFixtures.bytes(in: directory(of: ids[1], in: writer))
+        let capped = RecentStore.test(
+            in: folder, retention: RecentRetention(maxAge: week, maxBytes: size + size / 2))
+
+        #expect(await capped.prune() == [ids[0]])
         #expect(try Data(contentsOf: screenshot) == Data("a screenshot".utf8))
     }
 
@@ -230,39 +449,29 @@ struct RecentStoreTests {
 
     @Test(
         "a damaged record is listed as damaged and the others are not affected",
-        arguments: Damage.allCases)
-    fileprivate func damagedRecordIsListedAsDamaged(_ damage: Damage) async throws {
+        arguments: Damage.allCases, [0, 3])
+    fileprivate func damagedRecordIsListedAsDamaged(_ damage: Damage, decoding count: Int)
+        async throws
+    {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let store = RecentStore.test(in: folder)
-        let ids = [1, 2, 3].map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let ids = makeIDs(3)
         for id in ids { try await store.add(RecentFixtures.record(id)) }
         try damage.apply(to: directory(of: ids[1], in: store))
 
-        let items = await store.load()
+        let loaded = await store.load(decodingNewest: count)
 
-        #expect(items.map(\.id) == ids.reversed())
-        #expect(items.map(\.isDamaged) == [false, true, false])
-        let damaged = items[1]
+        let records = loaded.records
+        #expect(records.map(\.id) == ids.reversed())
+        #expect(records.map(\.isDamaged) == [false, true, false])
+        let damaged = records[1]
         #expect(damaged.details == nil)
         #expect(abs(damaged.capturedAt.timeIntervalSince(RecentFixtures.moment + 2)) < 0.001)
-        #expect(items[0].details?.pixelWidth == 3024)
-        #expect(items[2].details?.pixelWidth == 3024)
-    }
-
-    @Test("a damaged record counts against the limit like any other")
-    func damagedRecordTakesAPlace() async throws {
-        let folder = try TemporaryFolder()
-        defer { folder.remove() }
-        let store = RecentStore.test(in: folder)
-        let ids = (1...6).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
-        for id in ids.dropLast() { try await store.add(RecentFixtures.record(id)) }
-        try Damage.noMeta.apply(to: directory(of: ids[2], in: store))
-
-        let evicted = try await store.add(RecentFixtures.record(ids[5]))
-
-        #expect(evicted == [ids[0]])
-        #expect(await store.load().filter(\.isDamaged).count == 1)
+        #expect(records[0].details?.pixelWidth == 3024)
+        #expect(records[2].details?.pixelWidth == 3024)
+        // A damaged record has no picture, and the others have one when they were to be decoded.
+        #expect(loaded.pictures.keys.sorted() == (count == 0 ? [] : [ids[0], ids[2]]))
     }
 
     @Test("things in the folder whose names are not those of a record are left alone")
@@ -270,7 +479,7 @@ struct RecentStoreTests {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let store = RecentStore.test(in: folder)
-        let ids = (1...5).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let ids = makeIDs(5)
         for id in ids { try await store.add(RecentFixtures.record(id)) }
         let manager = FileManager.default
         try Data("x".utf8).write(to: store.root.appendingPathComponent(".DS_Store"))
@@ -283,10 +492,10 @@ struct RecentStoreTests {
         try Data("x".utf8).write(
             to: store.root.appendingPathComponent("20250101T000000000-00000000"))
 
-        let items = await store.load()
+        let records = await store.load().records
         try await store.add(RecentFixtures.record(RecentFixtures.id(secondsAfter: 6)))
 
-        #expect(items.map(\.id) == ids.reversed())
+        #expect(records.map(\.id) == ids.reversed())
         #expect(
             names(in: store.root).filter { !ids.contains($0) }.sorted()
                 == [
@@ -347,9 +556,9 @@ struct RecentStoreTests {
             try await store.add(RecentFixtures.record(id))
         }
 
-        let items = await store.load()
-        #expect(items.map(\.id) == [id])
-        #expect(items.first?.isDamaged == true)
+        let records = await store.load().records
+        #expect(records.map(\.id) == [id])
+        #expect(records.first?.isDamaged == true)
     }
 
     // MARK: - Deleting
@@ -359,7 +568,7 @@ struct RecentStoreTests {
         let folder = try TemporaryFolder()
         defer { folder.remove() }
         let store = RecentStore.test(in: folder)
-        let ids = [1, 2].map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let ids = makeIDs(2)
         for id in ids { try await store.add(RecentFixtures.record(id)) }
 
         let saved = try await store.remove(ids[0])
@@ -408,7 +617,7 @@ struct RecentStoreTests {
 
         await #expect(throws: StuckError.self) { _ = try await store.remove(id) }
 
-        #expect(await store.load().map(\.id) == [id])
+        #expect(await store.load().records.map(\.id) == [id])
     }
 
     @Test("a record whose saved-file note cannot be read is still removed")
@@ -443,7 +652,7 @@ struct RecentStoreTests {
             try JSONSerialization.jsonObject(with: Data(contentsOf: note)) as? [String: Any])
         #expect(json["path"] as? String == screenshot.path)
         // The note does not make a readable record unreadable.
-        #expect(await store.load().first?.isDamaged == false)
+        #expect(await store.load().records.first?.isDamaged == false)
     }
 
     @Test("a note for a record that does not exist is an error and creates nothing")
@@ -460,6 +669,40 @@ struct RecentStoreTests {
         #expect(names(in: store.root).isEmpty)
     }
 
+    // MARK: - Thumbnails
+
+    @Test("the thumbnail of a record is read and decoded when it is asked for")
+    func thumbnailOfARecord() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let store = RecentStore.test(in: folder)
+        let id = RecentFixtures.id()
+        try await store.add(RecentFixtures.record(id))
+
+        let picture = try #require(await store.thumbnail(of: id))
+
+        #expect(picture.width == 120)
+        #expect(picture.height == 76)
+    }
+
+    @Test("a thumbnail that cannot be read, a missing record, or a foreign name has no picture")
+    func thumbnailOfSomethingThatIsNotThere() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let store = RecentStore.test(in: folder)
+        let id = RecentFixtures.id()
+        try await store.add(RecentFixtures.record(id))
+        try Damage.brokenThumbnail.apply(to: directory(of: id, in: store))
+        // A real picture where the foreign name below leads: it must not be read.
+        let outside = folder.url.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try RecentFixtures.thumbnailPNG.write(to: outside.appendingPathComponent("thumbnail.png"))
+
+        #expect(await store.thumbnail(of: id) == nil)
+        #expect(await store.thumbnail(of: RecentFixtures.id(secondsAfter: 99)) == nil)
+        #expect(await store.thumbnail(of: "../outside") == nil)
+    }
+
     // MARK: - Staying inside the folder
 
     @Test("nothing outside the folder of the records is created, changed or deleted")
@@ -471,13 +714,17 @@ struct RecentStoreTests {
         try manager.createDirectory(at: app, withIntermediateDirectories: true)
         try Data("keep".utf8).write(to: folder.url.appendingPathComponent("keep.txt"))
         try Data("keep".utf8).write(to: app.appendingPathComponent("settings.json"))
-        let store = RecentStore(
-            root: app.appendingPathComponent("Recents", isDirectory: true), limit: 3)
-        let ids = (1...5).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        let clock = TestClock()
+        let store = RecentStore.test(
+            root: app.appendingPathComponent("Recents", isDirectory: true),
+            now: { clock.now })
+        let ids = makeIDs(5)
 
         for id in ids { try await store.add(RecentFixtures.record(id)) }
         try await store.recordSavedFile(folder.url.appendingPathComponent("a.png"), for: ids[4])
         _ = try await store.remove(ids[3])
+        // The first two records are a week old by now.
+        clock.move(to: weekOld(2))
         _ = await store.load()
 
         #expect(names(in: folder.url) == ["app", "keep.txt"])
@@ -536,5 +783,13 @@ struct RecentStoreTests {
         #expect(
             store.originalURL(for: "20261121T093105042-9f3a7c1e").path
                 == "/tmp/records/20261121T093105042-9f3a7c1e/original.png")
+    }
+
+    @Test("the thumbnail of a record is a file named thumbnail.png in the folder of the record")
+    func thumbnailURL() {
+        let store = RecentStore(root: URL(fileURLWithPath: "/tmp/records"))
+        #expect(
+            store.thumbnailURL(for: "20261121T093105042-9f3a7c1e").path
+                == "/tmp/records/20261121T093105042-9f3a7c1e/thumbnail.png")
     }
 }

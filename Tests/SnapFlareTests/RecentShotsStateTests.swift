@@ -35,23 +35,25 @@ private final class Harness {
     let editorSteps: CallLog<String>
     /// The text of each failure to open, as the alert would show it.
     let editMessages: CallLog<String>
+    /// The time the store counts the age of a record to. A test moves it to make records old.
+    let clock: TestClock
     let state: RecentShotsState
 
     /// - Parameters:
     ///   - trashRefuses: The names of files the Trash refuses to take.
     ///   - removeFails: Deleting a record folder fails.
     ///   - pasteboardRefuses: The pasteboard does not take the image.
-    ///   - storeLimit: How many records the store keeps. The list is capped at the product limit
-    ///     on its own, so a lower one shows what the list takes from the store.
+    ///   - retention: How long the store keeps records, and how much room they may take.
     ///   - tiffPixelLimit: Below this many pixels a copy offers TIFF too.
     init(
         trashRefuses: Set<String> = [], removeFails: Bool = false, pasteboardRefuses: Bool = false,
-        storeLimit: Int = RecentStore.limit, tiffPixelLimit: Int = 24_000_000,
+        retention: RecentRetention = .standard, tiffPixelLimit: Int = 24_000_000,
         copiedFeedback: Duration = .milliseconds(30)
     ) throws {
         let folder = try TemporaryFolder()
+        let clock = TestClock()
         let store = RecentStore.test(
-            in: folder, limit: storeLimit,
+            in: folder, retention: retention, now: { clock.now },
             removeItem: { url in
                 if removeFails { throw Refused() }
                 try FileManager.default.removeItem(at: url)
@@ -66,6 +68,7 @@ private final class Harness {
         let editMessages = CallLog<String>()
         self.folder = folder
         self.store = store
+        self.clock = clock
         self.pasteboard = pasteboard
         self.trashed = trashed
         self.reported = reported
@@ -147,6 +150,20 @@ private final class Harness {
         FileManager.default.fileExists(
             atPath: store.root.appendingPathComponent(id).appendingPathComponent("saved-file.json")
                 .path)
+    }
+
+    /// What the folder of a record takes on disk, in bytes.
+    func bytesOnDisk(of id: String) -> Int64 {
+        RecentFixtures.bytes(in: store.root.appendingPathComponent(id, isDirectory: true))
+    }
+
+    /// What the record of one `capture` takes on disk, found by recording one in a harness of its
+    /// own. Records of the same shape take the same room, give or take a few bytes of metadata.
+    static func sizeOfARecord() async throws -> Int64 {
+        let probe = try Harness()
+        let id = probe.capture(at: 1)
+        await probe.settle()
+        return probe.bytesOnDisk(of: id)
     }
 
     /// Waits until nothing is running in the background any more.
@@ -271,50 +288,78 @@ struct RecentShotsStateTests {
         #expect(harness.recordsOnDisk == [id])
     }
 
-    @Test("a sixth screenshot pushes the oldest out of the list and off the disk")
-    func sixthScreenshotPushesTheOldestOut() async throws {
+    @Test("a sixth screenshot leaves the popover with the newest five, and every record is kept")
+    func sixthScreenshotKeepsTheOlderRecords() async throws {
         let harness = try Harness()
         let ids = (1...6).map { harness.capture(at: TimeInterval($0)) }
         await harness.settle()
 
         #expect(harness.state.items.map(\.id) == ids.dropFirst().reversed())
-        #expect(harness.recordsOnDisk == Array(ids.dropFirst()))
+        #expect(harness.state.records.map(\.id) == ids.reversed())
+        #expect(harness.recordsOnDisk == ids)
     }
 
-    @Test("the list drops what the store pushed out, whatever the limit of the store is")
-    func listFollowsTheStore() async throws {
-        // A store that keeps two records, below the number the list is capped at on its own.
-        let harness = try Harness(storeLimit: 2)
+    @Test("a record that no longer fits in the size limit leaves the list and the disk")
+    func listDropsWhatTheStoreDeletedForItsSize() async throws {
+        let size = try await Harness.sizeOfARecord()
+        // Room for two records and a half.
+        let harness = try Harness(
+            retention: RecentRetention(
+                maxAge: RecentRetention.standard.maxAge, maxBytes: 2 * size + size / 2))
         let ids = (1...3).map { harness.capture(at: TimeInterval($0)) }
         await harness.settle()
 
         #expect(harness.state.items.map(\.id) == [ids[2], ids[1]])
+        #expect(harness.state.records.map(\.id) == [ids[2], ids[1]])
         #expect(harness.recordsOnDisk == [ids[1], ids[2]])
     }
 
-    @Test("a screenshot older than the ones that are kept never appears in the list")
-    func recordOlderThanTheKeptOnesNeverShows() async throws {
-        let harness = try Harness(storeLimit: 2)
+    @Test("a screenshot that is already a week old never appears in the list")
+    func recordThatIsAlreadyExpiredNeverShows() async throws {
+        let harness = try Harness()
         let kept = [harness.capture(at: 5), harness.capture(at: 6)]
         await harness.settle()
 
-        // The store pushes the new record out at once, because it is the oldest of three.
-        harness.capture(at: 1)
+        // The store deletes the new record at once, because it is eight days old.
+        harness.capture(at: -8 * 24 * 60 * 60)
         await harness.settle()
 
         #expect(harness.state.items.map(\.id) == [kept[1], kept[0]])
+        #expect(harness.state.records.map(\.id) == [kept[1], kept[0]])
         #expect(harness.recordsOnDisk == kept)
         #expect(harness.reported.values.isEmpty)
     }
 
-    @Test("pushing a record out leaves its screenshot file where it is")
-    func pushingOutLeavesTheScreenshotFile() async throws {
+    @Test("a new screenshot takes the records that have expired out of the list")
+    func recordTakesTheExpiredOutOfTheList() async throws {
         let harness = try Harness()
-        let (_, file) = try await harness.captureSavedFile(at: 1, named: "first.png")
-        for second in 2...6 { harness.capture(at: TimeInterval(second)) }
+        let old = harness.capture(at: 1)
+        let young = harness.capture(at: 2)
         await harness.settle()
 
-        #expect(harness.state.items.count == 5)
+        // The first record is exactly a week old when the next screenshot is taken.
+        let week = RecentRetention.standard.maxAge
+        harness.clock.move(to: RecentFixtures.moment + 1 + week)
+        let fresh = harness.capture(at: week)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [fresh, young])
+        #expect(harness.state.records.map(\.id) == [fresh, young])
+        #expect(harness.recordsOnDisk == [young, fresh])
+        #expect(!harness.recordsOnDisk.contains(old))
+    }
+
+    @Test("the records that expire leave their screenshot files where they are")
+    func expiryLeavesTheScreenshotFile() async throws {
+        let harness = try Harness()
+        let (_, file) = try await harness.captureSavedFile(at: 1, named: "first.png")
+
+        let week = RecentRetention.standard.maxAge
+        harness.clock.move(to: RecentFixtures.moment + 1 + week)
+        harness.capture(at: week)
+        await harness.settle()
+
+        #expect(harness.state.records.count == 1)
         #expect(FileManager.default.fileExists(atPath: file.path))
         #expect(harness.trashed.values.isEmpty)
         #expect(harness.reported.values.isEmpty)
@@ -399,6 +444,37 @@ struct RecentShotsStateTests {
         await harness.settle()
 
         #expect(harness.state.items.map(\.id) == [fresh, old])
+    }
+
+    @Test("with eight records on disk the popover has the newest five, and the state has all")
+    func loadShowsTheNewestFiveOfManyRecords() async throws {
+        let harness = try Harness()
+        let ids = (1...8).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        for id in ids { try await harness.store.add(RecentFixtures.record(id)) }
+
+        await harness.state.load()
+        await harness.settle()
+
+        #expect(harness.state.records.map(\.id) == ids.reversed())
+        #expect(harness.state.items.map(\.id) == ids.suffix(5).reversed())
+        // The ones the popover shows have their thumbnails decoded, so it can draw them at once.
+        #expect(harness.state.items.allSatisfy { $0.details?.thumbnail.width == 120 })
+        #expect(harness.recordsOnDisk == ids)
+    }
+
+    @Test("a record that is a week old is not in the state after loading, nor on disk")
+    func loadDropsTheExpiredRecords() async throws {
+        let harness = try Harness()
+        let ids = (1...3).map { RecentFixtures.id(secondsAfter: TimeInterval($0)) }
+        for id in ids { try await harness.store.add(RecentFixtures.record(id)) }
+
+        // The first two are a week old by now, the third is a second short of it.
+        harness.clock.move(to: RecentFixtures.moment + 2 + RecentRetention.standard.maxAge)
+        await harness.state.load()
+
+        #expect(harness.state.records.map(\.id) == [ids[2]])
+        #expect(harness.state.items.map(\.id) == [ids[2]])
+        #expect(harness.recordsOnDisk == [ids[2]])
     }
 
     // MARK: - Deleting
@@ -498,6 +574,56 @@ struct RecentShotsStateTests {
         #expect(harness.state.items.map(\.id) == [ids[1], ids[0]])
     }
 
+    @Test("deleting one of the newest five brings the next record up into the popover")
+    func deleteBringsTheNextRecordUp() async throws {
+        let harness = try Harness()
+        let ids = (1...7).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+        #expect(harness.state.items.map(\.id) == ids.suffix(5).reversed())
+
+        harness.state.delete(ids[6])
+        await harness.settle()
+
+        // The sixth record has moved up, and its thumbnail was decoded for it.
+        #expect(harness.state.items.map(\.id) == [ids[5], ids[4], ids[3], ids[2], ids[1]])
+        #expect(harness.state.items.allSatisfy { $0.details?.thumbnail.width == 300 })
+        #expect(harness.state.records.map(\.id) == ids.dropLast().reversed())
+    }
+
+    @Test("a record that moves up into the popover without a thumbnail that can be read is damaged")
+    func pulledUpRecordWithoutAThumbnailIsDamaged() async throws {
+        let harness = try Harness()
+        let ids = (1...6).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+        // The thumbnail of the oldest record is spoiled after the state has listed it.
+        try Data("not an image".utf8).write(to: harness.store.thumbnailURL(for: ids[0]))
+
+        harness.state.delete(ids[5])
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == [ids[4], ids[3], ids[2], ids[1], ids[0]])
+        #expect(harness.state.items.map(\.isDamaged) == [false, false, false, false, true])
+        #expect(harness.state.records.last?.isDamaged == true)
+    }
+
+    @Test("deleting a record beyond the newest five leaves the popover as it is")
+    func deleteBeyondTheNewestFive() async throws {
+        let harness = try Harness()
+        let (oldest, file) = try await harness.captureSavedFile(at: 1, named: "old.png")
+        let others = (2...7).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+        let shown = harness.state.items.map(\.id)
+        #expect(harness.state.records.count == 7)
+
+        harness.state.delete(oldest)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == shown)
+        #expect(harness.state.records.map(\.id) == others.reversed())
+        #expect(harness.recordsOnDisk == others)
+        #expect(harness.trashed.values == [file])
+    }
+
     @Test("when the record's folder cannot be deleted, the record stays and so does its file")
     func deleteWhenTheFolderCannotBeRemoved() async throws {
         let harness = try Harness(removeFails: true)
@@ -561,6 +687,27 @@ struct RecentShotsStateTests {
         #expect(harness.recordsOnDisk.isEmpty)
         #expect(harness.trashed.values == [third, second, first])
         #expect(harness.reported.values == [.trashFailed("b.png")])
+    }
+
+    @Test("clearing deletes every record, not only the newest five the popover shows")
+    func clearDeletesTheRecordsBeyondTheNewestFive() async throws {
+        let harness = try Harness()
+        let (_, first) = try await harness.captureSavedFile(at: 1, named: "a.png")
+        let (_, second) = try await harness.captureSavedFile(at: 2, named: "b.png")
+        for third in 3...8 { harness.capture(at: TimeInterval(third)) }
+        await harness.settle()
+        #expect(harness.state.records.count == 8)
+        #expect(harness.state.items.count == 5)
+
+        harness.state.clear()
+        await harness.settle()
+
+        #expect(harness.state.records.isEmpty)
+        #expect(harness.state.items.isEmpty)
+        #expect(harness.recordsOnDisk.isEmpty)
+        // The files of the two oldest records, which the popover never showed, are in the Trash.
+        #expect(harness.trashed.values == [second, first])
+        #expect(harness.reported.values.isEmpty)
     }
 
     @Test("deleting a record moves the file where it was saved, in whichever folder that was")
@@ -711,13 +858,17 @@ struct RecentShotsStateTests {
         #expect(harness.noteExists(for: id))
     }
 
-    @Test("a file saved after its record was pushed out by newer ones is left alone")
-    func fileSavedAfterEviction() async throws {
+    @Test("a file saved after its record expired is left alone")
+    func fileSavedAfterExpiry() async throws {
         let harness = try Harness()
         let first = harness.capture(at: 1)
-        for second in 2...6 { harness.capture(at: TimeInterval(second)) }
         await harness.settle()
-        #expect(!harness.state.items.contains { $0.id == first })
+        // The first record is a week old when the next screenshot is taken, and goes.
+        let week = RecentRetention.standard.maxAge
+        harness.clock.move(to: RecentFixtures.moment + 1 + week)
+        harness.capture(at: week)
+        await harness.settle()
+        #expect(!harness.state.records.contains { $0.id == first })
         let file = try harness.screenshotFile("evicted.png")
 
         harness.state.fileSaved(first, file: file)
@@ -725,7 +876,26 @@ struct RecentShotsStateTests {
 
         #expect(harness.trashed.values.isEmpty)
         #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(!harness.noteExists(for: first))
         #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("the file of a record beyond the newest five is noted, and trashed with the record")
+    func fileSavedForARecordBeyondTheNewestFive() async throws {
+        let harness = try Harness()
+        let oldest = harness.capture(at: 1)
+        for later in 2...7 { harness.capture(at: TimeInterval(later)) }
+        await harness.settle()
+        #expect(!harness.state.items.contains { $0.id == oldest })
+        let file = try harness.screenshotFile("late.png")
+
+        harness.state.fileSaved(oldest, file: file)
+        await harness.settle()
+        #expect(harness.noteExists(for: oldest))
+
+        harness.state.delete(oldest)
+        await harness.settle()
+        #expect(harness.trashed.values == [file])
     }
 
     // MARK: - Copying
@@ -1104,5 +1274,28 @@ struct RecentShotsStateTests {
     func unknownRecordHasNoPromise() async throws {
         let harness = try Harness()
         #expect(harness.state.dragPromise(for: RecentFixtures.id()) == nil)
+    }
+
+    // MARK: - Records beyond the newest five
+
+    @Test("copy, edit and drag work on a record the popover does not show")
+    func actionsWorkOnARecordBeyondTheNewestFive() async throws {
+        let harness = try Harness(copiedFeedback: .seconds(60))
+        let oldest = harness.capture(at: 1, width: 300, height: 200, scale: 1)
+        for later in 2...7 { harness.capture(at: TimeInterval(later)) }
+        await harness.settle()
+        #expect(!harness.state.items.contains { $0.id == oldest })
+
+        harness.state.copy(oldest)
+        harness.state.edit(oldest)
+        await harness.settle()
+
+        #expect(harness.pasteboard.data(forType: .png) != nil)
+        #expect(harness.state.copiedID == oldest)
+        let shot = try #require(harness.opened.values.first)
+        #expect(shot.image.width == 300)
+        #expect(shot.scale == 1)
+        #expect(harness.state.dragPromise(for: oldest) != nil)
+        #expect(harness.reported.values.isEmpty)
     }
 }

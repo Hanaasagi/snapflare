@@ -97,4 +97,23 @@ struct RecentThumbnailTests {
         #expect(RecentThumbnail.decode(Data("this is not a PNG file".utf8)) == nil)
         #expect(RecentThumbnail.decode(Data()) == nil)
     }
+
+    // MARK: - Looking at a file without decoding it
+
+    @Test("a file that is a PNG has an image, and a file that is not does not")
+    func hasImageTellsImagesFromOtherFiles() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let png = folder.url.appendingPathComponent("thumbnail.png")
+        let text = folder.url.appendingPathComponent("text.png")
+        let empty = folder.url.appendingPathComponent("empty.png")
+        try RecentFixtures.thumbnailPNG.write(to: png)
+        try Data("this is not a PNG file".utf8).write(to: text)
+        try Data().write(to: empty)
+
+        #expect(RecentThumbnail.hasImage(at: png))
+        #expect(!RecentThumbnail.hasImage(at: text))
+        #expect(!RecentThumbnail.hasImage(at: empty))
+        #expect(!RecentThumbnail.hasImage(at: folder.url.appendingPathComponent("missing.png")))
+    }
 }

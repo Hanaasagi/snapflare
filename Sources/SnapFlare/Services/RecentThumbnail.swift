@@ -31,6 +31,14 @@ enum RecentThumbnail {
         return redraw(image, width: image.width, height: image.height)
     }
 
+    /// Whether the file at `url` starts like an image. Only its header is read, which is cheap
+    /// enough for hundreds of files. A file that is cut off after the header passes here and fails
+    /// when it is decoded.
+    static func hasImage(at url: URL) -> Bool {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return false }
+        return CGImageSourceGetCount(source) > 0
+    }
+
     /// Draws `image` into a new bitmap of the given size, in the color space of the image when
     /// bitmaps can use it and in sRGB when they cannot.
     private static func redraw(_ image: CGImage, width: Int, height: Int) -> CGImage? {
