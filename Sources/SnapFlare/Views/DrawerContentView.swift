@@ -1,0 +1,116 @@
+import AppKit
+import SwiftUI
+
+/// What the drawer's window holds: the material it is made of, its border, and on them either the
+/// strip of tiles or, when there is no screenshot, the empty card. See F-013.
+///
+/// The view has no logic of its own. It follows `DrawerController` through `onChange`, which it
+/// takes over, and shows what the controller says there is to show.
+@MainActor
+final class DrawerContentView: NSView {
+    /// The corner radius of the drawer.
+    static let cornerRadius: CGFloat = 22
+
+    let strip: DrawerStripView
+    private let controller: DrawerController
+    private let shortcut: @MainActor () -> String?
+    private let background = NSVisualEffectView()
+    private let border = BorderView()
+    private let emptyCard: NSHostingView<DrawerEmptyCard>
+
+    /// - Parameters:
+    ///   - shortcut: How the shortcut that starts a capture is written, asked each time the
+    ///     drawer shows its empty card, because the user may change it.
+    init(
+        controller: DrawerController, thumbnails: RecentThumbnails,
+        shortcut: @escaping @MainActor () -> String?, locale: Locale = .current,
+        now: @escaping @MainActor () -> Date = { Date() }
+    ) {
+        self.controller = controller
+        self.shortcut = shortcut
+        strip = DrawerStripView(
+            controller: controller, thumbnails: thumbnails, locale: locale, now: now)
+        emptyCard = NSHostingView(rootView: DrawerEmptyCard(shortcut: shortcut()))
+        super.init(frame: .zero)
+
+        // The material is the popover's, seen through the window, and cut to the shape of the
+        // drawer. It stays active when the app is not the front one, as the drawer never is.
+        background.material = .popover
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.maskImage = Self.maskImage()
+        emptyCard.sizingOptions = []
+        for view in [background, strip, emptyCard, border] {
+            view.autoresizingMask = [.width, .height]
+            view.frame = bounds
+            addSubview(view)
+        }
+        controller.onChange = { [weak self] in self?.update() }
+        update()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    /// Whether the empty card is what the drawer shows.
+    var isShowingEmptyCard: Bool { !emptyCard.isHidden }
+
+    /// The shortcut the empty card names now.
+    var emptyCardShortcut: String? { emptyCard.rootView.shortcut }
+
+    /// Shows what the controller says: the strip, or the card when there is nothing to put on it.
+    func update() {
+        let isEmpty = controller.isEmpty
+        strip.isHidden = isEmpty
+        emptyCard.isHidden = !isEmpty
+        if isEmpty {
+            let current = shortcut()
+            if emptyCard.rootView.shortcut != current {
+                emptyCard.rootView = DrawerEmptyCard(shortcut: current)
+            }
+        }
+        strip.update()
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    // MARK: Shape
+
+    /// A rounded rectangle that stretches by its middle, for the material to be cut to: the
+    /// corners keep their radius at any size of the drawer.
+    static func maskImage(radius: CGFloat = cornerRadius) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
+
+    /// The one point border around the drawer, on top of everything and taking no event.
+    private final class BorderView: NSView {
+        /// Dark on a light drawer and light on a dark one, so the edge shows on any desktop.
+        private static let color = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(white: 1, alpha: 0.18) : NSColor(white: 0, alpha: 0.14)
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func draw(_ dirtyRect: NSRect) {
+            let radius = DrawerContentView.cornerRadius - 0.5
+            let path = NSBezierPath(
+                roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: radius, yRadius: radius)
+            path.lineWidth = 1
+            Self.color.setStroke()
+            path.stroke()
+        }
+    }
+}
