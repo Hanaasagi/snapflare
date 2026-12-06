@@ -41,6 +41,8 @@ final class RecentShotsState: ObservableObject {
         var clipboardFailed: @MainActor (any Error) -> Void
         /// The original of a screenshot could not be read or decoded, so the editor did not open.
         var editFailed: @MainActor (any Error) -> Void
+        /// The original of a screenshot could not be read or decoded, so it was not pinned.
+        var pinFailed: @MainActor (any Error) -> Void
         /// The screenshot file of a deleted record could not be moved to the Trash.
         var trashFailed: @MainActor (_ file: URL, _ error: any Error) -> Void
         /// A drag could not deliver its file. Called on whatever thread notices.
@@ -49,7 +51,8 @@ final class RecentShotsState: ObservableObject {
         /// Reports nothing. For previews.
         static let silent = Reporter(
             recordFailed: { _ in }, originalUnreadable: { _ in }, clipboardFailed: { _ in },
-            editFailed: { _ in }, trashFailed: { _, _ in }, dragFailed: { _ in })
+            editFailed: { _ in }, pinFailed: { _ in }, trashFailed: { _, _ in },
+            dragFailed: { _ in })
     }
 
     enum Failure: LocalizedError {
@@ -82,6 +85,8 @@ final class RecentShotsState: ObservableObject {
     private let beginOpeningEditor: @MainActor () -> Void
     private let openEditor: @MainActor (Shot) -> Void
     private let abandonOpeningEditor: @MainActor () -> Void
+    private let pinShot:
+        @MainActor (_ shot: Shot, _ png: EncodedPNG, _ capturedAt: Date, _ tile: CGRect) -> Void
     private let reporter: Reporter
     private let dragFolder: DragOutFolder
     private let fileNameTemplate: @Sendable () -> String
@@ -122,6 +127,9 @@ final class RecentShotsState: ObservableObject {
     ///     forget to say what Edit does.
     ///   - abandonOpeningEditor: Called when the original could not be read, so `openEditor` will
     ///     not be called after all.
+    ///   - pinShot: Pins a screenshot to the screen (F-105): the screenshot, its PNG, the moment
+    ///     it was taken, and where the picture of its tile is on the screen, which the pin slides
+    ///     out of. Has no default, so that the app cannot forget to say what Pin does.
     ///   - dragFolder: Where the real file of a drag goes.
     ///   - fileNameTemplate: The template of the name of a dragged file, see `ScreenshotNaming`.
     ///   - timeZone: The time zone the name of a dragged file shows.
@@ -134,6 +142,10 @@ final class RecentShotsState: ObservableObject {
         beginOpeningEditor: @escaping @MainActor () -> Void,
         openEditor: @escaping @MainActor (Shot) -> Void,
         abandonOpeningEditor: @escaping @MainActor () -> Void,
+        pinShot:
+            @escaping @MainActor (
+                _ shot: Shot, _ png: EncodedPNG, _ capturedAt: Date, _ tile: CGRect
+            ) -> Void,
         reporter: Reporter,
         dragFolder: DragOutFolder = .live,
         fileNameTemplate: @escaping @Sendable () -> String = {
@@ -148,6 +160,7 @@ final class RecentShotsState: ObservableObject {
         self.beginOpeningEditor = beginOpeningEditor
         self.openEditor = openEditor
         self.abandonOpeningEditor = abandonOpeningEditor
+        self.pinShot = pinShot
         self.reporter = reporter
         self.dragFolder = dragFolder
         self.fileNameTemplate = fileNameTemplate
@@ -168,6 +181,7 @@ final class RecentShotsState: ObservableObject {
             beginOpeningEditor: {},
             openEditor: { _ in },
             abandonOpeningEditor: {},
+            pinShot: { _, _, _, _ in },
             reporter: .silent)
         state.records = items.map(RecentRecord.init)
         state.pictures = Dictionary(
@@ -588,6 +602,14 @@ final class RecentShotsState: ObservableObject {
     /// The picture of an original, in its own pixels and color space. It is decoded here, not
     /// when it is first drawn, so the editor does not wait for it on the main thread.
     private nonisolated static func decodeOriginal(at url: URL) throws -> CGImage {
+        try readOriginal(at: url).image
+    }
+
+    /// The bytes of an original and the picture decoded from them, in its own pixels and color
+    /// space.
+    private nonisolated static func readOriginal(
+        at url: URL
+    ) throws -> (data: Data, image: CGImage) {
         let data = try Data(contentsOf: url)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
             let image = CGImageSourceCreateImageAtIndex(
@@ -595,7 +617,41 @@ final class RecentShotsState: ObservableObject {
         else {
             throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: url.path])
         }
-        return image
+        return (data, image)
+    }
+
+    // MARK: - Pinning
+
+    /// Pins the original of a record to the screen (F-105). It is read and decoded off the main
+    /// thread, as it is for the editor, and handed to `pinShot` with the PNG bytes it was read
+    /// from, which the pin copies and drags out as they are. `tile` is where the picture of the
+    /// record's tile is on the screen: the pin slides out of it. A record that is damaged, or is
+    /// not in the list, does nothing. When the original cannot be read or decoded nothing is
+    /// pinned and the failure is reported.
+    func pin(_ id: String, from tile: CGRect) {
+        guard let record = records.first(where: { $0.id == id }), let details = record.details
+        else { return }
+        let url = store.originalURL(for: id)
+        let scale = CGFloat(details.scale)
+        let capturedAt = record.capturedAt
+        operations += 1
+        Task {
+            defer { operations -= 1 }
+            do {
+                let original = try await Task.detached(priority: .userInitiated) {
+                    try Self.readOriginal(at: url)
+                }.value
+                let data = original.data
+                pinShot(
+                    Shot(image: original.image, scale: scale), EncodedPNG { data }, capturedAt,
+                    tile)
+            } catch {
+                log.error(
+                    "original of \(id, privacy: .public) not pinned: \(error.localizedDescription, privacy: .public)"
+                )
+                reporter.pinFailed(error)
+            }
+        }
     }
 
     // MARK: - Dragging

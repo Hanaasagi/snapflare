@@ -40,6 +40,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         beginOpeningEditor: { [unowned self] in editor.beginOpening() },
         openEditor: { [unowned self] in editor.open($0) },
         abandonOpeningEditor: { [unowned self] in editor.abandonOpening() },
+        pinShot: { [unowned self] shot, png, capturedAt, tile in
+            PinController.shared.pin(
+                PinController.Request(
+                    shot: shot, png: png, capturedAt: capturedAt, thumbnailFrame: tile,
+                    displayID: Self.displayID(containing: tile),
+                    onDragFailure: { [weak self] error in
+                        // Reported from the queue that writes the file, or from the main thread.
+                        Task { @MainActor in self?.coordinator.reportDragFailure(error) }
+                    }))
+        },
         reporter: RecentShotsState.Reporter(
             recordFailed: { [unowned self] in coordinator.reportRecentFailure($0) },
             originalUnreadable: { [unowned self] in
@@ -53,6 +63,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             editFailed: { [unowned self] in
                 drawer.collapse(.failure)
                 coordinator.reportEditFailure($0)
+            },
+            pinFailed: { [unowned self] in
+                drawer.collapse(.failure)
+                coordinator.reportPinFailure($0)
             },
             trashFailed: { [unowned self] in
                 drawer.collapse(.failure)
@@ -119,6 +133,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func registerHotKey(_ binding: HotKeyBinding, for action: HotKeyAction) throws {
         try hotKeys[action]?.register(binding)
+    }
+
+    /// The display a frame on the screen is on, by its middle: where a pin from a tile of the
+    /// drawer appears. The main display when the middle is on none.
+    private static func displayID(containing frame: CGRect) -> CGDirectDisplayID {
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        return NSScreen.screens.first { $0.frame.contains(middle) }?.displayID ?? CGMainDisplayID()
     }
 
     private func perform(_ action: HotKeyAction) {

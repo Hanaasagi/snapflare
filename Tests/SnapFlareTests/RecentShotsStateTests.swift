@@ -10,11 +10,20 @@ private enum Reported: Equatable, Sendable {
     case originalUnreadable
     case clipboardFailed
     case editFailed
+    case pinFailed
     case trashFailed(String)
     case dragFailed
 }
 
 private struct Refused: Error {}
+
+/// What the state handed to Pin.
+private struct Pinned: Sendable {
+    let shot: Shot
+    let png: EncodedPNG
+    let capturedAt: Date
+    let tile: CGRect
+}
 
 /// A state wired to a new temporary folder, a private pasteboard, a Trash that only writes down
 /// what it was asked to move, and recorders for everything the state reports. Nothing here
@@ -35,6 +44,10 @@ private final class Harness {
     let editorSteps: CallLog<String>
     /// The text of each failure to open, as the alert would show it.
     let editMessages: CallLog<String>
+    /// What Pin was handed, in order.
+    let pinned: CallLog<Pinned>
+    /// The text of each failure to pin, as the alert would show it.
+    let pinMessages: CallLog<String>
     /// The time the store counts the age of a record to. A test moves it to make records old.
     let clock: TestClock
     let state: RecentShotsState
@@ -66,6 +79,8 @@ private final class Harness {
         let opened = CallLog<Shot>()
         let editorSteps = CallLog<String>()
         let editMessages = CallLog<String>()
+        let pinned = CallLog<Pinned>()
+        let pinMessages = CallLog<String>()
         self.folder = folder
         self.store = store
         self.clock = clock
@@ -75,6 +90,8 @@ private final class Harness {
         self.opened = opened
         self.editorSteps = editorSteps
         self.editMessages = editMessages
+        self.pinned = pinned
+        self.pinMessages = pinMessages
         state = RecentShotsState(
             store: store,
             trash: SavedFileTrash { url in
@@ -91,6 +108,9 @@ private final class Harness {
                 editorSteps.append("open")
             },
             abandonOpeningEditor: { editorSteps.append("abandon") },
+            pinShot: { shot, png, capturedAt, tile in
+                pinned.append(Pinned(shot: shot, png: png, capturedAt: capturedAt, tile: tile))
+            },
             reporter: RecentShotsState.Reporter(
                 recordFailed: { _ in reported.append(.recordFailed) },
                 originalUnreadable: { _ in reported.append(.originalUnreadable) },
@@ -99,6 +119,10 @@ private final class Harness {
                     reported.append(.editFailed)
                     editorSteps.append("alert")
                     editMessages.append(error.localizedDescription)
+                },
+                pinFailed: { error in
+                    reported.append(.pinFailed)
+                    pinMessages.append(error.localizedDescription)
                 },
                 trashFailed: { file, _ in reported.append(.trashFailed(file.lastPathComponent)) },
                 dragFailed: { _ in reported.append(.dragFailed) }),
@@ -1250,6 +1274,143 @@ struct RecentShotsStateTests {
         #expect(harness.reported.values == [.editFailed])
         #expect(harness.opened.values.isEmpty)
         let message = try #require(harness.editMessages.values.first)
+        #expect(message.contains(original.lastPathComponent))
+    }
+
+    // MARK: - Pinning
+
+    /// Where the picture of the tile is on the screen, which the pin slides out of.
+    private let tile = CGRect(x: 640, y: 48, width: 176, height: 112)
+
+    @Test(
+        "pinning hands Pin the original, decoded and with the scale of the record, and its PNG",
+        arguments: [1.0, 2.0])
+    func pinHandsOverTheOriginal(scale: CGFloat) async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, width: 300, height: 200, scale: scale)
+        await harness.settle()
+        #expect(harness.pinned.values.isEmpty)
+
+        harness.state.pin(id, from: tile)
+        await harness.settle()
+
+        let pinned = try #require(harness.pinned.values.first)
+        #expect(harness.pinned.values.count == 1)
+        #expect(pinned.shot.image.width == 300)
+        #expect(pinned.shot.image.height == 200)
+        #expect(pinned.shot.scale == scale)
+        // The picture itself: red on the left, blue on the right.
+        let pixels = RenderedImage(pinned.shot.image)
+        #expect(pixels.pixel(column: 10, row: 100).red > 200)
+        #expect(pixels.pixel(column: 290, row: 100).blue > 200)
+        // What the pin copies and drags out is the file of the original, byte for byte.
+        let original = try Data(contentsOf: harness.store.originalURL(for: id))
+        #expect(try pinned.png.data() == original)
+        #expect(abs(pinned.capturedAt.timeIntervalSince(RecentFixtures.moment + 1)) < 0.01)
+        #expect(pinned.tile == tile)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("pinning pins the record that was asked for, not the first one of the list")
+    func pinHandsOverTheRecordThatWasAskedFor() async throws {
+        let harness = try Harness()
+        // Different in size and in scale, so that nothing of the other one can be mistaken for it.
+        let older = harness.capture(at: 1, width: 300, height: 200, scale: 1)
+        let newer = harness.capture(at: 2, width: 120, height: 80, scale: 2)
+        await harness.settle()
+        #expect(harness.state.items.map(\.id) == [newer, older])
+
+        harness.state.pin(older, from: tile)
+        await harness.settle()
+        harness.state.pin(newer, from: tile)
+        await harness.settle()
+
+        let pinned = harness.pinned.values.map {
+            [$0.shot.image.width, $0.shot.image.height, Int($0.shot.scale)]
+        }
+        #expect(pinned == [[300, 200, 1], [120, 80, 2]])
+    }
+
+    @Test("pinning keeps the color profile of the screenshot")
+    func pinKeepsTheColorProfile() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, displayP3: true)
+        await harness.settle()
+
+        harness.state.pin(id, from: tile)
+        await harness.settle()
+
+        let pinned = try #require(harness.pinned.values.first)
+        #expect(pinned.shot.image.colorSpace?.name as String? == CGColorSpace.displayP3 as String)
+    }
+
+    @Test("pinning leaves the record, the list, the clipboard and the editor as they are")
+    func pinChangesNothingElse() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        harness.pasteboard.setString("old text", forType: .string)
+        let before = harness.state.items.map(\.id)
+
+        harness.state.pin(id, from: tile)
+        await harness.settle()
+
+        #expect(harness.state.items.map(\.id) == before)
+        #expect(harness.state.copiedID == nil)
+        #expect(harness.recordsOnDisk == [id])
+        #expect(harness.pasteboard.string(forType: .string) == "old text")
+        // Pin is not the editor: nothing of it comes forward, and nothing opens.
+        #expect(harness.editorSteps.values.isEmpty)
+        #expect(harness.opened.values.isEmpty)
+    }
+
+    @Test("a damaged record, or one that is not in the list, has nothing to pin")
+    func damagedRecordHasNothingToPin() async throws {
+        let harness = try Harness()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(id))
+        try FileManager.default.removeItem(
+            at: harness.store.root.appendingPathComponent(id).appendingPathComponent(
+                "thumbnail.png"))
+        await harness.state.load()
+
+        harness.state.pin(id, from: tile)
+        harness.state.pin(RecentFixtures.id(secondsAfter: 99), from: tile)
+        await harness.settle()
+
+        #expect(harness.state.items.first?.isDamaged == true)
+        #expect(harness.pinned.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("when the original cannot be read nothing is pinned and the failure is reported")
+    func pinWhenTheOriginalIsGone() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: id))
+
+        harness.state.pin(id, from: tile)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.pinFailed])
+        #expect(harness.pinned.values.isEmpty)
+    }
+
+    @Test("when the original is not an image nothing is pinned, and the failure names the file")
+    func pinWhenTheOriginalIsNotAnImage() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        let original = harness.store.originalURL(for: id)
+        try Data("not a PNG".utf8).write(to: original)
+
+        harness.state.pin(id, from: tile)
+        await harness.settle()
+
+        #expect(harness.reported.values == [.pinFailed])
+        #expect(harness.pinned.values.isEmpty)
+        let message = try #require(harness.pinMessages.values.first)
         #expect(message.contains(original.lastPathComponent))
     }
 
