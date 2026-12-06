@@ -1,0 +1,368 @@
+import AppKit
+import Combine
+import os
+
+#if DEBUG
+    private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "drawer")
+#endif
+
+/// The screen the drawer is on: all of it, and what the menu bar and the Dock leave of it.
+struct DrawerScreen: Equatable, Sendable {
+    var frame: CGRect
+    var visible: CGRect
+}
+
+/// What puts the drawer on screen and takes it away again: the panel, and the animations of it.
+@MainActor
+protocol DrawerWindowing: AnyObject {
+    /// Brings the drawer up from the bottom of the screen to `frame`. Turns it around when it is
+    /// on its way down.
+    func rise(to frame: CGRect)
+    /// Gives the drawer another size, after tiles went. Keeps it where it is on screen.
+    func resize(to frame: CGRect)
+    /// Takes the drawer down and off the screen.
+    func fall()
+}
+
+/// What the drawer reads of the system and of the rest of the app. Closures, so that a test can
+/// say what the screen, the clock and the capture state are.
+struct DrawerEnvironment {
+    /// The screen to open on: where the pointer is. Nil when there is none.
+    var screen: @MainActor () -> DrawerScreen?
+    /// The modifiers of the drawer's own shortcut, which the hand may still hold for the first
+    /// key it presses.
+    var triggerModifiers: @MainActor () -> HotKeyBinding.Modifiers
+    /// Whether a capture is under way. The drawer does not open then.
+    var isCapturing: @MainActor () -> Bool
+    /// Whether the user asked the system for less motion.
+    var reduceMotion: @MainActor () -> Bool
+    /// Seconds on a clock that only goes forward, for the animations.
+    var now: @MainActor () -> TimeInterval
+    /// The date, for the expiry of the records.
+    var date: @MainActor () -> Date
+    /// Closes what the drawer takes the place of when it opens: the popover and the thumbnail at
+    /// the corner of the screen.
+    var dismissOthers: @MainActor () -> Void
+}
+
+/// The logic of the recents drawer (F-013): when it opens and closes, what a key, the wheel, the
+/// pointer and a click do, and what the tiles ask of the records.
+///
+/// It owns no view. The panel and the row of tiles read what they draw from here, and tell it
+/// what the user did; `onChange` says that something they draw has changed.
+@MainActor
+final class DrawerController {
+    /// Why the drawer closed.
+    enum CollapseReason: Equatable, Sendable {
+        /// The shortcut again.
+        case hotKey
+        /// Esc.
+        case closeKey
+        /// A tile was copied, and its check has been shown.
+        case copied
+        /// A tile was sent to the editor.
+        case edited
+        /// A capture is starting.
+        case captureStarted
+        /// Something failed, and an alert is about to say so; or the copy never finished.
+        case failure
+        /// A click outside, another app or space, the displays, the lock or sleep.
+        case trigger(DrawerTriggers.Reason)
+    }
+
+    /// How long the check of a copied tile shows before the drawer goes down.
+    static let checkDuration: TimeInterval = 0.4
+    /// How long a copy may take before the drawer gives up on its check and goes down.
+    static let copyTimeout: TimeInterval = 2
+
+    private let recents: any DrawerRecents
+    private let windowing: any DrawerWindowing
+    private let scheduler: any Scheduler
+    private let triggers: DrawerTriggers
+    private let environment: DrawerEnvironment
+    private var keys: SessionHotKeys!
+    private var observers: [AnyCancellable] = []
+
+    private var model = DrawerModel(records: [])
+    private var scroller = DrawerScroller()
+    /// Records that were deleted and that the list has not let go of yet: they stay out of the
+    /// drawer in the meantime.
+    private var deleting: Set<String> = []
+    private var copyWork: ScheduledWork?
+
+    /// The screen that the drawer opened on, until it opens again.
+    private(set) var screen: DrawerScreen?
+    /// Whether the drawer is open: from the moment it is summoned until the moment it is told to
+    /// go down, while the animations may still run. A summon while it goes down opens it again.
+    private(set) var isOpen = false
+    /// The tile under the pointer.
+    private(set) var hovered: Int?
+    /// The tile whose copy is under way. The drawer takes no more input meanwhile.
+    private(set) var copying: String?
+    /// The tile whose copy has succeeded, and shows its check.
+    private(set) var checked: String?
+    /// What the drawer is cleaning the list of in the background, for a test to wait for.
+    private(set) var pruning: Task<Void, Never>?
+
+    /// Called when something that is drawn has changed: tiles, selection, scroll, check.
+    var onChange: (@MainActor () -> Void)?
+
+    /// - Parameters:
+    ///   - keys: Registers the session's hot keys.
+    init(
+        recents: any DrawerRecents, windowing: any DrawerWindowing,
+        keys backend: any SessionKeyBackend, scheduler: any Scheduler, triggers: DrawerTriggers,
+        environment: DrawerEnvironment
+    ) {
+        self.recents = recents
+        self.windowing = windowing
+        self.scheduler = scheduler
+        self.triggers = triggers
+        self.environment = environment
+        keys = SessionHotKeys(backend: backend, scheduler: scheduler) { [weak self] command in
+            self?.press(command)
+        }
+        observers = [
+            recents.observeRecords { [weak self] in self?.recordsChanged($0) },
+            recents.observeCopied { [weak self] in self?.copiedChanged($0) },
+        ]
+    }
+
+    // MARK: - What the views draw
+
+    /// The tiles, newest first.
+    var records: [RecentRecord] { model.records }
+    /// The selected tile; nil only when there is none.
+    var selected: Int? { model.selected }
+    /// Who moved the selection last: the buttons show only for the mouse.
+    var owner: DrawerModel.Owner { model.owner }
+    var isEmpty: Bool { model.records.isEmpty }
+    /// How far the row is scrolled.
+    var offset: CGFloat { scroller.offset }
+    /// Whether frames have to be drawn: something is gliding or nudging.
+    var isAnimating: Bool { scroller.isMoving }
+
+    /// Where the drawer is on screen, for the screen it opened on.
+    var frame: CGRect {
+        guard let screen else { return .zero }
+        return DrawerGeometry.frame(
+            count: model.records.count, screen: screen.frame, visible: screen.visible)
+    }
+
+    /// The buttons that the tile shows: only the one the mouse has selected and the pointer is
+    /// on, and not while a copy is under way.
+    func buttons(for index: Int) -> DrawerGeometry.Buttons {
+        guard isOpen, copying == nil, model.owner == .mouse, hovered == index,
+            model.selected == index, model.records.indices.contains(index)
+        else { return .none }
+        return model.records[index].isDamaged ? .deleteOnly : .copyAndDelete
+    }
+
+    /// How far a nudge pushes the row off its place at the moment it is drawn.
+    func nudgeShift() -> CGFloat {
+        scroller.nudgeShift(at: environment.now())
+    }
+
+    // MARK: - Opening and closing
+
+    /// The shortcut: opens the drawer, or closes it when it is open. While the drawer goes down
+    /// it is not open, so this opens it again.
+    func toggle() {
+        if isOpen {
+            collapse(.hotKey)
+        } else {
+            summon()
+        }
+    }
+
+    private func summon() {
+        // A capture owns the keyboard and the screen; the drawer waits for it.
+        guard !environment.isCapturing(), let screen = environment.screen() else { return }
+        environment.dismissOthers()
+        self.screen = screen
+        model = DrawerModel(records: shownRecords(of: recents.records))
+        scroller.reset()
+        hovered = nil
+        copying = nil
+        checked = nil
+        copyWork?.cancel()
+        copyWork = nil
+        isOpen = true
+        keys.begin(trigger: environment.triggerModifiers())
+        triggers.start(
+            { [weak self] point in self?.frame.contains(point) ?? false },
+            { [weak self] reason in self?.collapse(.trigger(reason)) })
+        windowing.rise(to: frame)
+        // Records that expired since the last write are deleted in the background; the ones the
+        // drawer shows are already filtered by their age.
+        pruning = Task { [recents] in await recents.prune() }
+        #if DEBUG
+            log.info("drawer opened with \(self.model.records.count, privacy: .public) records")
+        #endif
+        changed()
+    }
+
+    /// Takes the drawer down. The session keys and the watching end at once, not when the
+    /// animation does. Does nothing when the drawer is not open.
+    func collapse(_ reason: CollapseReason = .hotKey) {
+        guard isOpen else { return }
+        isOpen = false
+        keys.end()
+        triggers.stop()
+        copyWork?.cancel()
+        copyWork = nil
+        copying = nil
+        checked = nil
+        hovered = nil
+        windowing.fall()
+        #if DEBUG
+            log.info("drawer closed: \(String(describing: reason), privacy: .public)")
+        #endif
+        changed()
+    }
+
+    // MARK: - Keys, wheel, pointer and clicks
+
+    /// A key of the session.
+    func press(_ command: DrawerCommand) {
+        guard isOpen, copying == nil else { return }
+        run(model.press(command, viewport: viewport))
+    }
+
+    /// The wheel or the trackpad moved the row by `delta` points.
+    func wheel(by delta: CGFloat) {
+        guard isOpen, copying == nil else { return }
+        if scroller.scroll(by: delta, maxOffset: maxOffset) {
+            model.wheelScrolled()
+        }
+        changed()
+    }
+
+    /// The pointer moved to `point` of the drawer, over the tile `index`.
+    func pointerMoved(to point: CGPoint, over index: Int?) {
+        guard isOpen, copying == nil else { return }
+        hovered = index
+        model.pointerMoved(to: point, over: index)
+        changed()
+    }
+
+    /// The tile under the pointer is another one without the pointer having moved, because the
+    /// row scrolled under it, or the pointer left the drawer.
+    func hoverChanged(to index: Int?) {
+        guard isOpen, hovered != index else { return }
+        hovered = index
+        changed()
+    }
+
+    /// A press on the tile `index`, on its picture or on one of its buttons.
+    func click(on index: Int, target: DrawerGeometry.Target) {
+        guard isOpen, copying == nil else { return }
+        run(model.click(index, on: target))
+    }
+
+    /// One frame of an animation.
+    func tick() {
+        guard scroller.isMoving else { return }
+        scroller.advance(to: environment.now())
+        changed()
+    }
+
+    // MARK: - What a key or a click asks for
+
+    private var viewport: DrawerViewport {
+        DrawerViewport(offset: scroller.offset, width: frame.width)
+    }
+
+    private var maxOffset: CGFloat {
+        DrawerGeometry.maxOffset(count: model.records.count, viewport: frame.width)
+    }
+
+    private func run(_ effects: [DrawerModel.Effect]) {
+        for effect in effects { perform(effect) }
+        changed()
+    }
+
+    private func perform(_ effect: DrawerModel.Effect) {
+        switch effect {
+        case .reveal(let index):
+            // Counted from where the row is going, so that keys in a quick row add up.
+            let target = DrawerGeometry.revealOffset(
+                for: index, current: scroller.target, count: model.records.count,
+                viewport: frame.width)
+            scroller.move(
+                to: target, maxOffset: maxOffset, animated: !environment.reduceMotion(),
+                now: environment.now())
+        case .bump(let edge):
+            if !environment.reduceMotion() { scroller.nudge(edge, now: environment.now()) }
+        case .copy(let id):
+            copy(id)
+        case .edit(let id):
+            // The editor opens at once, and says so itself when it cannot: the drawer is gone
+            // before an alert can be shown.
+            recents.edit(id)
+            collapse(.edited)
+        case .delete(let id):
+            delete(id)
+        case .close:
+            collapse(.closeKey)
+        }
+    }
+
+    /// The keys end now, at the moment of the copy, so that a second press cannot copy again. The
+    /// drawer stays for the check, which comes when the copy has succeeded.
+    private func copy(_ id: String) {
+        copying = id
+        keys.end()
+        copyWork = scheduler.schedule(after: Self.copyTimeout) { [weak self] in
+            self?.collapse(.failure)
+        }
+        recents.copy(id)
+    }
+
+    private func copiedChanged(_ id: String?) {
+        guard isOpen, let id, id == copying, checked == nil else { return }
+        checked = id
+        copyWork?.cancel()
+        copyWork = scheduler.schedule(after: Self.checkDuration) { [weak self] in
+            self?.collapse(.copied)
+        }
+        changed()
+    }
+
+    /// The model has taken the tile out already. The record goes in the background; the tiles
+    /// behind it moved up, and the drawer is narrower when they all fit.
+    private func delete(_ id: String) {
+        deleting.insert(id)
+        recents.delete(id)
+        scroller.clamp(maxOffset: maxOffset)
+        windowing.resize(to: frame)
+    }
+
+    // MARK: - The list changed
+
+    /// A record was added, expired or deleted, or turned out to be damaged.
+    private func recordsChanged(_ records: [RecentRecord]) {
+        // The ones that are gone from the list are no longer to be kept out of it.
+        deleting.formIntersection(records.map(\.id))
+        guard isOpen else { return }
+        let shown = shownRecords(of: records)
+        guard shown != model.records else { return }
+        model.replace(records: shown)
+        scroller.clamp(maxOffset: maxOffset)
+        windowing.resize(to: frame)
+        changed()
+    }
+
+    /// What the drawer shows of the list: not what has expired, not what is being deleted.
+    private func shownRecords(of records: [RecentRecord]) -> [RecentRecord] {
+        let now = environment.date()
+        return records.filter {
+            !deleting.contains($0.id)
+                && !RecentRetention.standard.isExpired(capturedAt: $0.capturedAt, now: now)
+        }
+    }
+
+    private func changed() {
+        onChange?()
+    }
+}
