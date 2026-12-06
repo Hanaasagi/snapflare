@@ -12,7 +12,7 @@ import AppKit
 /// that drives this window: `contentView = DrawerContentView(…)`.
 final class DrawerPanel: NSPanel, DrawerPanelDriving {
     /// Where the drawer is in the order of windows: above the other apps' windows and below the
-    /// Dock, which the drawer sits over, not under.
+    /// Dock, so that a Dock that comes out of hiding is drawn over the drawer, not under it.
     static let drawerLevel = NSWindow.Level.floating
 
     init() {
