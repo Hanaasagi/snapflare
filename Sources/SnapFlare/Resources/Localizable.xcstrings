@@ -545,6 +545,91 @@
         }
       }
     },
+    "drawer.a11y.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent Screenshots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近截图"
+          }
+        }
+      }
+    },
+    "drawer.action.copy.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy (↩)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制（↩）"
+          }
+        }
+      }
+    },
+    "drawer.action.delete.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete (⌫) and move its saved file to the Trash"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "删除（⌫），并把保存的截图文件移到废纸篓"
+          }
+        }
+      }
+    },
+    "drawer.empty.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Press %1$@ to start a capture. Finished screenshots stay here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "按 %1$@ 开始截图，完成的截图会保留在这里"
+          }
+        }
+      }
+    },
+    "drawer.empty.messageUnset" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set a capture shortcut in Settings, and your screenshots will stay here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在设置里为截图设置一个快捷键，完成的截图会保留在这里。"
+          }
+        }
+      }
+    },
     "editor.action.copy" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3144,6 +3229,23 @@
         }
       }
     },
+    "settings.shortcuts.recents.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent screenshots"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近截图"
+          }
+        }
+      }
+    },
     "settings.shortcuts.recorder.accessibilityLabel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3157,6 +3259,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "全屏截图快捷键"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.recorder.accessibilityLabel.recents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent screenshots shortcut"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近截图快捷键"
           }
         }
       }
