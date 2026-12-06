@@ -298,4 +298,24 @@ struct CaptureAlertTests {
                 == String(format: localized("alert.recentCopyFailed.message"), "boom happened"))
         #expect(content.buttons == [localized("alert.button.ok")])
     }
+
+    @Test("a screenshot that cannot be pinned from the drawer gives the reason under its own title")
+    func recentPinFailed() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.recentPinFailed(Boom()).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.recentPinFailed.title"))
+        #expect(content.title != localized("alert.editFailed.title"))
+        #expect(content.title != localized("alert.clipboardFailed.title"))
+        // The reason is the same as for a screenshot that cannot be copied or opened: the
+        // original could not be read.
+        #expect(
+            content.message
+                == String(format: localized("alert.recentCopyFailed.message"), "boom happened"))
+        #expect(content.buttons == [localized("alert.button.ok")])
+    }
 }

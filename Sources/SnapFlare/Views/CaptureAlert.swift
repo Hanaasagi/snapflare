@@ -33,6 +33,9 @@ enum CaptureAlert {
     case editorSaveFailed(SaveFailure)
     /// A screenshot could not be opened in the editor: its original image could not be read.
     case editFailed(Error)
+    /// A recent screenshot could not be pinned to the screen from the drawer: its original image
+    /// could not be read.
+    case recentPinFailed(Error)
     /// macOS refused to register the capture shortcut. `shortcut` is how the keyboard layout
     /// writes it; without it the combination is written for a US layout.
     case hotKeyUnavailable(HotKeyBinding, shortcut: String? = nil)
@@ -96,6 +99,14 @@ enum CaptureAlert {
         case .editFailed(let error):
             return Content(
                 title: Self.text("alert.editFailed.title"),
+                message: String(
+                    format: Self.text("alert.recentCopyFailed.message"),
+                    error.localizedDescription),
+                buttons: [Self.text("alert.button.ok")]
+            )
+        case .recentPinFailed(let error):
+            return Content(
+                title: Self.text("alert.recentPinFailed.title"),
                 message: String(
                     format: Self.text("alert.recentCopyFailed.message"),
                     error.localizedDescription),

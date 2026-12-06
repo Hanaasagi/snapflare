@@ -160,6 +160,7 @@ private final class Harness {
     var onRecentFailureShown: (@MainActor (Error) -> Void)?
     var onCopyFailureShown: (@MainActor (Error) -> Void)?
     var onEditFailureShown: (@MainActor (Error) -> Void)?
+    var onPinFailureShown: (@MainActor (Error) -> Void)?
     var onTrashFailureShown: (@MainActor (URL) -> Void)?
     /// The clock of the coordinator. A screenshot is named after the moment it was taken.
     var now = Date(timeIntervalSince1970: 1_700_000_000)
@@ -281,6 +282,10 @@ private final class Harness {
                 showEditFailure: { [unowned self] error in
                     log.add("alert.editFailed(\(error))")
                     self.onEditFailureShown?(error)
+                },
+                showPinFailure: { [unowned self] error in
+                    log.add("alert.pinFailed(\(error))")
+                    self.onPinFailureShown?(error)
                 },
                 showTrashFailure: { [unowned self] file, _ in
                     log.add("alert.trashFailed(\(file.lastPathComponent))")
@@ -840,6 +845,27 @@ struct CaptureCoordinatorTests {
             harness.log.all == [
                 "alert.editFailed(NumberedFailure(number: 1))",
                 "alert.editFailed(NumberedFailure(number: 3))",
+            ])
+    }
+
+    @Test("only one alert about a screenshot that does not pin is on screen at a time")
+    func onePinAlertAtATime() {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        harness.onPinFailureShown = { error in
+            if (error as? NumberedFailure)?.number == 1 {
+                coordinator.reportPinFailure(NumberedFailure(number: 2))
+            }
+        }
+
+        coordinator.reportPinFailure(NumberedFailure(number: 1))
+        #expect(harness.log.all == ["alert.pinFailed(NumberedFailure(number: 1))"])
+
+        coordinator.reportPinFailure(NumberedFailure(number: 3))
+        #expect(
+            harness.log.all == [
+                "alert.pinFailed(NumberedFailure(number: 1))",
+                "alert.pinFailed(NumberedFailure(number: 3))",
             ])
     }
 
@@ -1673,6 +1699,7 @@ struct SelectionCaptureTests {
             coordinator.reportDragFailure(SomeFailure())
             coordinator.reportTrashFailure(URL(fileURLWithPath: "/tmp/A.png"), SomeFailure())
             coordinator.reportEditFailure(SomeFailure())
+            coordinator.reportPinFailure(SomeFailure())
             duringTheSession = log.all
             return .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
         }
@@ -1688,6 +1715,7 @@ struct SelectionCaptureTests {
             alerts.map(\.element) == [
                 "alert.saveFailed(Shots)", "alert.dragFailed(SomeFailure())",
                 "alert.trashFailed(A.png)", "alert.editFailed(SomeFailure())",
+                "alert.pinFailed(SomeFailure())",
             ])
         // After the clipboard and the thumbnail: the alerts are modal and wait for the user.
         #expect(alerts.allSatisfy { $0.offset > thumbnail })

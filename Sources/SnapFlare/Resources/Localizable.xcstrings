@@ -341,6 +341,23 @@
         }
       }
     },
+    "alert.recentPinFailed.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t pin the screenshot"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法钉住截图"
+          }
+        }
+      }
+    },
     "alert.renderFailed.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -592,6 +609,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "删除（⌫），并把保存的截图文件移到废纸篓"
+          }
+        }
+      }
+    },
+    "drawer.action.pin.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin to Screen (P)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "钉在屏幕上（P）"
           }
         }
       }

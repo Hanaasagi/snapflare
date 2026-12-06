@@ -21,6 +21,8 @@ struct CapturePresenter {
     var showCopyFailure: @MainActor (Error) -> Void
     /// Reports that a recent screenshot could not be opened in the editor.
     var showEditFailure: @MainActor (Error) -> Void
+    /// Reports that a recent screenshot could not be pinned to the screen from the drawer.
+    var showPinFailure: @MainActor (Error) -> Void
     /// Reports that the screenshot file of a deleted recent screenshot could not be moved to the
     /// Trash.
     var showTrashFailure: @MainActor (URL, Error) -> Void
@@ -45,6 +47,7 @@ extension CapturePresenter {
         showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
         showEditFailure: { _ = CaptureAlert.editFailed($0).run() },
+        showPinFailure: { _ = CaptureAlert.recentPinFailed($0).run() },
         showTrashFailure: { _ = CaptureAlert.trashFailed(file: $0, error: $1).run() },
         dismissThumbnail: { ThumbnailController.shared.dismiss() },
         hidePins: { PinController.shared.hideForSelection() },
@@ -111,6 +114,7 @@ final class CaptureCoordinator {
     private var isShowingRecentFailure = false
     private var isShowingCopyFailure = false
     private var isShowingEditFailure = false
+    private var isShowingPinFailure = false
     private var isShowingTrashFailure = false
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "capture")
@@ -669,6 +673,18 @@ final class CaptureCoordinator {
             isShowingEditFailure = true
             defer { isShowingEditFailure = false }
             presenter.showEditFailure(error)
+        }
+    }
+
+    /// Tells the user that a recent screenshot was not pinned from the drawer: its original could
+    /// not be read. The failure is logged by whoever found it; this only keeps alerts from piling
+    /// up behind a modal one.
+    func reportPinFailure(_ error: Error) {
+        showWhenFree { [self] in
+            guard !isShowingPinFailure else { return }
+            isShowingPinFailure = true
+            defer { isShowingPinFailure = false }
+            presenter.showPinFailure(error)
         }
     }
 
