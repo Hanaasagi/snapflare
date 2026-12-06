@@ -13,10 +13,19 @@ final class FakePanel: DrawerPanelDriving {
         case show(CGRect, CGFloat)
         case animate(CGRect, CGFloat?, DrawerMotion.Step)
         case hide
+        case ignoresMouseEvents(Bool)
     }
 
     private(set) var calls: [Call] = []
     var isShown = false
+    /// Only a change is written down: a window that is told to take the mouse again when it
+    /// does so already has nothing to report.
+    var ignoresMouseEvents = false {
+        didSet {
+            guard ignoresMouseEvents != oldValue else { return }
+            calls.append(.ignoresMouseEvents(ignoresMouseEvents))
+        }
+    }
     private var completions: [(@MainActor () -> Void)?] = []
 
     func place(at frame: CGRect) { calls.append(.place(frame)) }
@@ -163,6 +172,87 @@ struct DrawerWindowControllerTests {
         #expect(panel.calls.isEmpty)
     }
 
+    // MARK: - Stepping aside
+
+    @Test("a drawer that a drag begins on lets the mouse through, sinks and fades, and stays")
+    func stepAside() {
+        let (controller, panel) = make()
+        controller.rise(to: frame)
+
+        controller.stepAside()
+
+        #expect(
+            panel.calls.suffix(2)
+                == [.ignoresMouseEvents(true), .animate(below, 0, DrawerMotion.away)])
+        #expect(panel.isShown)
+        #expect(!panel.calls.contains(.hide))
+    }
+
+    @Test("with reduced motion it only fades, in its place")
+    func stepAsideWithReducedMotion() {
+        let (controller, panel) = make(reduceMotion: true)
+        controller.rise(to: frame)
+
+        controller.stepAside()
+
+        #expect(
+            panel.calls.suffix(2)
+                == [.ignoresMouseEvents(true), .animate(frame, 0, DrawerMotion.away)])
+    }
+
+    @Test("a drawer that is not on screen has nothing to step aside")
+    func stepAsideWhenHidden() {
+        let (controller, panel) = make()
+
+        controller.stepAside()
+
+        #expect(panel.calls.isEmpty)
+        #expect(!panel.ignoresMouseEvents)
+    }
+
+    @Test("a drawer that stepped aside comes back from where it is, and takes the mouse again")
+    func riseAfterSteppingAside() {
+        let (controller, panel) = make()
+        controller.rise(to: frame)
+        controller.stepAside()
+
+        controller.rise(to: frame)
+
+        #expect(panel.calls.filter { if case .show = $0 { true } else { false } }.count == 1)
+        #expect(
+            panel.calls.suffix(2)
+                == [.ignoresMouseEvents(false), .animate(frame, 1, DrawerMotion.rise)])
+        #expect(!panel.ignoresMouseEvents)
+    }
+
+    @Test("a drawer that stepped aside falls from where it rests, and leaves when it is gone")
+    func fallAfterSteppingAside() {
+        let (controller, panel) = make()
+        controller.rise(to: frame)
+        controller.stepAside()
+
+        controller.fall()
+        #expect(panel.calls.last == .animate(below, 0, DrawerMotion.fall))
+
+        panel.finishAnimation(2)
+        #expect(panel.calls.last == .hide)
+        #expect(!panel.isShown)
+    }
+
+    @Test("the end of a fall that a step aside cut short does not hide the drawer")
+    func steppingAsideDuringTheFall() {
+        let (controller, panel) = make()
+        controller.rise(to: frame)
+        controller.fall()
+        controller.stepAside()
+
+        // The fall ends, cut short by the step aside.
+        panel.finishAnimation(1)
+
+        #expect(panel.isShown)
+        #expect(!panel.calls.contains(.hide))
+    }
+
     // MARK: - Resizing
 
     @Test("a drawer that gets narrower glides to its new size, and stays opaque")
@@ -221,6 +311,13 @@ struct DrawerWindowControllerTests {
         #expect(DrawerMotion.fall.frameDuration == 0.16)
         #expect(DrawerMotion.fall.curve == .easeIn)
         #expect(DrawerMotion.travel == 48)
+    }
+
+    @Test("stepping aside takes 125 ms, move and fade alike, slow at first like the fall")
+    func awayNumbers() {
+        #expect(DrawerMotion.away.frameDuration == 0.125)
+        #expect(DrawerMotion.away.fadeDuration == 0.125)
+        #expect(DrawerMotion.away.curve == .easeIn)
     }
 
     @Test("the curves are the system's ease in and ease out, and the prototype's for the rise")

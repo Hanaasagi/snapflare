@@ -34,6 +34,9 @@ enum DrawerMotion {
     static let rise = Step(frameDuration: 0.22, fadeDuration: 0.16, curve: .rise)
     static let fall = Step(frameDuration: 0.16, fadeDuration: 0.16, curve: .easeIn)
     static let resize = Step(frameDuration: 0.18, fadeDuration: 0, curve: .easeOut)
+    /// The drawer makes room for a drag that began on it: quickly, because the drag is already
+    /// under way. The probe of M8.0 measured 123 to 136 ms for the slide and fade it tried.
+    static let away = Step(frameDuration: 0.125, fadeDuration: 0.125, curve: .easeIn)
 
     /// Where the drawer is while it is not there: below its place, or in it when motion is
     /// reduced, which leaves the fade alone.

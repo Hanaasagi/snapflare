@@ -17,6 +17,8 @@ protocol DrawerPanelDriving: AnyObject {
         completion: (@MainActor () -> Void)?)
     /// Takes the window off the screen.
     func hide()
+    /// Whether mouse events go through the window to what lies under it.
+    var ignoresMouseEvents: Bool { get set }
 }
 
 /// Puts the drawer on screen and takes it away, and moves it when its size changes. It is the
@@ -43,6 +45,8 @@ final class DrawerWindowController: DrawerWindowing {
     func rise(to frame: CGRect) {
         generation += 1
         resting = frame
+        // A drawer that stepped aside for a drag takes the mouse again.
+        panel.ignoresMouseEvents = false
         // A drawer that is still going down is called back from where it is.
         if !panel.isShown {
             panel.show(
@@ -59,6 +63,20 @@ final class DrawerWindowController: DrawerWindowing {
         } else {
             panel.animate(to: frame, alpha: nil, step: DrawerMotion.resize, completion: nil)
         }
+    }
+
+    /// Makes room for a drag that began on the drawer: it sinks and fades as it does when it
+    /// falls, but stays on screen, because its window is where the drag comes from and closing it
+    /// could end the drag, and the mouse goes through it, so that it does not stand between the
+    /// drag and what the drag is dropped on. `rise` brings it back, `fall` takes it away.
+    func stepAside() {
+        guard panel.isShown else { return }
+        // A fall that is still going on must not hide the window when it ends.
+        generation += 1
+        panel.ignoresMouseEvents = true
+        panel.animate(
+            to: DrawerMotion.offstage(resting, reduceMotion: reduceMotion()), alpha: 0,
+            step: DrawerMotion.away, completion: nil)
     }
 
     func fall() {
