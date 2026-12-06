@@ -174,6 +174,13 @@ final class DrawerController {
         scroller.nudgeShift(at: environment.now())
     }
 
+    /// The picture of the tile `index` in the drawer, where it is drawn now: with the row scrolled
+    /// and, for the moment it takes, nudged. A drag out of the tile and a pin from it start there.
+    func pictureFrame(ofTile index: Int) -> CGRect {
+        DrawerGeometry.pictureFrameInDrawer(index, offset: scroller.offset)
+            .offsetBy(dx: nudgeShift(), dy: 0)
+    }
+
     // MARK: - Opening and closing
 
     /// The shortcut: opens the drawer, or closes it when it is open. While the drawer goes down
@@ -392,8 +399,7 @@ final class DrawerController {
     /// itself when it cannot (an alert, after the drawer has gone).
     private func pin(_ id: String) {
         guard let index = model.records.firstIndex(where: { $0.id == id }) else { return }
-        let tile = DrawerGeometry.pictureFrameInDrawer(index, offset: scroller.offset)
-            .offsetBy(dx: frame.minX, dy: frame.minY)
+        let tile = pictureFrame(ofTile: index).offsetBy(dx: frame.minX, dy: frame.minY)
         recents.pin(id, from: tile)
         collapse(.pinned)
     }

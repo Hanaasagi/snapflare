@@ -472,6 +472,24 @@ struct DrawerControllerTests {
         #expect(rig.windowing.calls.last == .fall)
     }
 
+    @Test("a pin while the row is nudged starts from where the picture is drawn, as a drag does")
+    func pinDuringANudge() throws {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.backend.press(left)
+        rig.now += DrawerScroller.bumpDuration / 2
+        let shift = rig.controller.nudgeShift()
+        #expect(abs(shift - DrawerScroller.bumpDistance) < 0.01)
+
+        rig.backend.press(pinKey)
+
+        // At rest the picture of the first tile is at 115, 55 (see `pinKeyPins`).
+        let from = try #require(rig.recents.pinnedFrom.first)
+        #expect(abs(from.minX - (115 + shift)) < 0.01)
+        #expect(from.minY == 55)
+        #expect(from.size == CGSize(width: 176, height: 112))
+    }
+
     @Test("a damaged tile cannot be pinned")
     func damagedTileIsNotPinned() {
         let rig = DrawerRig(count: 3, damaged: [0])
@@ -964,8 +982,8 @@ struct DrawerControllerTests {
         arguments: [
             DrawerController.CollapseReason.hotKey, .captureStarted, .failure,
             .trigger(.appChanged),
-        ])
-    func collapseDuringTheDrag(reason: DrawerController.CollapseReason) {
+        ], [false, true])
+    func collapseDuringTheDrag(reason: DrawerController.CollapseReason, accepted: Bool) {
         let rig = DrawerRig(count: 12)
         rig.controller.toggle()
         rig.controller.dragBegan()
@@ -975,7 +993,8 @@ struct DrawerControllerTests {
         #expect(!rig.controller.isOpen)
         #expect(!rig.windowing.calls.contains(.fall))
 
-        rig.controller.dragEnded(accepted: false)
+        // Taken by something or not, the end of the drag is what lets the window go.
+        rig.controller.dragEnded(accepted: accepted)
         #expect(!rig.controller.isOpen)
         #expect(rig.windowing.calls.last == .fall)
         #expect(rig.windowing.calls.filter { $0 == .fall }.count == 1)

@@ -397,8 +397,7 @@ final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
     /// picture of the tile without its buttons, ring and time, shown where the picture is.
     func dragItem(for index: Int, promise: NSFilePromiseProvider) -> NSDraggingItem {
         let item = NSDraggingItem(pasteboardWriter: promise)
-        let frame = DrawerGeometry.pictureFrameInDrawer(index, offset: controller.offset)
-            .offsetBy(dx: controller.nudgeShift(), dy: 0)
+        let frame = controller.pictureFrame(ofTile: index)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         let picture =
             controller.records.indices.contains(index)

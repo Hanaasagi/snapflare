@@ -123,8 +123,8 @@ enum DrawerGeometry {
         CGRect(x: tileMinX(index) - offset, y: cellOriginY, width: tileWidth, height: cellHeight)
     }
 
-    /// The picture of a tile in the drawer, with the row scrolled by `offset`: where a drag out
-    /// of the tile starts, and where the picture is when it is pinned.
+    /// The picture of a tile in the drawer, with the row scrolled by `offset`. A nudge of the row
+    /// moves it a little further while it lasts; whoever needs where it is drawn now adds that.
     static func pictureFrameInDrawer(_ index: Int, offset: CGFloat) -> CGRect {
         let cell = cellFrame(index, offset: offset)
         return pictureFrame.offsetBy(dx: cell.minX, dy: cell.minY)
