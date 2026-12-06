@@ -477,6 +477,53 @@ struct RecentShotsStateTests {
         #expect(harness.recordsOnDisk == [ids[2]])
     }
 
+    // MARK: - Pruning
+
+    @Test("pruning takes the records that expired since the last write off the list and the disk")
+    func pruneDropsTheExpired() async throws {
+        let harness = try Harness()
+        let ids = (1...3).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+
+        // The first two are a week old by now, the third is a second short of it. Nothing has
+        // been written since, so the state has not noticed.
+        harness.clock.move(to: RecentFixtures.moment + 2 + RecentRetention.standard.maxAge)
+        #expect(harness.state.records.count == 3)
+
+        await harness.state.prune()
+
+        #expect(harness.state.records.map(\.id) == [ids[2]])
+        #expect(harness.state.items.map(\.id) == [ids[2]])
+        #expect(harness.recordsOnDisk == [ids[2]])
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("pruning with nothing expired changes nothing")
+    func pruneKeepsWhatHasNotExpired() async throws {
+        let harness = try Harness()
+        let ids = (1...3).map { harness.capture(at: TimeInterval($0)) }
+        await harness.settle()
+
+        await harness.state.prune()
+
+        #expect(harness.state.records.map(\.id) == ids.reversed())
+        #expect(harness.recordsOnDisk == ids)
+    }
+
+    @Test("the records that pruning removes leave their screenshot files where they are")
+    func pruneLeavesTheScreenshotFile() async throws {
+        let harness = try Harness()
+        let (_, file) = try await harness.captureSavedFile(at: 1, named: "first.png")
+        harness.clock.move(to: RecentFixtures.moment + 1 + RecentRetention.standard.maxAge)
+
+        await harness.state.prune()
+
+        #expect(harness.state.records.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(harness.trashed.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
     // MARK: - Deleting
 
     @Test("deleting removes the record, and moves its screenshot file to the Trash")

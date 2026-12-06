@@ -204,6 +204,21 @@ final class RecentShotsState: ObservableObject {
         settlePictures()
     }
 
+    // MARK: - Expiry
+
+    /// Deletes the records that have expired, or no longer fit, from disk and takes them out of
+    /// the list. Their screenshot files stay. The store does this by itself when it loads and with
+    /// each record it writes, but a record can expire in between, so the drawer asks for it each
+    /// time it opens (F-013).
+    func prune() async {
+        // A load that is under way would read the same records again.
+        await loading?.value
+        let expired = await store.prune()
+        guard !expired.isEmpty else { return }
+        drop(expired)
+        settlePictures()
+    }
+
     // MARK: - Recording
 
     /// Writes the record of a new screenshot in the background: the original (the PNG the
