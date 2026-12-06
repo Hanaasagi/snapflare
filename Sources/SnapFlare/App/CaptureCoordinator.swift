@@ -92,6 +92,11 @@ final class CaptureCoordinator {
     /// in that time are ignored instead of starting a second capture.
     private var isBusy = false
 
+    /// Whether a capture is under way, from the press of its shortcut until it is completely
+    /// done. The drawer of the recent screenshots does not open in that time: the capture has
+    /// the screen and the keyboard.
+    var isCapturing: Bool { isBusy }
+
     /// True while a selection session or a scroll session is under way, and until its screenshot
     /// is delivered. An alert that is due then waits (`deferredAlerts`): it is modal, and would be
     /// on top of the overlay, or in front of the screenshot of the user.

@@ -645,6 +645,30 @@ struct CaptureCoordinatorTests {
         #expect(log.all == ["capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save"])
     }
 
+    @Test("the coordinator says it is capturing from the press until the capture is done")
+    func isCapturingWhileBusy() async {
+        let harness = Harness()
+        let gate = Gate()
+        let log = harness.log
+        let shot = harness.shot
+        harness.capture = { id in
+            log.add("capture(\(id))")
+            await gate.wait()
+            return shot
+        }
+        let coordinator = harness.makeCoordinator()
+        #expect(!coordinator.isCapturing)
+
+        let first = Task { await coordinator.captureFullScreen() }
+        await waitUntil { log.count("capture(1)") == 1 }
+        #expect(coordinator.isCapturing)
+
+        gate.open()
+        await first.value
+        #expect(!coordinator.isCapturing)
+        await harness.settle()
+    }
+
     @Test("the coordinator is ready again after a failure")
     func readyAfterFailure() async {
         let harness = Harness()
