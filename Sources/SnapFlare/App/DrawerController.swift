@@ -86,7 +86,7 @@ final class DrawerController {
     private var model = DrawerModel(records: [])
     private var scroller = DrawerScroller()
     /// Records that were deleted and that the list has not let go of yet: they stay out of the
-    /// drawer in the meantime.
+    /// drawer in the meantime, until it is opened again.
     private var deleting: Set<String> = []
     private var copyWork: ScheduledWork?
 
@@ -180,6 +180,9 @@ final class DrawerController {
         guard !environment.isCapturing(), let screen = environment.screen() else { return }
         environment.dismissOthers()
         self.screen = screen
+        // What was deleted the last time is gone from the list by now, or could not be deleted and
+        // is still in it: then it is to be seen again, as it is in the popover.
+        deleting.removeAll()
         model = DrawerModel(records: shownRecords(of: recents.records))
         scroller.reset()
         hovered = nil

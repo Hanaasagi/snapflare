@@ -437,6 +437,24 @@ struct DrawerControllerTests {
         #expect(rig.controller.records.map(\.id) == Array(ids.dropFirst()))
     }
 
+    @Test("a record whose deletion failed is in the drawer again when it opens the next time")
+    func failedDeleteComesBack() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        let ids = rig.ids
+        // The list keeps the record, as it does when its folder cannot be removed.
+        rig.backend.press(deleteKey)
+        #expect(rig.controller.records.count == 11)
+
+        rig.controller.collapse()
+        rig.controller.toggle()
+        #expect(rig.controller.records.map(\.id) == ids)
+
+        // A deletion that is only slow goes through after all, and the tile goes with it.
+        rig.recents.finishDeleting(ids[0])
+        #expect(rig.controller.records.map(\.id) == Array(ids.dropFirst()))
+    }
+
     @Test("deleting shortens the row, and the scroll position goes with it")
     func deleteClampsTheScroll() {
         let rig = DrawerRig(count: 12)
