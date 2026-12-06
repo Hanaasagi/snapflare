@@ -16,10 +16,13 @@ struct AppPreferencesTests {
         defer { temporary.remove() }
         let preferences = AppPreferences(defaults: temporary.defaults)
 
-        for kind in ScreenshotCaptureKind.allCases {
+        for kind in HotKeyAction.allCases {
             #expect(preferences.shortcut(for: kind) == kind.defaultBinding)
         }
-        #expect(preferences.shortcuts == [.region: .region, .fullScreen: .fullScreen])
+        #expect(
+            preferences.shortcuts == [
+                .region: .region, .fullScreen: .fullScreen, .recents: .recents,
+            ])
         #expect(preferences.screenshotFolder == nil)
     }
 
@@ -51,8 +54,8 @@ struct AppPreferencesTests {
 
     @Test(
         "a shortcut the user chose is read back by the next launch",
-        arguments: ScreenshotCaptureKind.allCases)
-    func shortcutRoundTrip(kind: ScreenshotCaptureKind) {
+        arguments: HotKeyAction.allCases)
+    func shortcutRoundTrip(kind: HotKeyAction) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
 
@@ -63,8 +66,8 @@ struct AppPreferencesTests {
 
     @Test(
         "a shortcut the user removed stays removed instead of becoming the default again",
-        arguments: ScreenshotCaptureKind.allCases)
-    func unsetStaysUnset(kind: ScreenshotCaptureKind) {
+        arguments: HotKeyAction.allCases)
+    func unsetStaysUnset(kind: HotKeyAction) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
 
@@ -75,7 +78,7 @@ struct AppPreferencesTests {
         #expect(reread.shortcuts[kind] == nil)
     }
 
-    @Test("the four shortcuts do not touch each other")
+    @Test("the shortcuts do not touch each other")
     func shortcutsAreIndependent() {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
@@ -90,7 +93,8 @@ struct AppPreferencesTests {
         #expect(reread.shortcut(for: .window) == .window)
         #expect(reread.shortcut(for: .fullScreen) == nil)
         #expect(reread.shortcut(for: .scroll) == nil)
-        #expect(reread.shortcuts == [.region: Self.f13, .window: .window])
+        #expect(reread.shortcut(for: .recents) == .recents)
+        #expect(reread.shortcuts == [.region: Self.f13, .window: .window, .recents: .recents])
     }
 
     @Test("each shortcut is stored under a key of its own")
@@ -99,6 +103,7 @@ struct AppPreferencesTests {
         #expect(AppPreferences.shortcutKey(for: .window) == "shortcut.window")
         #expect(AppPreferences.shortcutKey(for: .fullScreen) == "shortcut.fullScreen")
         #expect(AppPreferences.shortcutKey(for: .scroll) == "shortcut.scroll")
+        #expect(AppPreferences.shortcutKey(for: .recents) == "shortcut.recents")
     }
 
     @Test("the shortcut of an earlier version is not carried over: its key is not read")
@@ -126,8 +131,8 @@ struct AppPreferencesTests {
             "128:6144", "-1:6144",
             // No modifier at all, and shift alone: neither can be a global shortcut.
             "2:0", "2:512",
-        ], ScreenshotCaptureKind.allCases)
-    func unusableShortcut(stored: String, kind: ScreenshotCaptureKind) {
+        ], HotKeyAction.allCases)
+    func unusableShortcut(stored: String, kind: HotKeyAction) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
         temporary.defaults.set(stored, forKey: AppPreferences.shortcutKey(for: kind))
@@ -138,8 +143,8 @@ struct AppPreferencesTests {
 
     @Test(
         "a stored shortcut of the wrong type means the default",
-        arguments: ScreenshotCaptureKind.allCases)
-    func shortcutOfTheWrongType(kind: ScreenshotCaptureKind) {
+        arguments: HotKeyAction.allCases)
+    func shortcutOfTheWrongType(kind: HotKeyAction) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
         let key = AppPreferences.shortcutKey(for: kind)

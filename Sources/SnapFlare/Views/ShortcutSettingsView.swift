@@ -1,17 +1,19 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The shortcut tab of Settings: the shortcuts of the four captures, recorded here (F-009).
+/// The shortcut tab of Settings: the shortcuts of the four captures and of the drawer of the
+/// recent screenshots, recorded here (F-009, F-013).
 ///
-/// The four are listed alike. The scrolling capture has no shortcut until the user records one,
-/// and the page does not say so or ask for one: a row that is not set is plain to see (F-012).
+/// The five are listed alike. The window and the scrolling captures have no shortcut until the
+/// user records one, and the page does not say so or ask for one: a row that is not set is plain
+/// to see (F-012).
 struct ShortcutSettingsView: View {
     @ObservedObject var settings: ShortcutSettings
     var names: KeyNames = .live
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(ScreenshotCaptureKind.allCases, id: \.self) { kind in
+            ForEach(HotKeyAction.allCases, id: \.self) { kind in
                 ShortcutRow(settings: settings, kind: kind, names: names)
             }
 
@@ -31,12 +33,12 @@ struct ShortcutSettingsView: View {
     }
 }
 
-/// One capture of the page: its name, its recorder and Restore Default, and what there is to say
+/// One action of the page: its name, its recorder and Restore Default, and what there is to say
 /// under it: the hint while it records, the notice that is about it, the warning that its shortcut
 /// is not in effect.
 private struct ShortcutRow: View {
     @ObservedObject var settings: ShortcutSettings
-    let kind: ScreenshotCaptureKind
+    let kind: HotKeyAction
     let names: KeyNames
     @Environment(\.locale) private var locale
 
@@ -106,13 +108,13 @@ private struct ShortcutRow: View {
 }
 
 extension ShortcutSettings {
-    /// The default shortcut of every capture that has one.
+    /// The default shortcut of every action that has one.
     static let previewDefaults: [Kind: HotKeyBinding] = Dictionary(
         uniqueKeysWithValues: Kind.allCases.compactMap { kind in
             kind.defaultBinding.map { (kind, $0) }
         })
 
-    /// A shortcut on every row: the defaults, and one the user set for each capture that has
+    /// A shortcut on every row: the defaults, and one the user set for each action that has
     /// none.
     static let previewEvery: [Kind: HotKeyBinding] = previewDefaults.merging([
         .window: HotKeyBinding(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option]),
@@ -210,6 +212,7 @@ extension ShortcutSettings {
             .window: HotKeyBinding(keyCode: UInt32(kVK_F14), modifiers: [.command, .shift]),
             .fullScreen: HotKeyBinding(keyCode: UInt32(kVK_F15), modifiers: [.command, .shift]),
             .scroll: HotKeyBinding(keyCode: UInt32(kVK_F16), modifiers: [.command, .shift]),
+            .recents: HotKeyBinding(keyCode: UInt32(kVK_F17), modifiers: [.command, .shift]),
         ]))
 }
 

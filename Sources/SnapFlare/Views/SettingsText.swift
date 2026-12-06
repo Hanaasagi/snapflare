@@ -46,20 +46,21 @@ enum SettingsText {
         }
     }
 
-    /// What a capture is called next to its shortcut: "Capture", "Window capture".
-    static func actionName(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
+    /// What an action is called next to its shortcut: "Capture", "Window capture", "Recent
+    /// screenshots".
+    static func actionName(for kind: HotKeyAction, locale: Locale) -> String {
         RecentsText.string("settings.shortcuts.\(kind.rawValue).label", locale: locale)
     }
 
-    /// What there is to say under the row of a capture about what it can do: that Space switches
+    /// What there is to say under the row of an action about what it can do: that Space switches
     /// the region capture to a scrolling one (F-012). Nil for the rows that have nothing to add.
-    static func detail(for kind: ScreenshotCaptureKind, locale: Locale) -> String? {
+    static func detail(for kind: HotKeyAction, locale: Locale) -> String? {
         guard kind == .region else { return nil }
         return RecentsText.string("settings.shortcuts.region.detail", locale: locale)
     }
 
-    /// What VoiceOver calls the recorder of a capture: "Capture shortcut".
-    static func recorderLabel(for kind: ScreenshotCaptureKind, locale: Locale) -> String {
+    /// What VoiceOver calls the recorder of an action: "Capture shortcut".
+    static func recorderLabel(for kind: HotKeyAction, locale: Locale) -> String {
         switch kind {
         case .region:
             RecentsText.string(
@@ -72,6 +73,9 @@ enum SettingsText {
         case .scroll:
             RecentsText.string(
                 "settings.shortcuts.recorder.accessibilityLabel.scroll", locale: locale)
+        case .recents:
+            RecentsText.string(
+                "settings.shortcuts.recorder.accessibilityLabel.recents", locale: locale)
         }
     }
 

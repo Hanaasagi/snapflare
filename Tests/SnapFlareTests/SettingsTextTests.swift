@@ -79,26 +79,27 @@ struct SettingsTextTests {
 
     @Test("each action is called by its own name, in both languages")
     func actionNames() {
-        let english = ScreenshotCaptureKind.allCases.map {
+        let english = HotKeyAction.allCases.map {
             SettingsText.actionName(for: $0, locale: english)
         }
-        let chinese = ScreenshotCaptureKind.allCases.map {
+        let chinese = HotKeyAction.allCases.map {
             SettingsText.actionName(for: $0, locale: chinese)
         }
 
         #expect(
             english == [
                 "Capture", "Window capture", "Full-screen capture", "Scrolling capture",
+                "Recent screenshots",
             ])
-        #expect(chinese == ["截图", "窗口截图", "全屏截图", "滚动截图"])
+        #expect(chinese == ["截图", "窗口截图", "全屏截图", "滚动截图", "最近截图"])
     }
 
     @Test("each recorder is named for VoiceOver after its action, in both languages")
     func recorderLabels() {
-        let english = ScreenshotCaptureKind.allCases.map {
+        let english = HotKeyAction.allCases.map {
             SettingsText.recorderLabel(for: $0, locale: english)
         }
-        let chinese = ScreenshotCaptureKind.allCases.map {
+        let chinese = HotKeyAction.allCases.map {
             SettingsText.recorderLabel(for: $0, locale: chinese)
         }
 
@@ -106,8 +107,12 @@ struct SettingsTextTests {
             english == [
                 "Capture shortcut", "Window capture shortcut",
                 "Full-screen capture shortcut", "Scrolling capture shortcut",
+                "Recent screenshots shortcut",
             ])
-        #expect(chinese == ["截图快捷键", "窗口截图快捷键", "全屏截图快捷键", "滚动截图快捷键"])
+        #expect(
+            chinese == [
+                "截图快捷键", "窗口截图快捷键", "全屏截图快捷键", "滚动截图快捷键", "最近截图快捷键",
+            ])
     }
 
     @Test("the row of the Capture shortcut says that Space switches to a scrolling capture")
@@ -123,7 +128,7 @@ struct SettingsTextTests {
 
     @Test("the other rows have nothing to add under them")
     func noDetailForTheOthers() {
-        for kind in ScreenshotCaptureKind.allCases where kind != .region {
+        for kind in HotKeyAction.allCases where kind != .region {
             #expect(SettingsText.detail(for: kind, locale: english) == nil)
             #expect(SettingsText.detail(for: kind, locale: chinese) == nil)
         }

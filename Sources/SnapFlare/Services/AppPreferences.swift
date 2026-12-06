@@ -14,7 +14,7 @@ final class AppPreferences: @unchecked Sendable {
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
-    static func shortcutKey(for kind: ScreenshotCaptureKind) -> String {
+    static func shortcutKey(for kind: HotKeyAction) -> String {
         "shortcut.\(kind.rawValue)"
     }
 
@@ -27,7 +27,7 @@ final class AppPreferences: @unchecked Sendable {
 
     private struct Values: Sendable {
         /// An action that has no entry has no shortcut: the user removed it.
-        var shortcuts: [ScreenshotCaptureKind: HotKeyBinding]
+        var shortcuts: [HotKeyAction: HotKeyBinding]
         var screenshotFolder: String?
     }
 
@@ -36,8 +36,8 @@ final class AppPreferences: @unchecked Sendable {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        var shortcuts: [ScreenshotCaptureKind: HotKeyBinding] = [:]
-        for kind in ScreenshotCaptureKind.allCases {
+        var shortcuts: [HotKeyAction: HotKeyBinding] = [:]
+        for kind in HotKeyAction.allCases {
             shortcuts[kind] = Self.shortcut(for: kind, in: defaults)
         }
         values = OSAllocatedUnfairLock(
@@ -45,17 +45,17 @@ final class AppPreferences: @unchecked Sendable {
                 shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults)))
     }
 
-    /// The shortcuts of the captures that have one.
-    var shortcuts: [ScreenshotCaptureKind: HotKeyBinding] {
+    /// The shortcuts of the actions that have one.
+    var shortcuts: [HotKeyAction: HotKeyBinding] {
         values.withLock { $0.shortcuts }
     }
 
-    /// The shortcut of a capture; nil when the user removed it.
-    func shortcut(for kind: ScreenshotCaptureKind) -> HotKeyBinding? {
+    /// The shortcut of an action; nil when the user removed it.
+    func shortcut(for kind: HotKeyAction) -> HotKeyBinding? {
         values.withLock { $0.shortcuts[kind] }
     }
 
-    func setShortcut(_ binding: HotKeyBinding?, for kind: ScreenshotCaptureKind) {
+    func setShortcut(_ binding: HotKeyBinding?, for kind: HotKeyAction) {
         values.withLock { $0.shortcuts[kind] = binding }
         defaults.set(Self.stored(binding), forKey: Self.shortcutKey(for: kind))
     }
@@ -85,7 +85,7 @@ final class AppPreferences: @unchecked Sendable {
     /// Nothing stored, or something that cannot be used as a global shortcut, means the default
     /// of that action.
     private static func shortcut(
-        for kind: ScreenshotCaptureKind, in defaults: UserDefaults
+        for kind: HotKeyAction, in defaults: UserDefaults
     ) -> HotKeyBinding? {
         guard let text = defaults.object(forKey: shortcutKey(for: kind)) as? String else {
             return kind.defaultBinding

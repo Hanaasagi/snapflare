@@ -10,7 +10,7 @@ public struct SnapFlareApp: App {
         MenuBarExtra {
             PopoverContent(
                 permission: appDelegate.permission, recents: appDelegate.recents,
-                shortcuts: appDelegate.shortcuts)
+                shortcuts: appDelegate.shortcuts, dismisser: appDelegate.popover)
         } label: {
             Label {
                 Text("app.name", bundle: .snapflare)
@@ -35,16 +35,23 @@ public struct SnapFlareApp: App {
 
 /// The popover, with the shortcut its empty state names following the one the user chose for the
 /// full-screen capture: this view observes the shortcuts, which the scene itself does not.
+///
+/// It also tells the drawer of the recent screenshots how to close the popover: SwiftUI gives that
+/// to the content of the popover alone, as the `dismiss` action of its environment.
 private struct PopoverContent: View {
     let permission: PermissionState
     let recents: RecentShotsState
     @ObservedObject var shortcuts: ShortcutSettings
+    let dismisser: PopoverDismisser
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ContentView(
             permission: permission, recents: recents,
             captureShortcut: shortcuts.binding(for: .fullScreen).map {
                 KeyNames.live.string(for: $0)
-            })
+            }
+        )
+        .onAppear { dismisser.register { [dismiss] in dismiss() } }
     }
 }

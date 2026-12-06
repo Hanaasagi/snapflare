@@ -12,11 +12,11 @@ struct RecorderLook: Equatable {
     var accessibilityLabel: String
     var accessibilityValue: String
 
-    /// - Parameter kind: The capture whose shortcut the control holds, which is what VoiceOver
+    /// - Parameter kind: The action whose shortcut the control holds, which is what VoiceOver
     ///   calls the control.
     @MainActor
     init(
-        kind: ScreenshotCaptureKind, binding: HotKeyBinding?, isRecording: Bool, names: KeyNames,
+        kind: HotKeyAction, binding: HotKeyBinding?, isRecording: Bool, names: KeyNames,
         locale: Locale
     ) {
         self.isRecording = isRecording
@@ -118,8 +118,8 @@ final class RecorderField: NSView {
 /// while it records.
 struct ShortcutRecorderView: NSViewRepresentable {
     @ObservedObject var settings: ShortcutSettings
-    /// The capture whose shortcut this control holds.
-    let kind: ScreenshotCaptureKind
+    /// The action whose shortcut this control holds.
+    let kind: HotKeyAction
     var names: KeyNames = .live
     @Environment(\.locale) private var locale
 
@@ -163,12 +163,12 @@ struct ShortcutRecorderView: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         let settings: ShortcutSettings
-        let kind: ScreenshotCaptureKind
+        let kind: HotKeyAction
         weak var field: RecorderField?
         private let monitor = RecordingEventMonitor()
         private var observers: [NSObjectProtocol] = []
 
-        init(settings: ShortcutSettings, kind: ScreenshotCaptureKind) {
+        init(settings: ShortcutSettings, kind: HotKeyAction) {
             self.settings = settings
             self.kind = kind
         }

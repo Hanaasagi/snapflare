@@ -19,11 +19,21 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.region.displayString == "⌃⌥A")
     }
 
+    @Test("the drawer of the recent screenshots is Control-Option-R")
+    func recentsDefault() {
+        #expect(HotKeyBinding.recents.keyCode == UInt32(kVK_ANSI_R))
+        #expect(HotKeyBinding.recents.modifiers == [.control, .option])
+        #expect(HotKeyBinding.recents.displayString == "⌃⌥R")
+    }
+
     @Test("no two defaults are the same, and the window and scrolling captures have none (F-012)")
     func defaultsAreDistinct() {
-        let defaults = [HotKeyBinding.region, .fullScreen]
+        let captures = [HotKeyBinding.region, .fullScreen]
+        #expect(ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding) == captures)
+
+        let defaults = captures + [.recents]
         #expect(Set(defaults).count == defaults.count)
-        #expect(ScreenshotCaptureKind.allCases.compactMap(\.defaultBinding) == defaults)
+        #expect(HotKeyAction.allCases.compactMap(\.defaultBinding) == defaults)
     }
 
     @Test("modifiers are written in the macOS order: control, option, shift, command")

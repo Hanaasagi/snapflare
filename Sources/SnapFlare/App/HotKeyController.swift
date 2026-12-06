@@ -15,12 +15,12 @@ final class HotKeyController {
         var unavailable: @MainActor (HotKeyBinding) -> Bool
     }
 
-    private let register: @MainActor (ScreenshotCaptureKind, HotKeyBinding) throws -> Void
+    private let register: @MainActor (HotKeyAction, HotKeyBinding) throws -> Void
     private let systemShortcuts: @MainActor () -> [HotKeyBinding]
     private let presenter: Presenter
 
     init(
-        register: @escaping @MainActor (ScreenshotCaptureKind, HotKeyBinding) throws -> Void,
+        register: @escaping @MainActor (HotKeyAction, HotKeyBinding) throws -> Void,
         systemShortcuts: @escaping @MainActor () -> [HotKeyBinding] = { SystemShortcuts.enabled() },
         presenter: Presenter = .live
     ) {
@@ -29,18 +29,16 @@ final class HotKeyController {
         self.presenter = presenter
     }
 
-    /// Registers the shortcuts the user kept, one capture after the other in the order of
-    /// `ScreenshotCaptureKind.allCases`. A capture without a shortcut is skipped without a word,
-    /// and one that cannot be registered does not keep the others from it. Two captures saved
-    /// with the same combination are not told apart here: the system refuses the second one, and
-    /// it goes the way of any refusal.
+    /// Registers the shortcuts the user kept, one action after the other in the order of
+    /// `HotKeyAction.allCases`. An action without a shortcut is skipped without a word, and one
+    /// that cannot be registered does not keep the others from it. Two actions saved with the
+    /// same combination are not told apart here: the system refuses the second one, and it goes
+    /// the way of any refusal.
     ///
-    /// - Returns: The captures whose shortcut is not registered, in that order.
-    func applyAtLaunch(_ bindings: [ScreenshotCaptureKind: HotKeyBinding])
-        -> [ScreenshotCaptureKind]
-    {
-        var notInPlace: [ScreenshotCaptureKind] = []
-        for kind in ScreenshotCaptureKind.allCases {
+    /// - Returns: The actions whose shortcut is not registered, in that order.
+    func applyAtLaunch(_ bindings: [HotKeyAction: HotKeyBinding]) -> [HotKeyAction] {
+        var notInPlace: [HotKeyAction] = []
+        for kind in HotKeyAction.allCases {
             guard let binding = bindings[kind] else { continue }
             if !apply(binding, for: kind) { notInPlace.append(kind) }
         }
@@ -54,7 +52,7 @@ final class HotKeyController {
     /// - Returns: Whether the shortcut is registered. Settings shows a shortcut that is not as
     ///   "not in effect", with a way to try again.
     @discardableResult
-    func apply(_ binding: HotKeyBinding, for kind: ScreenshotCaptureKind) -> Bool {
+    func apply(_ binding: HotKeyBinding, for kind: HotKeyAction) -> Bool {
         // Still registered after the warning: it starts to work as soon as the user frees the
         // combination in System Settings.
         if systemShortcuts().contains(binding) {

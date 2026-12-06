@@ -14,7 +14,7 @@ private final class Recorder {
     var retryAnswers: [Bool] = []
     /// Who holds each combination that is registered. The system does not register one
     /// combination twice, so another action asking for it is refused.
-    private var held: [HotKeyBinding: ScreenshotCaptureKind] = [:]
+    private var held: [HotKeyBinding: HotKeyAction] = [:]
 
     func makeController() -> HotKeyController {
         HotKeyController(
@@ -156,6 +156,41 @@ struct HotKeyControllerTests {
             recorder.events == [
                 "register(region ⌃⌥A)", "register(window ⌃⌥S)", "register(fullScreen ⌃⌥D)",
                 "register(scroll ⌃⌥F)",
+            ])
+    }
+
+    @Test("the shortcut of the drawer is registered last, after every capture")
+    func launchOrderEndsWithTheDrawer() {
+        let recorder = Recorder()
+        let scrolling = HotKeyBinding(keyCode: 0x03, modifiers: [.control, .option])
+
+        let notInPlace = recorder.makeController().applyAtLaunch([
+            .recents: .recents, .scroll: scrolling, .fullScreen: .fullScreen, .window: .window,
+            .region: .region,
+        ])
+
+        #expect(notInPlace.isEmpty)
+        #expect(
+            recorder.events == [
+                "register(region ⌃⌥A)", "register(window ⌃⌥S)", "register(fullScreen ⌃⌥D)",
+                "register(scroll ⌃⌥F)", "register(recents ⌃⌥R)",
+            ])
+    }
+
+    @Test("a drawer shortcut that macOS refuses is offered again, and reported back when declined")
+    func launchReportsTheDrawerWhenRefused() {
+        let recorder = Recorder()
+        recorder.retryAnswers = [false]
+
+        // The drawer asks for the combination that the capture holds: the system refuses it.
+        let notInPlace = recorder.makeController().applyAtLaunch([
+            .region: .region, .recents: .region,
+        ])
+
+        #expect(notInPlace == [.recents])
+        #expect(
+            recorder.events == [
+                "register(region ⌃⌥A)", "register(recents ⌃⌥A)", "alert.unavailable(⌃⌥A)",
             ])
     }
 

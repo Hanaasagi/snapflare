@@ -1,20 +1,20 @@
 import Combine
 import Foundation
 
-/// The state of the shortcut page of Settings (F-009): the saved shortcut of each of the four
-/// captures, whether it is in effect, what the recorder is doing, and the notice under the row
-/// that was changed.
+/// The state of the shortcut page of Settings (F-009): the saved shortcut of each action (the
+/// four captures and the drawer of the recent screenshots), whether it is in effect, what the
+/// recorder is doing, and the notice under the row that was changed.
 ///
 /// It decides what each key press means while recording; reading the key presses is the job of the
 /// recorder control (`RecorderInput`). The hot keys are paused while recording, all of them, so
 /// that a combination in use can be pressed again without taking a screenshot, and every way out
 /// of recording puts things back as they were: a shortcut that was working works again.
 ///
-/// No two captures hold the same combination. When one is recorded that another capture has, the
-/// capture that was recorded gets it, and the other one has no shortcut.
+/// No two actions hold the same combination. When one is recorded that another action has, the
+/// action that was recorded gets it, and the other one has no shortcut.
 @MainActor
 final class ShortcutSettings: ObservableObject {
-    typealias Kind = ScreenshotCaptureKind
+    typealias Kind = HotKeyAction
 
     /// What the user is told below a row.
     enum Notice: Equatable {

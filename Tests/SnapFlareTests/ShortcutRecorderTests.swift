@@ -126,7 +126,7 @@ struct ShortcutRecorderTests {
 
     @Test("each control is named after its own action, for VoiceOver")
     func accessibilityLabelFollowsTheAction() {
-        func label(_ kind: ScreenshotCaptureKind, _ locale: Locale) -> String {
+        func label(_ kind: HotKeyAction, _ locale: Locale) -> String {
             RecorderLook(
                 kind: kind, binding: nil, isRecording: false, names: Self.names, locale: locale
             ).accessibilityLabel
@@ -135,9 +135,11 @@ struct ShortcutRecorderTests {
         #expect(label(.region, Self.english) == "Capture shortcut")
         #expect(label(.window, Self.english) == "Window capture shortcut")
         #expect(label(.fullScreen, Self.english) == "Full-screen capture shortcut")
+        #expect(label(.recents, Self.english) == "Recent screenshots shortcut")
         #expect(label(.region, Self.chinese) == "截图快捷键")
         #expect(label(.window, Self.chinese) == "窗口截图快捷键")
         #expect(label(.fullScreen, Self.chinese) == "全屏截图快捷键")
+        #expect(label(.recents, Self.chinese) == "最近截图快捷键")
     }
 
     // MARK: - The control

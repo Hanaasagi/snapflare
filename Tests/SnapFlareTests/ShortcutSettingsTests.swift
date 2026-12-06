@@ -12,7 +12,7 @@ import Testing
 /// `registered` is what is registered now.
 @MainActor
 private final class Fake {
-    typealias Kind = ScreenshotCaptureKind
+    typealias Kind = HotKeyAction
 
     /// A shortcut on the three captures that the tests go over: the defaults of the region and
     /// the full-screen captures, and the one the user set for the window capture, which has no
@@ -23,9 +23,9 @@ private final class Fake {
     /// A shortcut for the scrolling capture, which has no default (F-012): the user set this one.
     static let scrolling = HotKeyBinding(
         keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
-    /// Every action with a shortcut, for the tests that go over all of them: the defaults, and
-    /// one the user set for the scrolling capture.
-    static let everyAction = defaults.merging([.scroll: scrolling]) { $1 }
+    /// Every action with a shortcut, for the tests that go over all of them: the defaults, the
+    /// one the user set for the scrolling capture, and the default of the drawer.
+    static let everyAction = defaults.merging([.scroll: scrolling, .recents: .recents]) { $1 }
 
     /// One try to register a combination for an action.
     private struct Attempt: Hashable {
@@ -81,7 +81,7 @@ private final class Fake {
 @MainActor
 @Suite("ShortcutSettings")
 struct ShortcutSettingsTests {
-    private typealias Kind = ScreenshotCaptureKind
+    private typealias Kind = HotKeyAction
 
     private let other = HotKeyBinding(
         keyCode: UInt32(kVK_ANSI_G), modifiers: [.command, .shift])
@@ -241,8 +241,8 @@ struct ShortcutSettingsTests {
         #expect(fake.registered == [.region: .region, .window: .window, .fullScreen: other])
     }
 
-    @Test("each action can be recorded", arguments: ScreenshotCaptureKind.allCases)
-    func everyActionCanBeRecorded(kind: ScreenshotCaptureKind) {
+    @Test("each action can be recorded", arguments: HotKeyAction.allCases)
+    func everyActionCanBeRecorded(kind: HotKeyAction) {
         let fake = Fake()
         let settings = fake.makeSettings(Fake.everyAction)
         settings.beginRecording(kind)
@@ -742,12 +742,30 @@ struct ShortcutSettingsTests {
         #expect(!fake.makeSettings().canReset(.fullScreen))
         #expect(fake.makeSettings([.region: other]).canReset(.region))
         #expect(fake.makeSettings([:]).canReset(.fullScreen))
+        #expect(!fake.makeSettings([.recents: .recents]).canReset(.recents))
+        #expect(fake.makeSettings([:]).canReset(.recents))
+    }
+
+    @Test("Restore Default of the drawer brings back Control-Option-R")
+    func drawerResetToItsDefault() {
+        let fake = Fake()
+        let settings = fake.makeSettings([.recents: other])
+
+        settings.resetToDefault(.recents)
+
+        #expect(settings.binding(for: .recents) == .recents)
+        #expect(fake.saved[.recents] == .some(.recents))
+        #expect(
+            fake.events == [
+                "unregister(recents)", "register(recents ⌃⌥R)", "save(recents ⌃⌥R)",
+            ])
+        #expect(!settings.canReset(.recents))
     }
 
     @Test(
         "the window and scrolling captures have no default: Restore Default is for when they have a shortcut",
-        arguments: [ScreenshotCaptureKind.window, .scroll])
-    func canResetWithNoDefault(kind: ScreenshotCaptureKind) {
+        arguments: [HotKeyAction.window, .scroll])
+    func canResetWithNoDefault(kind: HotKeyAction) {
         let fake = Fake()
         #expect(!fake.makeSettings([.region: .region, .fullScreen: .fullScreen]).canReset(kind))
         #expect(!fake.makeSettings([:]).canReset(kind))
@@ -776,10 +794,11 @@ struct ShortcutSettingsTests {
 
         settings.resetToDefault(.scroll)
 
+        let others = Fake.everyAction.filter { $0.key != .scroll }
         #expect(settings.binding(for: .scroll) == nil)
-        #expect(settings.bindings == Fake.defaults)
+        #expect(settings.bindings == others)
         #expect(fake.events == ["unregister(scroll)", "save(scroll nil)"])
-        #expect(fake.registered == Fake.defaults)
+        #expect(fake.registered == others)
         #expect(fake.saved[.scroll] == .some(nil))
         #expect(settings.notice == nil)
         #expect(!settings.canReset(.scroll))

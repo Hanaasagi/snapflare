@@ -35,7 +35,7 @@ struct SettingsViewTests {
     private static let english = Locale(identifier: "en")
     private static let chinese = Locale(identifier: "zh-Hans")
 
-    /// Every action with a shortcut: the defaults, and one the user set for each capture that has
+    /// Every action with a shortcut: the defaults, and one the user set for each action that has
     /// none, the window and the scrolling capture (F-012).
     private static let everyShortcut = ShortcutSettings.previewEvery
 
@@ -138,7 +138,7 @@ struct SettingsViewTests {
 
     @Test("the line for a shortcut that is not in effect makes the page taller, whichever row")
     func notInEffectAddsALine() {
-        for kind in ScreenshotCaptureKind.allCases {
+        for kind in HotKeyAction.allCases {
             let settings = ShortcutSettings.preview(Self.everyShortcut)
             let before = size(of: ShortcutSettingsView(settings: settings))
 
@@ -159,26 +159,28 @@ struct SettingsViewTests {
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > one.height)
     }
 
-    @Test("the page holds a recorder for each of the four actions, one above the other")
-    func fourRows() {
+    @Test("the page holds a recorder for each of the five actions, one above the other")
+    func fiveRows() {
         let height = size(of: ShortcutSettingsView(settings: .preview())).height
 
-        // At least the four controls and the padding of the page, 20 points above and below. The
-        // scrolling capture has no shortcut by default, and its recorder is there all the same.
-        #expect(height >= 4 * RecorderField.size.height + 2 * 20)
+        // At least the five controls and the padding of the page, 20 points above and below. The
+        // window and the scrolling captures have no shortcut by default, and their recorders are
+        // there all the same.
+        #expect(height >= 5 * RecorderField.size.height + 2 * 20)
     }
 
-    @Test("the four rows are one list: nothing sits between the rows, whichever has no shortcut")
+    @Test("the five rows are one list: nothing sits between the rows, whichever has no shortcut")
     func oneList() {
         let middles = recorderMiddles(of: ShortcutSettingsView(settings: .preview()))
 
-        #expect(middles.count == 4)
-        guard middles.count == 4 else { return }
+        #expect(middles.count == 5)
+        guard middles.count == 5 else { return }
         let steps = zip(middles, middles.dropFirst()).map { $1 - $0 }
         // Only the row of the Capture shortcut has a line under it, so only its step is longer;
-        // the rows below it, the last of which has no shortcut, are the same distance apart.
+        // the rows below it, two of which have no shortcut, are the same distance apart.
         #expect(steps[0] > steps[1])
         #expect(abs(steps[1] - steps[2]) < 0.5)
+        #expect(abs(steps[2] - steps[3]) < 0.5)
     }
 
     @Test("the notice about a combination that was taken makes the page taller")
