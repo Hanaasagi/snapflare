@@ -69,7 +69,9 @@ struct DrawerModelTests {
         let drawer = model(0)
         #expect(drawer.selected == nil)
         #expect(drawer.selectedRecord == nil)
-        for command: DrawerCommand in [.previous, .next, .first, .last, .copy, .edit, .delete] {
+        for command: DrawerCommand in [
+            .previous, .next, .first, .last, .copy, .edit, .pin, .delete,
+        ] {
             #expect(drawer.press(command, viewport: wide) == [], "\(command)")
         }
         #expect(drawer.press(.close, viewport: wide) == [.close])
@@ -140,14 +142,29 @@ struct DrawerModelTests {
         #expect(drawer.selected == 1)
     }
 
+    @Test("pin names the selected record, and a click on the pin button names its tile")
+    func pin() {
+        let drawer = model(4)
+        let names = ids(4)
+        #expect(drawer.press(.pin, viewport: wide) == [.pin(names[0])])
+        _ = drawer.press(.next, viewport: wide)
+        #expect(drawer.press(.pin, viewport: wide) == [.pin(names[1])])
+        #expect(drawer.selected == 1)
+        #expect(drawer.click(3, on: .pin) == [.pin(names[3])])
+        #expect(drawer.selected == 1)
+        #expect(drawer.click(7, on: .pin) == [])
+    }
+
     @Test("a record that cannot be read is selected like any other, and can only be deleted")
     func damaged() {
         let drawer = model(3, damaged: [0])
         let names = ids(3, damaged: [0])
         #expect(drawer.press(.copy, viewport: wide) == [])
         #expect(drawer.press(.edit, viewport: wide) == [])
+        #expect(drawer.press(.pin, viewport: wide) == [])
         #expect(drawer.click(0, on: .body) == [])
         #expect(drawer.click(0, on: .copy) == [])
+        #expect(drawer.click(0, on: .pin) == [])
         #expect(drawer.press(.next, viewport: wide) == [.reveal(1)])
         #expect(drawer.press(.previous, viewport: wide) == [.reveal(0)])
         #expect(drawer.press(.delete, viewport: wide) == [.delete(names[0]), .reveal(0)])
@@ -347,6 +364,17 @@ struct DrawerModelTests {
         #expect(drawer.press(.delete, viewport: scrolled) == [])
         #expect(drawer.records.count == 20)
         #expect(drawer.selected == 6)
+    }
+
+    @Test("a key that pins does not pin a tile that is out of sight")
+    func pullBackInsteadOfPin() {
+        let drawer = model(20)
+        let names = ids(20)
+        let scrolled = DrawerViewport(offset: 1000, width: 1280)
+        drawer.wheelScrolled()
+        #expect(drawer.press(.pin, viewport: scrolled) == [])
+        #expect(drawer.selected == 6)
+        #expect(drawer.press(.pin, viewport: scrolled) == [.pin(names[6])])
     }
 
     @Test("the selection is pulled to the nearest whole tile from either side")

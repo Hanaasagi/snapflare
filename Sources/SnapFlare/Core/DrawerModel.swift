@@ -35,6 +35,7 @@ struct DrawerModel: Equatable, Sendable {
         /// What a tile is asked to do. Deleting has already taken it out of `records`.
         case copy(String)
         case edit(String)
+        case pin(String)
         case delete(String)
         case close
     }
@@ -109,6 +110,8 @@ struct DrawerModel: Equatable, Sendable {
             return record.isDamaged ? [] : [.copy(record.id)]
         case .edit:
             return record.isDamaged ? [] : [.edit(record.id)]
+        case .pin:
+            return record.isDamaged ? [] : [.pin(record.id)]
         case .delete:
             return delete(record.id, revealing: true)
         case .close:
@@ -180,6 +183,8 @@ struct DrawerModel: Equatable, Sendable {
             return record.isDamaged ? [] : [.edit(record.id)]
         case .copy:
             return record.isDamaged ? [] : [.copy(record.id)]
+        case .pin:
+            return record.isDamaged ? [] : [.pin(record.id)]
         case .delete:
             return delete(record.id, revealing: false)
         }

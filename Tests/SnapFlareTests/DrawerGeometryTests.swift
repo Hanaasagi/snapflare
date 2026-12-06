@@ -309,12 +309,36 @@ struct DrawerGeometryTests {
         #expect(DrawerGeometry.pictureFrame.maxY == DrawerGeometry.cellHeight)
     }
 
-    @Test("the buttons are 22 square, 6 from the top and right of the picture, 4 apart")
+    @Test("the buttons are 22 square and 4 apart, in the top right corner: Copy, Pin, Delete")
     func buttonFrames() {
         #expect(DrawerGeometry.deleteButtonFrame == CGRect(x: 148, y: 109, width: 22, height: 22))
-        #expect(DrawerGeometry.copyButtonFrame == CGRect(x: 122, y: 109, width: 22, height: 22))
-        #expect(!DrawerGeometry.copyButtonFrame.intersects(DrawerGeometry.deleteButtonFrame))
+        #expect(DrawerGeometry.pinButtonFrame == CGRect(x: 122, y: 109, width: 22, height: 22))
+        #expect(DrawerGeometry.copyButtonFrame == CGRect(x: 96, y: 109, width: 22, height: 22))
+        let frames = [
+            DrawerGeometry.copyButtonFrame, DrawerGeometry.pinButtonFrame,
+            DrawerGeometry.deleteButtonFrame,
+        ]
+        for (left, right) in zip(frames, frames.dropFirst()) {
+            #expect(!left.intersects(right))
+            #expect(right.minX - left.maxX == DrawerGeometry.buttonSpacing)
+        }
         #expect(DrawerGeometry.pictureFrame.contains(DrawerGeometry.copyButtonFrame))
+    }
+
+    @Test("the picture of a tile is in its cell, with the row scrolled as it is")
+    func pictureInTheDrawer() {
+        // Tile 0 starts at 20, the cells start 14 from the bottom, and the picture is 25 up.
+        #expect(
+            DrawerGeometry.pictureFrameInDrawer(0, offset: 0)
+                == CGRect(x: 20, y: 39, width: 176, height: 112))
+        #expect(
+            DrawerGeometry.pictureFrameInDrawer(2, offset: 100)
+                == CGRect(x: 296, y: 39, width: 176, height: 112))
+        for index in 0..<4 {
+            #expect(
+                DrawerGeometry.cellFrame(index, offset: 50)
+                    .contains(DrawerGeometry.pictureFrameInDrawer(index, offset: 50)))
+        }
     }
 
     @Test("the ring of the selection is 3 thick and 2 outside the picture")
@@ -328,17 +352,21 @@ struct DrawerGeometryTests {
 
     @Test("a press is on a button only where the tile shows one")
     func targets() {
-        let copy = CGPoint(x: 130, y: 118)
+        let copy = CGPoint(x: 105, y: 118)
+        let pin = CGPoint(x: 130, y: 118)
         let delete = CGPoint(x: 160, y: 118)
         let body = CGPoint(x: 60, y: 60)
-        #expect(DrawerGeometry.target(at: copy, buttons: .copyAndDelete) == .copy)
-        #expect(DrawerGeometry.target(at: delete, buttons: .copyAndDelete) == .delete)
-        #expect(DrawerGeometry.target(at: body, buttons: .copyAndDelete) == .body)
+        #expect(DrawerGeometry.target(at: copy, buttons: .copyPinAndDelete) == .copy)
+        #expect(DrawerGeometry.target(at: pin, buttons: .copyPinAndDelete) == .pin)
+        #expect(DrawerGeometry.target(at: delete, buttons: .copyPinAndDelete) == .delete)
+        #expect(DrawerGeometry.target(at: body, buttons: .copyPinAndDelete) == .body)
         // A record that cannot be read has the delete button only, where it always is.
         #expect(DrawerGeometry.target(at: copy, buttons: .deleteOnly) == .body)
+        #expect(DrawerGeometry.target(at: pin, buttons: .deleteOnly) == .body)
         #expect(DrawerGeometry.target(at: delete, buttons: .deleteOnly) == .delete)
         // No button shows: the whole tile is the body.
         #expect(DrawerGeometry.target(at: copy, buttons: .none) == .body)
+        #expect(DrawerGeometry.target(at: pin, buttons: .none) == .body)
         #expect(DrawerGeometry.target(at: delete, buttons: .none) == .body)
     }
 }

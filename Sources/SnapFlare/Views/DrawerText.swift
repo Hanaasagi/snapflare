@@ -16,6 +16,11 @@ enum DrawerText {
         RecentsText.string("drawer.action.copy.help", locale: locale)
     }
 
+    /// "Pin to Screen (P)".
+    static func pinHelp(locale: Locale) -> String {
+        RecentsText.string("drawer.action.pin.help", locale: locale)
+    }
+
     /// "Delete (⌫) and move its saved file to the Trash".
     static func deleteHelp(locale: Locale) -> String {
         RecentsText.string("drawer.action.delete.help", locale: locale)
@@ -62,6 +67,7 @@ enum DrawerText {
         switch target {
         case .body: RecentsText.string("recents.action.edit", locale: locale)
         case .copy: RecentsText.string("recents.action.copy", locale: locale)
+        case .pin: RecentsText.string("thumbnail.pin", locale: locale)
         case .delete: RecentsText.string("recents.action.delete", locale: locale)
         }
     }

@@ -24,6 +24,11 @@ final class PreviewDrawerRecents: DrawerRecents {
 
     func edit(_ id: String) {}
 
+    func pin(_ id: String, from tile: CGRect) {}
+
+    /// A preview carries nothing away.
+    func dragPromise(for id: String) -> ScreenshotFilePromise? { nil }
+
     func delete(_ id: String) {
         records.removeAll { $0.id == id }
         for handler in recordsHandlers { handler(records) }
@@ -48,6 +53,7 @@ final class PreviewDrawerRecents: DrawerRecents {
 private final class PreviewDrawerWindow: DrawerWindowing {
     func rise(to frame: CGRect) {}
     func resize(to frame: CGRect) {}
+    func stepAside() {}
     func fall() {}
 }
 
@@ -169,7 +175,7 @@ private func drawer(_ host: PreviewDrawerHost) -> some View {
 #Preview("Hundreds of tiles, scrolled to the middle") {
     drawer(PreviewDrawerHost(count: 300, presses: 1, scrolled: 20_000))
 }
-#Preview("Hovering: Copy and Delete") { drawer(PreviewDrawerHost(count: 6, hovering: 2)) }
+#Preview("Hovering: Copy, Pin and Delete") { drawer(PreviewDrawerHost(count: 6, hovering: 2)) }
 #Preview("Copied: the check") { drawer(PreviewDrawerHost(count: 6, copied: true)) }
 #Preview("Damaged records") { drawer(PreviewDrawerHost(count: 6, damaged: [1, 3], presses: 1)) }
 #Preview("Hovering a damaged record: only Delete") {

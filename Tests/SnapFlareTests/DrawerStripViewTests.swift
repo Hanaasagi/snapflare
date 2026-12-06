@@ -26,12 +26,22 @@ struct DrawerStripViewTests {
         var all: [String] { lock.withLock { asked } }
     }
 
+    /// The drag sessions the strip started. They are only written down: a real one needs the
+    /// screen.
+    @MainActor
+    private final class Drags {
+        private(set) var items: [NSDraggingItem] = []
+
+        func started(_ item: NSDraggingItem) { items.append(item) }
+    }
+
     @MainActor
     private struct Harness {
         let rig: DrawerRig
         let strip: DrawerStripView
         let thumbnails: RecentThumbnails
         let decodes: Decodes
+        let drags: Drags
 
         var controller: DrawerController { rig.controller }
         var recents: FakeRecents { rig.recents }
@@ -52,8 +62,11 @@ struct DrawerStripViewTests {
         // picture must not reach a controller whose rig is gone.
         rig.controller.onChange = { [weak strip] in strip?.update() }
         strip.frame = CGRect(origin: .zero, size: rig.frame(count: count).size)
+        let drags = Drags()
+        strip.startDrag = { _, item in drags.started(item) }
         if open { rig.controller.toggle() }
-        return Harness(rig: rig, strip: strip, thumbnails: thumbnails, decodes: decodes)
+        return Harness(
+            rig: rig, strip: strip, thumbnails: thumbnails, decodes: decodes, drags: drags)
     }
 
     // MARK: Events and places
@@ -179,7 +192,7 @@ struct DrawerStripViewTests {
         hover(h, at: body(2))
         #expect(h.strip.shown(at: 0)?.isSelected == false)
         #expect(h.strip.shown(at: 2)?.isSelected == true)
-        #expect(h.strip.shown(at: 2)?.buttons == .copyAndDelete)
+        #expect(h.strip.shown(at: 2)?.buttons == .copyPinAndDelete)
         #expect(h.strip.shown(at: 3)?.buttons == DrawerGeometry.Buttons.none)
 
         h.strip.mouseExited(with: crossing(.mouseExited))
@@ -377,13 +390,20 @@ struct DrawerStripViewTests {
         #expect(!h.controller.isOpen)
     }
 
-    @Test("a click on Copy copies, and a click on Delete deletes, while the tile shows them")
+    @Test("a click on Copy copies, on Pin pins and on Delete deletes, while the tile shows them")
     func clickButtons() {
         let h = harness(count: 12)
         hover(h, at: body(1))
 
         click(h, at: button(DrawerGeometry.copyButtonFrame, of: 1))
         #expect(h.recents.calls.contains("copy \(h.rig.ids[1])"))
+
+        let pinning = harness(count: 12)
+        hover(pinning, at: body(1))
+        click(pinning, at: button(DrawerGeometry.pinButtonFrame, of: 1))
+        #expect(pinning.recents.calls.contains("pin \(pinning.rig.ids[1])"))
+        #expect(!pinning.recents.calls.contains("edit \(pinning.rig.ids[1])"))
+        #expect(!pinning.controller.isOpen)
 
         let other = harness(count: 12)
         hover(other, at: body(1))
@@ -456,6 +476,170 @@ struct DrawerStripViewTests {
         #expect(h.strip.hitTest(CGPoint(x: -5, y: 5)) == nil)
     }
 
+    // MARK: - Dragging out
+
+    /// `point` moved `distance` points to the right.
+    private func right(_ point: CGPoint, by distance: CGFloat) -> CGPoint {
+        CGPoint(x: point.x + distance, y: point.y)
+    }
+
+    private func press(_ h: Harness, at point: CGPoint) {
+        h.strip.mouseDown(with: mouse(.leftMouseDown, at: point))
+    }
+
+    private func dragged(_ h: Harness, to point: CGPoint) {
+        h.strip.mouseDragged(with: mouse(.leftMouseDragged, at: point))
+    }
+
+    private func release(_ h: Harness, at point: CGPoint) {
+        h.strip.mouseUp(with: mouse(.leftMouseUp, at: point))
+    }
+
+    /// Presses on `start` and moves `distance` points to the right, with the button down.
+    private func drag(_ h: Harness, from start: CGPoint, by distance: CGFloat) {
+        press(h, at: start)
+        dragged(h, to: right(start, by: distance))
+    }
+
+    @Test("a press on a picture that moves past the threshold starts one drag, and is no click")
+    func dragStartsOnce() {
+        let h = harness(count: 12)
+        let start = body(1)
+
+        press(h, at: start)
+        dragged(h, to: right(start, by: 3))
+        #expect(h.drags.items.isEmpty)
+        dragged(h, to: right(start, by: 5))
+        dragged(h, to: right(start, by: 40))
+        release(h, at: right(start, by: 40))
+
+        #expect(h.drags.items.count == 1)
+        #expect(h.recents.calls == ["drag \(h.rig.ids[1])"])
+        #expect(h.controller.isOpen)
+    }
+
+    @Test("a press that moves less than the threshold and lets go is a click")
+    func shortMoveIsAClick() {
+        let h = harness(count: 12)
+        let start = body(1)
+
+        press(h, at: start)
+        dragged(h, to: right(start, by: 2))
+        release(h, at: right(start, by: 2))
+
+        #expect(h.drags.items.isEmpty)
+        #expect(h.recents.calls.contains("edit \(h.rig.ids[1])"))
+    }
+
+    @Test("the drag carries the promise of the file, and the picture follows the pointer in place")
+    func dragItem() throws {
+        let h = harness(count: 12)
+        h.controller.wheel(by: 100)
+
+        drag(h, from: body(1, offset: 100), by: 10)
+
+        let item = try #require(h.drags.items.first)
+        #expect(item.item as AnyObject === h.recents.lastPromise)
+        #expect(item.draggingFrame == DrawerGeometry.pictureFrameInDrawer(1, offset: 100))
+        let image = item.imageComponents?.first?.contents as? NSImage
+        #expect(image?.size == CGSize(width: 176, height: 112))
+    }
+
+    @Test("a drag that begins while the row is nudged follows the picture where it is drawn")
+    func dragItemDuringANudge() throws {
+        let h = harness(count: 12)
+        h.rig.backend.press(HotKeyBinding(keyCode: DrawerKeys.leftArrow, modifiers: []))
+        h.rig.now += DrawerScroller.bumpDuration / 2
+
+        drag(h, from: body(1), by: 10)
+
+        let item = try #require(h.drags.items.first)
+        let resting = DrawerGeometry.pictureFrameInDrawer(1, offset: 0)
+        #expect(abs(item.draggingFrame.minX - (resting.minX + DrawerScroller.bumpDistance)) < 0.01)
+        #expect(item.draggingFrame.minY == resting.minY)
+    }
+
+    @Test("a press on a button never turns into a drag, and letting go elsewhere is no click")
+    func buttonPressIsNotADrag() {
+        let h = harness(count: 12)
+        hover(h, at: body(1))
+        let copy = button(DrawerGeometry.copyButtonFrame, of: 1)
+        let away = CGPoint(x: copy.x, y: copy.y - 60)
+
+        press(h, at: copy)
+        dragged(h, to: away)
+        release(h, at: away)
+
+        #expect(h.drags.items.isEmpty)
+        #expect(h.recents.calls.isEmpty)
+    }
+
+    @Test("a damaged tile cannot be dragged, and the press is not a click either")
+    func damagedIsNotDraggable() {
+        let h = harness(count: 12, damaged: [1])
+
+        drag(h, from: body(1), by: 20)
+        release(h, at: right(body(1), by: 20))
+
+        #expect(h.drags.items.isEmpty)
+        #expect(h.recents.calls.isEmpty)
+        #expect(!h.controller.isDragging)
+    }
+
+    @Test("a press in the insets of the drawer starts no drag")
+    func insetsAreNotDraggable() {
+        let h = harness(count: 12)
+
+        drag(h, from: CGPoint(x: 5, y: 95), by: 30)
+
+        #expect(h.drags.items.isEmpty)
+        #expect(h.recents.calls.isEmpty)
+    }
+
+    @Test("when the session begins no tile is hovered, and none is when the drawer is back")
+    func dragBeginsAndEndsWithoutAHover() {
+        let h = harness(count: 12)
+        hover(h, at: body(2))
+        #expect(h.controller.hovered == 2)
+        drag(h, from: body(2), by: 10)
+
+        h.strip.dragWillBegin()
+
+        #expect(h.controller.isDragging)
+        #expect(h.controller.hovered == nil)
+        #expect(h.rig.windowing.calls.last == .stepAside)
+        #expect(h.strip.shown(at: 2)?.buttons == DrawerGeometry.Buttons.none)
+
+        h.strip.dragDidEnd(operation: [])
+
+        #expect(h.controller.isOpen)
+        #expect(!h.controller.isDragging)
+        // The pointer is not where it was, and the strip does not think it is.
+        h.strip.update()
+        #expect(h.controller.hovered == nil)
+        #expect(h.strip.shown(at: 2)?.buttons == DrawerGeometry.Buttons.none)
+    }
+
+    @Test("a drop that was taken closes the drawer, and one that was not brings it back")
+    func dragEnds() {
+        let taken = harness(count: 12)
+        taken.strip.dragWillBegin()
+        taken.strip.dragDidEnd(operation: .copy)
+        #expect(!taken.controller.isOpen)
+
+        let refused = harness(count: 12)
+        refused.strip.dragWillBegin()
+        refused.strip.dragDidEnd(operation: [])
+        #expect(refused.controller.isOpen)
+        #expect(refused.rig.windowing.calls.last?.isRise == true)
+    }
+
+    @Test("a drag out only ever copies, wherever it is dropped")
+    func dragOnlyCopies() {
+        #expect(DrawerStripView.sourceOperationMask(for: .outsideApplication) == .copy)
+        #expect(DrawerStripView.sourceOperationMask(for: .withinApplication) == .copy)
+    }
+
     // MARK: - Tooltips
 
     @Test("the tooltip of a tile is its whole text, and a button says what it does")
@@ -471,6 +655,9 @@ struct DrawerStripViewTests {
             h.strip.toolTip(at: button(DrawerGeometry.copyButtonFrame, of: 1))
                 == DrawerText.copyHelp(locale: english))
         #expect(
+            h.strip.toolTip(at: button(DrawerGeometry.pinButtonFrame, of: 1))
+                == DrawerText.pinHelp(locale: english))
+        #expect(
             h.strip.toolTip(at: button(DrawerGeometry.deleteButtonFrame, of: 1))
                 == DrawerText.deleteHelp(locale: english))
         #expect(h.strip.toolTip(at: CGPoint(x: 5, y: 5)) == "")
@@ -478,9 +665,7 @@ struct DrawerStripViewTests {
 
     // MARK: - VoiceOver
 
-    @Test(
-        "VoiceOver gets a list with an element for each tile: it edits, and Copy, Delete are actions"
-    )
+    @Test("VoiceOver gets a list of tiles: one edits; Copy, Pin and Delete are its actions")
     func accessibility() {
         let h = harness(count: 12, damaged: [1])
         let records = h.controller.records
@@ -500,6 +685,7 @@ struct DrawerStripViewTests {
             elements[0].accessibilityCustomActions()?.map(\.name)
                 == [
                     DrawerText.actionName(.copy, locale: english),
+                    DrawerText.actionName(.pin, locale: english),
                     DrawerText.actionName(.delete, locale: english),
                 ])
         #expect(
@@ -508,5 +694,20 @@ struct DrawerStripViewTests {
 
         #expect(elements[2].accessibilityPerformPress())
         #expect(h.recents.calls.contains("edit \(h.rig.ids[2])"))
+    }
+
+    @Test("the Pin action of a tile, for VoiceOver, pins that tile")
+    func accessibilityPin() throws {
+        let h = harness(count: 12)
+        let elements = (h.strip.accessibilityChildren() ?? []).compactMap {
+            $0 as? NSAccessibilityElement
+        }
+        let pin = DrawerText.actionName(.pin, locale: english)
+        let action = try #require(
+            elements[2].accessibilityCustomActions()?.first { $0.name == pin })
+
+        #expect(action.handler?() == true)
+        #expect(h.recents.calls.contains("pin \(h.rig.ids[2])"))
+        #expect(!h.controller.isOpen)
     }
 }

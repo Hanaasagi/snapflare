@@ -123,6 +123,13 @@ enum DrawerGeometry {
         CGRect(x: tileMinX(index) - offset, y: cellOriginY, width: tileWidth, height: cellHeight)
     }
 
+    /// The picture of a tile in the drawer, with the row scrolled by `offset`: where a drag out
+    /// of the tile starts, and where the picture is when it is pinned.
+    static func pictureFrameInDrawer(_ index: Int, offset: CGFloat) -> CGRect {
+        let cell = cellFrame(index, offset: offset)
+        return pictureFrame.offsetBy(dx: cell.minX, dy: cell.minY)
+    }
+
     /// How many tiles fit into a viewport that is `viewport` wide, when the row is scrolled to
     /// its start. At least one.
     static func capacity(viewport: CGFloat) -> Int {
@@ -226,13 +233,14 @@ enum DrawerGeometry {
         case none
         /// A record that cannot be read can only be deleted.
         case deleteOnly
-        case copyAndDelete
+        case copyPinAndDelete
     }
 
     /// What a press on a tile means.
     enum Target: Equatable, Sendable {
         case body
         case copy
+        case pin
         case delete
     }
 
@@ -243,9 +251,14 @@ enum DrawerGeometry {
             y: pictureFrame.maxY - buttonInset - buttonSize, width: buttonSize, height: buttonSize)
     }
 
-    /// The copy button is on the left of the delete button.
-    static var copyButtonFrame: CGRect {
+    /// The pin button is on the left of the delete button.
+    static var pinButtonFrame: CGRect {
         deleteButtonFrame.offsetBy(dx: -(buttonSize + buttonSpacing), dy: 0)
+    }
+
+    /// The copy button is on the left of the pin button: Copy, Pin, Delete.
+    static var copyButtonFrame: CGRect {
+        pinButtonFrame.offsetBy(dx: -(buttonSize + buttonSpacing), dy: 0)
     }
 
     /// The middle of the line of the selection ring: half its width outside the gap.
@@ -261,8 +274,9 @@ enum DrawerGeometry {
             return .body
         case .deleteOnly:
             return deleteButtonFrame.contains(point) ? .delete : .body
-        case .copyAndDelete:
+        case .copyPinAndDelete:
             if deleteButtonFrame.contains(point) { return .delete }
+            if pinButtonFrame.contains(point) { return .pin }
             return copyButtonFrame.contains(point) ? .copy : .body
         }
     }

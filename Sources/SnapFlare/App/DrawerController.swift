@@ -20,6 +20,10 @@ protocol DrawerWindowing: AnyObject {
     func rise(to frame: CGRect)
     /// Gives the drawer another size, after tiles went. Keeps it where it is on screen.
     func resize(to frame: CGRect)
+    /// Makes room for a drag that began on the drawer: out of sight and out of the way of the
+    /// mouse, but not closed, because the drag came from its window. `rise` brings it back,
+    /// `fall` takes it down.
+    func stepAside()
     /// Takes the drawer down and off the screen.
     func fall()
 }
@@ -62,6 +66,10 @@ final class DrawerController {
         case copied
         /// A tile was sent to the editor.
         case edited
+        /// A tile was pinned to the screen.
+        case pinned
+        /// A tile was dragged out of the drawer and something took it.
+        case dragged
         /// A capture is starting.
         case captureStarted
         /// Something failed, and an alert is about to say so; or the copy never finished.
@@ -101,6 +109,9 @@ final class DrawerController {
     private(set) var copying: String?
     /// The tile whose copy has succeeded, and shows its check.
     private(set) var checked: String?
+    /// Whether a drag out of the drawer is under way: from the moment its session began until the
+    /// moment it ends, or the drawer is opened again.
+    private(set) var isDragging = false
     /// What the drawer is cleaning the list of in the background, for a test to wait for.
     private(set) var pruning: Task<Void, Never>?
 
@@ -152,10 +163,10 @@ final class DrawerController {
     /// The buttons that the tile shows: only the one the mouse has selected and the pointer is
     /// on, and not while a copy is under way.
     func buttons(for index: Int) -> DrawerGeometry.Buttons {
-        guard isOpen, copying == nil, model.owner == .mouse, hovered == index,
+        guard isOpen, !isDragging, copying == nil, model.owner == .mouse, hovered == index,
             model.selected == index, model.records.indices.contains(index)
         else { return .none }
-        return model.records[index].isDamaged ? .deleteOnly : .copyAndDelete
+        return model.records[index].isDamaged ? .deleteOnly : .copyPinAndDelete
     }
 
     /// How far a nudge pushes the row off its place at the moment it is drawn.
@@ -190,11 +201,12 @@ final class DrawerController {
         checked = nil
         copyWork?.cancel()
         copyWork = nil
+        // A drag that was under way is over as far as the drawer is concerned: it is a new
+        // drawer, and the end of that drag is ignored.
+        isDragging = false
         isOpen = true
         keys.begin(trigger: environment.triggerModifiers())
-        triggers.start(
-            { [weak self] point in self?.frame.contains(point) ?? false },
-            { [weak self] reason in self?.collapse(.trigger(reason)) })
+        startWatching()
         windowing.rise(to: frame)
         // Records that expired since the last write are deleted in the background; the ones the
         // drawer shows are already filtered by their age.
@@ -205,8 +217,18 @@ final class DrawerController {
         changed()
     }
 
+    /// Watches for what takes the drawer away without a key of its own (`DrawerTriggers`).
+    private func startWatching() {
+        triggers.start(
+            { [weak self] point in self?.frame.contains(point) ?? false },
+            { [weak self] reason in self?.collapse(.trigger(reason)) })
+    }
+
     /// Takes the drawer down. The session keys and the watching end at once, not when the
     /// animation does. Does nothing when the drawer is not open.
+    ///
+    /// During a drag out of the drawer the window stays, out of sight: the session came from it,
+    /// and closing it might end the session. It goes down when the session ends (`dragEnded`).
     func collapse(_ reason: CollapseReason = .hotKey) {
         guard isOpen else { return }
         isOpen = false
@@ -217,7 +239,7 @@ final class DrawerController {
         copying = nil
         checked = nil
         hovered = nil
-        windowing.fall()
+        if !isDragging { windowing.fall() }
         #if DEBUG
             log.info("drawer closed: \(String(describing: reason), privacy: .public)")
         #endif
@@ -228,13 +250,13 @@ final class DrawerController {
 
     /// A key of the session.
     func press(_ command: DrawerCommand) {
-        guard isOpen, copying == nil else { return }
+        guard isOpen, !isDragging, copying == nil else { return }
         run(model.press(command, viewport: viewport))
     }
 
     /// The wheel or the trackpad moved the row by `delta` points.
     func wheel(by delta: CGFloat) {
-        guard isOpen, copying == nil else { return }
+        guard isOpen, !isDragging, copying == nil else { return }
         if scroller.scroll(by: delta, maxOffset: maxOffset) {
             model.wheelScrolled()
         }
@@ -243,7 +265,7 @@ final class DrawerController {
 
     /// The pointer moved to `point` of the drawer, over the tile `index`.
     func pointerMoved(to point: CGPoint, over index: Int?) {
-        guard isOpen, copying == nil else { return }
+        guard isOpen, !isDragging, copying == nil else { return }
         hovered = index
         model.pointerMoved(to: point, over: index)
         changed()
@@ -252,15 +274,67 @@ final class DrawerController {
     /// The tile under the pointer is another one without the pointer having moved, because the
     /// row scrolled under it, or the pointer left the drawer.
     func hoverChanged(to index: Int?) {
-        guard isOpen, hovered != index else { return }
+        guard isOpen, !isDragging, hovered != index else { return }
         hovered = index
         changed()
     }
 
     /// A press on the tile `index`, on its picture or on one of its buttons.
     func click(on index: Int, target: DrawerGeometry.Target) {
-        guard isOpen, copying == nil else { return }
+        guard isOpen, !isDragging, copying == nil else { return }
         run(model.click(index, on: target))
+    }
+
+    // MARK: - Dragging out
+
+    /// What a drag out of the tile `index` carries: the promise of the file of its original. Nil
+    /// when there is nothing to drag out: the drawer is closed, a copy or another drag is under
+    /// way, the tile is not there, or its record is damaged.
+    func dragPromise(forTile index: Int) -> ScreenshotFilePromise? {
+        guard isOpen, !isDragging, copying == nil, model.records.indices.contains(index),
+            !model.records[index].isDamaged
+        else { return nil }
+        return recents.dragPromise(for: model.records[index].id)
+    }
+
+    /// The session of the drag began. The drawer makes room for it: the session keys end, so that
+    /// Esc is the drag's own to cancel with, the watching ends, and the window steps aside.
+    func dragBegan() {
+        guard isOpen, !isDragging else { return }
+        isDragging = true
+        keys.end()
+        triggers.stop()
+        hovered = nil
+        windowing.stepAside()
+        #if DEBUG
+            log.info("drawer drag began")
+        #endif
+        changed()
+    }
+
+    /// The session of the drag ended. A drop that something took closes the drawer for good. A
+    /// drop that nothing took, on nothing or cancelled with Esc, brings the drawer back as it
+    /// was, to try again. An end that comes after the drawer was closed, or opened again, is
+    /// either the end of the window's wait, or not for this drawer at all.
+    func dragEnded(accepted: Bool) {
+        guard isDragging else { return }
+        isDragging = false
+        #if DEBUG
+            log.info("drawer drag ended: \(accepted ? "accepted" : "cancelled", privacy: .public)")
+        #endif
+        guard isOpen else {
+            // Something closed the drawer during the drag, and its window has waited for the end.
+            windowing.fall()
+            return
+        }
+        if accepted {
+            collapse(.dragged)
+        } else {
+            keys.begin(trigger: environment.triggerModifiers())
+            startWatching()
+            windowing.rise(to: frame)
+            changed()
+        }
     }
 
     /// One frame of an animation.
@@ -304,11 +378,24 @@ final class DrawerController {
             // before an alert can be shown.
             recents.edit(id)
             collapse(.edited)
+        case .pin(let id):
+            pin(id)
         case .delete(let id):
             delete(id)
         case .close:
             collapse(.closeKey)
         }
+    }
+
+    /// Pins the original to the screen, from where the picture of the tile is, and takes the
+    /// drawer down at once, as for the editor: Pin reads the original in the background, and says
+    /// itself when it cannot (an alert, after the drawer has gone).
+    private func pin(_ id: String) {
+        guard let index = model.records.firstIndex(where: { $0.id == id }) else { return }
+        let tile = DrawerGeometry.pictureFrameInDrawer(index, offset: scroller.offset)
+            .offsetBy(dx: frame.minX, dy: frame.minY)
+        recents.pin(id, from: tile)
+        collapse(.pinned)
     }
 
     /// The keys end now, at the moment of the copy, so that a second press cannot copy again. The

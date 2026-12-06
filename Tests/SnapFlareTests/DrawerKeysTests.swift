@@ -29,6 +29,7 @@ struct DrawerKeysTests {
         #expect(DrawerKeys.rightArrow == UInt32(kVK_RightArrow))
         #expect(DrawerKeys.letterC == UInt32(kVK_ANSI_C))
         #expect(DrawerKeys.letterE == UInt32(kVK_ANSI_E))
+        #expect(DrawerKeys.letterP == UInt32(kVK_ANSI_P))
     }
 
     @Test("each key does what the table of F-013 says")
@@ -41,6 +42,7 @@ struct DrawerKeysTests {
             (kVK_Home, [], .first), (kVK_End, [], .last),
             (kVK_Return, [], .copy), (kVK_ANSI_C, .command, .copy),
             (kVK_ANSI_E, [], .edit), (kVK_Return, .command, .edit),
+            (kVK_ANSI_P, [], .pin),
             (kVK_Delete, [], .delete), (kVK_ForwardDelete, [], .delete),
             (kVK_Delete, .command, .delete), (kVK_Escape, [], .close),
         ]
@@ -54,7 +56,7 @@ struct DrawerKeysTests {
     @Test("the keys the drawer does not use stay with the application in front")
     func keysLeftAlone() {
         let keys = DrawerKeys.table(trigger: trigger)
-        for code in [kVK_UpArrow, kVK_DownArrow, kVK_Space, kVK_ANSI_P, kVK_PageUp, kVK_PageDown] {
+        for code in [kVK_UpArrow, kVK_DownArrow, kVK_Space, kVK_ANSI_Q, kVK_PageUp, kVK_PageDown] {
             #expect(command(code, in: keys) == nil, "key \(code)")
             #expect(command(code, trigger, in: keys) == nil, "key \(code) with the trigger")
         }
@@ -76,7 +78,7 @@ struct DrawerKeysTests {
     func copiesWithTheTrigger() {
         let keys = DrawerKeys.table(trigger: trigger)
         let plain = keys.filter { $0.binding.modifiers.isEmpty }
-        #expect(plain.count == 9)
+        #expect(plain.count == 10)
         for key in plain {
             let copy = keys.first {
                 $0.binding == HotKeyBinding(keyCode: key.binding.keyCode, modifiers: trigger)
@@ -84,7 +86,7 @@ struct DrawerKeysTests {
             #expect(copy?.command == key.command, "key \(key.binding.keyCode)")
             #expect(copy?.repeats == key.repeats, "key \(key.binding.keyCode)")
         }
-        #expect(keys.count == 25)
+        #expect(keys.count == 27)
     }
 
     @Test("the keys that already need a modifier do not come again with the trigger")
@@ -116,20 +118,20 @@ struct DrawerKeysTests {
         #expect(Set(bindings).count == bindings.count)
     }
 
-    @Test("with no modifier to copy the table is the 16 keys themselves")
+    @Test("with no modifier to copy the table is the 17 keys themselves")
     func noTrigger() {
         let keys = DrawerKeys.table(trigger: [])
-        #expect(keys.count == 16)
-        #expect(keys.filter { $0.binding.modifiers.isEmpty }.count == 9)
+        #expect(keys.count == 17)
+        #expect(keys.filter { $0.binding.modifiers.isEmpty }.count == 10)
     }
 
     @Test("the plain keys come first, then the ones with a modifier, then the copies")
     func order() {
         let keys = DrawerKeys.table(trigger: trigger)
         #expect(keys.first?.binding == HotKeyBinding(keyCode: UInt32(kVK_LeftArrow), modifiers: []))
-        #expect(keys.prefix(9).allSatisfy { $0.binding.modifiers.isEmpty })
-        #expect(keys[9..<16].allSatisfy { !$0.binding.modifiers.isEmpty })
-        #expect(keys[9..<16].allSatisfy { $0.binding.modifiers != trigger })
-        #expect(keys[16...].allSatisfy { $0.binding.modifiers == trigger })
+        #expect(keys.prefix(10).allSatisfy { $0.binding.modifiers.isEmpty })
+        #expect(keys[10..<17].allSatisfy { !$0.binding.modifiers.isEmpty })
+        #expect(keys[10..<17].allSatisfy { $0.binding.modifiers != trigger })
+        #expect(keys[17...].allSatisfy { $0.binding.modifiers == trigger })
     }
 }

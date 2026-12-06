@@ -13,8 +13,11 @@ import SwiftUI
 /// of records, and none of them costs anything until it scrolls in. The hosting views take no
 /// events: this view is the one target for the pointer, so a click never depends on what SwiftUI
 /// does in a window that is never key.
+///
+/// It is also where a drag out of the drawer comes from: a press on a picture that travels far
+/// enough starts a drag session, and the controller is told when the session begins and ends.
 @MainActor
-final class DrawerStripView: NSView, NSViewToolTipOwner {
+final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
     /// What is under a point of the drawer: a tile, and what a press there means.
     struct Hit: Equatable {
         let index: Int
@@ -60,14 +63,20 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
     private var wasOpen = false
     /// Where the pointer is, while it is over the drawer.
     private var pointer: CGPoint?
-    /// What a press began on, until it ends.
+    /// What a press began on, until it ends or turns into a drag.
     private var pressed: Hit?
+    /// Where the press began, to tell a click from the start of a drag.
+    private var pressStart: CGPoint?
     private var link: CADisplayLink?
     private let fadeMask = CAGradientLayer()
     private var toolTipTag: NSView.ToolTipTag?
 
     /// How wide the fades at the two ends are now: nothing where the row cannot scroll that way.
     private(set) var fades: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+
+    /// Starts the drag session of a press that turned into a drag, with what it carries. Nil
+    /// means the real one; tests replace it, because a real session needs the screen.
+    var startDrag: ((_ event: NSEvent, _ item: NSDraggingItem) -> Void)?
 
     /// - Parameters:
     ///   - locale: What the tooltips and VoiceOver speak in.
@@ -313,13 +322,35 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
     }
 
     override func mouseDown(with event: NSEvent) {
-        pressed = hit(at: convert(event.locationInWindow, from: nil))
+        let point = convert(event.locationInWindow, from: nil)
+        pressStart = point
+        pressed = hit(at: point)
+    }
+
+    /// A press on a picture that travels far enough is a drag out of the drawer, and is no click
+    /// any more, whether or not there is anything to drag. A press on a button is never a drag.
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = pressStart, let hit = pressed, hit.target == .body else { return }
+        guard ThumbnailGeometry.isDrag(from: start, to: convert(event.locationInWindow, from: nil))
+        else { return }
+        pressed = nil
+        pressStart = nil
+        guard let promise = controller.dragPromise(forTile: hit.index) else { return }
+        let item = dragItem(for: hit.index, promise: promise)
+        if let startDrag {
+            startDrag(event, item)
+        } else {
+            beginDraggingSession(with: [item], event: event, source: self)
+        }
     }
 
     /// A click is a press and a release on the same thing: the same tile, and the same button or
     /// none.
     override func mouseUp(with event: NSEvent) {
-        defer { pressed = nil }
+        defer {
+            pressed = nil
+            pressStart = nil
+        }
         guard let pressed, hit(at: convert(event.locationInWindow, from: nil)) == pressed else {
             return
         }
@@ -360,6 +391,61 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
         if index != controller.hovered { controller.hoverChanged(to: index) }
     }
 
+    // MARK: - Dragging out
+
+    /// What the drag carries and what follows the pointer: the promise of the file, and the
+    /// picture of the tile without its buttons, ring and time, shown where the picture is.
+    func dragItem(for index: Int, promise: NSFilePromiseProvider) -> NSDraggingItem {
+        let item = NSDraggingItem(pasteboardWriter: promise)
+        let frame = DrawerGeometry.pictureFrameInDrawer(index, offset: controller.offset)
+            .offsetBy(dx: controller.nudgeShift(), dy: 0)
+        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let picture =
+            controller.records.indices.contains(index)
+            ? thumbnails.image(for: controller.records[index].id) : nil
+        item.setDraggingFrame(
+            frame,
+            contents: DrawerPicture.dragImage(of: picture, scale: scale)
+                ?? NSImage(size: frame.size))
+        return item
+    }
+
+    /// A drag out only ever copies: nothing is moved or deleted, wherever it is dropped.
+    static func sourceOperationMask(for context: NSDraggingContext) -> NSDragOperation {
+        .copy
+    }
+
+    /// The session began, and the controller makes room for it. The pointer is forgotten: it is
+    /// not where it was when the press began, and when the drawer comes back no tile is hovered
+    /// until the pointer moves again.
+    func dragWillBegin() {
+        pointer = nil
+        controller.dragBegan()
+    }
+
+    /// The session ended: whether something took what was dropped, or nothing did.
+    func dragDidEnd(operation: NSDragOperation) {
+        controller.dragEnded(accepted: !operation.isEmpty)
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext
+    ) -> NSDragOperation {
+        Self.sourceOperationMask(for: context)
+    }
+
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        dragWillBegin()
+    }
+
+    func draggingSession(
+        _ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation
+    ) {
+        dragDidEnd(operation: operation)
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
     // MARK: - Tooltips
 
     /// What is under the pointer: a button says what it does, a tile says its whole text.
@@ -369,6 +455,7 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
         }
         switch hit.target {
         case .copy: return DrawerText.copyHelp(locale: locale)
+        case .pin: return DrawerText.pinHelp(locale: locale)
         case .delete: return DrawerText.deleteHelp(locale: locale)
         case .body:
             return DrawerText.tooltip(
@@ -385,8 +472,8 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
 
     // MARK: - Accessibility
 
-    /// A tile for VoiceOver: pressing it edits, and Copy and Delete are its actions. VoiceOver
-    /// finds them without hovering.
+    /// A tile for VoiceOver: pressing it edits, and Copy, Pin and Delete are its actions.
+    /// VoiceOver finds them without hovering.
     private final class TileElement: NSAccessibilityElement {
         var press: () -> Void = {}
 
@@ -423,6 +510,13 @@ final class DrawerStripView: NSView, NSViewToolTipOwner {
                         name: DrawerText.actionName(.copy, locale: locale)
                     ) { [weak controller] in
                         controller?.click(on: index, target: .copy)
+                        return true
+                    })
+                actions.append(
+                    NSAccessibilityCustomAction(
+                        name: DrawerText.actionName(.pin, locale: locale)
+                    ) { [weak controller] in
+                        controller?.click(on: index, target: .pin)
                         return true
                     })
             }

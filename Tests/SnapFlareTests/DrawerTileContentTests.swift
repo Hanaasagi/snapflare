@@ -166,11 +166,12 @@ struct DrawerTileContentTests {
             && image.pixel(at: CGPoint(x: moved.maxX - 2, y: moved.midY)).isDark
     }
 
-    @Test("Copy and Delete are drawn where the clicks are taken, in the top right corner")
-    func bothButtons() {
-        let image = render(buttons: .copyAndDelete)
+    @Test("Copy, Pin and Delete are drawn where the clicks are taken, in the top right corner")
+    func allButtons() {
+        let image = render(buttons: .copyPinAndDelete)
 
         #expect(isButton(image, DrawerGeometry.copyButtonFrame))
+        #expect(isButton(image, DrawerGeometry.pinButtonFrame))
         #expect(isButton(image, DrawerGeometry.deleteButtonFrame))
     }
 
@@ -179,6 +180,7 @@ struct DrawerTileContentTests {
         let image = render(buttons: .deleteOnly)
 
         #expect(!isButton(image, DrawerGeometry.copyButtonFrame))
+        #expect(!isButton(image, DrawerGeometry.pinButtonFrame))
         #expect(isButton(image, DrawerGeometry.deleteButtonFrame))
     }
 
@@ -187,7 +189,50 @@ struct DrawerTileContentTests {
         let image = render(buttons: .none)
 
         #expect(!isButton(image, DrawerGeometry.copyButtonFrame))
+        #expect(!isButton(image, DrawerGeometry.pinButtonFrame))
         #expect(!isButton(image, DrawerGeometry.deleteButtonFrame))
+    }
+
+    @Test("the pin button has a symbol of its own: it is not the copy button drawn again")
+    func pinLooksDifferent() {
+        let image = render(buttons: .copyPinAndDelete)
+        func corner(_ frame: CGRect) -> CGPoint {
+            CGPoint(
+                x: frame.minX + DrawerGeometry.rowInset, y: frame.minY + DrawerGeometry.rowInset)
+        }
+        let copy = corner(DrawerGeometry.copyButtonFrame)
+        let pin = corner(DrawerGeometry.pinButtonFrame)
+
+        // The symbols are white on dark, so the red component tells where they are.
+        var different = 0
+        for across in 0..<Int(DrawerGeometry.buttonSize) {
+            for up in 0..<Int(DrawerGeometry.buttonSize) {
+                let first = image.pixel(
+                    at: CGPoint(x: copy.x + CGFloat(across), y: copy.y + CGFloat(up)))
+                let second = image.pixel(
+                    at: CGPoint(x: pin.x + CGFloat(across), y: pin.y + CGFloat(up)))
+                if abs(Int(first.red) - Int(second.red)) > 40 { different += 1 }
+            }
+        }
+        #expect(different > 30)
+    }
+
+    @Test("the picture of a tile is the picture that a drag carries away")
+    func sameAsTheDragPicture() throws {
+        let picture = banded(width: 400, height: 100)
+        let tile = render(picture: picture)
+        let alone = try #require(RenderedImage(DrawerPicture(picture: picture)))
+        let inset = Int(DrawerGeometry.rowInset)
+
+        #expect(alone.width == Int(DrawerGeometry.tileWidth))
+        for (column, row) in [(0, 0), (0, 56), (4, 56), (88, 4), (88, 56), (171, 56), (88, 107)] {
+            let inTile = tile.pixel(column: inset + column, row: inset + row)
+            let onItsOwn = alone.pixel(column: column, row: row)
+            #expect(abs(Int(inTile.red) - Int(onItsOwn.red)) < 4, "\(column), \(row)")
+            #expect(abs(Int(inTile.green) - Int(onItsOwn.green)) < 4, "\(column), \(row)")
+            #expect(abs(Int(inTile.blue) - Int(onItsOwn.blue)) < 4, "\(column), \(row)")
+            #expect(abs(Int(inTile.alpha) - Int(onItsOwn.alpha)) < 4, "\(column), \(row)")
+        }
     }
 
     // MARK: Copied

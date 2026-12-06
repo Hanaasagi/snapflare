@@ -5,7 +5,7 @@ enum DrawerCommand: Hashable, Sendable {
     /// Move the selection one tile, a page, or to the end of the row.
     case previous, next, pageBack, pageForward, first, last
     /// What can be done with the selected tile.
-    case copy, edit, delete
+    case copy, edit, pin, delete
     /// Fold the drawer away.
     case close
 }
@@ -36,6 +36,7 @@ enum DrawerKeys {
     static let rightArrow: UInt32 = 0x7C
     static let letterC: UInt32 = 0x08
     static let letterE: UInt32 = 0x0E
+    static let letterP: UInt32 = 0x23
 
     /// The keys that do something with no modifier held.
     private static let plain: [DrawerKey] = [
@@ -45,6 +46,7 @@ enum DrawerKeys {
         key(end, [], .last),
         key(returnKey, [], .copy),
         key(letterE, [], .edit),
+        key(letterP, [], .pin),
         key(delete, [], .delete),
         key(forwardDelete, [], .delete),
         key(escape, [], .close),

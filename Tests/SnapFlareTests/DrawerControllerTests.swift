@@ -15,10 +15,15 @@ final class FakeRecents: DrawerRecents {
         didSet { for handler in copiedHandlers { handler(copiedID) } }
     }
 
-    /// What the drawer asked for, in order: "prune", "copy <id>", "edit <id>", "delete <id>".
+    /// What the drawer asked for, in order: "prune", "copy <id>", "edit <id>", "delete <id>",
+    /// "pin <id>", "drag <id>".
     private(set) var calls: [String] = []
     /// Whether a copy succeeds at once.
     var copySucceeds = false
+    /// Where the picture of each tile that was pinned was on the screen, in order.
+    private(set) var pinnedFrom: [CGRect] = []
+    /// The promise that was last handed out for a drag.
+    private(set) var lastPromise: ScreenshotFilePromise?
 
     private var recordsHandlers: [@MainActor ([RecentRecord]) -> Void] = []
     private var copiedHandlers: [@MainActor (String?) -> Void] = []
@@ -31,6 +36,24 @@ final class FakeRecents: DrawerRecents {
     }
 
     func edit(_ id: String) { calls.append("edit \(id)") }
+
+    func pin(_ id: String, from tile: CGRect) {
+        calls.append("pin \(id)")
+        pinnedFrom.append(tile)
+    }
+
+    /// A promise for a record that can be dragged, and nothing for one that is damaged or gone.
+    func dragPromise(for id: String) -> ScreenshotFilePromise? {
+        calls.append("drag \(id)")
+        guard let record = records.first(where: { $0.id == id }), !record.isDamaged else {
+            return nil
+        }
+        let promise = ScreenshotFilePromise(
+            png: EncodedPNG { Data("png".utf8) }, capturedAt: record.capturedAt,
+            template: "Screenshot %1$@ at %2$@", folder: .unused(), onFailure: { _ in })
+        lastPromise = promise
+        return promise
+    }
 
     /// The record stays in the list, as it does for the moments the real one takes to go: the test
     /// takes it out with `finishDeleting`.
@@ -57,6 +80,7 @@ final class FakeWindowing: DrawerWindowing {
     enum Call: Equatable {
         case rise(CGRect)
         case resize(CGRect)
+        case stepAside
         case fall
     }
 
@@ -64,6 +88,7 @@ final class FakeWindowing: DrawerWindowing {
 
     func rise(to frame: CGRect) { calls.append(.rise(frame)) }
     func resize(to frame: CGRect) { calls.append(.resize(frame)) }
+    func stepAside() { calls.append(.stepAside) }
     func fall() { calls.append(.fall) }
 }
 
@@ -80,6 +105,7 @@ struct DrawerControllerTests {
     private let deleteKey = HotKeyBinding(keyCode: DrawerKeys.delete, modifiers: [])
     private let editKey = HotKeyBinding(keyCode: DrawerKeys.letterE, modifiers: [])
     private let lastKey = HotKeyBinding(keyCode: DrawerKeys.rightArrow, modifiers: [.command])
+    private let pinKey = HotKeyBinding(keyCode: DrawerKeys.letterP, modifiers: [])
 
     // MARK: - Opening and closing
 
@@ -401,6 +427,76 @@ struct DrawerControllerTests {
         #expect(rig.backend.registered.isEmpty)
     }
 
+    // MARK: - Pinning
+
+    @Test("P pins the tile from where its picture is, and the drawer goes down at once")
+    func pinKeyPins() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+
+        rig.backend.press(pinKey)
+
+        #expect(rig.recents.calls == ["pin \(rig.ids[0])"])
+        // The drawer is 1280 wide, in the middle of the screen and 16 above its bottom: the
+        // picture of the first tile is 20 in from the left and 39 up from the bottom.
+        #expect(rig.recents.pinnedFrom == [CGRect(x: 115, y: 55, width: 176, height: 112)])
+        #expect(!rig.controller.isOpen)
+        #expect(rig.windowing.calls.last == .fall)
+        #expect(rig.backend.registered.isEmpty)
+    }
+
+    @Test("P pins as well while the modifiers of the shortcut are still held")
+    func pinKeyWithTheTrigger() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+
+        rig.backend.press(HotKeyBinding(keyCode: DrawerKeys.letterP, modifiers: control))
+
+        #expect(rig.recents.calls == ["pin \(rig.ids[0])"])
+        #expect(!rig.controller.isOpen)
+    }
+
+    @Test("a click on the pin button pins that tile, from where its picture is in the scrolled row")
+    func clickPins() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.wheel(by: 400)
+
+        rig.controller.click(on: 4, target: .pin)
+
+        #expect(rig.recents.calls == ["pin \(rig.ids[4])"])
+        // The fifth tile starts 772 into the row, which is scrolled by 400, in a drawer whose
+        // left edge is at 95.
+        #expect(rig.recents.pinnedFrom == [CGRect(x: 467, y: 55, width: 176, height: 112)])
+        #expect(!rig.controller.isOpen)
+        #expect(rig.windowing.calls.last == .fall)
+    }
+
+    @Test("a damaged tile cannot be pinned")
+    func damagedTileIsNotPinned() {
+        let rig = DrawerRig(count: 3, damaged: [0])
+        rig.controller.toggle()
+
+        rig.backend.press(pinKey)
+        rig.controller.click(on: 0, target: .pin)
+
+        #expect(rig.recents.calls.isEmpty)
+        #expect(rig.controller.isOpen)
+    }
+
+    @Test("while a copy is under way a click on the pin button does nothing")
+    func pinWhileCopying() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.backend.press(returnKey)
+
+        rig.controller.click(on: 2, target: .pin)
+        rig.controller.press(.pin)
+
+        #expect(rig.recents.calls == ["copy \(rig.ids[0])"])
+        #expect(rig.recents.pinnedFrom.isEmpty)
+    }
+
     // MARK: - Deleting
 
     @Test("Delete takes the tile out, selects the next older one, and keeps the drawer open")
@@ -597,7 +693,7 @@ struct DrawerControllerTests {
         rig.controller.pointerMoved(to: CGPoint(x: 100, y: 80), over: 0)
         rig.controller.pointerMoved(to: CGPoint(x: 110, y: 80), over: 0)
         #expect(rig.controller.owner == .mouse)
-        #expect(rig.controller.buttons(for: 0) == .copyAndDelete)
+        #expect(rig.controller.buttons(for: 0) == .copyPinAndDelete)
         #expect(rig.controller.buttons(for: 1) == .none)
 
         rig.controller.pointerMoved(to: CGPoint(x: 300, y: 80), over: 1)
@@ -615,7 +711,7 @@ struct DrawerControllerTests {
         rig.controller.toggle()
         rig.controller.pointerMoved(to: CGPoint(x: 100, y: 80), over: 0)
         rig.controller.pointerMoved(to: CGPoint(x: 110, y: 80), over: 0)
-        #expect(rig.controller.buttons(for: 0) == .copyAndDelete)
+        #expect(rig.controller.buttons(for: 0) == .copyPinAndDelete)
 
         rig.backend.press(left)
 
@@ -643,7 +739,7 @@ struct DrawerControllerTests {
         rig.controller.toggle()
         rig.controller.pointerMoved(to: CGPoint(x: 100, y: 80), over: 0)
         rig.controller.pointerMoved(to: CGPoint(x: 110, y: 80), over: 0)
-        #expect(rig.controller.buttons(for: 0) == .copyAndDelete)
+        #expect(rig.controller.buttons(for: 0) == .copyPinAndDelete)
 
         rig.controller.hoverChanged(to: nil)
 
@@ -702,6 +798,221 @@ struct DrawerControllerTests {
 
         rig.controller.click(on: 1, target: .delete)
         #expect(rig.recents.calls == ["delete \(rig.ids[1])"])
+    }
+
+    // MARK: - Dragging out
+
+    /// The point on the screen of the tests that is outside the drawer, above it.
+    private func outside(_ rig: DrawerRig) -> CGPoint {
+        CGPoint(x: rig.controller.frame.midX, y: rig.controller.frame.maxY + 100)
+    }
+
+    @Test("a drag out of a tile is given the promise of that tile's file")
+    func dragPromiseForATile() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+
+        let promise = rig.controller.dragPromise(forTile: 2)
+
+        #expect(promise != nil)
+        #expect(promise === rig.recents.lastPromise)
+        #expect(rig.recents.calls == ["drag \(rig.ids[2])"])
+    }
+
+    @Test("a damaged tile, a tile that is not there and a closed drawer have nothing to drag")
+    func nothingToDrag() {
+        let rig = DrawerRig(count: 3, damaged: [1])
+        #expect(rig.controller.dragPromise(forTile: 0) == nil)
+        rig.controller.toggle()
+
+        #expect(rig.controller.dragPromise(forTile: 1) == nil)
+        #expect(rig.controller.dragPromise(forTile: 7) == nil)
+        #expect(rig.controller.dragPromise(forTile: -1) == nil)
+        #expect(rig.recents.calls.isEmpty)
+
+        // A drawer that was open and is closed again still knows its records, and gives no
+        // promise for them.
+        rig.controller.toggle()
+        #expect(rig.controller.dragPromise(forTile: 0) == nil)
+        #expect(rig.recents.calls.isEmpty)
+    }
+
+    @Test("while a copy is under way, or a drag, there is nothing more to drag")
+    func nothingToDragNow() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+        #expect(rig.controller.dragPromise(forTile: 0) == nil)
+
+        let copying = DrawerRig(count: 12)
+        copying.controller.toggle()
+        copying.backend.press(returnKey)
+        #expect(copying.controller.dragPromise(forTile: 1) == nil)
+    }
+
+    @Test("a drag that begins gets the drawer out of the way: no keys, no watching, a window aside")
+    func dragBegins() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.pointerMoved(to: CGPoint(x: 100, y: 80), over: 0)
+        rig.controller.pointerMoved(to: CGPoint(x: 110, y: 80), over: 0)
+        #expect(rig.controller.buttons(for: 0) == .copyPinAndDelete)
+        let before = rig.changes
+
+        rig.controller.dragBegan()
+
+        #expect(rig.controller.isDragging)
+        #expect(rig.controller.isOpen)
+        #expect(rig.backend.registered.isEmpty)
+        #expect(!rig.clicks.isWatching)
+        #expect(rig.controller.hovered == nil)
+        #expect(rig.controller.buttons(for: 0) == .none)
+        #expect(rig.windowing.calls == [.rise(rig.frame(count: 12)), .stepAside])
+        #expect(rig.changes > before)
+    }
+
+    @Test("a drag that begins on a closed drawer, or on one that is being dragged from, is ignored")
+    func dragBeginsOnlyOnce() {
+        let closed = DrawerRig(count: 12)
+        closed.controller.dragBegan()
+        #expect(!closed.controller.isDragging)
+        #expect(closed.windowing.calls.isEmpty)
+
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+        rig.controller.dragBegan()
+        #expect(rig.windowing.calls.filter { $0 == .stepAside }.count == 1)
+    }
+
+    @Test("a drop that is taken closes the drawer, and the window goes down")
+    func dragAccepted() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+
+        rig.controller.dragEnded(accepted: true)
+
+        #expect(!rig.controller.isOpen)
+        #expect(!rig.controller.isDragging)
+        #expect(rig.windowing.calls == [.rise(rig.frame(count: 12)), .stepAside, .fall])
+        #expect(rig.backend.registered.isEmpty)
+        #expect(!rig.clicks.isWatching)
+    }
+
+    @Test("a drop that is not taken brings the drawer back as it was, with its keys and watching")
+    func dragNotAccepted() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.backend.press(right)
+        rig.controller.wheel(by: 100)
+        rig.controller.dragBegan()
+
+        rig.controller.dragEnded(accepted: false)
+
+        let frame = rig.frame(count: 12)
+        #expect(rig.controller.isOpen)
+        #expect(!rig.controller.isDragging)
+        #expect(rig.windowing.calls == [.rise(frame), .stepAside, .rise(frame)])
+        #expect(rig.backend.registered.count == DrawerKeys.table(trigger: control).count)
+        #expect(rig.clicks.isWatching)
+        #expect(rig.controller.selected == 1)
+        #expect(rig.controller.offset == 100)
+        #expect(rig.controller.records.count == 12)
+        // The pointer has to move again before a tile has its buttons back.
+        #expect(rig.controller.hovered == nil)
+        // And the keys work.
+        rig.backend.press(right)
+        #expect(rig.controller.selected == 2)
+    }
+
+    @Test("a click outside while something is dragged out of the drawer does not close it")
+    func clickOutsideDuringTheDrag() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+
+        rig.clicks.click(at: outside(rig))
+
+        #expect(rig.controller.isOpen)
+        #expect(rig.windowing.calls.last == .stepAside)
+    }
+
+    @Test("while a drag is under way the drawer takes no input")
+    func inputIsIgnoredWhileDragging() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+
+        rig.controller.press(.next)
+        rig.controller.wheel(by: 100)
+        rig.controller.pointerMoved(to: CGPoint(x: 100, y: 80), over: 0)
+        rig.controller.pointerMoved(to: CGPoint(x: 200, y: 80), over: 1)
+        rig.controller.hoverChanged(to: 1)
+        rig.controller.click(on: 2, target: .delete)
+        rig.controller.click(on: 2, target: .pin)
+
+        #expect(rig.controller.selected == 0)
+        #expect(rig.controller.offset == 0)
+        #expect(rig.controller.hovered == nil)
+        #expect(rig.controller.records.count == 12)
+        #expect(rig.recents.calls.isEmpty)
+    }
+
+    @Test(
+        "when something else closes the drawer during a drag, its window waits for the drag to end",
+        arguments: [
+            DrawerController.CollapseReason.hotKey, .captureStarted, .failure,
+            .trigger(.appChanged),
+        ])
+    func collapseDuringTheDrag(reason: DrawerController.CollapseReason) {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+
+        rig.controller.collapse(reason)
+
+        #expect(!rig.controller.isOpen)
+        #expect(!rig.windowing.calls.contains(.fall))
+
+        rig.controller.dragEnded(accepted: false)
+        #expect(!rig.controller.isOpen)
+        #expect(rig.windowing.calls.last == .fall)
+        #expect(rig.windowing.calls.filter { $0 == .fall }.count == 1)
+        #expect(rig.windowing.calls.filter(\.isRise).count == 1)
+        #expect(rig.backend.registered.isEmpty)
+    }
+
+    @Test("the shortcut twice during a drag opens the drawer anew; the old end is ignored")
+    func summonDuringTheDrag() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        rig.controller.dragBegan()
+        rig.controller.toggle()
+        rig.controller.toggle()
+        #expect(rig.controller.isOpen)
+        #expect(!rig.controller.isDragging)
+        #expect(rig.windowing.calls.last?.isRise == true)
+        let calls = rig.windowing.calls
+
+        rig.controller.dragEnded(accepted: true)
+
+        #expect(rig.controller.isOpen)
+        #expect(rig.windowing.calls == calls)
+        #expect(rig.backend.registered.count == DrawerKeys.table(trigger: control).count)
+    }
+
+    @Test("an end that no drag began does nothing")
+    func strayDragEnd() {
+        let rig = DrawerRig(count: 12)
+        rig.controller.toggle()
+        let calls = rig.windowing.calls
+
+        rig.controller.dragEnded(accepted: true)
+        rig.controller.dragEnded(accepted: false)
+
+        #expect(rig.controller.isOpen)
+        #expect(rig.windowing.calls == calls)
     }
 
     // MARK: - What closes it

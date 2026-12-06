@@ -1,4 +1,5 @@
 import Combine
+import CoreGraphics
 import Foundation
 
 /// What the drawer needs of the recent screenshots: the list, the three things a tile does, and
@@ -17,6 +18,12 @@ protocol DrawerRecents: AnyObject {
     func copy(_ id: String)
     /// Opens the original in the editor.
     func edit(_ id: String)
+    /// Pins the original to the screen: it is read in the background and handed to Pin, which
+    /// slides it from `tile`, where the picture of the record is on the screen, to the corner.
+    func pin(_ id: String, from tile: CGRect)
+    /// What a drag out of the record carries: the promise of a file with the original in it. Nil
+    /// for a record that is damaged or gone.
+    func dragPromise(for id: String) -> ScreenshotFilePromise?
     /// Deletes the record, and moves the screenshot file it knows to the Trash.
     func delete(_ id: String)
 

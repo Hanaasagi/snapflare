@@ -51,22 +51,11 @@ struct DrawerTileContent: View {
     // MARK: Picture
 
     private var pictureBox: some View {
+        // The picture is the one a drag out of the tile carries away (`DrawerPicture`).
         ZStack {
-            Color(nsColor: .controlBackgroundColor)
-            if record.isDamaged {
-                damagedPlaceholder
-            } else if let picture {
-                // The picture fills the box from its center and cuts off what sticks out, and
-                // never stretches.
-                Image(decorative: picture, scale: 1)
-                    .resizable()
-                    .interpolation(.high)
-                    .scaledToFill()
-            }
+            DrawerPicture(picture: record.isDamaged ? nil : picture)
+            if record.isDamaged { damagedPlaceholder }
         }
-        .frame(width: DrawerGeometry.tileWidth, height: DrawerGeometry.tileHeight)
-        .clipShape(pictureShape)
-        .overlay(pictureShape.strokeBorder(Color.gray.opacity(0.4), lineWidth: 1))
         .overlay { if isChecked { checkOverlay.clipShape(pictureShape) } }
         .overlay(alignment: .topTrailing) { buttonRow }
         .overlay { if isSelected { ring } }
@@ -113,11 +102,14 @@ struct DrawerTileContent: View {
 
     // MARK: Buttons
 
-    /// What the tile shows in its corner: Copy and Delete, only Delete on a damaged tile, nothing
-    /// when the mouse does not have the tile.
+    /// What the tile shows in its corner: Copy, Pin and Delete, only Delete on a damaged tile,
+    /// nothing when the mouse does not have the tile.
     private var buttonRow: some View {
         HStack(spacing: DrawerGeometry.buttonSpacing) {
-            if buttons == .copyAndDelete { button("doc.on.doc") }
+            if buttons == .copyPinAndDelete {
+                button("doc.on.doc")
+                button("pin")
+            }
             if buttons != .none { button("trash") }
         }
         .padding(.top, DrawerGeometry.buttonInset)
@@ -172,7 +164,7 @@ private struct DrawerTilesPreview: View {
     /// not decoded yet, damaged, and one more plain.
     static let states: [Entry] = [
         Entry(picture: PreviewDrawer.pictures[0]),
-        Entry(secondsAgo: 150, picture: PreviewDrawer.pictures[1], buttons: .copyAndDelete),
+        Entry(secondsAgo: 150, picture: PreviewDrawer.pictures[1], buttons: .copyPinAndDelete),
         Entry(secondsAgo: 7200, picture: PreviewDrawer.pictures[0], isChecked: true),
         Entry(secondsAgo: 3 * 86400, picture: PreviewDrawer.pictures[3]),
         Entry(secondsAgo: 600, picture: nil),
@@ -218,8 +210,8 @@ private struct DrawerTilesPreview: View {
     let black = PreviewShots.plain(0).image
     DrawerTilesPreview(
         entries: [
-            .init(picture: white, buttons: .copyAndDelete),
-            .init(picture: black, buttons: .copyAndDelete),
+            .init(picture: white, buttons: .copyPinAndDelete),
+            .init(picture: black, buttons: .copyPinAndDelete),
             .init(picture: white), .init(picture: black),
         ], selectedIndex: 1)
 }
