@@ -318,4 +318,20 @@ struct CaptureAlertTests {
                 == String(format: localized("alert.recentCopyFailed.message"), "boom happened"))
         #expect(content.buttons == [localized("alert.button.ok")])
     }
+
+    @Test("keeping fewer days asks first: Delete is the default button and Cancel is the last one")
+    func shortenRetention() {
+        let content = CaptureAlert.shortenRetention(days: 3, count: 5).content
+
+        expectResolved(content)
+        #expect(content.title == SettingsText.shortenTitle(days: 3))
+        #expect(content.message == SettingsText.shortenMessage(count: 5))
+        #expect(content.title.contains("3"))
+        #expect(content.message.contains("5"))
+        #expect(
+            content.buttons == [
+                localized("alert.shortenRetention.delete"), localized("alert.button.cancel"),
+            ])
+        #expect(localized("alert.shortenRetention.delete") != "alert.shortenRetention.delete")
+    }
 }

@@ -36,6 +36,10 @@ enum CaptureAlert {
     /// A recent screenshot could not be pinned to the screen from the drawer: its original image
     /// could not be read.
     case recentPinFailed(Error)
+    /// The days the recent screenshots are kept were made fewer, and `count` of the recent
+    /// screenshots are older than `days` days: they would be deleted now. The first button deletes
+    /// them, the last one leaves everything as it was.
+    case shortenRetention(days: Int, count: Int)
     /// macOS refused to register the capture shortcut. `shortcut` is how the keyboard layout
     /// writes it; without it the combination is written for a US layout.
     case hotKeyUnavailable(HotKeyBinding, shortcut: String? = nil)
@@ -111,6 +115,14 @@ enum CaptureAlert {
                     format: Self.text("alert.recentCopyFailed.message"),
                     error.localizedDescription),
                 buttons: [Self.text("alert.button.ok")]
+            )
+        case .shortenRetention(let days, let count):
+            return Content(
+                title: SettingsText.shortenTitle(days: days),
+                message: SettingsText.shortenMessage(count: count),
+                buttons: [
+                    Self.text("alert.shortenRetention.delete"), Self.text("alert.button.cancel"),
+                ]
             )
         case .hotKeyUnavailable(let binding, let shortcut):
             return Content(

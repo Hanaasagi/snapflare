@@ -84,4 +84,42 @@ enum SettingsText {
         String(
             format: RecentsText.string("settings.shortcuts.notInEffect", locale: locale), shortcut)
     }
+
+    // MARK: - How long the recent screenshots are kept
+
+    /// What follows the number of days in the field: "day" for one, "days" for any other number.
+    /// The app speaks English and Chinese, and Chinese has one form.
+    static func retentionUnit(days: Int, locale: Locale) -> String {
+        RecentsText.string(
+            days == 1 ? "settings.general.recents.unit.one" : "settings.general.recents.unit.other",
+            locale: locale)
+    }
+
+    /// The question asked before the days are made fewer: "Keep recent screenshots for 3 days?"
+    /// English tells one day from several; the key has a plural for it.
+    ///
+    /// - Parameters:
+    ///   - bundle: Where the text comes from. The app's own bundle chooses the language; a test
+    ///     passes the bundle of one language.
+    ///   - locale: How the number is written and which plural rules apply.
+    static func shortenTitle(
+        days: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+    ) -> String {
+        String(
+            localized: "alert.shortenRetention.title",
+            defaultValue: "Keep recent screenshots for \(days) days?",
+            bundle: bundle, locale: locale)
+    }
+
+    /// What the question says about the screenshots that go now: how many, that this cannot be
+    /// undone, and that the files the user saved stay. `bundle` and `locale` are as above.
+    static func shortenMessage(
+        count: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+    ) -> String {
+        String(
+            localized: "alert.shortenRetention.message",
+            defaultValue:
+                "\(count) recent screenshots are older than that and will be deleted now. This can’t be undone. Screenshots you saved to a folder are not affected.",
+            bundle: bundle, locale: locale)
+    }
 }

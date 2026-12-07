@@ -143,4 +143,78 @@ struct SettingsTextTests {
             SettingsText.notInEffect(shortcut: "⌃⌥D", locale: chinese)
                 == "⌃⌥D 目前没有生效：macOS 拒绝了注册。")
     }
+
+    // MARK: - How long the recent screenshots are kept
+
+    private func bundle(_ language: String) throws -> Bundle {
+        let path = try #require(Bundle.snapflare.path(forResource: language, ofType: "lproj"))
+        return try #require(Bundle(path: path))
+    }
+
+    @Test("the section of the setting is written out in both languages")
+    func retentionTexts() {
+        let rows: [(key: String, english: String, chinese: String)] = [
+            ("settings.general.recents.title", "Recent screenshots", "最近截图"),
+            ("settings.general.recents.keep.label", "Keep for", "保留时长"),
+            (
+                "settings.general.recents.field.a11y", "Days to keep recent screenshots",
+                "最近截图的保留天数"
+            ),
+            (
+                "settings.general.recents.range", "You can keep them for 1 to 365 days.",
+                "可以保留 1 至 365 天。"
+            ),
+            (
+                "settings.general.recents.help",
+                "Older recent screenshots are deleted. Only the copies SnapFlare keeps are deleted, never the screenshots you saved to a folder. The copies together are also capped at 1 GB.",
+                "超过这个时间的最近截图会被删除。只删除 SnapFlare 保存的副本，你保存到文件夹里的截图不受影响。所有副本合计还有 1 GB 的上限。"
+            ),
+        ]
+
+        for row in rows {
+            #expect(RecentsText.string(row.key, locale: english) == row.english)
+            #expect(RecentsText.string(row.key, locale: chinese) == row.chinese)
+        }
+    }
+
+    @Test("the unit after the number says day for one and days for any other number")
+    func retentionUnit() {
+        #expect(SettingsText.retentionUnit(days: 1, locale: english) == "day")
+        #expect(SettingsText.retentionUnit(days: 7, locale: english) == "days")
+        #expect(SettingsText.retentionUnit(days: 365, locale: english) == "days")
+        #expect(SettingsText.retentionUnit(days: 1, locale: chinese) == "天")
+        #expect(SettingsText.retentionUnit(days: 7, locale: chinese) == "天")
+    }
+
+    @Test("the question about fewer days says how many, and English tells one day from more")
+    func shortenTitle() throws {
+        func title(_ days: Int, _ language: String, _ locale: Locale) throws -> String {
+            SettingsText.shortenTitle(days: days, bundle: try bundle(language), locale: locale)
+        }
+
+        #expect(try title(3, "en", english) == "Keep recent screenshots for 3 days?")
+        #expect(try title(1, "en", english) == "Keep recent screenshots for 1 day?")
+        #expect(try title(3, "zh-Hans", chinese) == "最近截图只保留 3 天吗？")
+        #expect(try title(1, "zh-Hans", chinese) == "最近截图只保留 1 天吗？")
+    }
+
+    @Test("the explanation says how many screenshots go now and that the saved files stay")
+    func shortenMessage() throws {
+        func message(_ count: Int, _ language: String, _ locale: Locale) throws -> String {
+            SettingsText.shortenMessage(
+                count: count, bundle: try bundle(language), locale: locale)
+        }
+
+        #expect(
+            try message(12, "en", english)
+                == "12 recent screenshots are older than that and will be deleted now. This can’t be undone. Screenshots you saved to a folder are not affected."
+        )
+        #expect(
+            try message(1, "en", english)
+                == "1 recent screenshot is older than that and will be deleted now. This can’t be undone. Screenshots you saved to a folder are not affected."
+        )
+        #expect(
+            try message(12, "zh-Hans", chinese)
+                == "有 12 张最近截图超过了这个时间，现在就会被删除，无法撤销。已保存到文件夹的截图不受影响。")
+    }
 }
