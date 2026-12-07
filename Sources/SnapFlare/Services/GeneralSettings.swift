@@ -1,12 +1,14 @@
 import AppKit
 import Combine
 
-/// The state of the General page of Settings: where screenshot files are saved (F-009).
+/// The state of the General page of Settings: where screenshot files are saved, and how long the
+/// recent screenshots are kept (F-009).
 ///
 /// The page shows the folder that is in use and why; choosing a folder, going back to the
 /// system's, and showing the folder in Finder are actions on it. What is shown is worked out again
 /// on `refresh()`, so that a folder that went away, or came back, or a change in the system
-/// screenshot settings, is seen when the page is shown again.
+/// screenshot settings, is seen when the page is shown again. The days the recent screenshots are
+/// kept are a section of their own, with a state of its own (`recents`).
 @MainActor
 final class GeneralSettings: ObservableObject {
     /// What the page says about the save location.
@@ -29,6 +31,8 @@ final class GeneralSettings: ObservableObject {
     }
 
     @Published private(set) var location: Location
+    /// The section of the page about how long the recent screenshots are kept.
+    let recents: RecentsSettings
 
     private let resolver: ScreenshotLocation
     private let setFolder: @MainActor (String?) -> Void
@@ -40,16 +44,19 @@ final class GeneralSettings: ObservableObject {
     ///   - setFolder: Stores the folder the user chose, or nil to follow the system.
     ///   - pickFolder: Lets the user pick a folder; nil when they cancel.
     ///   - reveal: Shows a folder in Finder.
+    ///   - recents: The section about how long the recent screenshots are kept.
     init(
         location resolver: ScreenshotLocation,
         setFolder: @escaping @MainActor (String?) -> Void,
         pickFolder: @escaping @MainActor () -> URL?,
-        reveal: @escaping @MainActor (URL) -> Void
+        reveal: @escaping @MainActor (URL) -> Void,
+        recents: RecentsSettings
     ) {
         self.resolver = resolver
         self.setFolder = setFolder
         self.pickFolder = pickFolder
         revealFolder = reveal
+        self.recents = recents
         location = Self.describe(resolver.resolution())
     }
 
@@ -104,12 +111,17 @@ extension GeneralSettings {
     ///   - location: Where screenshots go; the one the saver uses, so the page and the saved
     ///     files agree.
     ///   - preferences: Where the chosen folder is kept.
-    static func live(location: ScreenshotLocation, preferences: AppPreferences) -> GeneralSettings {
+    ///   - recents: The section about how long the recent screenshots are kept, which the app
+    ///     makes, as it is the one that knows the recent screenshots.
+    static func live(
+        location: ScreenshotLocation, preferences: AppPreferences, recents: RecentsSettings
+    ) -> GeneralSettings {
         GeneralSettings(
             location: location,
             setFolder: { preferences.setScreenshotFolder($0) },
             pickFolder: runFolderPanel,
-            reveal: { NSWorkspace.shared.open($0) })
+            reveal: { NSWorkspace.shared.open($0) },
+            recents: recents)
     }
 
     /// The system's panel for choosing a folder; nil when the user cancels it. It only checks

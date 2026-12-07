@@ -32,6 +32,26 @@ struct SettingsViewTests {
         return host.isFlipped ? middles.sorted() : middles.sorted(by: >)
     }
 
+    /// What the editable text fields of a page show, from the top down. The page is laid out at
+    /// the size it asks for, in a hosting view that is never shown.
+    private func numberFields(of view: some View) -> [String] {
+        let host = NSHostingView(rootView: view)
+        host.frame = NSRect(origin: .zero, size: host.fittingSize)
+        host.layoutSubtreeIfNeeded()
+        var fields: [NSTextField] = []
+        func collect(from parent: NSView) {
+            for child in parent.subviews {
+                if let field = child as? NSTextField, field.isEditable { fields.append(field) }
+                collect(from: child)
+            }
+        }
+        collect(from: host)
+        let sorted = fields.sorted {
+            host.convert($0.bounds, from: $0).midY < host.convert($1.bounds, from: $1).midY
+        }
+        return (host.isFlipped ? sorted : sorted.reversed()).map(\.stringValue)
+    }
+
     private static let english = Locale(identifier: "en")
     private static let chinese = Locale(identifier: "zh-Hans")
 
@@ -204,5 +224,27 @@ struct SettingsViewTests {
             of: GeneralSettingsView(settings: .preview(custom: "/Somewhere", exists: false)))
 
         #expect(gone.height > present.height)
+    }
+
+    @Test("the page has one field for the days the recent screenshots are kept, with 7 in it")
+    func daysField() {
+        #expect(numberFields(of: GeneralSettingsView(settings: .preview())) == ["7"])
+    }
+
+    @Test("the field shows the days that are in effect, whichever they are")
+    func daysFieldShowsTheDays() {
+        for days in [1, 30, 365] {
+            let page = GeneralSettingsView(settings: .preview(recents: .preview(days: days)))
+            #expect(numberFields(of: page) == [String(days)], "\(days) days")
+        }
+    }
+
+    @Test("a number typed and not yet counted is what the field shows, not the days in effect")
+    func daysFieldShowsTheDraft() {
+        let recents = RecentsSettings.preview(days: 7)
+        recents.type("12")
+
+        #expect(numberFields(of: RecentsSettingsView(settings: recents)) == ["12"])
+        #expect(recents.days == 7)
     }
 }

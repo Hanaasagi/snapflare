@@ -13,8 +13,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var location = ScreenshotLocation.live(customFolder: { [preferences] in
         preferences.screenshotFolder
     })
-    /// The General page: the folder screenshots are saved in.
-    lazy var general = GeneralSettings.live(location: location, preferences: preferences)
+    /// How long the recent screenshots are kept, as the General page has it (F-009, F-010). A
+    /// shorter time asks first, when it would delete some; the store reads the days itself, so
+    /// after a change it is told to catch up.
+    private lazy var retention = RecentsSettings(
+        days: preferences.recentRetentionDays,
+        save: { [preferences] in preferences.setRecentRetentionDays($0) },
+        affected: { [unowned self] days, current in
+            RecentRetention.keeping(days: days).newlyExpired(
+                among: recents.records.map(\.capturedAt), now: Date(),
+                comparedTo: .keeping(days: current))
+        },
+        confirm: { days, count in
+            CaptureAlert.shortenRetention(days: days, count: count).run() == 0
+        },
+        applied: { [unowned self] in Task { await recents.prune() } }
+    )
+    /// The General page: the folder screenshots are saved in, and how long the recent screenshots
+    /// are kept.
+    lazy var general = GeneralSettings.live(
+        location: location, preferences: preferences, recents: retention)
     /// The shortcut page: the shortcuts of the four captures and of the drawer. The popover names
     /// the full-screen one too.
     lazy var shortcuts = ShortcutSettings(

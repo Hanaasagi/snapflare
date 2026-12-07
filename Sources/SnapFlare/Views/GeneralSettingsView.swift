@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The General tab of Settings: where screenshot files are saved (F-009).
+/// The General tab of Settings: where screenshot files are saved, and how long the recent
+/// screenshots are kept (F-009).
 struct GeneralSettingsView: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
@@ -75,6 +76,11 @@ struct GeneralSettingsView: View {
             .font(.footnote)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
+
+            Divider()
+                .padding(.vertical, 4)
+
+            RecentsSettingsView(settings: settings.recents)
         }
         .padding(20)
         .frame(width: SettingsView.width, alignment: .leading)
@@ -96,7 +102,10 @@ extension GeneralSettings {
     /// - Parameters:
     ///   - custom: The folder the user chose, written as a path.
     ///   - exists: Whether folders exist.
-    static func preview(custom: String? = nil, exists: Bool = true) -> GeneralSettings {
+    ///   - recents: The section about the days the recent screenshots are kept.
+    static func preview(
+        custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview()
+    ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let state = PreviewFolder(custom: custom)
         return GeneralSettings(
@@ -105,7 +114,7 @@ extension GeneralSettings {
                 desktop: { home.appendingPathComponent("Desktop", isDirectory: true) },
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
-            pickFolder: { nil }, reveal: { _ in })
+            pickFolder: { nil }, reveal: { _ in }, recents: recents)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

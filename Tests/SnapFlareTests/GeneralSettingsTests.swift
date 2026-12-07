@@ -20,7 +20,7 @@ private final class Fake: @unchecked Sendable {
     static let desktop = URL(fileURLWithPath: "/Users/tester/Desktop", isDirectory: true)
 
     @MainActor
-    func makeSettings() -> GeneralSettings {
+    func makeSettings(recents: RecentsSettings = .preview()) -> GeneralSettings {
         GeneralSettings(
             location: ScreenshotLocation(
                 preference: { [self] in system },
@@ -32,7 +32,8 @@ private final class Fake: @unchecked Sendable {
                 custom = path
             },
             pickFolder: { [self] in picked },
-            reveal: { [self] in revealed.append($0) })
+            reveal: { [self] in revealed.append($0) },
+            recents: recents)
     }
 }
 
@@ -179,5 +180,15 @@ struct GeneralSettingsTests {
         fake.existing = ["/Users/tester/Mine"]
         settings.refresh()
         #expect(settings.location.fallbackPath == nil)
+    }
+
+    @Test("the page holds the setting of how long the recent screenshots are kept")
+    func holdsTheRecentsSetting() {
+        let recents = RecentsSettings.preview(days: 30)
+
+        let settings = Fake().makeSettings(recents: recents)
+
+        #expect(settings.recents === recents)
+        #expect(settings.recents.days == 30)
     }
 }
