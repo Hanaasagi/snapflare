@@ -22,7 +22,44 @@ struct RecentRetention: Equatable, Sendable {
     let maxBytes: Int64
 
     /// What the product keeps: seven days, and a gigabyte of 10⁹ bytes in total (F-013).
-    static let standard = RecentRetention(maxAge: 7 * 24 * 60 * 60, maxBytes: 1_000_000_000)
+    static let standard = RecentRetention(
+        maxAge: TimeInterval(standardDays) * secondsPerDay, maxBytes: gigabyte)
+
+    // MARK: - The setting
+
+    /// The days the product keeps when the user has not chosen, and the fewest and the most the
+    /// setting allows (F-010). A day at the least: fewer would delete a screenshot as it is taken.
+    static let standardDays = 7
+    static let allowedDays = 1...365
+
+    private static let secondsPerDay: TimeInterval = 24 * 60 * 60
+    private static let gigabyte: Int64 = 1_000_000_000
+
+    /// `days` brought into `allowedDays`.
+    static func clamped(days: Int) -> Int {
+        min(max(days, allowedDays.lowerBound), allowedDays.upperBound)
+    }
+
+    /// The rules for a setting of `days`: that many days of age, and the same gigabyte of room.
+    /// A number outside `allowedDays` is brought into it, so no setting makes a rule that deletes
+    /// everything.
+    static func keeping(days: Int) -> RecentRetention {
+        RecentRetention(
+            maxAge: TimeInterval(clamped(days: days)) * secondsPerDay, maxBytes: gigabyte)
+    }
+
+    /// How many of the records taken at `capturedAts` these rules expire at `now` and `other` does
+    /// not: what changing from `other` to these rules deletes for being old. A record that was
+    /// expired already counts for neither.
+    func newlyExpired(among capturedAts: [Date], now: Date, comparedTo other: RecentRetention)
+        -> Int
+    {
+        capturedAts.filter {
+            isExpired(capturedAt: $0, now: now) && !other.isExpired(capturedAt: $0, now: now)
+        }.count
+    }
+
+    // MARK: - Deleting
 
     /// Whether a record taken at `capturedAt` is expired at `now`. A record taken after `now`,
     /// which is what a clock that was set back leaves behind, is not: nothing is lost for it.
