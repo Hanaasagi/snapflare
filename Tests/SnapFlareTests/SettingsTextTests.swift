@@ -157,12 +157,8 @@ struct SettingsTextTests {
             ("settings.general.recents.title", "Recent screenshots", "最近截图"),
             ("settings.general.recents.keep.label", "Keep for", "保留时长"),
             (
-                "settings.general.recents.field.a11y", "Days to keep recent screenshots",
-                "最近截图的保留天数"
-            ),
-            (
-                "settings.general.recents.range", "You can keep them for 1 to 365 days.",
-                "可以保留 1 至 365 天。"
+                "settings.general.recents.menu.a11y", "How long to keep recent screenshots",
+                "最近截图的保留时长"
             ),
             (
                 "settings.general.recents.help",
@@ -184,6 +180,15 @@ struct SettingsTextTests {
         #expect(SettingsText.retentionUnit(days: 365, locale: english) == "days")
         #expect(SettingsText.retentionUnit(days: 1, locale: chinese) == "天")
         #expect(SettingsText.retentionUnit(days: 7, locale: chinese) == "天")
+    }
+
+    @Test("an item of the pop-up is the number and its unit, in either language")
+    func retentionChoice() {
+        #expect(SettingsText.retentionChoice(days: 1, locale: english) == "1 day")
+        #expect(SettingsText.retentionChoice(days: 7, locale: english) == "7 days")
+        #expect(SettingsText.retentionChoice(days: 90, locale: english) == "90 days")
+        #expect(SettingsText.retentionChoice(days: 1, locale: chinese) == "1 天")
+        #expect(SettingsText.retentionChoice(days: 30, locale: chinese) == "30 天")
     }
 
     @Test("the question about fewer days says how many, and English tells one day from more")

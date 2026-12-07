@@ -1,24 +1,19 @@
 import Combine
 import Foundation
 
-/// The setting of how long the recent screenshots are kept, as the field in Settings works with
+/// The setting of how long the recent screenshots are kept, as the pop-up in Settings works with
 /// it (F-009, F-010).
 ///
-/// What the user types is a draft. It becomes the setting only when it is committed, by Return or
-/// by leaving the field, so that typing "30" is never a moment of "3": that would delete what is
-/// older than three days on the way. A draft that makes no sense goes back to the days in effect,
-/// and a number outside `RecentRetention.allowedDays` is brought into it. Making the days fewer
-/// asks first when that would delete recent screenshots, because it cannot be undone; making them
-/// more asks nothing.
+/// The user chooses one of a few lengths of time, and a choice is the setting at once: nothing is
+/// typed, so there is no half-written number to wait for and no value to refuse. Making the days
+/// fewer asks first when that would delete recent screenshots, because it cannot be undone;
+/// making them more asks nothing.
 @MainActor
 final class RecentsSettings: ObservableObject {
-    /// The most digits the field takes: more than any number of days has, and few enough for what
-    /// is typed or pasted to fit in an `Int`.
-    static let longestDraft = 9
+    /// The lengths of time the pop-up offers, in days, the shortest first. The default is one of
+    /// them, and each is within `RecentRetention.allowedDays`.
+    static let presets = [1, RecentRetention.standardDays, 30, 60, 90]
 
-    /// What the field shows: the digits typed so far, and the days in effect when nothing is being
-    /// typed.
-    @Published private(set) var draft: String
     /// The days the recent screenshots are kept now.
     @Published private(set) var days: Int
 
@@ -26,9 +21,6 @@ final class RecentsSettings: ObservableObject {
     private let affected: @MainActor (_ days: Int, _ current: Int) -> Int
     private let confirm: @MainActor (_ days: Int, _ count: Int) -> Bool
     private let applied: @MainActor () -> Void
-    /// Whether a commit is under way. The question is a modal alert, which takes the focus from
-    /// the field and so ends up committing again.
-    private var committing = false
 
     /// - Parameters:
     ///   - days: The days that are in effect.
@@ -45,48 +37,35 @@ final class RecentsSettings: ObservableObject {
         confirm: @escaping @MainActor (_ days: Int, _ count: Int) -> Bool,
         applied: @escaping @MainActor () -> Void
     ) {
-        let days = RecentRetention.clamped(days: days)
-        self.days = days
-        draft = String(days)
+        self.days = RecentRetention.clamped(days: days)
         self.save = save
         self.affected = affected
         self.confirm = confirm
         self.applied = applied
     }
 
-    /// The field changed to `text`. Only digits stay, including the full-width ones, up to
-    /// `longestDraft` of them. Nothing else happens before the draft is committed.
-    func type(_ text: String) {
-        var digits = ""
-        for scalar in text.unicodeScalars where scalar.properties.numericType == .decimal {
-            guard digits.count < Self.longestDraft, let value = scalar.properties.numericValue
-            else { continue }
-            digits += String(Int(value))
-        }
-        draft = digits
+    /// What the pop-up lists, in days, the shortest first: the presets, and the days in effect
+    /// when they are none of those (an earlier build or an edit of the preferences left them), so
+    /// that what is in effect is always on the list and is shown as it is.
+    var choices: [Int] {
+        Self.presets.contains(days) ? Self.presets : (Self.presets + [days]).sorted()
     }
 
-    /// Return was pressed, or the field lost the focus: the draft becomes the setting.
-    func commit() {
-        guard !committing else { return }
-        committing = true
-        defer { committing = false }
-
-        guard let typed = Int(draft) else { return revert() }
-        let target = RecentRetention.clamped(days: typed)
-        guard target != days else { return revert() }
+    /// The user chose `requested` days in the pop-up, one of `choices`; a number outside
+    /// `RecentRetention.allowedDays`, which the pop-up cannot offer, is brought into it. Returns
+    /// whether the days are that many now: false means the user declined the question, and the
+    /// pop-up has to show the days in effect again.
+    @discardableResult
+    func choose(_ requested: Int) -> Bool {
+        let target = RecentRetention.clamped(days: requested)
+        guard target != days else { return true }
         if target < days {
             let count = affected(target, days)
-            if count > 0, !confirm(target, count) { return revert() }
+            if count > 0, !confirm(target, count) { return false }
         }
         save(target)
         days = target
-        draft = String(target)
         applied()
-    }
-
-    /// Escape was pressed, or the draft cannot be used: the field shows the days in effect again.
-    func revert() {
-        draft = String(days)
+        return true
     }
 }

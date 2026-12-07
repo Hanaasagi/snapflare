@@ -32,24 +32,50 @@ struct SettingsViewTests {
         return host.isFlipped ? middles.sorted() : middles.sorted(by: >)
     }
 
-    /// What the editable text fields of a page show, from the top down. The page is laid out at
-    /// the size it asks for, in a hosting view that is never shown.
-    private func numberFields(of view: some View) -> [String] {
-        let host = NSHostingView(rootView: view)
+    /// A view laid out at the size it asks for, in a hosting view that is never shown, speaking
+    /// English.
+    private func laidOut(_ view: some View) -> NSHostingView<some View> {
+        let host = NSHostingView(rootView: view.environment(\.locale, Self.english))
         host.frame = NSRect(origin: .zero, size: host.fittingSize)
         host.layoutSubtreeIfNeeded()
-        var fields: [NSTextField] = []
+        return host
+    }
+
+    /// The controls of a kind in a laid-out view, from the top down.
+    private func controls<Control: NSView>(
+        _ kind: Control.Type, in host: NSView
+    ) -> [Control] {
+        var found: [Control] = []
         func collect(from parent: NSView) {
             for child in parent.subviews {
-                if let field = child as? NSTextField, field.isEditable { fields.append(field) }
+                if let control = child as? Control { found.append(control) }
                 collect(from: child)
             }
         }
         collect(from: host)
-        let sorted = fields.sorted {
+        let sorted = found.sorted {
             host.convert($0.bounds, from: $0).midY < host.convert($1.bounds, from: $1).midY
         }
-        return (host.isFlipped ? sorted : sorted.reversed()).map(\.stringValue)
+        return host.isFlipped ? sorted : sorted.reversed()
+    }
+
+    /// What a pop-up button of a page offers and shows.
+    private struct PopUp: Equatable {
+        let titles: [String]
+        let chosen: String?
+    }
+
+    /// The pop-up buttons of a page, from the top down.
+    private func popUps(of view: some View) -> [PopUp] {
+        controls(NSPopUpButton.self, in: laidOut(view)).map {
+            PopUp(titles: $0.itemTitles, chosen: $0.titleOfSelectedItem)
+        }
+    }
+
+    /// What the editable text fields of a page show, from the top down: the fields the keyboard
+    /// can go into, and that a window gives the focus to when it opens.
+    private func editableTexts(of view: some View) -> [String] {
+        controls(NSTextField.self, in: laidOut(view)).filter(\.isEditable).map(\.stringValue)
     }
 
     private static let english = Locale(identifier: "en")
@@ -226,25 +252,123 @@ struct SettingsViewTests {
         #expect(gone.height > present.height)
     }
 
-    @Test("the page has one field for the days the recent screenshots are kept, with 7 in it")
-    func daysField() {
-        #expect(numberFields(of: GeneralSettingsView(settings: .preview())) == ["7"])
+    private static let fivePresets = ["1 day", "7 days", "30 days", "60 days", "90 days"]
+
+    @Test("the page asks how long recent screenshots are kept with one pop-up of five, 7 chosen")
+    func daysMenu() {
+        let menus = popUps(of: GeneralSettingsView(settings: .preview()))
+
+        #expect(menus == [PopUp(titles: Self.fivePresets, chosen: "7 days")])
     }
 
-    @Test("the field shows the days that are in effect, whichever they are")
-    func daysFieldShowsTheDays() {
-        for days in [1, 30, 365] {
+    @Test("the pop-up shows the days that are in effect, whichever of the five they are")
+    func daysMenuShowsTheDays() {
+        for (days, title) in [(1, "1 day"), (30, "30 days"), (90, "90 days")] {
             let page = GeneralSettingsView(settings: .preview(recents: .preview(days: days)))
-            #expect(numberFields(of: page) == [String(days)], "\(days) days")
+            #expect(
+                popUps(of: page) == [PopUp(titles: Self.fivePresets, chosen: title)],
+                "\(days) days")
         }
     }
 
-    @Test("a number typed and not yet counted is what the field shows, not the days in effect")
-    func daysFieldShowsTheDraft() {
-        let recents = RecentsSettings.preview(days: 7)
-        recents.type("12")
+    @Test("days that are none of the five are offered as well, so that what is in effect is shown")
+    func daysMenuOffersWhatIsInEffect() {
+        let page = GeneralSettingsView(settings: .preview(recents: .preview(days: 14)))
 
-        #expect(numberFields(of: RecentsSettingsView(settings: recents)) == ["12"])
-        #expect(recents.days == 7)
+        #expect(
+            popUps(of: page) == [
+                PopUp(
+                    titles: ["1 day", "7 days", "14 days", "30 days", "60 days", "90 days"],
+                    chosen: "14 days")
+            ])
+    }
+
+    @Test("a page built again from the view it was built from shows the days in effect now")
+    func daysMenuAfterTheDaysChanged() {
+        let recents = RecentsSettings.preview(days: 7)
+        // The window builds a tab again when it is shown again, from the view that was made the
+        // first time, which was made when the days were 7.
+        let section = RecentsSettingsView(settings: recents)
+        #expect(popUps(of: section).map(\.chosen) == ["7 days"])
+
+        #expect(recents.choose(30))
+
+        #expect(popUps(of: section).map(\.chosen) == ["30 days"])
+    }
+
+    /// What the setting was asked and told, for a pop-up that is driven.
+    @MainActor
+    private final class Driven {
+        var saved: [Int] = []
+        var asked: [Int] = []
+        var answer = true
+    }
+
+    /// Chooses the item titled `title` in the pop-up of the section, the way the pop-up reports a
+    /// choice, then lets the view see it and answer it.
+    private func choose(
+        _ title: String, from days: Int, driven: Driven
+    ) async throws -> (setting: RecentsSettings, menu: NSPopUpButton) {
+        let setting = RecentsSettings(
+            days: days, save: { driven.saved.append($0) }, affected: { _, _ in 4 },
+            confirm: { days, _ in
+                driven.asked.append(days)
+                return driven.answer
+            }, applied: {})
+        let host = laidOut(RecentsSettingsView(settings: setting))
+        let menu = try #require(controls(NSPopUpButton.self, in: host).first)
+        let index = try #require(menu.itemTitles.firstIndex(of: title))
+
+        menu.menu?.performActionForItem(at: index)
+        // The view is told of the choice on the next turn of the run loop, and puts the pop-up
+        // back on the one after it.
+        for _ in 0..<40 where driven.asked.isEmpty && driven.saved.isEmpty {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        host.layoutSubtreeIfNeeded()
+        return (setting, menu)
+    }
+
+    @Test("a choice in the pop-up is the setting, and the pop-up shows it")
+    func choosingInThePopUp() async throws {
+        let driven = Driven()
+
+        let (setting, menu) = try await choose("30 days", from: 7, driven: driven)
+
+        #expect(driven.asked.isEmpty)
+        #expect(driven.saved == [30])
+        #expect(setting.days == 30)
+        #expect(menu.titleOfSelectedItem == "30 days")
+    }
+
+    @Test("fewer days that delete screenshots are asked about, and shown when the user agrees")
+    func agreeingInThePopUp() async throws {
+        let driven = Driven()
+
+        let (setting, menu) = try await choose("1 day", from: 7, driven: driven)
+
+        #expect(driven.asked == [1])
+        #expect(driven.saved == [1])
+        #expect(setting.days == 1)
+        #expect(menu.titleOfSelectedItem == "1 day")
+    }
+
+    @Test("a choice that is declined puts the pop-up back to the days in effect")
+    func decliningInThePopUp() async throws {
+        let driven = Driven()
+        driven.answer = false
+
+        let (setting, menu) = try await choose("30 days", from: 90, driven: driven)
+
+        #expect(driven.asked == [30])
+        #expect(driven.saved.isEmpty)
+        #expect(setting.days == 90)
+        #expect(menu.titleOfSelectedItem == "90 days")
+    }
+
+    @Test("the General page has no text field: nothing takes the keyboard when the window opens")
+    func noTextField() {
+        #expect(editableTexts(of: GeneralSettingsView(settings: .preview())) == [])
     }
 }

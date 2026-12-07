@@ -23,8 +23,6 @@ private final class World {
     var affected = 0
     /// What the user answers when asked.
     var answer = true
-    /// Runs in the middle of the question, as the focus leaving the field does.
-    var whileAsking: () -> Void = {}
 }
 
 @MainActor
@@ -43,7 +41,6 @@ struct RecentsSettingsTests {
             },
             confirm: { days, count in
                 world.asked.append(.init(days: days, count: count))
-                world.whileAsking()
                 return world.answer
             },
             applied: { world.applied += 1 })
@@ -52,62 +49,54 @@ struct RecentsSettingsTests {
     @Test("it starts with the days in effect, brought into the range")
     func starts() {
         #expect(make().days == 7)
-        #expect(make().draft == "7")
+        #expect(make(days: 30).days == 30)
         #expect(make(days: 0).days == 1)
-        #expect(make(days: 1_000).draft == "365")
+        #expect(make(days: 1_000).days == 365)
     }
 
-    @Test("typing keeps the digits, the full-width ones too, and drops everything else")
-    func typingKeepsDigits() {
-        let settings = make()
-        let cases = [
-            ("3a0 d", "30"), ("", ""), ("３６５", "365"), ("١٢", "12"), ("²五½", ""), ("-5", "5"),
-            ("1.5", "15"),
-        ]
+    // MARK: - What is offered
 
-        for (typed, expected) in cases {
-            settings.type(typed)
-            #expect(settings.draft == expected, "typed \(typed)")
+    @Test("it offers 1, 7, 30, 60 and 90 days, which are in the range and include the default")
+    func presets() {
+        #expect(RecentsSettings.presets == [1, 7, 30, 60, 90])
+        #expect(RecentsSettings.presets.allSatisfy(RecentRetention.allowedDays.contains))
+        #expect(RecentsSettings.presets.contains(RecentRetention.standardDays))
+    }
+
+    @Test("it offers those five, whichever of them is in effect")
+    func offersThePresets() {
+        for days in RecentsSettings.presets {
+            #expect(make(days: days).choices == RecentsSettings.presets, "\(days) days")
         }
     }
 
-    @Test("typing stops at nine digits, so that whatever is pasted fits in a number")
-    func typingStopsAtNineDigits() {
-        let settings = make()
-
-        settings.type("1234567890123")
-
-        #expect(settings.draft == "123456789")
-        settings.commit()
-        #expect(world.saved == [365])
+    @Test("days that are none of the five, from an earlier build or an edit, are offered as well")
+    func offersWhatIsInEffect() {
+        #expect(make(days: 14).choices == [1, 7, 14, 30, 60, 90])
+        #expect(make(days: 3).choices == [1, 3, 7, 30, 60, 90])
+        #expect(make(days: 365).choices == [1, 7, 30, 60, 90, 365])
     }
 
-    @Test("typing only changes the draft: nothing is counted, asked or saved")
-    func typingOnlyDrafts() {
-        let settings = make()
+    @Test("they are offered only while they are in effect: another choice takes them off")
+    func unusualDaysGoWithTheChoice() {
+        let settings = make(days: 14)
 
-        settings.type("3")
-        settings.type("30")
+        #expect(settings.choose(30))
 
-        #expect(settings.draft == "30")
-        #expect(settings.days == 7)
-        #expect(world.saved.isEmpty)
-        #expect(world.counted.isEmpty)
-        #expect(world.asked.isEmpty)
-        #expect(world.applied == 0)
+        #expect(settings.choices == RecentsSettings.presets)
     }
+
+    // MARK: - Choosing
 
     @Test("more days are saved and applied without asking, and nothing is counted")
     func longerWithoutAsking() {
         world.affected = 5
         let settings = make()
 
-        settings.type("30")
-        settings.commit()
+        #expect(settings.choose(30))
 
         #expect(world.saved == [30])
         #expect(settings.days == 30)
-        #expect(settings.draft == "30")
         #expect(world.counted.isEmpty)
         #expect(world.asked.isEmpty)
         #expect(world.applied == 1)
@@ -118,13 +107,12 @@ struct RecentsSettingsTests {
         world.affected = 0
         let settings = make()
 
-        settings.type("3")
-        settings.commit()
+        #expect(settings.choose(1))
 
-        #expect(world.counted == [.init(days: 3, current: 7)])
+        #expect(world.counted == [.init(days: 1, current: 7)])
         #expect(world.asked.isEmpty)
-        #expect(world.saved == [3])
-        #expect(settings.days == 3)
+        #expect(world.saved == [1])
+        #expect(settings.days == 1)
         #expect(world.applied == 1)
     }
 
@@ -133,29 +121,49 @@ struct RecentsSettingsTests {
         world.affected = 4
         let settings = make()
 
-        settings.type("3")
-        settings.commit()
+        #expect(settings.choose(1))
 
-        #expect(world.asked == [.init(days: 3, count: 4)])
-        #expect(world.saved == [3])
-        #expect(settings.days == 3)
-        #expect(settings.draft == "3")
+        #expect(world.asked == [.init(days: 1, count: 4)])
+        #expect(world.saved == [1])
+        #expect(settings.days == 1)
         #expect(world.applied == 1)
     }
 
-    @Test("declining leaves the days as they were and puts them back in the field")
+    @Test("declining leaves the days as they were, and says so, for the pop-up to show them again")
     func declining() {
         world.affected = 4
         world.answer = false
         let settings = make()
 
-        settings.type("3")
-        settings.commit()
+        #expect(!settings.choose(1))
 
         #expect(world.asked.count == 1)
         #expect(world.saved.isEmpty)
         #expect(settings.days == 7)
-        #expect(settings.draft == "7")
+        #expect(world.applied == 0)
+    }
+
+    @Test("days that are none of the five stay in effect, and on offer, when a choice is declined")
+    func decliningKeepsUnusualDays() {
+        world.affected = 2
+        world.answer = false
+        let settings = make(days: 14)
+
+        #expect(!settings.choose(1))
+
+        #expect(settings.days == 14)
+        #expect(settings.choices == [1, 7, 14, 30, 60, 90])
+    }
+
+    @Test("choosing the days that are in effect does nothing: nothing is counted, saved or applied")
+    func theSameDays() {
+        let settings = make()
+
+        #expect(settings.choose(7))
+
+        #expect(world.saved.isEmpty)
+        #expect(world.counted.isEmpty)
+        #expect(world.asked.isEmpty)
         #expect(world.applied == 0)
     }
 
@@ -163,91 +171,41 @@ struct RecentsSettingsTests {
     func outsideTheRange() {
         let settings = make()
 
-        settings.type("999")
-        settings.commit()
+        #expect(settings.choose(999))
         #expect(world.saved == [365])
-        #expect(settings.draft == "365")
+        #expect(settings.days == 365)
 
         world.affected = 2
-        settings.type("0")
-        settings.commit()
+        #expect(settings.choose(0))
         #expect(world.asked == [.init(days: 1, count: 2)])
         #expect(world.saved == [365, 1])
         #expect(settings.days == 1)
-        #expect(settings.draft == "1")
     }
 
-    @Test("a draft that is not a number goes back to the days in effect, and asks nothing")
-    func notANumber() {
-        let settings = make()
-
-        settings.type("abc")
-        #expect(settings.draft.isEmpty)
-        settings.commit()
-
-        #expect(settings.draft == "7")
-        #expect(world.saved.isEmpty)
-        #expect(world.asked.isEmpty)
-        #expect(world.applied == 0)
-    }
-
-    @Test("the same number is not saved again, and leading zeros are tidied away")
-    func theSameNumber() {
-        let settings = make()
-
-        settings.type("007")
-        settings.commit()
-
-        #expect(settings.draft == "7")
-        #expect(world.saved.isEmpty)
-        #expect(world.counted.isEmpty)
-        #expect(world.applied == 0)
-    }
-
-    @Test("Escape puts back the days in effect")
-    func revert() {
-        let settings = make()
-        settings.type("12")
-
-        settings.revert()
-
-        #expect(settings.draft == "7")
-        #expect(settings.days == 7)
-        #expect(world.saved.isEmpty)
-    }
-
-    @Test("a commit that arrives while the question is open does not ask again")
-    func noSecondQuestion() {
-        world.affected = 4
-        let settings = make()
-        // The focus leaves the field while the question is open, once. Were it to ask again,
-        // the second question would be answered the same way, and the test would see two.
-        var arrived = 0
-        world.whileAsking = {
-            guard arrived == 0 else { return }
-            arrived += 1
-            settings.commit()
-        }
-
-        settings.type("3")
-        settings.commit()
-
-        #expect(world.asked.count == 1)
-        #expect(world.saved == [3])
-        #expect(world.applied == 1)
-    }
-
-    @Test("the days in effect are what the next change is counted against")
+    @Test("the days in effect are what the next choice is counted against")
     func countedAgainstTheDaysInEffect() {
         let settings = make()
-        settings.type("30")
-        settings.commit()
+        #expect(settings.choose(30))
         world.affected = 1
 
-        settings.type("10")
-        settings.commit()
+        #expect(settings.choose(7))
 
-        #expect(world.counted == [.init(days: 10, current: 30)])
-        #expect(world.asked == [.init(days: 10, count: 1)])
+        #expect(world.counted == [.init(days: 7, current: 30)])
+        #expect(world.asked == [.init(days: 7, count: 1)])
+    }
+
+    @Test("after a declined choice the next one is asked about again")
+    func askedAgainAfterDeclining() {
+        world.affected = 3
+        world.answer = false
+        let settings = make()
+        #expect(!settings.choose(1))
+
+        world.answer = true
+        #expect(settings.choose(1))
+
+        #expect(world.asked == [.init(days: 1, count: 3), .init(days: 1, count: 3)])
+        #expect(world.saved == [1])
+        #expect(settings.days == 1)
     }
 }

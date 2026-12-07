@@ -87,12 +87,17 @@ enum SettingsText {
 
     // MARK: - How long the recent screenshots are kept
 
-    /// What follows the number of days in the field: "day" for one, "days" for any other number.
-    /// The app speaks English and Chinese, and Chinese has one form.
+    /// What follows a number of days: "day" for one, "days" for any other number. The app speaks
+    /// English and Chinese, and Chinese has one form.
     static func retentionUnit(days: Int, locale: Locale) -> String {
         RecentsText.string(
             days == 1 ? "settings.general.recents.unit.one" : "settings.general.recents.unit.other",
             locale: locale)
+    }
+
+    /// An item of the pop-up of days: "1 day", "7 days", "30 天".
+    static func retentionChoice(days: Int, locale: Locale) -> String {
+        "\(days) \(retentionUnit(days: days, locale: locale))"
     }
 
     /// The question asked before the days are made fewer: "Keep recent screenshots for 3 days?"

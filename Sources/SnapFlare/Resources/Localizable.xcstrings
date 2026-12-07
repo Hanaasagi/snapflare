@@ -3205,23 +3205,6 @@
         }
       }
     },
-    "settings.general.recents.field.a11y" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Days to keep recent screenshots"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "最近截图的保留天数"
-          }
-        }
-      }
-    },
     "settings.general.recents.help" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3256,19 +3239,19 @@
         }
       }
     },
-    "settings.general.recents.range" : {
+    "settings.general.recents.menu.a11y" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You can keep them for 1 to 365 days."
+            "value" : "How long to keep recent screenshots"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以保留 1 至 365 天。"
+            "value" : "最近截图的保留时长"
           }
         }
       }

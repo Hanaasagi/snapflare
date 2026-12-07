@@ -1,14 +1,20 @@
 import SwiftUI
 
 /// The section of the General page about how long the recent screenshots are kept (F-009,
-/// F-010): a number field in days with its unit after it, and under it what the number does.
+/// F-010): a pop-up of a few lengths of time, and under it what the time does.
 ///
-/// What is typed counts when Return is pressed or the field is left, not at each key
-/// (`RecentsSettings`); Escape gives the typing up.
+/// A choice counts at once (`RecentsSettings`), as everything in a Settings window does. When the
+/// question that comes with a shorter time is declined, the pop-up goes back to the days in
+/// effect.
 struct RecentsSettingsView: View {
     @ObservedObject var settings: RecentsSettings
     @Environment(\.locale) private var locale
-    @FocusState private var focused: Bool
+    /// The choice the user has just made and the setting has not answered yet; nil the rest of
+    /// the time. The pop-up shows it for that moment, and the days in effect otherwise: nothing
+    /// is kept here that could be out of date when the window builds the tab again, and a choice
+    /// that is declined is put back by the choice going away, which the pop-up can notice (the
+    /// setting alone changes nothing it could see).
+    @State private var pending: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -17,41 +23,33 @@ struct RecentsSettingsView: View {
 
             HStack(spacing: 8) {
                 Text("settings.general.recents.keep.label", bundle: .snapflare)
-                TextField("", text: draft)
-                    .labelsHidden()
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 56)
-                    .focused($focused)
-                    .onSubmit { settings.commit() }
-                    .onExitCommand { settings.revert() }
-                    .onChange(of: focused) { _, isFocused in
-                        if !isFocused { settings.commit() }
+                Picker(selection: selection) {
+                    ForEach(settings.choices, id: \.self) { days in
+                        Text(SettingsText.retentionChoice(days: days, locale: locale)).tag(days)
                     }
-                    .accessibilityLabel(
-                        Text("settings.general.recents.field.a11y", bundle: .snapflare)
-                    )
-                    .help(Text("settings.general.recents.range", bundle: .snapflare))
-                // The unit follows what is typed, so that "1" is followed by "day".
-                Text(
-                    SettingsText.retentionUnit(
-                        days: Int(settings.draft) ?? settings.days, locale: locale))
+                } label: {
+                    Text("settings.general.recents.menu.a11y", bundle: .snapflare)
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .fixedSize()
                 Spacer(minLength: 0)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("settings.general.recents.range", bundle: .snapflare)
-                Text("settings.general.recents.help", bundle: .snapflare)
-            }
-            .font(.footnote)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            Text("settings.general.recents.help", bundle: .snapflare)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        // A tab or a window that is left with a number typed counts it, as leaving the field does.
-        .onDisappear { settings.commit() }
+        .onChange(of: pending) { _, chosen in
+            guard let chosen else { return }
+            settings.choose(chosen)
+            pending = nil
+        }
     }
 
-    private var draft: Binding<String> {
-        Binding(get: { settings.draft }, set: { settings.type($0) })
+    private var selection: Binding<Int> {
+        Binding(get: { pending ?? settings.days }, set: { pending = $0 })
     }
 }
 
@@ -81,11 +79,17 @@ extension RecentsSettings {
         .frame(width: SettingsView.width, alignment: .leading)
 }
 
-#Preview("Recents: a year, dark") {
-    RecentsSettingsView(settings: .preview(days: 365))
+#Preview("Recents: ninety days, dark") {
+    RecentsSettingsView(settings: .preview(days: 90))
         .padding(20)
         .frame(width: SettingsView.width, alignment: .leading)
         .preferredColorScheme(.dark)
+}
+
+#Preview("Recents: days that are none of the five") {
+    RecentsSettingsView(settings: .preview(days: 14))
+        .padding(20)
+        .frame(width: SettingsView.width, alignment: .leading)
 }
 
 #Preview("Recents: a week, Simplified Chinese") {
