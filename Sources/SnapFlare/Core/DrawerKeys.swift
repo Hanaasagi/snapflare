@@ -6,7 +6,9 @@ enum DrawerCommand: Hashable, Sendable {
     case previous, next, pageBack, pageForward, first, last
     /// What can be done with the selected tile.
     case copy, edit, pin, delete
-    /// Fold the drawer away.
+    /// Show the selected tile large (a peek, F-013 "空格预览"), or take that away.
+    case peek
+    /// Fold the drawer away, or the preview first when there is one.
     case close
 }
 
@@ -37,6 +39,7 @@ enum DrawerKeys {
     static let letterC: UInt32 = 0x08
     static let letterE: UInt32 = 0x0E
     static let letterP: UInt32 = 0x23
+    static let space: UInt32 = 0x31
 
     /// The keys that do something with no modifier held.
     private static let plain: [DrawerKey] = [
@@ -47,6 +50,7 @@ enum DrawerKeys {
         key(returnKey, [], .copy),
         key(letterE, [], .edit),
         key(letterP, [], .pin),
+        key(space, [], .peek),
         key(delete, [], .delete),
         key(forwardDelete, [], .delete),
         key(escape, [], .close),

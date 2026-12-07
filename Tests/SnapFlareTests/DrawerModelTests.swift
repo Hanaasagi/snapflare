@@ -17,6 +17,7 @@ private final class Driven {
     var records: [RecentRecord] { model.records }
     var owner: DrawerModel.Owner { model.owner }
     var scrolledByWheel: Bool { model.scrolledByWheel }
+    var isPeeking: Bool { model.isPeeking }
 
     func press(_ command: DrawerCommand, viewport: DrawerViewport) -> [DrawerModel.Effect] {
         model.press(command, viewport: viewport)
@@ -36,6 +37,10 @@ private final class Driven {
 
     func replace(records: [RecentRecord]) {
         model.replace(records: records)
+    }
+
+    func endPeek() {
+        model.endPeek()
     }
 }
 
@@ -70,7 +75,7 @@ struct DrawerModelTests {
         #expect(drawer.selected == nil)
         #expect(drawer.selectedRecord == nil)
         for command: DrawerCommand in [
-            .previous, .next, .first, .last, .copy, .edit, .pin, .delete,
+            .previous, .next, .first, .last, .copy, .edit, .pin, .peek, .delete,
         ] {
             #expect(drawer.press(command, viewport: wide) == [], "\(command)")
         }
@@ -242,6 +247,192 @@ struct DrawerModelTests {
     func close() {
         let drawer = model(3)
         #expect(drawer.press(.close, viewport: wide) == [.close])
+    }
+
+    // MARK: - Peek
+
+    @Test("Space shows the preview of the selected tile, and Space again takes it away")
+    func spaceTogglesIt() {
+        let drawer = model(3)
+        #expect(!drawer.isPeeking)
+        #expect(drawer.press(.peek, viewport: wide) == [])
+        #expect(drawer.isPeeking)
+        #expect(drawer.press(.peek, viewport: wide) == [])
+        #expect(!drawer.isPeeking)
+        #expect(drawer.selected == 0)
+    }
+
+    @Test("a damaged tile has no preview, and Space on it does nothing")
+    func damagedHasNone() {
+        let drawer = model(3, damaged: [0])
+        #expect(drawer.press(.peek, viewport: wide) == [])
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("Esc takes the preview away first, and folds the drawer on the next Esc")
+    func escapeTakesItFirst() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+
+        #expect(drawer.press(.close, viewport: wide) == [])
+        #expect(!drawer.isPeeking)
+        #expect(drawer.press(.close, viewport: wide) == [.close])
+    }
+
+    @Test("the preview follows the selection as the keys move it")
+    func followsTheKeys() {
+        let drawer = model(4)
+        _ = drawer.press(.peek, viewport: wide)
+
+        _ = drawer.press(.next, viewport: wide)
+        #expect(drawer.isPeeking)
+        #expect(drawer.selectedRecord?.id == ids(4)[1])
+        _ = drawer.press(.last, viewport: wide)
+        #expect(drawer.isPeeking)
+        #expect(drawer.selected == 3)
+        // At the end of the row the key only nudges it, and the preview stays.
+        #expect(drawer.press(.next, viewport: wide) == [.bump(.trailing)])
+        #expect(drawer.isPeeking)
+    }
+
+    @Test("a tile that cannot be read ends the preview, and the next tile does not bring it back")
+    func damagedEndsIt() {
+        let drawer = model(3, damaged: [1])
+        _ = drawer.press(.peek, viewport: wide)
+
+        _ = drawer.press(.next, viewport: wide)
+        #expect(!drawer.isPeeking)
+        _ = drawer.press(.next, viewport: wide)
+        #expect(drawer.selected == 2)
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("deleting the tile that is previewed moves the preview to the one that takes its place")
+    func deleteFollows() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+
+        _ = drawer.press(.delete, viewport: wide)
+        #expect(drawer.isPeeking)
+        #expect(drawer.selectedRecord?.id == ids(3)[1])
+    }
+
+    @Test("deleting the last tile there is ends the preview")
+    func deleteTheOnlyTile() {
+        let drawer = model(1)
+        _ = drawer.press(.peek, viewport: wide)
+
+        _ = drawer.press(.delete, viewport: wide)
+        #expect(drawer.selected == nil)
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("deleting by a click a tile that is not selected leaves the preview as it is")
+    func clickDeleteElsewhere() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+
+        _ = drawer.click(2, on: .delete)
+        #expect(drawer.isPeeking)
+        #expect(drawer.selectedRecord?.id == ids(3)[0])
+    }
+
+    @Test("a click that deletes the previewed tile ends the preview when nothing readable follows")
+    func clickDeleteThePreviewed() {
+        // The tile that takes its place cannot be read.
+        let damaged = model(3, damaged: [1])
+        _ = damaged.press(.peek, viewport: wide)
+        _ = damaged.click(0, on: .delete)
+        #expect(damaged.selected == 0)
+        #expect(!damaged.isPeeking)
+
+        // No tile takes its place.
+        let only = model(1)
+        _ = only.press(.peek, viewport: wide)
+        _ = only.click(0, on: .delete)
+        #expect(only.selected == nil)
+        #expect(!only.isPeeking)
+    }
+
+    @Test("a pointer that takes the selection takes the preview with it")
+    func pointerTakesItAlong() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+        drawer.pointerMoved(to: CGPoint(x: 10, y: 10), over: 0)
+        drawer.pointerMoved(to: CGPoint(x: 400, y: 10), over: 2)
+
+        #expect(drawer.selected == 2)
+        #expect(drawer.isPeeking)
+    }
+
+    @Test("a pointer that takes the selection onto a damaged tile ends the preview")
+    func pointerOntoDamaged() {
+        let drawer = model(3, damaged: [2])
+        _ = drawer.press(.peek, viewport: wide)
+        drawer.pointerMoved(to: CGPoint(x: 10, y: 10), over: 0)
+        drawer.pointerMoved(to: CGPoint(x: 400, y: 10), over: 2)
+
+        #expect(drawer.selected == 2)
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("Space after the wheel left the selection out of sight only brings it back")
+    func spaceAfterTheWheel() {
+        let drawer = model(20)
+        drawer.wheelScrolled()
+        let away = DrawerViewport(offset: 2000, width: 1280)
+
+        #expect(drawer.press(.peek, viewport: away) == [])
+        #expect(!drawer.isPeeking)
+        #expect(drawer.selected != 0)
+        #expect(drawer.press(.peek, viewport: away) == [])
+        #expect(drawer.isPeeking)
+    }
+
+    @Test("Space takes the preview away at once, wherever the wheel scrolled the row to")
+    func spaceClosesAfterTheWheel() {
+        let drawer = model(20)
+        _ = drawer.press(.peek, viewport: wide)
+        drawer.wheelScrolled()
+        let away = DrawerViewport(offset: 2000, width: 1280)
+
+        _ = drawer.press(.peek, viewport: away)
+        #expect(!drawer.isPeeking)
+        #expect(drawer.selected == 0)
+    }
+
+    @Test("a list that changes under the preview keeps it, unless its tile turned out damaged")
+    func replaceSettlesIt() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+
+        drawer.replace(records: DrawerFixtures.records(3))
+        #expect(drawer.isPeeking)
+        drawer.replace(records: DrawerFixtures.records(3, damaged: [0]))
+        #expect(!drawer.isPeeking)
+        drawer.replace(records: DrawerFixtures.records(3))
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("a list that becomes empty ends the preview")
+    func replaceWithNothingEndsIt() {
+        let drawer = model(3)
+        _ = drawer.press(.peek, viewport: wide)
+
+        drawer.replace(records: [])
+        #expect(!drawer.isPeeking)
+    }
+
+    @Test("ending the preview takes it away, and does nothing when there is none")
+    func endingIt() {
+        let drawer = model(3)
+        drawer.endPeek()
+        #expect(!drawer.isPeeking)
+
+        _ = drawer.press(.peek, viewport: wide)
+        drawer.endPeek()
+        #expect(!drawer.isPeeking)
+        #expect(drawer.selected == 0)
     }
 
     // MARK: - The pointer

@@ -30,6 +30,7 @@ struct DrawerKeysTests {
         #expect(DrawerKeys.letterC == UInt32(kVK_ANSI_C))
         #expect(DrawerKeys.letterE == UInt32(kVK_ANSI_E))
         #expect(DrawerKeys.letterP == UInt32(kVK_ANSI_P))
+        #expect(DrawerKeys.space == UInt32(kVK_Space))
     }
 
     @Test("each key does what the table of F-013 says")
@@ -42,7 +43,7 @@ struct DrawerKeysTests {
             (kVK_Home, [], .first), (kVK_End, [], .last),
             (kVK_Return, [], .copy), (kVK_ANSI_C, .command, .copy),
             (kVK_ANSI_E, [], .edit), (kVK_Return, .command, .edit),
-            (kVK_ANSI_P, [], .pin),
+            (kVK_ANSI_P, [], .pin), (kVK_Space, [], .peek),
             (kVK_Delete, [], .delete), (kVK_ForwardDelete, [], .delete),
             (kVK_Delete, .command, .delete), (kVK_Escape, [], .close),
         ]
@@ -56,7 +57,7 @@ struct DrawerKeysTests {
     @Test("the keys the drawer does not use stay with the application in front")
     func keysLeftAlone() {
         let keys = DrawerKeys.table(trigger: trigger)
-        for code in [kVK_UpArrow, kVK_DownArrow, kVK_Space, kVK_ANSI_Q, kVK_PageUp, kVK_PageDown] {
+        for code in [kVK_UpArrow, kVK_DownArrow, kVK_ANSI_Q, kVK_PageUp, kVK_PageDown] {
             #expect(command(code, in: keys) == nil, "key \(code)")
             #expect(command(code, trigger, in: keys) == nil, "key \(code) with the trigger")
         }
@@ -78,7 +79,7 @@ struct DrawerKeysTests {
     func copiesWithTheTrigger() {
         let keys = DrawerKeys.table(trigger: trigger)
         let plain = keys.filter { $0.binding.modifiers.isEmpty }
-        #expect(plain.count == 10)
+        #expect(plain.count == 11)
         for key in plain {
             let copy = keys.first {
                 $0.binding == HotKeyBinding(keyCode: key.binding.keyCode, modifiers: trigger)
@@ -86,7 +87,7 @@ struct DrawerKeysTests {
             #expect(copy?.command == key.command, "key \(key.binding.keyCode)")
             #expect(copy?.repeats == key.repeats, "key \(key.binding.keyCode)")
         }
-        #expect(keys.count == 27)
+        #expect(keys.count == 29)
     }
 
     @Test("the keys that already need a modifier do not come again with the trigger")
@@ -118,20 +119,29 @@ struct DrawerKeysTests {
         #expect(Set(bindings).count == bindings.count)
     }
 
-    @Test("with no modifier to copy the table is the 17 keys themselves")
+    @Test("with no modifier to copy the table is the 18 keys themselves")
     func noTrigger() {
         let keys = DrawerKeys.table(trigger: [])
-        #expect(keys.count == 17)
-        #expect(keys.filter { $0.binding.modifiers.isEmpty }.count == 10)
+        #expect(keys.count == 18)
+        #expect(keys.filter { $0.binding.modifiers.isEmpty }.count == 11)
+    }
+
+    @Test("Space comes again with the modifiers of the trigger, as the other plain keys do")
+    func spaceWithTheTrigger() {
+        let keys = DrawerKeys.table(trigger: trigger)
+        #expect(command(kVK_Space, [], in: keys) == .peek)
+        #expect(command(kVK_Space, trigger, in: keys) == .peek)
+        // Held down, it does not flicker the preview on and off.
+        #expect(keys.filter { $0.command == .peek }.allSatisfy { !$0.repeats })
     }
 
     @Test("the plain keys come first, then the ones with a modifier, then the copies")
     func order() {
         let keys = DrawerKeys.table(trigger: trigger)
         #expect(keys.first?.binding == HotKeyBinding(keyCode: UInt32(kVK_LeftArrow), modifiers: []))
-        #expect(keys.prefix(10).allSatisfy { $0.binding.modifiers.isEmpty })
-        #expect(keys[10..<17].allSatisfy { !$0.binding.modifiers.isEmpty })
-        #expect(keys[10..<17].allSatisfy { $0.binding.modifiers != trigger })
-        #expect(keys[17...].allSatisfy { $0.binding.modifiers == trigger })
+        #expect(keys.prefix(11).allSatisfy { $0.binding.modifiers.isEmpty })
+        #expect(keys[11..<18].allSatisfy { !$0.binding.modifiers.isEmpty })
+        #expect(keys[11..<18].allSatisfy { $0.binding.modifiers != trigger })
+        #expect(keys[18...].allSatisfy { $0.binding.modifiers == trigger })
     }
 }

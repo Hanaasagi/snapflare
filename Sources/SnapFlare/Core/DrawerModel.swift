@@ -52,6 +52,10 @@ struct DrawerModel: Equatable, Sendable {
     /// True after the wheel has scrolled the row, until the selection moves, a key does
     /// something, or the mouse takes over. A scroll that a key caused does not set it.
     private(set) var scrolledByWheel = false
+    /// Whether the selected tile is shown large (F-013 "空格预览"). It follows the selection,
+    /// whoever moves it, and ends when nothing is selected or the selected tile is damaged: a
+    /// tile that cannot be read has no preview, and one that is moved off does not bring it back.
+    private(set) var isPeeking = false
     /// Where the pointer was last, and how far it has gone since the keyboard or the wheel
     /// last had a say.
     private var pointer: CGPoint?
@@ -71,12 +75,23 @@ struct DrawerModel: Equatable, Sendable {
     /// A key of the drawer. `viewport` says how the row is scrolled, which the wheel may have
     /// changed since the last key.
     mutating func press(_ command: DrawerCommand, viewport: DrawerViewport) -> [Effect] {
+        defer { settlePeek() }
         // The keyboard has the drawer from now on, and the pointer has to move again to take it
         // back.
         owner = .keyboard
         traveled = 0
-        if command == .close { return [.close] }
+        if command == .close {
+            // One layer at a time: the preview goes first, and the drawer on the next Esc.
+            guard isPeeking else { return [.close] }
+            isPeeking = false
+            return []
+        }
         guard let current = selected else { return [] }
+        // Space again takes the preview away, wherever the row is scrolled to.
+        if command == .peek, isPeeking {
+            isPeeking = false
+            return []
+        }
 
         if scrolledByWheel {
             scrolledByWheel = false
@@ -112,6 +127,9 @@ struct DrawerModel: Equatable, Sendable {
             return record.isDamaged ? [] : [.edit(record.id)]
         case .pin:
             return record.isDamaged ? [] : [.pin(record.id)]
+        case .peek:
+            isPeeking = !record.isDamaged
+            return []
         case .delete:
             return delete(record.id, revealing: true)
         case .close:
@@ -135,6 +153,7 @@ struct DrawerModel: Equatable, Sendable {
     /// place, or the one before when the last one went. A key brings the selection into view
     /// then; a click does not scroll what the pointer is on.
     private mutating func delete(_ id: String, revealing: Bool) -> [Effect] {
+        defer { settlePeek() }
         guard let index = records.firstIndex(where: { $0.id == id }) else { return [] }
         records.remove(at: index)
         if let current = selected {
@@ -164,6 +183,7 @@ struct DrawerModel: Equatable, Sendable {
         scrolledByWheel = false
         if let index, records.indices.contains(index), index != selected {
             selected = index
+            settlePeek()
         }
     }
 
@@ -195,6 +215,7 @@ struct DrawerModel: Equatable, Sendable {
     /// The records changed under the drawer: something expired, or a record turned out to be
     /// damaged. The selection stays on its record, or goes to the one that took its place.
     mutating func replace(records new: [RecentRecord]) {
+        defer { settlePeek() }
         let previous = selectedRecord?.id
         let index = selected
         records = new
@@ -207,5 +228,17 @@ struct DrawerModel: Equatable, Sendable {
         } else {
             selected = min(index ?? 0, new.count - 1)
         }
+    }
+
+    // MARK: - The preview
+
+    /// Takes the preview away without a key having asked for it: a drag out of a tile began.
+    mutating func endPeek() {
+        isPeeking = false
+    }
+
+    /// A preview needs a selected tile that can be read: when the selection has none, it ends.
+    private mutating func settlePeek() {
+        if isPeeking, selectedRecord?.isDamaged ?? true { isPeeking = false }
     }
 }
