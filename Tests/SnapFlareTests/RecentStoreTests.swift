@@ -349,6 +349,81 @@ struct RecentStoreTests {
         #expect(names(in: later.root) == [ids[1]])
     }
 
+    @Test("the days are asked for each time the rules apply, so a change acts on the next prune")
+    func retentionFollowsTheProvider() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let days = OSAllocatedUnfairLock(initialState: 7)
+        let clock = RecentFixtures.moment + 5 * day + 60
+        let store = RecentStore(
+            root: folder.url.appendingPathComponent("Recents", isDirectory: true),
+            retention: { RecentRetention.keeping(days: days.withLock { $0 }) },
+            now: { clock })
+        // Taken five days, three days and one day before the clock, and a minute.
+        let ids = [0, 2, 4].map { RecentFixtures.id(secondsAfter: TimeInterval($0) * day) }
+        for id in ids { try await store.add(RecentFixtures.record(id)) }
+        #expect(names(in: store.root) == ids)
+        #expect(store.currentRetention == .keeping(days: 7))
+
+        // The days are made fewer, step by step: what is older than them goes, and no sooner.
+        days.withLock { $0 = 4 }
+        #expect(store.currentRetention == .keeping(days: 4))
+        #expect(await store.prune() == [ids[0]])
+        days.withLock { $0 = 2 }
+        #expect(await store.prune() == [ids[1]])
+
+        // More days bring nothing back and delete nothing.
+        days.withLock { $0 = 30 }
+        #expect(await store.prune().isEmpty)
+        #expect(names(in: store.root) == [ids[2]])
+
+        days.withLock { $0 = 1 }
+        #expect(await store.prune() == [ids[2]])
+        #expect(names(in: store.root).isEmpty)
+    }
+
+    @Test("a write and a load apply the days that are in effect then, not the ones at the start")
+    func writeAndLoadUseTheCurrentDays() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let days = OSAllocatedUnfairLock(initialState: 30)
+        let clock = RecentFixtures.moment + 10 * day
+        let store = RecentStore(
+            root: folder.url.appendingPathComponent("Recents", isDirectory: true),
+            retention: { RecentRetention.keeping(days: days.withLock { $0 }) },
+            now: { clock })
+        let tenDaysOld = RecentFixtures.id(secondsAfter: 0)
+        let fiveDaysOld = RecentFixtures.id(secondsAfter: 5 * day)
+        try await store.add(RecentFixtures.record(tenDaysOld))
+        #expect(names(in: store.root) == [tenDaysOld])
+
+        // With fewer days a write deletes the record that is older than them, as it is added.
+        days.withLock { $0 = 7 }
+        let evicted = try await store.add(RecentFixtures.record(fiveDaysOld))
+        #expect(evicted == [tenDaysOld])
+
+        days.withLock { $0 = 3 }
+        #expect(await store.load().records.isEmpty)
+        #expect(names(in: store.root).isEmpty)
+    }
+
+    @Test("the store of the app keeps for the days saved in Settings, and a week when none are")
+    func savedRetentionFollowsTheSetting() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let key = AppPreferences.recentRetentionDaysKey
+
+        #expect(RecentStore.savedRetention(in: temporary.defaults) == .standard)
+        temporary.defaults.set(30, forKey: key)
+        #expect(RecentStore.savedRetention(in: temporary.defaults) == .keeping(days: 30))
+        // A value that cannot be used is a week, not the nearest day that can.
+        temporary.defaults.set(0, forKey: key)
+        #expect(RecentStore.savedRetention(in: temporary.defaults) == .standard)
+        // The setting is read when the rules apply: a change is seen at once.
+        AppPreferences(defaults: temporary.defaults).setRecentRetentionDays(90)
+        #expect(RecentStore.savedRetention(in: temporary.defaults) == .keeping(days: 90))
+    }
+
     // MARK: - Size
 
     @Test("when the records take too much room the oldest are deleted, and the newest stay")

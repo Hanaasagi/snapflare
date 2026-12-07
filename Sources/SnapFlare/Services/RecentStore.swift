@@ -87,21 +87,22 @@ actor RecentStore {
 
     /// The folder that holds one folder per record.
     nonisolated let root: URL
-    private let retention: RecentRetention
+    private let retention: @Sendable () -> RecentRetention
     private let now: @Sendable () -> Date
     private let removeItem: @Sendable (URL) throws -> Void
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "recents")
 
     /// - Parameters:
     ///   - root: The folder that holds the records. It does not have to exist yet.
-    ///   - retention: How long the records are kept and how much room they may take. The app uses
-    ///     the standard rules.
+    ///   - retention: How long the records are kept and how much room they may take, asked for
+    ///     each time the rules are applied: the days are a setting, which can change while the
+    ///     app runs. It may be called from any thread.
     ///   - now: The time the age of a record is counted to. Tests replace it with a clock they
     ///     can move.
     ///   - removeItem: How a folder is deleted. Tests replace it to make deleting fail.
     init(
         root: URL,
-        retention: RecentRetention = .standard,
+        retention: @escaping @Sendable () -> RecentRetention,
         now: @escaping @Sendable () -> Date = { Date() },
         removeItem: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.removeItem(at: $0)
@@ -112,6 +113,23 @@ actor RecentStore {
         self.now = now
         self.removeItem = removeItem
     }
+
+    /// A store whose rules never change. `retention` is as above, given once.
+    init(
+        root: URL,
+        retention: RecentRetention = .standard,
+        now: @escaping @Sendable () -> Date = { Date() },
+        removeItem: @escaping @Sendable (URL) throws -> Void = {
+            try FileManager.default.removeItem(at: $0)
+        }
+    ) {
+        self.init(root: root, retention: { retention }, now: now, removeItem: removeItem)
+    }
+
+    /// The rules as they stand now. The days can change while the app runs, so this asks again
+    /// each time, and a caller that needs the rules does not keep them. Callable from anywhere,
+    /// like `originalURL(for:)`.
+    nonisolated var currentRetention: RecentRetention { retention() }
 
     /// Where the PNG of a record is, or would be. A plain path, so the caller can read it from
     /// anywhere without waiting for the store.
@@ -272,7 +290,7 @@ actor RecentStore {
                 Found(id: id, capturedAt: $0, bytes: bytes(in: directory(of: id)))
             }
         }
-        let doomed = retention.deletions(
+        let doomed = retention().deletions(
             from: found.map {
                 RecentRetention.Entry(id: $0.id, capturedAt: $0.capturedAt, bytes: $0.bytes)
             }, now: now())
@@ -361,13 +379,22 @@ actor RecentStore {
 
 extension RecentStore {
     /// The store the app uses: the `Recents` folder in the app's own folder of Application
-    /// Support, which the system names after the bundle identifier.
+    /// Support, which the system names after the bundle identifier. The days it keeps the records
+    /// are the ones the user chose in Settings, read when the rules apply (`savedRetention`).
     static let live = RecentStore(
         root: root(
             inApplicationSupport: FileManager.default.urls(
                 for: .applicationSupportDirectory, in: .userDomainMask
             ).first ?? FileManager.default.temporaryDirectory,
-            bundleIdentifier: Bundle.main.bundleIdentifier ?? "io.github.hanaasagi.snapflare"))
+            bundleIdentifier: Bundle.main.bundleIdentifier ?? "io.github.hanaasagi.snapflare"),
+        retention: { savedRetention() })
+
+    /// The rules for the days the user chose in Settings, which are in `defaults`: a week when
+    /// none are, and the gigabyte as ever. Read each time, so that a change of the setting is
+    /// in effect at the next pruning. `UserDefaults` may be used from any thread.
+    static func savedRetention(in defaults: UserDefaults = .standard) -> RecentRetention {
+        .keeping(days: AppPreferences.recentRetentionDays(in: defaults))
+    }
 
     /// Where the records go for a given Application Support folder.
     static func root(inApplicationSupport folder: URL, bundleIdentifier: String) -> URL {
