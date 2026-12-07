@@ -11,6 +11,7 @@ import os
 /// compiler is told to trust this type.
 final class AppPreferences: @unchecked Sendable {
     static let screenshotFolderKey = "screenshotFolder"
+    static let recentRetentionDaysKey = "recentRetentionDays"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -29,6 +30,9 @@ final class AppPreferences: @unchecked Sendable {
         /// An action that has no entry has no shortcut: the user removed it.
         var shortcuts: [HotKeyAction: HotKeyBinding]
         var screenshotFolder: String?
+        /// How many days the recent screenshots are kept; always inside
+        /// `RecentRetention.allowedDays`.
+        var recentRetentionDays: Int
     }
 
     private let defaults: UserDefaults
@@ -42,7 +46,8 @@ final class AppPreferences: @unchecked Sendable {
         }
         values = OSAllocatedUnfairLock(
             initialState: Values(
-                shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults)))
+                shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults),
+                recentRetentionDays: Self.recentRetentionDays(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -74,6 +79,19 @@ final class AppPreferences: @unchecked Sendable {
         }
     }
 
+    /// How many days the recent screenshots are kept: a week until the user chooses.
+    var recentRetentionDays: Int {
+        values.withLock { $0.recentRetentionDays }
+    }
+
+    /// Stores the days. A number outside `RecentRetention.allowedDays` is stored as the nearest one
+    /// inside it.
+    func setRecentRetentionDays(_ days: Int) {
+        let days = RecentRetention.clamped(days: days)
+        values.withLock { $0.recentRetentionDays = days }
+        defaults.set(days, forKey: Self.recentRetentionDaysKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -97,6 +115,19 @@ final class AppPreferences: @unchecked Sendable {
         else { return kind.defaultBinding }
         let binding = HotKeyBinding(keyCode: keyCode, modifiers: .init(carbonMask: mask))
         return binding.hasRequiredModifier ? binding : kind.defaultBinding
+    }
+
+    /// The days the recent screenshots are kept that `defaults` holds. Nothing stored, or something
+    /// that is not a whole number of days inside the range, means a week: a stored value that
+    /// makes no sense does not say what the user wanted, so it is not brought into the range.
+    ///
+    /// Not private: the store the app uses reads it each time its rules apply, so that a change
+    /// is in effect at the next pruning.
+    static func recentRetentionDays(in defaults: UserDefaults) -> Int {
+        guard let days = defaults.object(forKey: recentRetentionDaysKey) as? Int,
+            RecentRetention.allowedDays.contains(days)
+        else { return RecentRetention.standardDays }
+        return days
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {

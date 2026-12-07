@@ -216,4 +216,79 @@ struct AppPreferencesTests {
         #expect(preferences.screenshotFolder == "/Users/tester/A")
         #expect(preferences.shortcut(for: .window) == Self.f13)
     }
+
+    // MARK: - How long the recent screenshots are kept
+
+    @Test("with nothing stored the recent screenshots are kept for a week")
+    func retentionDefault() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+
+        #expect(AppPreferences(defaults: temporary.defaults).recentRetentionDays == 7)
+        #expect(temporary.defaults.object(forKey: AppPreferences.recentRetentionDaysKey) == nil)
+    }
+
+    @Test("the days that were chosen are read back by the next launch")
+    func retentionRoundTrip() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+
+        preferences.setRecentRetentionDays(30)
+
+        #expect(preferences.recentRetentionDays == 30)
+        #expect(temporary.defaults.integer(forKey: AppPreferences.recentRetentionDaysKey) == 30)
+        #expect(AppPreferences(defaults: temporary.defaults).recentRetentionDays == 30)
+    }
+
+    @Test("stored days outside 1 to 365, or that are not a whole number, mean a week")
+    func unusableRetention() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let key = AppPreferences.recentRetentionDaysKey
+
+        let unusable: [Any] = [0, -3, 366, 100_000, "30", "seven", 7.5]
+        for stored in unusable {
+            temporary.defaults.set(stored, forKey: key)
+            #expect(
+                AppPreferences(defaults: temporary.defaults).recentRetentionDays == 7,
+                "\(stored) should mean a week")
+        }
+
+        // The ends of the range are usable.
+        for stored in [1, 365] {
+            temporary.defaults.set(stored, forKey: key)
+            #expect(AppPreferences(defaults: temporary.defaults).recentRetentionDays == stored)
+        }
+    }
+
+    @Test("days outside 1 to 365 are stored as the nearest ones inside")
+    func retentionIsClampedWhenSet() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+
+        preferences.setRecentRetentionDays(0)
+        #expect(preferences.recentRetentionDays == 1)
+        #expect(temporary.defaults.integer(forKey: AppPreferences.recentRetentionDaysKey) == 1)
+
+        preferences.setRecentRetentionDays(1_000)
+        #expect(preferences.recentRetentionDays == 365)
+        #expect(temporary.defaults.integer(forKey: AppPreferences.recentRetentionDaysKey) == 365)
+    }
+
+    @Test("the days held are the truth, and a change of them does not touch the other values")
+    func retentionIsHeldAndSeparate() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+        preferences.setScreenshotFolder("/Users/tester/A")
+        preferences.setRecentRetentionDays(14)
+
+        temporary.defaults.set(90, forKey: AppPreferences.recentRetentionDaysKey)
+
+        #expect(preferences.recentRetentionDays == 14)
+        #expect(preferences.screenshotFolder == "/Users/tester/A")
+        #expect(preferences.shortcut(for: .region) == HotKeyAction.region.defaultBinding)
+    }
 }
