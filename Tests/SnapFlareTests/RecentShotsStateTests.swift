@@ -1414,6 +1414,136 @@ struct RecentShotsStateTests {
         #expect(message.contains(original.lastPathComponent))
     }
 
+    // MARK: - The original, for the preview
+
+    @Test("the original of a record comes back decoded, in its own size, with its pixels")
+    func originalComesBackDecoded() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, width: 300, height: 200, scale: 2)
+        await harness.settle()
+
+        let image = try #require(await harness.state.original(of: id))
+
+        #expect(image.width == 300)
+        #expect(image.height == 200)
+        // The picture itself, which the block that is drawn beforehand has not touched: red on
+        // the left, blue on the right.
+        let pixels = RenderedImage(image)
+        #expect(pixels.pixel(column: 10, row: 100).red > 200)
+        #expect(pixels.pixel(column: 290, row: 100).blue > 200)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("the original that was asked for comes back, not the first one of the list")
+    func originalIsTheOneAskedFor() async throws {
+        let harness = try Harness()
+        let older = harness.capture(at: 1, width: 300, height: 200, scale: 1)
+        let newer = harness.capture(at: 2, width: 120, height: 80, scale: 2)
+        await harness.settle()
+
+        let first = try #require(await harness.state.original(of: older))
+        let second = try #require(await harness.state.original(of: newer))
+
+        #expect(first.width == 300)
+        #expect(first.height == 200)
+        #expect(second.width == 120)
+        #expect(second.height == 80)
+    }
+
+    @Test("an original keeps its color profile")
+    func originalKeepsTheColorProfile() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, displayP3: true)
+        await harness.settle()
+
+        let image = try #require(await harness.state.original(of: id))
+
+        #expect(image.colorSpace?.name as String? == CGColorSpace.displayP3 as String)
+    }
+
+    @Test("a picture smaller than the block that is drawn beforehand comes back whole")
+    func originalSmallerThanTheBlock() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1, width: 20, height: 10, scale: 1)
+        await harness.settle()
+
+        let image = try #require(await harness.state.original(of: id))
+
+        #expect(image.width == 20)
+        #expect(image.height == 10)
+    }
+
+    @Test("a damaged record, or one that is not in the list, has no original to show")
+    func damagedHasNoOriginal() async throws {
+        let harness = try Harness()
+        let id = RecentFixtures.id(secondsAfter: 1)
+        try await harness.store.add(RecentFixtures.record(id))
+        // The original is a picture that can be read: only the record being damaged keeps it
+        // from being shown.
+        let shot = Shot(image: TestImages.redBlue(width: 30, height: 20), scale: 1)
+        try EncodedPNG(shot).data().write(to: harness.store.originalURL(for: id))
+        try FileManager.default.removeItem(
+            at: harness.store.root.appendingPathComponent(id).appendingPathComponent(
+                "thumbnail.png"))
+        await harness.state.load()
+        #expect(harness.state.items.first?.isDamaged == true)
+
+        #expect(await harness.state.original(of: id) == nil)
+        #expect(await harness.state.original(of: RecentFixtures.id(secondsAfter: 99)) == nil)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("an original that is gone, or is not an image, gives nothing, and nothing is reported")
+    func unreadableOriginalIsSilent() async throws {
+        let harness = try Harness()
+        let gone = harness.capture(at: 1)
+        let broken = harness.capture(at: 2)
+        await harness.settle()
+        try FileManager.default.removeItem(at: harness.store.originalURL(for: gone))
+        try Data("not a PNG".utf8).write(to: harness.store.originalURL(for: broken))
+
+        #expect(await harness.state.original(of: gone) == nil)
+        #expect(await harness.state.original(of: broken) == nil)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("a picture that nobody waits for any more is not handed over")
+    func cancelledOriginal() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+
+        let task = Task { await harness.state.original(of: id) }
+        task.cancel()
+
+        #expect(await task.value == nil)
+        await harness.settle()
+    }
+
+    @Test("reading an original changes nothing: not the list, the disk, the editor or Pin")
+    func originalChangesNothing() async throws {
+        let harness = try Harness()
+        let id = harness.capture(at: 1)
+        await harness.settle()
+        let before = harness.state.records
+
+        _ = await harness.state.original(of: id)
+        await harness.settle()
+
+        #expect(harness.state.records == before)
+        #expect(harness.recordsOnDisk == [id])
+        #expect(harness.opened.values.isEmpty)
+        #expect(harness.editorSteps.values.isEmpty)
+        #expect(harness.pinned.values.isEmpty)
+        #expect(harness.reported.values.isEmpty)
+    }
+
+    @Test("the rules for how long records are kept are the store's, as they stand now")
+    func retentionIsTheStores() throws {
+        #expect(try Harness(retention: .keeping(days: 3)).state.retention == .keeping(days: 3))
+        #expect(try Harness().state.retention == .standard)
+    }
+
     // MARK: - Dragging
 
     @Test("a drag carries the original, named after the capture time")

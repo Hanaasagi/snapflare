@@ -654,6 +654,58 @@ final class RecentShotsState: ObservableObject {
         }
     }
 
+    // MARK: - Peeking
+
+    /// The original of a record, decoded, for the preview of its tile (F-013 "空格预览"). It is
+    /// read and decoded off the main thread, in its own pixels and color space, and a small
+    /// block of it is drawn there too, where nobody sees it: the pixels of a decoded picture are
+    /// only expanded when it is first drawn, which costs as much as the decoding, and the
+    /// preview would pay that on the main thread (ADR-034).
+    ///
+    /// Nil when the record is damaged or not in the list, when the caller no longer waits for
+    /// the picture, and when the original cannot be read or decoded. That is logged and goes no
+    /// further: a preview is a glance, and an alert would say more than the failure deserves.
+    func original(of id: String) async -> CGImage? {
+        guard !Task.isCancelled, let record = records.first(where: { $0.id == id }),
+            !record.isDamaged
+        else { return nil }
+        let url = store.originalURL(for: id)
+        operations += 1
+        defer { operations -= 1 }
+        do {
+            let image = try await Task.detached(priority: .userInitiated) {
+                let image = try Self.decodeOriginal(at: url)
+                Self.prime(image)
+                return image
+            }.value
+            return Task.isCancelled ? nil : image
+        } catch {
+            log.error(
+                "original of \(id, privacy: .public) not shown: \(error.localizedDescription, privacy: .public)"
+            )
+            return nil
+        }
+    }
+
+    /// Draws a block of `image`, small and from its middle, into a bitmap that is thrown away.
+    private nonisolated static func prime(_ image: CGImage) {
+        let side = 64
+        let width = min(side, image.width)
+        let height = min(side, image.height)
+        let block = CGRect(x: 0, y: (image.height - height) / 2, width: width, height: height)
+        guard let part = image.cropping(to: block),
+            let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return }
+        context.draw(part, in: CGRect(x: 0, y: 0, width: width, height: height))
+    }
+
+    /// How long records are kept and how much room they may take, as the store has them now:
+    /// the days are a setting, which can change while the app runs.
+    var retention: RecentRetention { store.currentRetention }
+
     // MARK: - Dragging
 
     /// What a drag out of the record carries: the promise of a PNG file and the file itself,
