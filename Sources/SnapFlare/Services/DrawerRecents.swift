@@ -2,18 +2,25 @@ import Combine
 import CoreGraphics
 import Foundation
 
-/// What the drawer needs of the recent screenshots: the list, the three things a tile does, and
-/// the expiry. A protocol, so that a test of the drawer can use a list of its own; the app's list
-/// is `RecentShotsState`.
+/// What the drawer needs of the recent screenshots: the list, the three things a tile does, the
+/// original for its preview, and the expiry. A protocol, so that a test of the drawer can use a
+/// list of its own; the app's list is `RecentShotsState`.
 @MainActor
 protocol DrawerRecents: AnyObject {
     /// The records, newest first.
     var records: [RecentRecord] { get }
     /// The record whose copy has just succeeded, for a moment; nil otherwise.
     var copiedID: String? { get }
+    /// How long records are kept, as the setting has it now. It is asked each time it is needed,
+    /// because the days can change while the app runs.
+    var retention: RecentRetention { get }
 
     /// Deletes the records that have expired and takes them out of `records`.
     func prune() async
+    /// The original of the record, decoded and ready to be drawn, for the preview of its tile.
+    /// Nil when there is no original to show: the record is damaged or gone, the file cannot be
+    /// read, or the caller no longer waits.
+    func original(of id: String) async -> CGImage?
     /// Puts the original on the clipboard. `copiedID` is set when it is there.
     func copy(_ id: String)
     /// Opens the original in the editor.

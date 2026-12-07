@@ -13,6 +13,7 @@ final class DrawerRig {
 
     let recents = FakeRecents()
     let windowing = FakeWindowing()
+    let peeking = FakePeeking()
     let backend = FakeSessionKeys()
     let scheduler = ManualScheduler()
     let workspace = NotificationCenter()
@@ -31,7 +32,8 @@ final class DrawerRig {
     init(count: Int, damaged: Set<Int> = []) {
         recents.records = DrawerFixtures.records(count, damaged: damaged)
         controller = DrawerController(
-            recents: recents, windowing: windowing, keys: backend, scheduler: scheduler,
+            recents: recents, windowing: windowing, peeking: peeking, keys: backend,
+            scheduler: scheduler,
             triggers: DrawerTriggers.notifications(
                 workspace: workspace, app: app, distributed: distributed,
                 clicks: clicks.monitor, queue: nil),

@@ -1,8 +1,9 @@
 import AppKit
 
 /// The drawer of the recent screenshots (F-013), put together for the app: the controller, the
-/// window it lives in and the content of that window, with the system's own keys, watching,
-/// clock and screens. `AppDelegate` owns one, and the shortcut of the drawer calls `toggle`.
+/// window it lives in and the content of that window, the window of its preview, with the
+/// system's own keys, watching, clock and screens. `AppDelegate` owns one, and the shortcut of
+/// the drawer calls `toggle`.
 ///
 /// This is where the parts that touch the system meet, so it has no test of its own: each part
 /// has its own, and the meeting is looked at on the real screen (L4).
@@ -37,6 +38,7 @@ final class DrawerLauncher {
         let controller = DrawerController(
             recents: recents,
             windowing: DrawerWindowController(panel: panel, reduceMotion: reduceMotion),
+            peeking: PeekWindowController(panel: PeekPanel(), reduceMotion: reduceMotion),
             keys: CarbonSessionKeys(), scheduler: MainScheduler(), triggers: .live,
             environment: DrawerEnvironment(
                 screen: Self.screenUnderPointer, triggerModifiers: triggerModifiers,

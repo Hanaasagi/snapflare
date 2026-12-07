@@ -16,7 +16,7 @@ final class FakeRecents: DrawerRecents {
     }
 
     /// What the drawer asked for, in order: "prune", "copy <id>", "edit <id>", "delete <id>",
-    /// "pin <id>", "drag <id>".
+    /// "pin <id>", "drag <id>", "original <id>".
     private(set) var calls: [String] = []
     /// Whether a copy succeeds at once.
     var copySucceeds = false
@@ -24,11 +24,38 @@ final class FakeRecents: DrawerRecents {
     private(set) var pinnedFrom: [CGRect] = []
     /// The promise that was last handed out for a drag.
     private(set) var lastPromise: ScreenshotFilePromise?
+    /// How long records are kept.
+    var retention = RecentRetention.standard
+    /// The original of each record that has one to show; for any other `original(of:)` is nil.
+    var originals: [String: CGImage] = [:]
+    /// Whether an original is kept waiting until the test hands it over (`deliverOriginals`).
+    var holdsOriginals = false
 
     private var recordsHandlers: [@MainActor ([RecentRecord]) -> Void] = []
     private var copiedHandlers: [@MainActor (String?) -> Void] = []
+    private var waiting: [(id: String, continuation: CheckedContinuation<CGImage?, Never>)] = []
 
     func prune() async { calls.append("prune") }
+
+    /// Writes "original <id>" down, and answers at once, or when the test says.
+    func original(of id: String) async -> CGImage? {
+        calls.append("original \(id)")
+        guard holdsOriginals else { return originals[id] }
+        return await withCheckedContinuation { waiting.append((id, $0)) }
+    }
+
+    /// Waits until `count` originals have been asked for and are held, which takes the tasks that
+    /// ask a turn on the main actor, then hands them over, the oldest request first.
+    func deliverOriginals(asked count: Int) async {
+        var turns = 0
+        while waiting.count < count, turns < 1000 {
+            await Task.yield()
+            turns += 1
+        }
+        let delivered = waiting
+        waiting = []
+        for request in delivered { request.continuation.resume(returning: originals[request.id]) }
+    }
 
     func copy(_ id: String) {
         calls.append("copy \(id)")
@@ -199,6 +226,22 @@ struct DrawerControllerTests {
 
         #expect(rig.controller.records.map(\.id) == Array(rig.ids.prefix(6)))
         #expect(rig.windowing.calls == [.rise(rig.frame(count: 6))])
+    }
+
+    @Test("the days of the setting decide what has expired, as they stand when the drawer opens")
+    func summonFiltersByTheDaysOfTheSetting() {
+        let rig = DrawerRig(count: 3)
+        // The records are three days old, and a little more.
+        rig.date = RecentFixtures.moment + 3 * 86400 + 10
+        rig.recents.retention = .keeping(days: 2)
+
+        rig.controller.toggle()
+        #expect(rig.controller.isEmpty)
+
+        rig.controller.collapse()
+        rig.recents.retention = .keeping(days: 5)
+        rig.controller.toggle()
+        #expect(rig.controller.records.map(\.id) == rig.ids)
     }
 
     @Test("when every screenshot has expired the drawer is the empty card")

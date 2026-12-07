@@ -50,10 +50,12 @@ struct DrawerEnvironment {
 }
 
 /// The logic of the recents drawer (F-013): when it opens and closes, what a key, the wheel, the
-/// pointer and a click do, and what the tiles ask of the records.
+/// pointer and a click do, what the tiles ask of the records, and which tile has its preview
+/// on screen.
 ///
 /// It owns no view. The panel and the row of tiles read what they draw from here, and tell it
-/// what the user did; `onChange` says that something they draw has changed.
+/// what the user did; `onChange` says that something they draw has changed. The preview has a
+/// window of its own, which it tells what to show (`DrawerPeeking`).
 @MainActor
 final class DrawerController {
     /// Why the drawer closed.
@@ -85,6 +87,7 @@ final class DrawerController {
 
     private let recents: any DrawerRecents
     private let windowing: any DrawerWindowing
+    private let peeking: any DrawerPeeking
     private let scheduler: any Scheduler
     private let triggers: DrawerTriggers
     private let environment: DrawerEnvironment
@@ -114,19 +117,28 @@ final class DrawerController {
     private(set) var isDragging = false
     /// What the drawer is cleaning the list of in the background, for a test to wait for.
     private(set) var pruning: Task<Void, Never>?
+    /// The original that the preview is reading for the screen, for a test to wait for.
+    private(set) var peekLoading: Task<Void, Never>?
+    /// Where the window of the preview is on the screen while there is one, and zero when there is
+    /// none. A click on it is not a click outside the drawer.
+    private(set) var peekFrame = CGRect.zero
+    /// The tile the preview is for: the one on screen, or the one it waits for.
+    private var peekedID: String?
 
     /// Called when something that is drawn has changed: tiles, selection, scroll, check.
     var onChange: (@MainActor () -> Void)?
 
     /// - Parameters:
+    ///   - peeking: The window of the preview.
     ///   - keys: Registers the session's hot keys.
     init(
-        recents: any DrawerRecents, windowing: any DrawerWindowing,
+        recents: any DrawerRecents, windowing: any DrawerWindowing, peeking: any DrawerPeeking,
         keys backend: any SessionKeyBackend, scheduler: any Scheduler, triggers: DrawerTriggers,
         environment: DrawerEnvironment
     ) {
         self.recents = recents
         self.windowing = windowing
+        self.peeking = peeking
         self.scheduler = scheduler
         self.triggers = triggers
         self.environment = environment
@@ -224,10 +236,14 @@ final class DrawerController {
         changed()
     }
 
-    /// Watches for what takes the drawer away without a key of its own (`DrawerTriggers`).
+    /// Watches for what takes the drawer away without a key of its own (`DrawerTriggers`). A click
+    /// on the preview is a click on the drawer: it leaves both as they are.
     private func startWatching() {
         triggers.start(
-            { [weak self] point in self?.frame.contains(point) ?? false },
+            { [weak self] point in
+                guard let self else { return false }
+                return frame.contains(point) || peekFrame.contains(point)
+            },
             { [weak self] reason in self?.collapse(.trigger(reason)) })
     }
 
@@ -305,13 +321,15 @@ final class DrawerController {
     }
 
     /// The session of the drag began. The drawer makes room for it: the session keys end, so that
-    /// Esc is the drag's own to cancel with, the watching ends, and the window steps aside.
+    /// Esc is the drag's own to cancel with, the watching ends, the preview goes and does not come
+    /// back, and the window steps aside.
     func dragBegan() {
         guard isOpen, !isDragging else { return }
         isDragging = true
         keys.end()
         triggers.stop()
         hovered = nil
+        model.endPeek()
         windowing.stepAside()
         #if DEBUG
             log.info("drawer drag began")
@@ -449,16 +467,60 @@ final class DrawerController {
         changed()
     }
 
-    /// What the drawer shows of the list: not what has expired, not what is being deleted.
+    /// What the drawer shows of the list: not what has expired, by the days that are set now, and
+    /// not what is being deleted.
     private func shownRecords(of records: [RecentRecord]) -> [RecentRecord] {
         let now = environment.date()
+        let retention = recents.retention
         return records.filter {
-            !deleting.contains($0.id)
-                && !RecentRetention.standard.isExpired(capturedAt: $0.capturedAt, now: now)
+            !deleting.contains($0.id) && !retention.isExpired(capturedAt: $0.capturedAt, now: now)
         }
     }
 
+    // MARK: - The preview
+
+    /// Brings the window of the preview to what the model says it should be: the picture of the
+    /// selected tile while a preview is wanted and the drawer is there to be looked at, nothing
+    /// otherwise. It runs at every change, and does something only when the tile it is for is
+    /// another one.
+    private func syncPeek() {
+        let wanted = isOpen && !isDragging && model.isPeeking ? model.selectedRecord : nil
+        guard wanted?.id != peekedID else { return }
+        peekLoading?.cancel()
+        peekLoading = nil
+        peekedID = wanted?.id
+        guard let record = wanted else {
+            peeking.hide()
+            peekFrame = .zero
+            return
+        }
+        peekLoading = Task { [weak self] in await self?.showPeek(of: record) }
+    }
+
+    /// Reads the original of the record and puts it on the screen, unless the preview has moved
+    /// on to another tile, or gone, in the meantime. The picture of the tile before stays until
+    /// this one is there, so that moving along the row does not blink.
+    private func showPeek(of record: RecentRecord) async {
+        let picture = await recents.original(of: record.id)
+        guard !Task.isCancelled, peekedID == record.id, let screen else { return }
+        guard let picture else {
+            // There is nothing to show for this tile: its original is gone or cannot be decoded,
+            // which the records have logged. The preview goes, and no alert says more.
+            peeking.hide()
+            peekFrame = .zero
+            return
+        }
+        // The size on the screen it was taken on, which is what the geometry lays out.
+        let scale = max(1, CGFloat(record.details?.scale ?? 1))
+        let size = CGSize(
+            width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
+        let layout = PeekGeometry.layout(picture: size, visible: screen.visible, drawer: frame)
+        peekFrame = layout.frame
+        peeking.show(picture, layout: layout)
+    }
+
     private func changed() {
+        syncPeek()
         onChange?()
     }
 }

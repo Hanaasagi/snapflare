@@ -15,7 +15,12 @@ final class PreviewDrawerRecents: DrawerRecents {
         self.records = records
     }
 
+    var retention: RecentRetention { .standard }
+
     func prune() async {}
+
+    /// A preview has no window to show a picture large in.
+    func original(of id: String) async -> CGImage? { nil }
 
     func copy(_ id: String) {
         copiedID = id
@@ -55,6 +60,12 @@ private final class PreviewDrawerWindow: DrawerWindowing {
     func resize(to frame: CGRect) {}
     func stepAside() {}
     func fall() {}
+}
+
+@MainActor
+private final class PreviewDrawerPeek: DrawerPeeking {
+    func show(_ picture: CGImage, layout: PeekGeometry.Layout) {}
+    func hide() {}
 }
 
 @MainActor
@@ -116,8 +127,9 @@ struct PreviewDrawerHost: NSViewRepresentable {
                 count: count, firstAge: firstAge, spacing: spacing, damaged: damaged))
         let screen = Self.screen
         let controller = DrawerController(
-            recents: recents, windowing: PreviewDrawerWindow(), keys: PreviewSessionKeys(),
-            scheduler: PreviewScheduler(), triggers: DrawerTriggers(start: { _, _ in }, stop: {}),
+            recents: recents, windowing: PreviewDrawerWindow(), peeking: PreviewDrawerPeek(),
+            keys: PreviewSessionKeys(), scheduler: PreviewScheduler(),
+            triggers: DrawerTriggers(start: { _, _ in }, stop: {}),
             environment: DrawerEnvironment(
                 screen: { screen }, triggerModifiers: { [.control, .option] },
                 isCapturing: { false }, reduceMotion: { true },
