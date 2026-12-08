@@ -476,4 +476,21 @@ struct KeyValueLayoutTests {
         ]
         #expect(slots(lines).allSatisfy { $0.arrangement != .column })
     }
+
+    // MARK: Many lines
+
+    @Test("A very wide row of lines of the form of a key is worked out in no time")
+    func aVeryWideRow() {
+        // A hundred and sixty lines in one row, none with a digit in it: all of them are headings.
+        let lines = (0..<160).map { line("Key", x: 10 + 5 * CGFloat($0), y: 100, width: 4) }
+
+        let started = ContinuousClock.now
+        let found = slots(lines)
+        let elapsed = ContinuousClock.now - started
+
+        #expect(found.isEmpty)
+        // It takes some milliseconds. This leaves room for a busy machine, and not for the half a
+        // minute that a row takes when each of its lines asks again for the lines under the row.
+        #expect(elapsed < .seconds(5))
+    }
 }

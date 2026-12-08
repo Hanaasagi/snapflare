@@ -121,9 +121,15 @@ enum KeyValueLayout {
                 keyLike[index] && rows[index].count >= fewestHeadings
                     && rows[index].allSatisfy { keyLike[$0] }
             }
+            // The lines of a row have the same row, so it is asked once for all of them.
+            var underKeys: [[Int]: Bool] = [:]
             inHeadings = lines.indices.map { index in
-                ofKeys[index]
-                    && !Self.isUnderKeys(rows[index], in: lines, ofKeys: ofKeys)
+                guard ofKeys[index] else { return false }
+                let row = rows[index]
+                if let known = underKeys[row] { return !known }
+                let under = Self.isUnderKeys(row, in: lines, ofKeys: ofKeys)
+                underKeys[row] = under
+                return !under
             }
         }
 
@@ -133,17 +139,22 @@ enum KeyValueLayout {
         /// the row of keys above it is the one with the headings.
         private static func isUnderKeys(_ row: [Int], in lines: [PageLine], ofKeys: [Bool]) -> Bool
         {
-            let under = row.filter { index in
+            var inRow = [Bool](repeating: false, count: lines.count)
+            for index in row { inRow[index] = true }
+            let keys = lines.indices.filter { ofKeys[$0] && !inRow[$0] }
+            var under = 0
+            for index in row {
                 let cell = lines[index].rect
-                return lines.indices.contains { other in
-                    guard ofKeys[other], !row.contains(other) else { return false }
+                let isUnder = keys.contains { other in
                     let above = lines[other].rect
                     return above.maxY <= cell.minY + overlap
                         && cell.minY - above.maxY <= 2 * above.height
                         && min(cell.maxX, above.maxX) - max(cell.minX, above.minX) > 0
                 }
+                if isUnder { under += 1 }
+                if under >= 2 { return true }
             }
-            return under.count >= 2
+            return false
         }
 
         func isKey(_ index: Int) -> Bool { isLabel[index] || isKeyLike[index] }

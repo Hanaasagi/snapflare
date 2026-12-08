@@ -90,7 +90,7 @@ struct LabeledValuesTests {
 
     @Test("The nearest line to the right of the label is the value, though one is further off")
     func nearestIsTheValue() throws {
-        // Both are within the reach of the label, and the tag is the further one.
+        // Both are to the right of the label, and the tag is the further one.
         let found = regions([
             line("联系人", x: 36, y: 100, width: 60),
             line("林晓宁", x: 130, y: 100, width: 60),
