@@ -1,0 +1,20 @@
+{
+  "language": "en",
+  "labels": [
+    { "kind": "secret",
+      "endings": ["password", "passcode", "passphrase", "secret", "secret key", "token", "api key", "access key", "access key id", "private key", "signing key", "encryption key", "license key", "security code", "cvv", "cvc"] },
+    { "kind": "idNumber",
+      "endings": ["id number", "id no", "id card", "id card number", "passport number", "passport no"] },
+    { "kind": "bankCard",
+      "endings": ["card number", "card no", "credit card", "debit card", "bank card", "account number"] },
+    { "kind": "phoneNumber",
+      "whole": ["tel", "fax", "cell"],
+      "endings": ["phone", "phone number", "mobile", "mobile number", "telephone", "telephone number"] },
+    { "kind": "address",
+      "whole": ["address", "home address", "billing address", "shipping address", "mailing address", "delivery address", "street address", "work address", "office address", "company address", "registered address"] },
+    { "kind": "name",
+      "whole": ["Contact", "Contact Name", "Contact Person", "Full Name", "Customer Name", "Recipient", "Recipient Name", "Cardholder Name", "Card Holder", "Account Holder", "Account Holder Name", "Emergency Contact", "Patient Name", "Student Name", "Parent Name", "Real Name", "Legal Name", "Passenger Name", "Billing Name"] },
+    { "kind": "partOfName",
+      "whole": ["first name", "last name", "given name", "family name", "surname", "middle name"] }
+  ]
+}
