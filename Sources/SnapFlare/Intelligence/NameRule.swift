@@ -19,17 +19,39 @@ enum NameRule {
     private static let chineseName = #"([\p{Han}·•]{2,6})"#
     private static let latinName = #"(\p{Lu}[\p{L}'’.\-]*(?: \p{Lu}[\p{L}'’.\-]*){1,3})"#
 
-    private static let chineseLabels = alternatives(SensitiveLabels.chineseNameLabels)
-    private static let latinLabels = alternatives(SensitiveLabels.latinNameLabels)
+    /// The labels of a name that a line is searched for: the ones in the data of the Chinese of
+    /// the simplified characters and of English, as they have always been. The other languages
+    /// are found where a key and a value are two lines, or one line with a colon in it
+    /// (`LabeledValues`).
+    private static let chineseLabels = alternatives(
+        HintLexicon.live.wholeLabels(of: .name, in: ["zh-Hans"]))
+    private static let latinLabels = alternatives(
+        HintLexicon.live.wholeLabels(of: .name, in: ["en"]))
 
     /// The name is the group 1. The case of a label of letters is of no matter, the case of a name
-    /// is: a name begins with a capital letter.
-    private static let patterns: [Pattern] = [
-        Pattern("(?:" + chineseLabels + #")[ \t]*[:：][ \t]*"# + chineseName),
-        Pattern(#"(?<!\p{L})(?i:"# + latinLabels + #")[ \t]*[:：][ \t]*"# + latinName),
-        Pattern(#"^[ \t]*(?:"# + chineseLabels + #")[ \t]+"# + chineseName + #"[ \t]*$"#),
-        Pattern(#"^[ \t]*(?i:"# + latinLabels + #")[ \t]+"# + latinName + #"[ \t]*$"#),
-    ]
+    /// is: a name begins with a capital letter. A language whose data could not be read has no
+    /// patterns: a pattern of labels that are nothing would find a name after any colon.
+    private static let patterns: [Pattern] = {
+        let chinese = !chineseLabels.isEmpty
+        let latin = !latinLabels.isEmpty
+        var patterns: [Pattern] = []
+        if chinese {
+            patterns.append(Pattern("(?:" + chineseLabels + #")[ \t]*[:：][ \t]*"# + chineseName))
+        }
+        if latin {
+            patterns.append(
+                Pattern(#"(?<!\p{L})(?i:"# + latinLabels + #")[ \t]*[:：][ \t]*"# + latinName))
+        }
+        if chinese {
+            patterns.append(
+                Pattern(#"^[ \t]*(?:"# + chineseLabels + #")[ \t]+"# + chineseName + #"[ \t]*$"#))
+        }
+        if latin {
+            patterns.append(
+                Pattern(#"^[ \t]*(?i:"# + latinLabels + #")[ \t]+"# + latinName + #"[ \t]*$"#))
+        }
+        return patterns
+    }()
 
     /// The labels as the alternatives of a pattern: the longest first, and a blank between the
     /// words of a label may be missing, as the recognizer sometimes leaves it out.

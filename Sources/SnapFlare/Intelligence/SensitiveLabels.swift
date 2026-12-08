@@ -38,17 +38,15 @@ enum SensitiveLabels {
 
     /// What `text` is the label of, or nil when it is not a label.
     ///
-    /// A label is judged by its letters and digits alone: the case, the blanks and the marks
-    /// between the words and round them do not matter. The words of a label of a number or of a
-    /// secret may have more before them ("Home Phone", "Wi-Fi Password"); the labels of a name and
-    /// of an address are exactly these and no more, since "Contact Us" and "Email Address" are not
-    /// them.
+    /// A label is judged by its letters and digits alone: the case, the accents, the blanks and
+    /// the marks between the words and round them do not matter. The words are in `HintLexicon`,
+    /// one file for each language. The words of a label of a number or of a secret may have more
+    /// before them ("Home Phone", "Wi-Fi Password"); the labels of a name and of an address are
+    /// exactly these and no more, since "Contact Us" and "Email Address" are not them.
     static func kind(of text: String) -> Kind? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count <= longestLabel else { return nil }
-        let key = compact(trimmed)
-        guard !key.isEmpty else { return nil }
-        return vocabularies.first { $0.matches(key) }?.kind
+        return HintLexicon.live.kind(of: trimmed)
     }
 
     /// Whether `value` can be what a label of `kind` is the label of. A value that is a label
@@ -73,88 +71,7 @@ enum SensitiveLabels {
 
     /// The most characters a label has: "Access Key ID" has 13. A sentence that ends in the words
     /// of a label is longer.
-    private static let longestLabel = 24
-
-    private struct Vocabulary {
-        let kind: Kind
-        /// The labels that are exactly one of these.
-        let whole: Set<String>
-        /// The labels that end with one of these.
-        let endings: [String]
-
-        init(_ kind: Kind, whole: [String] = [], endings: [String] = []) {
-            self.kind = kind
-            self.whole = Set(whole.map(SensitiveLabels.compact))
-            self.endings = endings.map(SensitiveLabels.compact)
-        }
-
-        func matches(_ key: String) -> Bool {
-            whole.contains(key) || endings.contains { key.hasSuffix($0) }
-        }
-    }
-
-    /// The words of the labels of each kind, in the order that a label is looked up in: the first
-    /// kind that has it wins, so the label of the password of a phone is the label of a secret.
-    private static let vocabularies: [Vocabulary] = [
-        Vocabulary(
-            .secret,
-            endings: [
-                "password", "passcode", "passphrase", "secret", "secret key", "token", "api key",
-                "apikey", "access key", "access key id", "private key", "signing key",
-                "encryption key", "license key", "security code", "cvv", "cvc",
-                "密码", "口令", "密钥", "秘钥", "私钥", "令牌", "安全码", "验证码",
-            ]),
-        Vocabulary(
-            .idNumber,
-            endings: [
-                "身份证号", "身份证号码", "身份证", "证件号", "证件号码", "id number", "id no",
-                "id card", "id card number", "passport number", "passport no",
-            ]),
-        Vocabulary(
-            .bankCard,
-            endings: [
-                "银行卡号", "银联卡号", "信用卡号", "借记卡号", "储蓄卡号", "卡号", "银行卡", "信用卡",
-                "借记卡", "储蓄卡", "银行账号", "card number", "card no", "credit card",
-                "debit card", "bank card", "account number",
-            ]),
-        Vocabulary(
-            .phoneNumber,
-            whole: ["tel", "fax", "cell", "手机", "座机", "传真"],
-            endings: [
-                "手机号", "手机号码", "电话", "电话号码", "联系电话", "联系方式", "phone",
-                "phone number", "mobile", "mobile number", "telephone", "telephone number",
-            ]),
-        Vocabulary(
-            .address,
-            whole: [
-                "address", "home address", "billing address", "shipping address",
-                "mailing address", "delivery address", "street address", "work address",
-                "office address", "company address", "registered address",
-            ],
-            endings: ["地址", "住址", "所在地"]),
-        Vocabulary(.name, whole: chineseNameLabels + latinNameLabels),
-        Vocabulary(
-            .partOfName,
-            whole: [
-                "姓", "名", "姓氏", "first name", "last name", "given name", "family name",
-                "surname", "middle name",
-            ]),
-    ]
-
-    /// The labels of the name of a person, which `NameRule` looks for in a line with a colon.
-    static let chineseNameLabels = [
-        "姓名", "联系人", "联系人姓名", "收件人", "收件人姓名", "收货人", "收货人姓名", "真实姓名",
-        "客户姓名", "用户姓名", "持卡人", "持卡人姓名", "户名", "开户名", "账户名", "法人",
-        "法定代表人", "申请人", "申请人姓名", "紧急联系人", "备用联系人", "患者姓名", "学生姓名",
-        "家长姓名", "购买人", "订购人",
-    ]
-
-    static let latinNameLabels = [
-        "Contact", "Contact Name", "Contact Person", "Full Name", "Customer Name", "Recipient",
-        "Recipient Name", "Cardholder", "Cardholder Name", "Card Holder", "Account Holder",
-        "Account Holder Name", "Emergency Contact", "Patient Name", "Student Name",
-        "Parent Name", "Real Name", "Legal Name", "Passenger Name", "Billing Name",
-    ]
+    static let longestLabel = 24
 
     /// The letters and digits of `text`, in small letters: what a label is judged by.
     private static func compact(_ text: String) -> String {
