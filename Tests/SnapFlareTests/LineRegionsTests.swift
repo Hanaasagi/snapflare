@@ -11,10 +11,11 @@ struct LineRegionsTests {
 
     private func regions(
         _ lines: [any RecognizedLine], frame: CGRect? = nil, bounds: CGRect? = nil,
-        now: Date = .now
+        now: Date = .now, names: any NameRecognizing = NoNames()
     ) -> [SensitiveRegion] {
         LineRegions.regions(
-            in: lines, frame: frame ?? self.bounds, bounds: bounds ?? self.bounds, now: now)
+            in: lines, frame: frame ?? self.bounds, bounds: bounds ?? self.bounds, now: now,
+            names: names)
     }
 
     @Test("The region is where the characters of the match are, and the words before it stay out")
@@ -150,5 +151,42 @@ struct LineRegionsTests {
             FixedLine(text: "林晓宁", box: CGRect(x: 0.13, y: 0.2, width: 0.06, height: 0.04)),
         ]
         #expect(regions(lines).map(\.categories) == [[.phoneNumber], [.name]])
+    }
+
+    @Test("A value that its label says is of another kind than the text of it is both")
+    func aValueOfAnotherKindIsKept() {
+        // A number that a rule of the text takes for a phone number, after a label of passwords.
+        let lines: [any RecognizedLine] = [
+            FixedLine(text: "Password", box: CGRect(x: 0.036, y: 0.2, width: 0.06, height: 0.04)),
+            FixedLine(text: "13812345678", box: CGRect(x: 0.13, y: 0.2, width: 0.08, height: 0.04)),
+        ]
+        let kinds = Set(regions(lines).flatMap(\.categories))
+        #expect(kinds == [.phoneNumber, .secret])
+    }
+
+    @Test("A value of which a rule of the text found only a part is covered whole")
+    func aValueIsCoveredWhole() {
+        // The rule of the text finds the number after "(86) "; the label says that the whole
+        // line is the value.
+        let lines: [any RecognizedLine] = [
+            FixedLine(text: "电话", box: CGRect(x: 0.036, y: 0.2, width: 0.04, height: 0.04)),
+            UniformLine(
+                text: "(86) 138 1234 5678",
+                box: CGRect(x: 0.13, y: 0.2, width: 0.2, height: 0.04)),
+        ]
+        let value = CGRect(x: 130, y: 100, width: 200, height: 20)
+        let whole = value.insetBy(dx: -outset, dy: -outset)
+        #expect(regions(lines).contains { $0.rect.isClose(to: whole) })
+    }
+
+    @Test("The recognizer of names is given to the pairing of keys and values")
+    func namesArePassedOn() {
+        let lines: [any RecognizedLine] = [
+            FixedLine(text: "Pilot", box: CGRect(x: 0.036, y: 0.2, width: 0.06, height: 0.04)),
+            FixedLine(
+                text: "Emily Parker", box: CGRect(x: 0.13, y: 0.2, width: 0.09, height: 0.04)),
+        ]
+        #expect(regions(lines).isEmpty)
+        #expect(regions(lines, names: StubNames("Emily Parker")).map(\.categories) == [[.name]])
     }
 }

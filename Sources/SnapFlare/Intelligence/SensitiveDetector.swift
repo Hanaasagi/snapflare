@@ -18,11 +18,17 @@ struct SensitiveDetector: Sendable {
         case invalidScale
     }
 
-    /// The detector of the app: the standard plan, read by the system's text recognizer.
-    static let live = SensitiveDetector(plan: .standard, recognize: VisionTextRecognizer.recognize)
+    /// The detector of the app: the standard plan, read by the system's text recognizer, and the
+    /// names of the values told by the system's language tagger.
+    static let live = SensitiveDetector(
+        plan: .standard, recognize: VisionTextRecognizer.recognize,
+        names: NaturalLanguageNames.live)
 
     var plan: DetectionPlan
     var recognize: TextRecognition
+    /// What tells whether a value is the name of a person. None unless it is given, so that a
+    /// detector made for a test does not depend on what the machine has installed.
+    var names: any NameRecognizing = NoNames()
 
     /// The regions of sensitive text in `image`, from the top down.
     ///
@@ -73,7 +79,8 @@ struct SensitiveDetector: Sendable {
             let frame = CGRect(
                 x: 0, y: CGFloat(rows.lowerBound) / scale, width: bounds.width,
                 height: CGFloat(rows.count) / scale)
-            found += LineRegions.regions(in: try recognize(piece), frame: frame, bounds: bounds)
+            found += LineRegions.regions(
+                in: try recognize(piece), frame: frame, bounds: bounds, names: names)
         }
         let regions = DetectionGeometry.consolidated(found)
         #if DEBUG
