@@ -3528,19 +3528,19 @@
         }
       }
     },
-    "settings.shortcuts.error.needsModifier" : {
+    "settings.shortcuts.error.notAShortcut" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A shortcut needs ⌘, ⌃ or ⌥."
+            "value" : "A shortcut needs ⌘, ⌃ or ⌥, or F1 to F20."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "快捷键需要包含 ⌘、⌃ 或 ⌥。"
+            "value" : "快捷键需要包含 ⌘、⌃ 或 ⌥，或者是 F1 至 F20。"
           }
         }
       }

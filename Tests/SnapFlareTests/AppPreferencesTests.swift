@@ -129,7 +129,8 @@ struct AppPreferencesTests {
         arguments: [
             "", "none", "2", "2:", ":6144", "a:b", "2:6144:1", " 2:6144", "2:6144 ",
             "128:6144", "-1:6144",
-            // No modifier at all, and shift alone: neither can be a global shortcut.
+            // A key that types something, with no modifier at all and with shift alone: neither
+            // can be a global shortcut. A function key can, and is tested below.
             "2:0", "2:512",
         ], HotKeyAction.allCases)
     func unusableShortcut(stored: String, kind: HotKeyAction) {
@@ -139,6 +140,19 @@ struct AppPreferencesTests {
 
         #expect(
             AppPreferences(defaults: temporary.defaults).shortcut(for: kind) == kind.defaultBinding)
+    }
+
+    @Test("a stored function key with no modifier is kept as the user recorded it (ADR-038)")
+    func aPlainFunctionKeyIsKept() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let f1 = HotKeyBinding(keyCode: UInt32(kVK_F1), modifiers: [])
+
+        #expect(AppPreferences.stored(f1) == "122:0")
+        temporary.defaults.set(
+            AppPreferences.stored(f1), forKey: AppPreferences.shortcutKey(for: .fullScreen))
+
+        #expect(AppPreferences(defaults: temporary.defaults).shortcut(for: .fullScreen) == f1)
     }
 
     @Test(

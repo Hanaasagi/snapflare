@@ -18,8 +18,9 @@ final class ShortcutSettings: ObservableObject {
 
     /// What the user is told below a row.
     enum Notice: Equatable {
-        /// A key was pressed without command, control or option.
-        case needsModifier
+        /// A key was pressed that is no shortcut on its own: no command, control or option, and
+        /// not a function key.
+        case notAShortcut
         /// The combination is a macOS system shortcut; the shortcut stays as it was.
         case system(HotKeyBinding)
         /// macOS refused to register the combination; the shortcut stays as it was.
@@ -122,8 +123,8 @@ final class ShortcutSettings: ObservableObject {
             clearNotice()
             save(kind, nil)
             restoreSavedShortcuts()
-        case .needsModifier:
-            post(.needsModifier, under: kind)
+        case .notAShortcut:
+            post(.notAShortcut, under: kind)
         case .accept(let new):
             recording = nil
             attempt(kind, new)

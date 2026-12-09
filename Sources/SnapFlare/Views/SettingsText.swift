@@ -29,8 +29,8 @@ enum SettingsText {
         for notice: ShortcutSettings.Notice, shortcut: (HotKeyBinding) -> String, locale: Locale
     ) -> String {
         switch notice {
-        case .needsModifier:
-            return RecentsText.string("settings.shortcuts.error.needsModifier", locale: locale)
+        case .notAShortcut:
+            return RecentsText.string("settings.shortcuts.error.notAShortcut", locale: locale)
         case .system(let binding):
             return String(
                 format: RecentsText.string("settings.shortcuts.error.system", locale: locale),

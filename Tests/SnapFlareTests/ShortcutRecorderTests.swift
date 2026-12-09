@@ -72,6 +72,18 @@ struct ShortcutRecorderTests {
 
     // MARK: - What the control shows
 
+    @Test("a function key with no modifier is written as its own name (ADR-038)")
+    func lookOfAFunctionKey() {
+        let look = RecorderLook(
+            kind: .fullScreen, binding: HotKeyBinding(keyCode: UInt32(kVK_F1), modifiers: []),
+            isRecording: false, names: Self.names, locale: Self.english)
+
+        // The name of a function key does not come from the layout.
+        #expect(look.text == "F1")
+        #expect(!look.isPlaceholder)
+        #expect(look.accessibilityValue == "F1")
+    }
+
     @Test("a saved shortcut is written as the layout names it, in the primary color")
     func lookOfAShortcut() {
         let look = RecorderLook(
@@ -240,16 +252,35 @@ struct ShortcutRecorderTests {
         #expect(recorder.fake.saved.map { $0 == nil } == [true])
     }
 
-    @Test("a key with no modifier is taken, asks for one, and recording goes on")
-    func needsAModifier() throws {
+    @Test("a key that is no shortcut on its own is taken, says so, and recording goes on")
+    func notAShortcut() throws {
         let recorder = Recorder()
 
         let taken = recorder.coordinator.take(try recorder.key(kVK_ANSI_D))
 
         #expect(taken)
-        #expect(recorder.settings.notice == .needsModifier)
+        #expect(recorder.settings.notice == .notAShortcut)
         #expect(recorder.settings.isRecording)
         #expect(recorder.settings.binding(for: .fullScreen) == .fullScreen)
+    }
+
+    @Test("a function key with no modifier is recorded as a shortcut (ADR-038)")
+    func functionKeyWithNoModifier() throws {
+        let recorder = Recorder()
+        let f1 = HotKeyBinding(keyCode: UInt32(kVK_F1), modifiers: [])
+
+        // What the probe of 2026-12-09 measured on a real keyboard with "Use F1, F2, etc. keys as
+        // standard function keys" on: a key down, the function flag set, none of the four
+        // modifiers.
+        let taken = recorder.coordinator.take(
+            try recorder.key(kVK_F1, NSEvent.ModifierFlags(rawValue: 0x8001_00)))
+
+        #expect(taken)
+        #expect(recorder.settings.notice == nil)
+        #expect(!recorder.settings.isRecording)
+        #expect(recorder.settings.binding(for: .fullScreen) == f1)
+        #expect(recorder.fake.registered.last == f1)
+        #expect(recorder.fake.saved.last == .some(f1))
     }
 
     // MARK: - The clicks

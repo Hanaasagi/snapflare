@@ -38,11 +38,11 @@ struct SettingsTextTests {
         let name: (HotKeyBinding) -> String = { $0.displayString }
 
         #expect(
-            SettingsText.message(for: .needsModifier, shortcut: name, locale: english)
-                == "A shortcut needs ⌘, ⌃ or ⌥.")
+            SettingsText.message(for: .notAShortcut, shortcut: name, locale: english)
+                == "A shortcut needs ⌘, ⌃ or ⌥, or F1 to F20.")
         #expect(
-            SettingsText.message(for: .needsModifier, shortcut: name, locale: chinese)
-                == "快捷键需要包含 ⌘、⌃ 或 ⌥。")
+            SettingsText.message(for: .notAShortcut, shortcut: name, locale: chinese)
+                == "快捷键需要包含 ⌘、⌃ 或 ⌥，或者是 F1 至 F20。")
         #expect(
             SettingsText.message(for: .system(other), shortcut: name, locale: english)
                 == "⇧⌘G is a macOS shortcut. Pick another one, or change it in System Settings › Keyboard › Keyboard Shortcuts."

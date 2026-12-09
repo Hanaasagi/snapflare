@@ -189,8 +189,8 @@ struct ShortcutSettingsTests {
         let fake = Fake()
         let settings = fake.makeSettings()
         settings.beginRecording(.region)
-        settings.handle(.needsModifier)
-        #expect(settings.notice == .needsModifier)
+        settings.handle(.notAShortcut)
+        #expect(settings.notice == .notAShortcut)
 
         settings.beginRecording(.window)
 
@@ -209,7 +209,7 @@ struct ShortcutSettingsTests {
         settings.handle(.accept(other))
         settings.handle(.clear)
         settings.handle(.cancel)
-        settings.handle(.needsModifier)
+        settings.handle(.notAShortcut)
         settings.cancelRecording()
 
         #expect(settings.bindings == Fake.defaults)
@@ -239,6 +239,27 @@ struct ShortcutSettingsTests {
                 "register(region ⌃⌥A)", "register(window ⌃⌥S)",
             ])
         #expect(fake.registered == [.region: .region, .window: .window, .fullScreen: other])
+    }
+
+    @Test("a function key with no modifier is recorded like any other shortcut (ADR-038)")
+    func recordsAPlainFunctionKey() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        let f1 = HotKeyBinding(keyCode: UInt32(kVK_F1), modifiers: [])
+        settings.beginRecording(.window)
+
+        settings.handle(.accept(f1))
+
+        #expect(settings.binding(for: .window) == f1)
+        #expect(settings.recording == nil)
+        #expect(settings.notice == nil)
+        #expect(fake.saved[.window] == .some(f1))
+        #expect(fake.registered[.window] == f1)
+        #expect(
+            fake.events == pausing + [
+                "register(window F1)", "save(window F1)",
+                "register(region ⌃⌥A)", "register(fullScreen ⌃⌥D)",
+            ])
     }
 
     @Test("each action can be recorded", arguments: HotKeyAction.allCases)
@@ -377,16 +398,16 @@ struct ShortcutSettingsTests {
         #expect(!settings.isNotInEffect(.window))
     }
 
-    @Test("a key without a modifier is explained under that action, and recording goes on")
-    func needsAModifier() {
+    @Test("a key that is no shortcut is explained under that action, and recording goes on")
+    func notAShortcut() {
         let fake = Fake()
         let settings = fake.makeSettings()
         settings.beginRecording(.region)
 
-        settings.handle(.needsModifier)
+        settings.handle(.notAShortcut)
 
         #expect(settings.recording == .region)
-        #expect(settings.notice == .needsModifier)
+        #expect(settings.notice == .notAShortcut)
         #expect(settings.noticeKind == .region)
         #expect(fake.events == pausing)
     }
@@ -404,8 +425,8 @@ struct ShortcutSettingsTests {
 
         settings.beginRecording(.fullScreen)
         #expect(settings.notice == nil)
-        settings.handle(.needsModifier)
-        #expect(settings.notice == .needsModifier)
+        settings.handle(.notAShortcut)
+        #expect(settings.notice == .notAShortcut)
         settings.handle(.accept(HotKeyBinding(keyCode: 0, modifiers: [.command])))
         #expect(settings.notice == nil)
         #expect(settings.noticeKind == nil)
@@ -590,7 +611,7 @@ struct ShortcutSettingsTests {
         let fake = Fake()
         let settings = fake.makeSettings()
         settings.beginRecording(.region)
-        settings.handle(.needsModifier)
+        settings.handle(.notAShortcut)
 
         settings.cancelRecording()
 

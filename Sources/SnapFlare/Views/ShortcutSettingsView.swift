@@ -101,7 +101,7 @@ private struct ShortcutRow: View {
     /// orange: it worked, and that capture has no shortcut for now.
     private func color(of notice: ShortcutSettings.Notice) -> Color {
         switch notice {
-        case .needsModifier, .system, .refused: .red
+        case .notAShortcut, .system, .refused: .red
         case .taken: .orange
         }
     }
@@ -120,6 +120,15 @@ extension ShortcutSettings {
         .window: HotKeyBinding(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option]),
         .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option]),
     ]) { $1 }
+
+    /// A function key on every row, three of them with no modifier at all (ADR-038).
+    static let previewFunctionKeys: [Kind: HotKeyBinding] = [
+        .region: HotKeyBinding(keyCode: UInt32(kVK_F1), modifiers: []),
+        .window: HotKeyBinding(keyCode: UInt32(kVK_F2), modifiers: [.shift]),
+        .fullScreen: HotKeyBinding(keyCode: UInt32(kVK_F3), modifiers: []),
+        .scroll: HotKeyBinding(keyCode: UInt32(kVK_F13), modifiers: []),
+        .recents: HotKeyBinding(keyCode: UInt32(kVK_F20), modifiers: []),
+    ]
 
     /// A page for previews: nothing is registered or saved anywhere.
     ///
@@ -216,13 +225,23 @@ extension ShortcutSettings {
         ]))
 }
 
+/// The state the rule of ADR-038 made possible: function keys with no modifier at all.
+#Preview("Shortcuts: function keys with no modifier") {
+    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewFunctionKeys))
+}
+
+#Preview("Shortcuts: function keys with no modifier, Simplified Chinese") {
+    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewFunctionKeys))
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
 #Preview("Shortcuts: recording") {
     ShortcutSettingsView(settings: .previewRecording())
 }
 
-#Preview("Shortcuts: needs a modifier") {
+#Preview("Shortcuts: not a shortcut on its own") {
     let settings = ShortcutSettings.previewRecording(.window)
-    settings.handle(.needsModifier)
+    settings.handle(.notAShortcut)
     return ShortcutSettingsView(settings: settings)
 }
 

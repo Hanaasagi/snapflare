@@ -44,17 +44,31 @@ struct RecorderInputTests {
         #expect(
             Self.input(kVK_Delete, [.control, .option])
                 == .accept(Self.binding(kVK_Delete, [.control, .option])))
-        // With shift alone they are keys without a usable modifier, not a cancel or a clear.
-        #expect(Self.input(kVK_Escape, [.shift]) == .needsModifier)
-        #expect(Self.input(kVK_Delete, [.shift]) == .needsModifier)
+        // With shift alone they are keys that are no shortcut on their own, not a cancel or a
+        // clear.
+        #expect(Self.input(kVK_Escape, [.shift]) == .notAShortcut)
+        #expect(Self.input(kVK_Delete, [.shift]) == .notAShortcut)
     }
 
-    @Test("a key with no modifier, or with shift alone, needs a modifier")
-    func needsAModifier() {
-        #expect(Self.input(kVK_ANSI_D) == .needsModifier)
-        #expect(Self.input(kVK_ANSI_D, [.shift]) == .needsModifier)
+    @Test("a key that types something needs a modifier, and shift alone is not one")
+    func keysThatAreNoShortcut() {
+        #expect(Self.input(kVK_ANSI_D) == .notAShortcut)
+        #expect(Self.input(kVK_ANSI_D, [.shift]) == .notAShortcut)
         // Forward delete is not Delete: it does not clear.
-        #expect(Self.input(kVK_ForwardDelete) == .needsModifier)
+        #expect(Self.input(kVK_ForwardDelete) == .notAShortcut)
+        // Neither are the other keys with no character of their own (F-009, ADR-038).
+        for key in [kVK_LeftArrow, kVK_Tab, kVK_Return, kVK_Space, kVK_Home] {
+            #expect(Self.input(key) == .notAShortcut)
+            #expect(Self.input(key, [.shift]) == .notAShortcut)
+        }
+    }
+
+    @Test(
+        "a function key is a shortcut on its own",
+        arguments: [kVK_F1, kVK_F3, kVK_F12, kVK_F13, kVK_F20])
+    func functionKeyAlone(keyCode: Int) {
+        #expect(Self.input(keyCode) == .accept(Self.binding(keyCode, [])))
+        #expect(Self.input(keyCode, [.shift]) == .accept(Self.binding(keyCode, [.shift])))
     }
 
     @Test(
@@ -81,7 +95,21 @@ struct RecorderInputTests {
     func rulesFromEvents() throws {
         #expect(RecorderInput(event: try Self.event(keyCode: kVK_Escape)) == .cancel)
         #expect(RecorderInput(event: try Self.event(keyCode: kVK_Delete)) == .clear)
-        #expect(RecorderInput(event: try Self.event(keyCode: kVK_ANSI_D)) == .needsModifier)
+        #expect(RecorderInput(event: try Self.event(keyCode: kVK_ANSI_D)) == .notAShortcut)
+        #expect(
+            RecorderInput(event: try Self.event(keyCode: kVK_F3))
+                == .accept(Self.binding(kVK_F3, [])))
+    }
+
+    @Test("a function key arrives with the function flag set and no modifier of its own")
+    func functionKeyFromARealKeyboard() throws {
+        // What the probe of 2026-12-09 measured on a real keyboard with "Use F1, F2, etc. keys as
+        // standard function keys" on: keyDown, key code 122, flags 0x800100, characters U+F704.
+        // The function flag and the device bits are not modifiers of a shortcut.
+        let event = try Self.event(
+            keyCode: kVK_F1, flags: NSEvent.ModifierFlags(rawValue: 0x8001_00))
+
+        #expect(RecorderInput(event: event) == .accept(Self.binding(kVK_F1, [])))
     }
 
     @Test("caps lock, function and keypad flags are not modifiers of a shortcut")

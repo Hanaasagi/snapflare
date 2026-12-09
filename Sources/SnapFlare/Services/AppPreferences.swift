@@ -114,7 +114,7 @@ final class AppPreferences: @unchecked Sendable {
             let mask = Int(parts[1])
         else { return kind.defaultBinding }
         let binding = HotKeyBinding(keyCode: keyCode, modifiers: .init(carbonMask: mask))
-        return binding.hasRequiredModifier ? binding : kind.defaultBinding
+        return binding.isAcceptable ? binding : kind.defaultBinding
     }
 
     /// The days the recent screenshots are kept that `defaults` holds. Nothing stored, or something

@@ -177,7 +177,7 @@ struct SettingsViewTests {
         let settings = ShortcutSettings.previewRecording()
         let before = size(of: ShortcutSettingsView(settings: settings))
 
-        settings.handle(.needsModifier)
+        settings.handle(.notAShortcut)
 
         #expect(size(of: ShortcutSettingsView(settings: settings)).height > before.height)
     }

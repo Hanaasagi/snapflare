@@ -79,16 +79,45 @@ struct HotKeyBindingTests {
         #expect(HotKeyBinding.Modifiers([]).carbonMask == 0)
     }
 
-    @Test("a global shortcut needs command, control or option; shift alone is not enough")
-    func requiredModifier() {
+    @Test("a shortcut needs command, control or option, unless the key is a function key")
+    func acceptableShortcuts() {
         let key = UInt32(kVK_ANSI_D)
-        #expect(HotKeyBinding(keyCode: key, modifiers: [.command]).hasRequiredModifier)
-        #expect(HotKeyBinding(keyCode: key, modifiers: [.control]).hasRequiredModifier)
-        #expect(HotKeyBinding(keyCode: key, modifiers: [.option]).hasRequiredModifier)
-        #expect(HotKeyBinding(keyCode: key, modifiers: [.shift, .command]).hasRequiredModifier)
-        #expect(HotKeyBinding.fullScreen.hasRequiredModifier)
-        #expect(!HotKeyBinding(keyCode: key, modifiers: []).hasRequiredModifier)
-        #expect(!HotKeyBinding(keyCode: key, modifiers: [.shift]).hasRequiredModifier)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.command]).isAcceptable)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.control]).isAcceptable)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.option]).isAcceptable)
+        #expect(HotKeyBinding(keyCode: key, modifiers: [.shift, .command]).isAcceptable)
+        #expect(HotKeyBinding.fullScreen.isAcceptable)
+        // A key that types something needs one of the three; shift alone is part of typing.
+        #expect(!HotKeyBinding(keyCode: key, modifiers: []).isAcceptable)
+        #expect(!HotKeyBinding(keyCode: key, modifiers: [.shift]).isAcceptable)
+    }
+
+    @Test("a function key is a shortcut on its own (F-009, ADR-038)")
+    func functionKeysAreShortcuts() {
+        for code in HotKeyBinding.functionKeys {
+            #expect(HotKeyBinding(keyCode: code, modifiers: []).isAcceptable)
+            #expect(HotKeyBinding(keyCode: code, modifiers: [.shift]).isAcceptable)
+        }
+    }
+
+    @MainActor
+    @Test("the function keys are F1 to F20, once each, and read that way in a log")
+    func functionKeyCodes() {
+        let names = KeyNames(character: { _ in nil }, space: { "Space" })
+
+        #expect(HotKeyBinding.functionKeys.count == 20)
+        for (index, code) in HotKeyBinding.functionKeys.enumerated() {
+            #expect(names.name(of: code) == "F\(index + 1)")
+            #expect(
+                HotKeyBinding(keyCode: code, modifiers: []).displayString == "F\(index + 1)")
+        }
+        // The other keys that type nothing are not function keys, and stay out of the rule.
+        for other in [
+            kVK_ANSI_A, kVK_Space, kVK_Escape, kVK_Delete, kVK_ForwardDelete, kVK_Tab, kVK_Return,
+            kVK_LeftArrow, kVK_Home, kVK_ANSI_KeypadEnter,
+        ] {
+            #expect(!HotKeyBinding.functionKeys.contains(UInt32(other)))
+        }
     }
 
     @Test("the Carbon mask converts back and ignores bits that are not modifiers")

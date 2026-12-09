@@ -8,8 +8,9 @@ enum RecorderInput: Equatable {
     case cancel
     /// Delete with no modifier: remove the shortcut.
     case clear
-    /// A key with no command, control or option: not a shortcut yet, keep recording.
-    case needsModifier
+    /// A key that is no shortcut on its own: no command, control or option, and not a function
+    /// key. Not a shortcut yet, keep recording.
+    case notAShortcut
     /// A usable shortcut.
     case accept(HotKeyBinding)
 
@@ -22,7 +23,7 @@ enum RecorderInput: Equatable {
             self = .clear
         } else {
             let binding = HotKeyBinding(keyCode: keyCode, modifiers: modifiers)
-            self = binding.hasRequiredModifier ? .accept(binding) : .needsModifier
+            self = binding.isAcceptable ? .accept(binding) : .notAShortcut
         }
     }
 
