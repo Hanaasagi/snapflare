@@ -57,23 +57,24 @@ struct BarButtonStyle: ButtonStyle {
 
 // MARK: Previews
 
-/// A button at rest, selected, and dimmed, for two of the tools and one of the actions.
+/// A button at rest, selected, and dimmed, for two of the tools and one of the actions, each with
+/// the name the bar gives it, so the tooltips and VoiceOver in the preview are the real ones.
 private struct Gallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            row(.tool(.arrow))
-            row(.tool(.text))
-            row(.undo)
+            row(.tool(.arrow), title: "editor.tool.arrow")
+            row(.tool(.text), title: "editor.tool.text")
+            row(.undo, title: "editor.action.undo")
         }
         .padding(16)
         .background(.bar)
     }
 
-    private func row(_ icon: EditorIcon) -> some View {
+    private func row(_ icon: EditorIcon, title: String) -> some View {
         HStack(spacing: 8) {
-            BarButton(icon: icon, title: "editor.action.undo", action: {})
-            BarButton(icon: icon, title: "editor.action.undo", isSelected: true, action: {})
-            BarButton(icon: icon, title: "editor.action.undo", isEnabled: false, action: {})
+            BarButton(icon: icon, title: title, action: {})
+            BarButton(icon: icon, title: title, isSelected: true, action: {})
+            BarButton(icon: icon, title: title, isEnabled: false, action: {})
         }
     }
 }
