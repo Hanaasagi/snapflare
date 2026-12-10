@@ -228,6 +228,35 @@ struct EditorBarsTests {
         }
     }
 
+    @Test("The dim that is set is the one that shows: the bar looks different with each dim")
+    func dimIsShown() throws {
+        // The width of the bar says only that there is a control, not which button is on, and a
+        // bar that always showed the middle one would be as wide as this one.
+        for language in Self.languages {
+            var pictures: [RenderedImage] = []
+            for dim in SpotlightDim.allCases {
+                let dimmed = state(tool: .spotlight)
+                dimmed.setDim(dim)
+                pictures.append(try picture(of: dimmed, language: language))
+            }
+            let again = state(tool: .spotlight)
+            again.setDim(.weak)
+            let weakAgain = try picture(of: again, language: language)
+
+            let whole = CGRect(x: 0, y: 0, width: pictures[0].width, height: pictures[0].height)
+            #expect(
+                pictures[0].differences(from: weakAgain, in: whole) == 0,
+                "\(language): the same dim is drawn the same")
+            for (index, picture) in pictures.enumerated().dropFirst() {
+                // The one that is on has a tint behind its name, and two such tints are in
+                // different places.
+                #expect(
+                    pictures[0].differences(from: picture, in: whole) > 20,
+                    "\(language): \(SpotlightDim.allCases[index]) looks like weak")
+            }
+        }
+    }
+
     @Test("The attribute bar of a region of the automatic mosaic has no brush, a mosaic's has")
     func regionBarHasNoWidth() {
         let region = state()
