@@ -21,7 +21,7 @@ struct AutoMosaicButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: isOn ? "wand.and.stars.inverse" : "wand.and.stars")
+            EditorIconView(icon: .smartMosaic)
                 .frame(width: 28, height: 24)
         }
         .buttonStyle(BarButtonStyle(isSelected: isOn))

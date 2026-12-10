@@ -31,7 +31,7 @@ struct AutoMosaicButtonTests {
     func sizedLikeTheOthers() {
         for language in Self.languages {
             let undo = ideal(
-                BarButton(symbol: "arrow.uturn.backward", title: "editor.action.undo", action: {}),
+                BarButton(icon: .undo, title: "editor.action.undo", action: {}),
                 language: language)
             for state in Self.states {
                 #expect(ideal(button(state), language: language) == undo, "\(language) \(state)")

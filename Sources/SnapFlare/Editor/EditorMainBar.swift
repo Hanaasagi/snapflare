@@ -39,33 +39,23 @@ struct EditorMainBar: View {
     private var row: some View {
         HStack(spacing: 4) {
             ForEach(EditorTool.allCases, id: \.self) { tool in
-                // The text tool is the letter T: `textformat` draws as「格式」in Chinese.
-                if tool == .text {
-                    BarButton(
-                        glyph: "T", title: "editor.tool.\(tool.rawValue)",
-                        isSelected: state.tool == tool
-                    ) {
-                        state.selectTool(tool)
-                    }
-                } else {
-                    BarButton(
-                        symbol: tool.symbol, title: "editor.tool.\(tool.rawValue)",
-                        isSelected: state.tool == tool
-                    ) {
-                        state.selectTool(tool)
-                    }
+                BarButton(
+                    icon: .tool(tool), title: "editor.tool.\(tool.rawValue)",
+                    isSelected: state.tool == tool
+                ) {
+                    state.selectTool(tool)
                 }
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
             BarButton(
-                symbol: "arrow.uturn.backward", title: "editor.action.undo",
-                help: "editor.action.undo.help", isEnabled: state.canUndo
+                icon: .undo, title: "editor.action.undo", help: "editor.action.undo.help",
+                isEnabled: state.canUndo
             ) {
                 state.undo()
             }
             BarButton(
-                symbol: "arrow.uturn.forward", title: "editor.action.redo",
-                help: "editor.action.redo.help", isEnabled: state.canRedo
+                icon: .redo, title: "editor.action.redo", help: "editor.action.redo.help",
+                isEnabled: state.canRedo
             ) {
                 state.redo()
             }
@@ -92,7 +82,7 @@ struct EditorMainBar: View {
     /// Smaller, the percentage, bigger. A click on the percentage switches between fit and 100%.
     private var zoom: some View {
         HStack(spacing: 0) {
-            BarButton(symbol: "minus", title: "editor.zoom.out") { state.zoomOut() }
+            BarButton(icon: .zoomOut, title: "editor.zoom.out") { state.zoomOut() }
             Button {
                 state.toggleFit()
             } label: {
@@ -103,31 +93,14 @@ struct EditorMainBar: View {
             }
             .buttonStyle(BarButtonStyle(isSelected: false))
             .help(Text("editor.zoom.toggle.help", bundle: .snapflare))
-            BarButton(symbol: "plus", title: "editor.zoom.in") { state.zoomIn() }
-        }
-    }
-}
-
-extension EditorTool {
-    /// The picture of the tool on its button.
-    fileprivate var symbol: String {
-        switch self {
-        case .select: "cursorarrow"
-        case .arrow: "arrow.up.right"
-        case .rectangle: "rectangle"
-        case .ellipse: "circle"
-        case .pen: "pencil.tip"
-        case .text: "T"
-        case .mosaic: "squareshape.split.3x3"
+            BarButton(icon: .zoomIn, title: "editor.zoom.in") { state.zoomIn() }
         }
     }
 }
 
 // MARK: Previews
 
-/// The width of the narrowest window. In English the bar is a little wider than that, and "Save"
-/// and "Copy" are cut short: the known problem `toolbar-width`, which the previews at this width
-/// show.
+/// The width of the narrowest window: the previews at this width show the bar as tight as it gets.
 private let narrowest = EditorGeometry.minimumContentSize.width
 
 #Preview("Main bar: arrow, nothing to undo") {

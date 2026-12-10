@@ -1,15 +1,10 @@
 import SwiftUI
 
 /// A button with a picture: a tool, undo, redo, a step of the zoom. The picture is all there is
-/// to see, so the name is what VoiceOver says and what the tooltip shows.
-///
-/// Most tools use an SF Symbol. The text tool uses the letter T instead: the `textformat` symbol
-/// draws as the word「格式」in Chinese, which is not an icon.
+/// to see, so the name is what VoiceOver says and what the tooltip shows. The pictures are the
+/// editor's own (`EditorIcon`), and they take the color of the button.
 struct BarButton: View {
-    /// An SF Symbol name, or nil when `glyph` is drawn instead.
-    var symbol: String?
-    /// A single letter drawn as the picture, used for the text tool.
-    var glyph: String?
+    let icon: EditorIcon
     /// The key of the name in the catalog.
     let title: String
     /// The key of the tooltip, when it says more than the name.
@@ -18,44 +13,10 @@ struct BarButton: View {
     var isEnabled = true
     let action: () -> Void
 
-    init(
-        symbol: String, title: String, help: String? = nil, isSelected: Bool = false,
-        isEnabled: Bool = true, action: @escaping () -> Void
-    ) {
-        self.symbol = symbol
-        self.glyph = nil
-        self.title = title
-        self.help = help
-        self.isSelected = isSelected
-        self.isEnabled = isEnabled
-        self.action = action
-    }
-
-    /// A button whose picture is a letter, not an SF Symbol.
-    init(
-        glyph: String, title: String, help: String? = nil, isSelected: Bool = false,
-        isEnabled: Bool = true, action: @escaping () -> Void
-    ) {
-        self.symbol = nil
-        self.glyph = glyph
-        self.title = title
-        self.help = help
-        self.isSelected = isSelected
-        self.isEnabled = isEnabled
-        self.action = action
-    }
-
     var body: some View {
         Button(action: action) {
-            Group {
-                if let glyph {
-                    Text(verbatim: glyph)
-                        .font(.system(size: 15, weight: .semibold, design: .rounded))
-                } else if let symbol {
-                    Image(systemName: symbol)
-                }
-            }
-            .frame(width: 28, height: 24)
+            EditorIconView(icon: icon)
+                .frame(width: 28, height: 24)
         }
         .buttonStyle(BarButtonStyle(isSelected: isSelected))
         .disabled(!isEnabled)
@@ -92,4 +53,36 @@ struct BarButtonStyle: ButtonStyle {
             return isSelected ? Color.accentColor.opacity(0.2) : .clear
         }
     }
+}
+
+// MARK: Previews
+
+/// A button at rest, selected, and dimmed, for two of the tools and one of the actions.
+private struct Gallery: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            row(.tool(.arrow))
+            row(.tool(.text))
+            row(.undo)
+        }
+        .padding(16)
+        .background(.bar)
+    }
+
+    private func row(_ icon: EditorIcon) -> some View {
+        HStack(spacing: 8) {
+            BarButton(icon: icon, title: "editor.action.undo", action: {})
+            BarButton(icon: icon, title: "editor.action.undo", isSelected: true, action: {})
+            BarButton(icon: icon, title: "editor.action.undo", isEnabled: false, action: {})
+        }
+    }
+}
+
+#Preview("Bar buttons: at rest, selected, dimmed") {
+    Gallery()
+}
+
+#Preview("Bar buttons: at rest, selected, dimmed, dark") {
+    Gallery()
+        .preferredColorScheme(.dark)
 }
