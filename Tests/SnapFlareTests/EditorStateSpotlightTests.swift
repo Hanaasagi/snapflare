@@ -232,6 +232,39 @@ struct EditorStateSpotlightTests {
         #expect(dims(state) == [.strong])
     }
 
+    @Test("with the first spotlight gone, its hole is dark again and the layer is the next one's")
+    func deletingTheFirstClosesItsHole() throws {
+        let state = makeState()
+        drawFirst(state)
+        drawSecond(state)
+        let shot = Shot(
+            image: TestImages.flat(width: 400, height: 300, red: 0.5, green: 0.5, blue: 0.5),
+            scale: 1)
+        func picture() throws -> RenderedImage {
+            RenderedImage(try #require(Renderer.render(shot, annotations: state.annotations)).image)
+        }
+        // Half of the gray is 128 and the medium dim leaves 57 of it.
+        func isLit(_ picture: RenderedImage, _ column: Int, _ row: Int) -> Bool {
+            picture.pixel(column: column, row: row).red > 100
+        }
+
+        let both = try picture()
+        #expect(isLit(both, 150, 100), "inside the first hole")
+        #expect(isLit(both, 330, 240), "inside the second hole")
+        #expect(!isLit(both, 20, 20), "outside both")
+
+        state.selectTool(.select)
+        state.pointerDown(at: point(50, 100))
+        state.pointerUp(at: point(50, 100), constrained: false)
+        #expect(state.selection == state.annotations.first?.id)
+        state.deleteSelection()
+
+        let second = try picture()
+        #expect(!isLit(second, 150, 100), "the hole of the deleted one is dim again")
+        #expect(isLit(second, 330, 240), "inside the hole that is left")
+        #expect(!isLit(second, 20, 20), "outside it")
+    }
+
     @Test("a pasted spotlight takes the dim of the others, or keeps its own when it is alone")
     func pasting() {
         let state = makeState()
