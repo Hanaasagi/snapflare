@@ -3,8 +3,8 @@ import SwiftUI
 /// The attribute bar of the editor window (F-005): the look of what is selected, or of the tool
 /// when nothing is, or of the text that is being typed, as much of it as the kind has: the color,
 /// the line width and the fill; for a mosaic the effect, the strength and the width of the brush;
-/// for a text the size and the background. With the select tool and nothing selected it is a line
-/// of advice instead.
+/// for a text the size and the background; for a spotlight the dim, and nothing else. With the
+/// select tool and nothing selected it is a line of advice instead.
 ///
 /// The bar is always there and always of the same height, so the canvas never moves when it
 /// changes.
@@ -21,7 +21,8 @@ struct EditorAttributeBar: View {
                 if kind.usesEffect {
                     effects(selected: style.effect)
                     strengths(selected: style.strength)
-                    Divider().frame(height: 18)
+                    // A mosaic has its brush after them; a region has nothing more.
+                    if kind.usesWidth { Divider().frame(height: 18) }
                 }
                 if kind.usesColor {
                     colors(selected: style.color)
@@ -29,10 +30,13 @@ struct EditorAttributeBar: View {
                 }
                 if kind.usesTextSize {
                     sizes(selected: style.textSize)
-                } else {
+                } else if kind.usesWidth {
                     widths(
                         selected: style.width,
                         label: kind == .mosaic ? "editor.attr.brush" : "editor.attr.width")
+                }
+                if kind.usesDim {
+                    dims(selected: style.dim)
                 }
                 // Only a rectangle or an ellipse has an inside, and a text has its background.
                 if kind.canFill || kind.hasBackground {
@@ -85,6 +89,22 @@ struct EditorAttributeBar: View {
             values: MosaicStrength.allCases, selected: selected, label: "editor.attr.strength",
             name: { key("editor.strength.\($0.rawValue)") },
             choose: { state.setStrength($0) })
+    }
+
+    /// How dark the picture is outside the spotlights: the name of the setting, and its three
+    /// steps. It is the only thing a spotlight has to set, so it has its name written out. The
+    /// group does not say its name again to VoiceOver.
+    private func dims(selected: SpotlightDim) -> some View {
+        HStack(spacing: 8) {
+            Text("editor.attr.dim", bundle: .snapflare)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .accessibilityHidden(true)
+            SegmentedChoice(
+                values: SpotlightDim.allCases, selected: selected, label: "editor.attr.dim",
+                name: { key("editor.dim.\($0.rawValue)") },
+                choose: { state.setDim($0) })
+        }
     }
 
     /// The size of a text: a menu that shows the size in points, the way a font panel does.
@@ -528,4 +548,72 @@ private func previewState(textSize size: TextSize) -> EditorState {
     let state = PreviewEditor.state(tool: .text)
     state.setTextSize(size)
     return state
+}
+
+// MARK: Previews of the line and the spotlight
+
+@MainActor
+private func previewState(dim: SpotlightDim) -> EditorState {
+    let state = PreviewEditor.state(tool: .spotlight)
+    state.setDim(dim)
+    return state
+}
+
+#Preview("Attribute bar: line") {
+    let state = PreviewEditor.state(tool: .line)
+    state.setColor(.blue)
+    state.setWidth(.thick)
+    return EditorAttributeBar(state: state)
+        .frame(width: 600)
+}
+
+#Preview("Attribute bar: spotlight, each of the three dims") {
+    VStack(spacing: 0) {
+        ForEach(SpotlightDim.allCases, id: \.self) { dim in
+            EditorAttributeBar(state: previewState(dim: dim))
+        }
+    }
+    .frame(width: 600)
+}
+
+#Preview("Attribute bar: spotlight, each of the three dims, dark") {
+    VStack(spacing: 0) {
+        ForEach(SpotlightDim.allCases, id: \.self) { dim in
+            EditorAttributeBar(state: previewState(dim: dim))
+        }
+    }
+    .frame(width: 600)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: spotlight, Simplified Chinese") {
+    VStack(spacing: 0) {
+        ForEach(SpotlightDim.allCases, id: \.self) { dim in
+            EditorAttributeBar(state: previewState(dim: dim))
+        }
+    }
+    .frame(width: 600)
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: a spotlight selected on the canvas") {
+    let spotlight = PreviewEditor.Stroke(
+        tool: .spotlight, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 400, y: 200),
+        style: AnnotationStyle(dim: .strong))
+    return EditorAttributeBar(
+        state: PreviewEditor.state(strokes: [spotlight], select: CGPoint(x: 120, y: 140))
+    )
+    .frame(width: 600)
+}
+
+#Preview("Attribute bar: a line selected on the canvas, Simplified Chinese, dark") {
+    let line = PreviewEditor.Stroke(
+        tool: .line, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 400, y: 200),
+        style: AnnotationStyle(color: .orange, width: .thin))
+    return EditorAttributeBar(
+        state: PreviewEditor.state(strokes: [line], select: CGPoint(x: 260, y: 145))
+    )
+    .frame(width: 600)
+    .environment(\.locale, Locale(identifier: "zh-Hans"))
+    .preferredColorScheme(.dark)
 }

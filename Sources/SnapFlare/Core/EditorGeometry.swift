@@ -15,8 +15,10 @@ enum EditorGeometry {
     static let attributeBarHeight: CGFloat = 36
     static var barsHeight: CGFloat { mainBarHeight + attributeBarHeight }
 
-    /// The smallest the content of the window can get.
-    static let minimumContentSize = CGSize(width: 600, height: 360)
+    /// The smallest the content of the window can get. The width is what the main bar needs: nine
+    /// tools, undo and redo, the automatic mosaic, the zoom, Save and Copy, in English and in
+    /// Chinese, with some to spare. Every button that is added to the bar takes 32 points.
+    static let minimumContentSize = CGSize(width: 736, height: 360)
     /// The window never takes more than this part of the visible area of a display.
     private static let largestShare: CGFloat = 0.9
 

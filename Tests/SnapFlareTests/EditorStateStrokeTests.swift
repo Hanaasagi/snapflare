@@ -55,7 +55,9 @@ struct EditorStateStrokeTests {
     @Test("the tools are in the order of the bar, and the pen and the mosaic draw strokes")
     func tools() {
         #expect(
-            EditorTool.allCases == [.select, .arrow, .rectangle, .ellipse, .pen, .text, .mosaic])
+            EditorTool.allCases == [
+                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic,
+            ])
         #expect(EditorTool.pen.kind == .pen)
         #expect(EditorTool.mosaic.kind == .mosaic)
         #expect(EditorTool.allCases.compactMap(\.kind).filter(\.isStroke) == [.pen, .mosaic])

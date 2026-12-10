@@ -71,26 +71,17 @@ struct EditorBarsTests {
         ).fittingSize
     }
 
-    /// How much wider than the narrowest window the main bar may be, as this process measures it:
-    /// the known problem `toolbar-width`. The button of the automatic mosaic is a picture only,
-    /// and the bar needs 608 points in English and 598 in Chinese in the application, and the
-    /// narrowest window is 600: the Chinese bar fits, and in English "Save" and "Copy" are cut
-    /// short. This process measures 16 points more than the application does (624 and 614). The
-    /// product owner decided on 2026-12-01 to leave it until the toolbar is worked on again. The
-    /// bar must not get wider than it is; whoever makes it narrower takes this allowance out.
-    private static let knownOverflow: CGFloat = 28
-
     @Test(
-        "The main bar is 44 points high, and no wider than the narrowest window and the known overflow, with each tool on"
+        "The main bar is 44 points high and fits the narrowest window, with each of the nine tools on"
     )
     func mainBarSize() {
+        // This process measures about 16 points more than the application does, so what fits
+        // here fits there with room to spare.
         for language in Self.languages {
             for tool in EditorTool.allCases {
                 let size = ideal(mainBar(state(tool: tool)), language: language)
                 #expect(size.height == EditorGeometry.mainBarHeight, "\(language) \(tool)")
-                #expect(
-                    size.width <= Self.smallestWidth + Self.knownOverflow,
-                    "\(language) \(tool): \(size.width)")
+                #expect(size.width <= Self.smallestWidth, "\(language) \(tool): \(size.width)")
             }
         }
     }
@@ -176,10 +167,17 @@ struct EditorBarsTests {
         let typed = state(tool: .text)
         typed.pointerDown(at: CGPoint(x: 50, y: 50))
         typed.textChanged(to: "Hello")
+        let line = state(tool: .line)
+        let weakSpotlight = state(tool: .spotlight)
+        weakSpotlight.setDim(.weak)
+        let strongSpotlight = state(tool: .spotlight)
+        strongSpotlight.setDim(.strong)
         let states = [
             ("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint), ("pen", pen),
             ("mosaic of pixels", pixels), ("mosaic of blur", blur), ("text", text),
             ("text, large, on a background", largeBackedText), ("text being typed", typed),
+            ("line", line), ("spotlight, weak", weakSpotlight),
+            ("spotlight, strong", strongSpotlight),
         ]
         for language in Self.languages {
             for (name, state) in states {
@@ -199,6 +197,50 @@ struct EditorBarsTests {
 
             let mosaic = ideal(EditorAttributeBar(state: state(tool: .mosaic)), language: language)
             #expect(mosaic.width != arrow.width, "\(language)")
+        }
+    }
+
+    @Test("The attribute bar of the line is the arrow's: a color and a width, and no fill")
+    func lineBar() {
+        for language in Self.languages {
+            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
+            let line = ideal(EditorAttributeBar(state: state(tool: .line)), language: language)
+            #expect(line == arrow, "\(language)")
+        }
+    }
+
+    @Test("The attribute bar of the spotlight has the dim and no color, width or fill")
+    func spotlightBar() {
+        for language in Self.languages {
+            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
+            let weak = state(tool: .spotlight)
+            weak.setDim(.weak)
+            let strong = state(tool: .spotlight)
+            strong.setDim(.strong)
+            let weakSize = ideal(EditorAttributeBar(state: weak), language: language)
+            let strongSize = ideal(EditorAttributeBar(state: strong), language: language)
+            // A name and three buttons, where the arrow's bar has eight colors and three widths:
+            // 248 points in English, and the arrow's bar 451.
+            #expect(weakSize.width < 300, "\(language): \(weakSize) \(arrow)")
+            #expect(weakSize.width < arrow.width, "\(language): \(weakSize) \(arrow)")
+            // And nothing moves under a click on the dim.
+            #expect(weakSize == strongSize, "\(language)")
+        }
+    }
+
+    @Test("The attribute bar of a region of the automatic mosaic has no brush, a mosaic's has")
+    func regionBarHasNoWidth() {
+        let region = state()
+        region.addAutoRegions([CGRect(x: 100, y: 100, width: 200, height: 100)])
+        region.selectTool(.select)
+        region.pointerDown(at: CGPoint(x: 200, y: 150))
+        region.pointerUp(at: CGPoint(x: 200, y: 150), constrained: false)
+        #expect(region.selectedAnnotation?.kind == .region)
+        for language in Self.languages {
+            let regionBar = ideal(EditorAttributeBar(state: region), language: language)
+            let mosaic = ideal(
+                EditorAttributeBar(state: state(tool: .mosaic)), language: language)
+            #expect(regionBar.width < mosaic.width, "\(language): \(regionBar) \(mosaic)")
         }
     }
 

@@ -114,6 +114,7 @@ enum PreviewEditor {
         state.setFilled(stroke.style.isFilled)
         state.setEffect(stroke.style.effect)
         state.setStrength(stroke.style.strength)
+        state.setDim(stroke.style.dim)
         state.pointerDown(at: stroke.from)
         if stroke.tool == .text {
             state.textChanged(to: stroke.text)

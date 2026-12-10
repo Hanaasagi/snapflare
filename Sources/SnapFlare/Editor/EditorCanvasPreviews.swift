@@ -557,3 +557,130 @@ private func autoState(selecting selected: Int? = nil, moving moved: Int? = nil)
     canvas(scale: 2, state: autoState(), page: true, dark: true)
         .preferredColorScheme(.dark)
 }
+
+// MARK: - The line and the spotlight
+
+/// A line from `from` to `to`.
+@MainActor
+private func line(
+    _ from: CGPoint, _ to: CGPoint, _ color: AnnotationColor, _ width: AnnotationWidth
+) -> PreviewEditor.Stroke {
+    PreviewEditor.Stroke(
+        tool: .line, from: from, to: to, style: AnnotationStyle(color: color, width: width))
+}
+
+/// A spotlight over the box between `from` and `to`, darkening by `dim`.
+@MainActor
+private func spotlight(
+    _ from: CGPoint, _ to: CGPoint, _ dim: SpotlightDim = .medium
+) -> PreviewEditor.Stroke {
+    PreviewEditor.Stroke(tool: .spotlight, from: from, to: to, style: AnnotationStyle(dim: dim))
+}
+
+/// A box round the account number and the line under it, on the second and third lines of the
+/// page.
+@MainActor
+private func accountBox(_ dim: SpotlightDim = .medium) -> PreviewEditor.Stroke {
+    spotlight(
+        CGPoint(x: 28, y: PreviewPage.lineMiddle(1) - 20),
+        CGPoint(x: 420, y: PreviewPage.lineMiddle(2) + 20), dim)
+}
+
+/// Lines of every width and several colors, one of them across the others.
+@MainActor
+private let lines: [PreviewEditor.Stroke] = [
+    line(CGPoint(x: 60, y: 90), CGPoint(x: 380, y: 130), .red, .thin),
+    line(CGPoint(x: 60, y: 170), CGPoint(x: 380, y: 250), .blue, .medium),
+    line(CGPoint(x: 60, y: 320), CGPoint(x: 380, y: 320), .green, .thick),
+    line(CGPoint(x: 430, y: 80), CGPoint(x: 740, y: 420), .black, .medium),
+    line(CGPoint(x: 740, y: 90), CGPoint(x: 430, y: 410), .orange, .thick),
+]
+
+#Preview("Line: three widths and five colors, drawn across each other") {
+    canvas(state: PreviewEditor.state(strokes: lines, tool: .select))
+}
+
+#Preview("Line: one selected, with its two handles") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: lines, select: CGPoint(x: 220, y: 210)))
+}
+
+#Preview("Line, dark, retina") {
+    canvas(scale: 2, state: PreviewEditor.state(strokes: lines, tool: .select))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Spotlight: weak") {
+    canvas(state: PreviewEditor.state(strokes: [accountBox(.weak)], tool: .select), page: true)
+}
+
+#Preview("Spotlight: medium") {
+    canvas(state: PreviewEditor.state(strokes: [accountBox(.medium)], tool: .select), page: true)
+}
+
+#Preview("Spotlight: strong") {
+    canvas(state: PreviewEditor.state(strokes: [accountBox(.strong)], tool: .select), page: true)
+}
+
+#Preview("Spotlight: selected, with its border and eight handles") {
+    canvas(
+        state: PreviewEditor.state(strokes: [accountBox()], tool: .spotlight), page: true)
+}
+
+#Preview("Spotlight: two, one over the other, lit together") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                accountBox(),
+                spotlight(
+                    CGPoint(x: 200, y: PreviewPage.lineMiddle(2)),
+                    CGPoint(x: 460, y: PreviewPage.lineMiddle(4) + 20)),
+            ], tool: .select),
+        page: true)
+}
+
+#Preview("Spotlight: an arrow before it is darkened, an arrow after it is not") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                PreviewEditor.Stroke(
+                    tool: .arrow, from: CGPoint(x: 60, y: 420), to: CGPoint(x: 330, y: 340),
+                    style: AnnotationStyle(color: .red, width: .thick)),
+                accountBox(.strong),
+                PreviewEditor.Stroke(
+                    tool: .arrow, from: CGPoint(x: 60, y: 300), to: CGPoint(x: 330, y: 220),
+                    style: AnnotationStyle(color: .blue, width: .thick)),
+            ], tool: .select),
+        page: true)
+}
+
+#Preview("Spotlight: drawing, mouse down") {
+    canvas(
+        state: PreviewEditor.state(
+            tool: .spotlight,
+            dragging: spotlight(
+                CGPoint(x: 28, y: PreviewPage.lineMiddle(3) - 20),
+                CGPoint(x: 420, y: PreviewPage.lineMiddle(4) + 20), .medium)),
+        page: true)
+}
+
+#Preview("Spotlight: dark page, retina") {
+    canvas(
+        scale: 2, state: PreviewEditor.state(strokes: [accountBox()], tool: .select),
+        page: true, dark: true
+    )
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Spotlight at 50%") {
+    let state = PreviewEditor.state(strokes: [accountBox()], tool: .select)
+    state.userZoomed(to: 0.5)
+    return canvas(state: state, page: true)
+}
+
+#Preview("Spotlight at 200%") {
+    let state = PreviewEditor.state(strokes: [accountBox()], tool: .spotlight)
+    state.userZoomed(to: 2)
+    return canvas(state: state, page: true)
+}

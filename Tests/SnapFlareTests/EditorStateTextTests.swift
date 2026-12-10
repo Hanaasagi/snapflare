@@ -55,10 +55,10 @@ struct EditorStateTextTests {
 
     // MARK: The tool
 
-    @Test("the text tool is between the pen and the mosaic, and draws texts")
+    @Test("the text tool is between the spotlight and the mosaic, and draws texts")
     func tool() {
         #expect(EditorTool.text.kind == .text)
-        #expect(EditorTool.allCases.firstIndex(of: .text) == 5)
+        #expect(EditorTool.allCases.firstIndex(of: .text) == 7)
         #expect(EditorTool.allCases.compactMap(\.kind).filter(\.isStroke) == [.pen, .mosaic])
     }
 

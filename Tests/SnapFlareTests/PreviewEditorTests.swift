@@ -37,6 +37,22 @@ struct PreviewEditorTests {
         #expect(!state.hasAnnotations)
     }
 
+    @Test("a state has a line and a spotlight as they were drawn, with the dim they were given")
+    func lineAndSpotlight() {
+        let line = PreviewEditor.Stroke(
+            tool: .line, from: CGPoint(x: 10, y: 20), to: CGPoint(x: 200, y: 80),
+            style: AnnotationStyle(color: .blue, width: .thick))
+        let spotlight = PreviewEditor.Stroke(
+            tool: .spotlight, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200),
+            style: AnnotationStyle(dim: .strong))
+        let state = PreviewEditor.state(strokes: [line, spotlight])
+        #expect(state.annotations.map(\.kind) == [.line, .spotlight])
+        #expect(state.annotations[0].style.color == .blue)
+        #expect(state.annotations[0].style.width == .thick)
+        #expect(state.annotations[1].style.dim == .strong)
+        #expect(state.annotations[1].box == CGRect(x: 100, y: 100, width: 200, height: 100))
+    }
+
     @Test("an automatic mosaic that has not begun is idle")
     func idle() {
         let auto = PreviewEditor.auto(for: PreviewEditor.state())

@@ -6,9 +6,11 @@ import CoreGraphics
 enum EditorTool: String, Sendable, CaseIterable {
     case select
     case arrow
+    case line
     case rectangle
     case ellipse
     case pen
+    case spotlight
     case text
     case mosaic
 
@@ -17,9 +19,11 @@ enum EditorTool: String, Sendable, CaseIterable {
         switch self {
         case .select: nil
         case .arrow: .arrow
+        case .line: .line
         case .rectangle: .rectangle
         case .ellipse: .ellipse
         case .pen: .pen
+        case .spotlight: .spotlight
         case .text: .text
         case .mosaic: .mosaic
         }
@@ -32,7 +36,7 @@ enum EditorAttributes: Equatable, Sendable {
     case hint
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
-    /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground` and `usesEffect`.
+    /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground`, `usesEffect` and `usesDim`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
 }
 
@@ -174,9 +178,21 @@ final class EditorState: ObservableObject {
         return .hint
     }
 
-    /// The look the tool of `kind` draws with next.
+    /// The look the tool of `kind` draws with next. For the spotlight the dim is the one the
+    /// spotlights on the image have, when there are any: the picture has one dim, so the next
+    /// spotlight does not bring another (and an undo that took the dim back does not leave the
+    /// tool with the dim it had before).
     func toolStyle(of kind: AnnotationKind) -> AnnotationStyle {
-        toolStyles[kind] ?? AnnotationStyle()
+        var style = toolStyles[kind] ?? AnnotationStyle()
+        if kind == .spotlight, let dim = dimOfTheSpotlights {
+            style.dim = dim
+        }
+        return style
+    }
+
+    /// The dim all the spotlights on the image have, or nil when there are none.
+    private var dimOfTheSpotlights: SpotlightDim? {
+        annotations.first { $0.kind == .spotlight }?.style.dim
     }
 
     // MARK: Tools
@@ -486,7 +502,11 @@ final class EditorState: ObservableObject {
         let offset = Self.pasteOffset * CGFloat(copy.pasted)
         let shifted = copy.annotation.moved(
             by: CGSize(width: offset, height: offset), within: imageBounds)
-        let pasted = shifted.with(id: nextID)
+        var pasted = shifted.with(id: nextID)
+        // The spotlights on the image have one dim, and a copy of one that had another takes it.
+        if pasted.kind == .spotlight, let dim = dimOfTheSpotlights {
+            pasted.style.dim = dim
+        }
         record(annotations)
         // A region goes where the regions are, under the rest: it covers what is drawn before it.
         if pasted.kind == .region {
@@ -532,6 +552,28 @@ final class EditorState: ObservableObject {
     /// Only a mosaic has a strength; for the others this does nothing.
     func setStrength(_ strength: MosaicStrength) {
         changeStyle(appliesTo: \.usesEffect) { $0.strength = strength }
+    }
+
+    /// How dark the picture is outside the spotlights. There is one dim for all of them, so this
+    /// changes every spotlight on the image, and what the next one starts with; with a spotlight
+    /// selected, or the spotlight tool on and nothing selected. It is one step of the history
+    /// when some spotlight had another dim; with none on the image, or all of them dimmed so
+    /// already, there is none. For anything else this does nothing.
+    func setDim(_ dim: SpotlightDim) {
+        guard !isBusy, drag == nil, textEditing == nil else { return }
+        let kind = selectedAnnotation?.kind ?? tool.kind
+        guard kind?.usesDim == true else { return }
+        toolStyles[.spotlight, default: AnnotationStyle()].dim = dim
+        guard annotations.contains(where: { $0.kind == .spotlight && $0.style.dim != dim }) else {
+            return
+        }
+        record(annotations)
+        annotations = annotations.map { annotation in
+            guard annotation.kind == .spotlight else { return annotation }
+            var changed = annotation
+            changed.style.dim = dim
+            return changed
+        }
     }
 
     /// Changes the text that is being typed, or else the selected annotation, which can be undone.

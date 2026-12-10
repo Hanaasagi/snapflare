@@ -20,10 +20,10 @@ struct EditorGeometryTests {
     /// The table "尺寸（开窗规则的数据）" of F-005, row by row.
     private static let table: [Row] = [
         Row(
-            image: CGSize(width: 160, height: 100), content: CGSize(width: 600, height: 360),
+            image: CGSize(width: 160, height: 100), content: CGSize(width: 736, height: 360),
             scale: 1),
         Row(
-            image: CGSize(width: 480, height: 300), content: CGSize(width: 600, height: 428),
+            image: CGSize(width: 480, height: 300), content: CGSize(width: 736, height: 428),
             scale: 1),
         Row(
             image: CGSize(width: 800, height: 500), content: CGSize(width: 848, height: 628),
@@ -41,7 +41,7 @@ struct EditorGeometryTests {
             image: CGSize(width: 3008, height: 1692), content: CGSize(width: 1323, height: 802),
             scale: 0.4149),
         Row(
-            image: CGSize(width: 600, height: 6000), content: CGSize(width: 648, height: 802),
+            image: CGSize(width: 600, height: 6000), content: CGSize(width: 736, height: 802),
             scale: 0.1193),
         Row(
             image: CGSize(width: 6000, height: 400), content: CGSize(width: 1323, height: 528),
@@ -69,6 +69,11 @@ struct EditorGeometryTests {
         #expect(scale * (row.image.height + 48) <= viewport.height)
     }
 
+    @Test("the narrowest window is 736 points wide, which the nine tools of the main bar need")
+    func narrowestWindow() {
+        #expect(EditorGeometry.minimumContentSize == CGSize(width: 736, height: 360))
+    }
+
     @Test("the bars are 44 and 36 points, 80 together")
     func bars() {
         #expect(EditorGeometry.mainBarHeight == 44)
@@ -82,7 +87,7 @@ struct EditorGeometryTests {
         let content = EditorGeometry.contentSize(
             forImage: CGSize(width: 2000, height: 1000), in: tiny, titleBarHeight: titleBar)
         #expect(content == EditorGeometry.minimumContentSize)
-        #expect(content == CGSize(width: 600, height: 360))
+        #expect(content == CGSize(width: 736, height: 360))
     }
 
     @Test("90% of a visible area that is not whole points is rounded down")
