@@ -44,7 +44,9 @@ struct AnnotationTests {
         #expect(AnnotationWidth.allCases.map { $0.points(for: .mosaic) } == [16, 28, 48])
     }
 
-    @Test("a new style is red, medium, not filled, and a mosaic of pixels at medium strength")
+    @Test(
+        "a new style is red, medium, not filled, a mosaic of pixels at medium strength, and a medium dim"
+    )
     func defaultStyle() {
         let style = AnnotationStyle()
         #expect(style.color == .red)
@@ -52,15 +54,16 @@ struct AnnotationTests {
         #expect(!style.isFilled)
         #expect(style.effect == .pixelate)
         #expect(style.strength == .medium)
+        #expect(style.dim == .medium)
     }
 
     @Test(
-        "the kinds are the arrow, the rectangle, the ellipse, the pen, the text, the mosaic and the region"
+        "the kinds are the arrow, the line, the rectangle, the ellipse, the pen, the text, the mosaic, the region and the spotlight"
     )
     func kinds() {
         #expect(
             AnnotationKind.allCases == [
-                .arrow, .rectangle, .ellipse, .pen, .text, .mosaic, .region,
+                .arrow, .line, .rectangle, .ellipse, .pen, .text, .mosaic, .region, .spotlight,
             ])
     }
 
@@ -68,12 +71,15 @@ struct AnnotationTests {
     func whatAKindUses() {
         let kinds = AnnotationKind.allCases
         #expect(kinds.filter(\.isStroke) == [.pen, .mosaic])
-        #expect(kinds.filter(\.usesColor) == [.arrow, .rectangle, .ellipse, .pen, .text])
+        // A mosaic and a region are the picture under them, and a spotlight is black and white.
+        #expect(kinds.filter(\.usesColor) == [.arrow, .line, .rectangle, .ellipse, .pen, .text])
         // A text has a background where a shape has a fill, which is the same switch of the style.
         #expect(kinds.filter(\.canFill) == [.rectangle, .ellipse])
         #expect(kinds.filter(\.hasBackground) == [.text])
         // A region of the automatic mosaic has an effect and a strength like a mosaic, and no brush.
         #expect(kinds.filter(\.usesEffect) == [.mosaic, .region])
+        // The dim is the spotlight's, and the spotlight has nothing else of the style.
+        #expect(kinds.filter(\.usesDim) == [.spotlight])
     }
 
     @Test("the text on a background is white on the dark colors and black on the light ones")

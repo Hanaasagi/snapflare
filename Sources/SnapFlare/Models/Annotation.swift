@@ -3,6 +3,9 @@ import CoreGraphics
 /// What an annotation is.
 enum AnnotationKind: String, Sendable, CaseIterable {
     case arrow
+    /// A straight line between two points: an arrow without its head (M10.1). It is made, hit,
+    /// moved and resized as an arrow is.
+    case line
     case rectangle
     case ellipse
     case pen
@@ -13,14 +16,19 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     /// makes it, detection does; after that it is moved, resized, changed and deleted like a
     /// rectangle.
     case region
+    /// A box that is left as it is while the rest of the picture is darkened (M10.1). The dim is
+    /// one layer for all the spotlights there are, with a hole for each; what the annotation
+    /// itself has is the box, which is made, moved and resized as a rectangle is, and a white
+    /// border.
+    case spotlight
 
     /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
     /// of, and it is moved as a whole.
     var isStroke: Bool { self == .pen || self == .mosaic }
 
     /// Whether the color of the style is used. A mosaic has none: it is the picture under it, and
-    /// so has a region.
-    var usesColor: Bool { self != .mosaic && self != .region }
+    /// so has a region. A spotlight is black and white, whatever the color is.
+    var usesColor: Bool { self != .mosaic && self != .region && self != .spotlight }
 
     /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
     var canFill: Bool { self == .rectangle || self == .ellipse }
@@ -33,11 +41,16 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     var usesEffect: Bool { self == .mosaic || self == .region }
 
     /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
-    /// text has none; it has a size. A region has none either: it is a box.
-    var usesWidth: Bool { self != .text && self != .region }
+    /// text has none; it has a size. A region has none either: it is a box, and so is a
+    /// spotlight, whose border is one width.
+    var usesWidth: Bool { self != .text && self != .region && self != .spotlight }
 
     /// Whether the size of the style is used: the size of the words. Only a text has one.
     var usesTextSize: Bool { self == .text }
+
+    /// Whether the dim of the style is used: how dark the picture is outside the box. Only a
+    /// spotlight has one.
+    var usesDim: Bool { self == .spotlight }
 }
 
 /// A color of the palette, as sRGB with each component from 0 to 1.
@@ -127,6 +140,8 @@ struct AnnotationStyle: Sendable, Equatable {
     var effect: MosaicEffect = .pixelate
     /// How strong a mosaic is. Only a mosaic and a region have one.
     var strength: MosaicStrength = .medium
+    /// How dark the picture is outside a spotlight. Only a spotlight has one.
+    var dim: SpotlightDim = .medium
 }
 
 /// One thing drawn on a screenshot (F-005). Its coordinates are image points: the origin is the

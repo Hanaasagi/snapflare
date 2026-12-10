@@ -55,17 +55,17 @@ extension Annotation {
     /// The annotation with the part of it that `handle` stands for moved to `point`, inside
     /// `bounds`.
     ///
-    /// A corner moves two edges of a rectangle or an ellipse and a middle moves one. Taken past
-    /// the opposite edge, the shape turns over, so there is no "wrong side". An arrow is no
-    /// shorter than a drag has to be to make one. A stroke has no handles and stays as it is, and
-    /// so does a text: its size is the size of its words.
+    /// A corner moves two edges of a rectangle, an ellipse or a spotlight and a middle moves one.
+    /// Taken past the opposite edge, the shape turns over, so there is no "wrong side". An arrow
+    /// or a line is no shorter than a drag has to be to make one. A stroke has no handles and
+    /// stays as it is, and so does a text: its size is the size of its words.
     func resized(_ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect)
         -> Annotation
     {
         switch kind {
-        case .arrow:
+        case .arrow, .line:
             return resizedArrow(handle, to: point, within: bounds)
-        case .rectangle, .ellipse, .region:
+        case .rectangle, .ellipse, .region, .spotlight:
             return resizedBox(handle, to: point, within: bounds)
         case .pen, .mosaic, .text:
             return self

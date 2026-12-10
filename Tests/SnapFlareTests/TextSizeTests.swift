@@ -23,8 +23,11 @@ struct TextSizeTests {
     func whichKindHasWhich() {
         for kind in AnnotationKind.allCases {
             #expect(kind.usesTextSize == (kind == .text), "\(kind)")
-            // A region of the automatic mosaic has neither a width nor a size: it is a box.
-            #expect(kind.usesWidth == (kind != .text && kind != .region), "\(kind)")
+            // A region of the automatic mosaic has neither a width nor a size: it is a box, and
+            // so is a spotlight.
+            #expect(
+                kind.usesWidth == (kind != .text && kind != .region && kind != .spotlight),
+                "\(kind)")
         }
     }
 

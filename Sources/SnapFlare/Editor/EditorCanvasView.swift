@@ -133,7 +133,9 @@ final class EditorCanvasView: NSView {
             let rect = Self.dirtyRect(
                 from: change.before, to: change.after, magnification: magnification)
         else { return }
-        setNeedsDisplay(rect)
+        // A spotlight that begins or ends changes all of the picture, which comes as a rectangle
+        // with no end: it is the canvas that is drawn again.
+        setNeedsDisplay(rect.intersection(bounds))
     }
 
     /// The part of the canvas, in its own points, that is drawn again when the draft goes from

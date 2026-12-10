@@ -3,12 +3,15 @@ import CoreGraphics
 /// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
 /// image points.
 extension Annotation {
-    /// The width of the line, or of the brush of a mosaic, in image points.
-    var lineWidth: CGFloat { style.width.points(for: kind) }
+    /// The width of the line, or of the brush of a mosaic, in image points. A spotlight has one
+    /// width, the border's, whatever the style says.
+    var lineWidth: CGFloat {
+        kind == .spotlight ? SpotlightLook.borderWidth : style.width.points(for: kind)
+    }
 
-    /// The box through the two points: the shape of a rectangle and of an ellipse, and the box
-    /// around the line of an arrow, and the box of a text with the room round its words. For a
-    /// stroke it is the box around all its points.
+    /// The box through the two points: the shape of a rectangle, of an ellipse and of a
+    /// spotlight, and the box around the line of an arrow or a line, and the box of a text with
+    /// the room round its words. For a stroke it is the box around all its points.
     var box: CGRect {
         if kind.isStroke, let first = points.first {
             var minX = first.x
@@ -38,7 +41,8 @@ extension Annotation {
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
     /// line. The outline of a selection is drawn around it. A text has no line: it is its box,
     /// which has the room for the background and for the letters that reach out. A region has no
-    /// line either: it is its box.
+    /// line either: it is its box. The dim of a spotlight is all of the picture, but it is not
+    /// the spotlight's: what the box paints is its border.
     var paintedBounds: CGRect {
         if kind == .text || kind == .region { return box }
         let half = lineWidth / 2
@@ -58,6 +62,8 @@ extension Annotation {
     /// How far `point` is from what is painted of the annotation, 0 on it. For an outline that is
     /// the line, half its width to each side of the edge; for a filled shape, the inside as well;
     /// for a stroke, the path with half its width to each side; for a text and a region, its box.
+    /// For a spotlight it is the border and nothing else: the inside would cover what is under
+    /// it, and the dim is all the rest of the picture.
     ///
     /// The distance to an ellipse is a first-order estimate that is closest to the truth near the
     /// edge, where the mouse is when it hits.
@@ -72,6 +78,8 @@ extension Annotation {
             let triangle = Plane.distance(
                 from: point, toTriangle: head.tip, head.first, head.second)
             return max(0, min(line - half, triangle))
+        case .line:
+            return max(0, Plane.distance(from: point, toSegmentFrom: start, to: end) - half)
         case .rectangle:
             return painted(signedDistance: Plane.signedDistance(from: point, toRectangle: box))
         case .ellipse:
@@ -80,6 +88,8 @@ extension Annotation {
             return max(0, Plane.distance(from: point, toPolyline: points) - half)
         case .text, .region:
             return max(0, Plane.signedDistance(from: point, toRectangle: box))
+        case .spotlight:
+            return max(0, abs(Plane.signedDistance(from: point, toRectangle: box)) - half)
         }
     }
 
@@ -98,13 +108,13 @@ extension Annotation {
 
     /// The handles of the annotation and where they are. When two are at the same distance from
     /// the mouse the first wins: the corners before the middles of the edges, and the tip before
-    /// the start of an arrow. A stroke has none, and a text has none; a region has the eight of a
-    /// rectangle.
+    /// the start of an arrow. A line has the two ends. A stroke has none, and a text has none; a
+    /// region and a spotlight have the eight of a rectangle.
     var handlePositions: [(handle: AnnotationHandle, position: CGPoint)] {
         switch kind {
-        case .arrow:
+        case .arrow, .line:
             return [(.end, end), (.start, start)]
-        case .rectangle, .ellipse, .region:
+        case .rectangle, .ellipse, .region, .spotlight:
             let box = box
             return [
                 (.topLeft, CGPoint(x: box.minX, y: box.minY)),

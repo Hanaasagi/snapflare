@@ -24,12 +24,23 @@ enum Renderer {
     /// it replaces what is in its box with that, so it covers the annotations before it. The
     /// regions come first in `annotations`, which is what keeps the rest of them on top.
     ///
+    /// The spotlights are one layer of dark with a hole for each of them, drawn where the first
+    /// of them is: what comes before it is darkened and what comes after it is not. Each
+    /// spotlight has its white border at its own place in the order.
+    ///
     /// An annotation that is not in the part of the context that can be drawn on (the clip) is
     /// left out: it would add nothing, and the canvas asks for only a small part while a stroke
-    /// is drawn, so the lines and mosaics that are drawn already cost nothing meanwhile.
+    /// is drawn, so the lines and mosaics that are drawn already cost nothing meanwhile. The dark
+    /// layer is not: it is over all of the picture, so a spotlight far from the part that is
+    /// drawn still darkens it.
     static func draw(_ annotations: [Annotation], in context: CGContext, mosaics: MosaicEffects) {
         let reachable = context.boundingBoxOfClipPath
+        let firstSpotlight = annotations.firstIndex { $0.kind == .spotlight }
         for (index, annotation) in annotations.enumerated() {
+            if index == firstSpotlight {
+                let spotlights = annotations.filter { $0.kind == .spotlight }
+                drawDim(of: spotlights, over: reachable, in: context)
+            }
             guard annotation.paintedBounds.intersects(reachable) else { continue }
             switch annotation.kind {
             case .mosaic:
@@ -37,10 +48,53 @@ enum Renderer {
                     annotation, below: annotations[..<index], in: context, mosaics: mosaics)
             case .region:
                 drawRegion(annotation, in: context, mosaics: mosaics)
-            case .arrow, .rectangle, .ellipse, .pen, .text:
+            case .spotlight:
+                drawBorder(of: annotation, in: context)
+            case .arrow, .line, .rectangle, .ellipse, .pen, .text:
                 drawShape(annotation, in: context)
             }
         }
+    }
+
+    /// The black layer over `area`, with the holes of `spotlights` let through. It is drawn in a
+    /// layer of its own and the holes are cleared from that: one path of all the holes would be
+    /// filled by a rule that counts every part of it once, however many overlap, and the dark
+    /// is put on the picture only when the layer is done, so it is one dark and not one for each
+    /// spotlight. The dim is the first one's: a layer has a single one.
+    private static func drawDim(
+        of spotlights: [Annotation], over area: CGRect, in context: CGContext
+    ) {
+        guard let first = spotlights.first else { return }
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        context.setFillColor(CGColor(gray: 0, alpha: first.style.dim.opacity))
+        context.fill(area)
+        context.setBlendMode(.clear)
+        for spotlight in spotlights {
+            context.addPath(hole(of: spotlight))
+        }
+        context.fillPath()
+        context.endTransparencyLayer()
+    }
+
+    /// The hole in the dark that a spotlight makes: its box, with rounded corners.
+    private static func hole(of spotlight: Annotation) -> CGPath {
+        let box = spotlight.box
+        let radius = SpotlightLook.cornerRadius(for: box)
+        return CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
+    }
+
+    /// The white line round the hole of a spotlight, half of it on each side.
+    private static func drawBorder(of spotlight: Annotation, in context: CGContext) {
+        context.saveGState()
+        defer { context.restoreGState() }
+
+        context.setStrokeColor(CGColor(gray: 1, alpha: SpotlightLook.borderOpacity))
+        context.setLineWidth(spotlight.lineWidth)
+        context.addPath(hole(of: spotlight))
+        context.strokePath()
     }
 
     private static func drawShape(_ annotation: Annotation, in context: CGContext) {
@@ -65,6 +119,11 @@ enum Renderer {
             context.addLine(to: head.second)
             context.closePath()
             context.fillPath()
+        case .line:
+            context.setLineCap(.round)
+            context.move(to: annotation.start)
+            context.addLine(to: annotation.end)
+            context.strokePath()
         case .rectangle:
             let box = annotation.box
             // A filled shape has its outline too, in the same color, so that filling a shape
@@ -82,6 +141,9 @@ enum Renderer {
             context.strokePath()
         case .mosaic, .region:
             // Drawn from a picture of what is under it, not with a line: see `draw`.
+            break
+        case .spotlight:
+            // A dark layer, and a border of its own: see `draw`.
             break
         case .text:
             drawText(annotation, in: context)

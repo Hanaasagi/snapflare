@@ -9,9 +9,16 @@ enum AnnotationRedraw {
     /// `new`; either is nil when there is no draft. Every pixel outside it stays as it is. It
     /// does not include the soft edge of a line, which is a pixel or two outside the geometry:
     /// that is for whoever knows what a pixel is. `.null` when nothing differs.
+    ///
+    /// A spotlight that begins or ends is different: it is the dim over all of the picture that
+    /// comes or goes, so all of the picture differs, and that is `.infinite`. While it is dragged
+    /// the dim changes only in the old box and the new one.
     static func region(from old: Annotation?, to new: Annotation?) -> CGRect {
-        guard let old else { return new?.paintedBounds ?? .null }
-        guard let new else { return old.paintedBounds }
+        guard let old else {
+            guard let new else { return .null }
+            return new.kind == .spotlight ? .infinite : new.paintedBounds
+        }
+        guard let new else { return old.kind == .spotlight ? .infinite : old.paintedBounds }
         if old == new { return .null }
         return tail(of: old, grownTo: new) ?? old.paintedBounds.union(new.paintedBounds)
     }

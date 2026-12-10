@@ -20,13 +20,14 @@ enum AnnotationCreation {
     /// click. The same call draws the shape while the mouse is still down.
     ///
     /// - Parameters:
-    ///   - constrained: ⇧ is held. An arrow snaps to a multiple of 45°, and a rectangle or an
-    ///     ellipse becomes a square or a circle.
+    ///   - constrained: ⇧ is held. An arrow or a line snaps to a multiple of 45°, and a
+    ///     rectangle, an ellipse or a spotlight becomes a square or a circle.
     ///   - bounds: The image. Both points are kept inside it.
-    /// - Returns: An arrow keeps the two ends as dragged; a rectangle or an ellipse comes back
-    ///   with `start` at the top left and `end` at the bottom right. A stroke is not made from
-    ///   two points: see `stroke(id:kind:style:through:)`, so this is nil for it. A text is made
-    ///   by typing, so this is nil for that too, and a region by the automatic mosaic.
+    /// - Returns: An arrow or a line keeps the two ends as dragged; a rectangle, an ellipse or a
+    ///   spotlight comes back with `start` at the top left and `end` at the bottom right. A
+    ///   stroke is not made from two points: see `stroke(id:kind:style:through:)`, so this is nil
+    ///   for it. A text is made by typing, so this is nil for that too, and a region by the
+    ///   automatic mosaic.
     static func make(
         id: Annotation.ID, kind: AnnotationKind, style: AnnotationStyle,
         from start: CGPoint, to end: CGPoint, constrained: Bool, within bounds: CGRect
@@ -40,10 +41,10 @@ enum AnnotationCreation {
         let dx = end.x - start.x
         let dy = end.y - start.y
         switch kind {
-        case .arrow:
+        case .arrow, .line:
             guard hypot(dx, dy) >= minimumDrag else { return nil }
             return Annotation(id: id, kind: kind, start: start, end: end, style: style)
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .spotlight:
             guard abs(dx) >= minimumDrag || abs(dy) >= minimumDrag else { return nil }
             let x = AnnotationSpan.end(
                 moving: end.x, anchor: start.x, within: bounds.minX...bounds.maxX, direction: dx)
@@ -81,15 +82,15 @@ enum AnnotationCreation {
     }
 
     /// Where ⇧ puts `end`: on the nearest of the eight directions, as far as the drag went but
-    /// not out of the image; or the corner of the largest square that the drag and the image
-    /// leave room for.
+    /// not out of the image (an arrow, a line); or the corner of the largest square that the drag
+    /// and the image leave room for.
     private static func snapped(
         _ kind: AnnotationKind, from start: CGPoint, to end: CGPoint, within bounds: CGRect
     ) -> CGPoint {
         let dx = end.x - start.x
         let dy = end.y - start.y
         switch kind {
-        case .arrow:
+        case .arrow, .line:
             let length = hypot(dx, dy)
             guard length > 0 else { return end }
             let step = Int((atan2(dy, dx) / (.pi / 4)).rounded())
@@ -109,7 +110,7 @@ enum AnnotationCreation {
             return clamped(
                 CGPoint(x: start.x + direction.x * reach, y: start.y + direction.y * reach),
                 to: bounds)
-        case .rectangle, .ellipse:
+        case .rectangle, .ellipse, .spotlight:
             let signX: CGFloat = dx < 0 ? -1 : 1
             let signY: CGFloat = dy < 0 ? -1 : 1
             let roomX = signX > 0 ? bounds.maxX - start.x : start.x - bounds.minX
