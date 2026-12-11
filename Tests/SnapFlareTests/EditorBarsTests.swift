@@ -72,7 +72,7 @@ struct EditorBarsTests {
     }
 
     @Test(
-        "The main bar is 44 points high and fits the narrowest window, with each of the nine tools on"
+        "The main bar is 44 points high and fits the narrowest window, with each of the ten tools on"
     )
     func mainBarSize() {
         // This process measures about 16 points more than the application does, so what fits
@@ -172,12 +172,13 @@ struct EditorBarsTests {
         weakSpotlight.setDim(.weak)
         let strongSpotlight = state(tool: .spotlight)
         strongSpotlight.setDim(.strong)
+        let crop = state(tool: .crop)
         let states = [
             ("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint), ("pen", pen),
             ("mosaic of pixels", pixels), ("mosaic of blur", blur), ("text", text),
             ("text, large, on a background", largeBackedText), ("text being typed", typed),
             ("line", line), ("spotlight, weak", weakSpotlight),
-            ("spotlight, strong", strongSpotlight),
+            ("spotlight, strong", strongSpotlight), ("crop", crop),
         ]
         for language in Self.languages {
             for (name, state) in states {
@@ -206,6 +207,19 @@ struct EditorBarsTests {
             let arrow = ideal(EditorAttributeBar(state: state()), language: language)
             let line = ideal(EditorAttributeBar(state: state(tool: .line)), language: language)
             #expect(line == arrow, "\(language)")
+        }
+    }
+
+    @Test(
+        "The attribute bar of the crop is a line of advice of its own, and there is nothing to set")
+    func cropBar() {
+        for language in Self.languages {
+            let hint = ideal(EditorAttributeBar(state: state(tool: .select)), language: language)
+            let crop = ideal(EditorAttributeBar(state: state(tool: .crop)), language: language)
+            // A longer line than the advice of the select tool, and it fits the narrowest window.
+            #expect(crop.width > hint.width, "\(language): \(crop) \(hint)")
+            #expect(crop.width < Self.smallestWidth, "\(language): \(crop)")
+            #expect(crop.height == EditorGeometry.attributeBarHeight, "\(language)")
         }
     }
 

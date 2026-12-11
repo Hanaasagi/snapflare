@@ -121,12 +121,14 @@ struct EditorCursorTests {
         let crosshair = EditorCursor.crosshair.cursor === NSCursor.crosshair
         let horizontal = EditorCursor.resizeHorizontal.cursor === NSCursor.resizeLeftRight
         let vertical = EditorCursor.resizeVertical.cursor === NSCursor.resizeUpDown
+        let hand = EditorCursor.openHand.cursor === NSCursor.openHand
         // The I-beam is left out: with no window server it is the very object the arrow is, so
         // comparing it could not fail. What it looks like over the text tool is for the L4 steps.
         #expect(arrow)
         #expect(crosshair)
         #expect(horizontal)
         #expect(vertical)
+        #expect(hand)
     }
 
     @Test("on the handles of the selected annotation the cursor says which way they pull")
@@ -182,7 +184,8 @@ struct EditorCursorTests {
             #expect(EditorCursor.resizeTopLeftBottomRight.framePosition == .topLeft)
             #expect(EditorCursor.resizeTopRightBottomLeft.framePosition == .topRight)
             let others: [EditorCursor] = [
-                .arrow, .crosshair, .iBeam, .resizeHorizontal, .resizeVertical, .brush(diameter: 8),
+                .arrow, .crosshair, .iBeam, .openHand, .resizeHorizontal, .resizeVertical,
+                .brush(diameter: 8),
             ]
             for other in others {
                 #expect(other.framePosition == nil)
@@ -217,6 +220,72 @@ struct EditorCursorTests {
         let zoomedIn = stateWithSelectedRectangle(zoom: 2)
         #expect(EditorCursor.at(point(100, 153), in: zoomedIn) == .resizeHorizontal)
         #expect(EditorCursor.at(point(100, 154), in: zoomedIn) == .arrow)
+    }
+
+    // MARK: The crop
+
+    /// The crop tool with the selection from (100, 100) to (300, 200) made.
+    private func stateWithCropSelection(zoom: CGFloat? = nil) -> EditorState {
+        let state = state(tool: .crop)
+        state.pointerDown(at: point(100, 100))
+        state.pointerDragged(to: point(300, 200), constrained: false)
+        state.pointerUp(at: point(300, 200), constrained: false)
+        if let zoom { state.userZoomed(to: zoom) }
+        return state
+    }
+
+    @Test("with the crop tool the cursor is the cross, and an open hand inside the selection")
+    func cropCursors() {
+        let state = state(tool: .crop)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .crosshair)
+
+        let chosen = stateWithCropSelection()
+        #expect(chosen.cropSelection == CGRect(x: 100, y: 100, width: 200, height: 100))
+        #expect(EditorCursor.at(point(200, 150), in: chosen) == .openHand)
+        #expect(EditorCursor.at(point(120, 180), in: chosen) == .openHand)
+        #expect(EditorCursor.at(point(50, 50), in: chosen) == .crosshair)
+        #expect(EditorCursor.at(point(500, 400), in: chosen) == .crosshair)
+    }
+
+    @Test("on the handles of the selection the cursor says which way they pull, as for a shape")
+    func cropHandles() {
+        let state = stateWithCropSelection()
+        // The corners.
+        #expect(EditorCursor.at(point(100, 100), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(300, 100), in: state) == .resizeTopRightBottomLeft)
+        #expect(EditorCursor.at(point(100, 200), in: state) == .resizeTopRightBottomLeft)
+        // The middles of the sides.
+        #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(200, 200), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(100, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal)
+        // A handle reaches out of the selection too.
+        #expect(EditorCursor.at(point(306, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(308, 150), in: state) == .crosshair)
+    }
+
+    @Test("a handle of the crop is 7 points of the screen wide, as every handle is")
+    func cropReachFollowsTheZoom() {
+        // The handle in the middle of the right side is at (300, 150).
+        let zoomedOut = stateWithCropSelection(zoom: 0.5)
+        #expect(EditorCursor.at(point(300, 164), in: zoomedOut) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(314, 150), in: zoomedOut) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(316, 150), in: zoomedOut) == .crosshair)
+        let zoomedIn = stateWithCropSelection(zoom: 2)
+        #expect(EditorCursor.at(point(303, 150), in: zoomedIn) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(304, 150), in: zoomedIn) == .crosshair)
+    }
+
+    @Test("another tool has no selection of the crop, so no hand and no handles of it")
+    func cropGoesWithTheTool() {
+        let state = stateWithCropSelection()
+        state.selectTool(.arrow)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(300, 150), in: state) == .crosshair)
+        state.selectTool(.select)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
     }
 
     @Test("an arrow has its two ends")

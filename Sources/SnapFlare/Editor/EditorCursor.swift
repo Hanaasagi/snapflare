@@ -1,11 +1,14 @@
 import AppKit
 
 /// Which cursor the canvas shows where the mouse is (F-005): the arrow for the select tool, a
-/// cross for a shape tool, a ring as wide as the line or the brush for the pen and the mosaic,
-/// the I-beam for text, and over a handle of the selected annotation the way it pulls.
+/// cross for a shape tool and for the crop tool, a ring as wide as the line or the brush for the
+/// pen and the mosaic, the I-beam for text, and over a handle of the selected annotation, or of
+/// the selection of the crop, the way it pulls.
 enum EditorCursor: Equatable {
     case arrow
     case crosshair
+    /// Inside the selection of the crop tool, where a drag carries it.
+    case openHand
     /// A ring of `diameter` points of the screen: what the pen or the mosaic covers.
     case brush(diameter: Int)
     /// The text tool, and the text that is being typed.
@@ -23,8 +26,20 @@ enum EditorCursor: Equatable {
     /// resizes. The ends of an arrow or a line get the cross, because an end can go any way, not
     /// along a diagonal or an axis. The box of the text that is being typed is text whatever the
     /// tool is: with the select tool a double click types in a text again.
+    ///
+    /// With the crop tool on it is the selection that has handles, and its inside is an open
+    /// hand; anywhere else it is the cross, and a margin is not a place where nothing can be
+    /// chosen.
     @MainActor
     static func at(_ point: CGPoint, in state: EditorState) -> EditorCursor {
+        if state.tool == .crop {
+            guard let selection = state.cropSelection else { return .crosshair }
+            let reach = EditorState.handleReach / state.zoom.scale
+            if let handle = CropGeometry.handle(at: point, of: selection, radius: reach) {
+                return cursor(for: handle)
+            }
+            return selection.contains(point) ? .openHand : .crosshair
+        }
         if let selected = state.selectedAnnotation,
             let handle = selected.handle(
                 at: point, radius: EditorState.handleReach / state.zoom.scale)
@@ -51,6 +66,7 @@ enum EditorCursor: Equatable {
         switch self {
         case .arrow: .arrow
         case .crosshair: .crosshair
+        case .openHand: .openHand
         case .brush(let diameter): BrushCursor.cursor(diameter: diameter)
         case .iBeam: .iBeam
         case .resizeHorizontal: .resizeLeftRight
@@ -72,7 +88,8 @@ enum EditorCursor: Equatable {
         switch self {
         case .resizeTopLeftBottomRight: .topLeft
         case .resizeTopRightBottomLeft: .topRight
-        case .arrow, .crosshair, .brush, .iBeam, .resizeHorizontal, .resizeVertical: nil
+        case .arrow, .crosshair, .openHand, .brush, .iBeam, .resizeHorizontal, .resizeVertical:
+            nil
         }
     }
 

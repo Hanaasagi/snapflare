@@ -13,11 +13,13 @@ enum EditorTool: String, Sendable, CaseIterable {
     case spotlight
     case text
     case mosaic
+    /// Cuts the picture to a rectangle that a drag chooses (M10.2). It draws nothing.
+    case crop
 
-    /// What the tool draws; nil for the one that selects.
+    /// What the tool draws; nil for the one that selects and the one that crops.
     var kind: AnnotationKind? {
         switch self {
-        case .select: nil
+        case .select, .crop: nil
         case .arrow: .arrow
         case .line: .line
         case .rectangle: .rectangle
@@ -34,17 +36,20 @@ enum EditorTool: String, Sendable, CaseIterable {
 enum EditorAttributes: Equatable, Sendable {
     /// Nothing to set: the selection tool with nothing selected. The bar shows a line of help.
     case hint
+    /// Nothing to set either: the crop tool. The bar shows a line that says how it is used.
+    case cropHint
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
     /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground`, `usesEffect` and `usesDim`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
 }
 
-/// Everything that changes while an image is edited (F-005): the annotations, the tool, the
-/// selection, the history, the zoom. The canvas and the bars only show it and report what the
+/// Everything that changes while an image is edited (F-005): the annotations, the crop, the tool,
+/// the selection, the history, the zoom. The canvas and the bars only show it and report what the
 /// user did; the rules are here, where they can be tested without a window.
 ///
-/// Coordinates are image points (see `Annotation`).
+/// Coordinates are image points (see `Annotation`), whatever the crop is: a crop does not move
+/// the annotations, it only chooses which part of the screenshot is the picture.
 @MainActor
 final class EditorState: ObservableObject {
     /// How near the mouse has to be, in points of the screen, to hit an annotation. In points of
@@ -53,7 +58,10 @@ final class EditorState: ObservableObject {
     /// The same for taking hold of a handle.
     static let handleReach: CGFloat = 7
 
+    /// The size of the whole screenshot, in points.
     let imageSize: CGSize
+    /// Pixels to a point of the screenshot: 2 on a Retina display. A crop goes to whole pixels.
+    let pixelScale: CGFloat
 
     @Published private(set) var tool: EditorTool = .arrow
     /// The annotations from the bottom to the top.
@@ -103,20 +111,68 @@ final class EditorState: ObservableObject {
     }
 
     let textEditingChanges = PassthroughSubject<Void, Never>()
+
+    /// The part of the screenshot that is kept (M10.2), in image points, or nil for the whole of
+    /// it. The annotations keep the places they have on the screenshot: what is outside the crop
+    /// is not shown and not saved, and comes back with an undo of the crop.
+    @Published private(set) var crop: CGRect?
+
+    /// The rectangle that is being chosen with the crop tool, or nil. It is not a step of the
+    /// history and not in it, and it is gone with the tool, with a crop, and with an undo or a
+    /// redo. It changes with every move of the mouse and only the canvas and the two buttons of
+    /// the crop show it, so, like `draft`, it does not wake the bars: they hear of it from
+    /// `cropSelectionChanges`, with what it was and what it is.
+    private(set) var cropSelection: CGRect? {
+        didSet {
+            if oldValue != cropSelection {
+                cropSelectionChanges.send(
+                    CropSelectionChange(before: oldValue, after: cropSelection))
+            }
+        }
+    }
+
+    /// The selection of the crop going from one thing to another, nil for none. Sent after it has.
+    struct CropSelectionChange: Equatable {
+        let before: CGRect?
+        let after: CGRect?
+    }
+
+    let cropSelectionChanges = PassthroughSubject<CropSelectionChange, Never>()
+
+    /// The picture going from one rectangle to another: a crop, or an undo or a redo of one. Sent
+    /// after it has, and not when the picture is the same.
+    struct PictureChange: Equatable {
+        let before: CGRect
+        let after: CGRect
+    }
+
+    let pictureChanges = PassthroughSubject<PictureChange, Never>()
+
     @Published private(set) var selection: Annotation.ID?
     @Published private(set) var zoom: EditorZoom
     /// True from the start of Copy or Save until it is over: nothing can be changed meanwhile.
     @Published private(set) var isBusy = false
     /// What the next annotation of each kind looks like.
     @Published private var toolStyles: [AnnotationKind: AnnotationStyle]
-    @Published private var undoStack: [[Annotation]] = []
-    @Published private var redoStack: [[Annotation]] = []
+    @Published private var undoStack: [Snapshot] = []
+    @Published private var redoStack: [Snapshot] = []
+
+    /// What a step of the history keeps: the annotations, and the crop they were seen through.
+    private struct Snapshot: Equatable {
+        let annotations: [Annotation]
+        let crop: CGRect?
+    }
 
     private var viewport: CGSize
     private var nextID: Annotation.ID = 1
     /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
     private var copied: Copied?
     private var drag: Drag?
+    /// The tool that was on when the crop tool was chosen: the one that is back when the crop
+    /// ends, with ✓ or with ✕.
+    private var toolBeforeCrop: EditorTool = .select
+    /// The selection of the crop when the drag began, which Esc puts back.
+    private var selectionBeforeDrag: CGRect?
     /// The annotations when the drag began: the history gets them if the drag changed anything,
     /// and Esc puts them back.
     private var beforeDrag: [Annotation] = []
@@ -130,19 +186,39 @@ final class EditorState: ObservableObject {
         case stroking(kind: AnnotationKind, style: AnnotationStyle, points: [CGPoint])
         case moving(original: Annotation, from: CGPoint)
         case resizing(original: Annotation, handle: AnnotationHandle)
+        /// The crop tool: a new selection, with one corner where the press was.
+        case choosing(start: CGPoint)
+        /// The crop tool: the selection is taken by its inside and carried.
+        case carrying(original: CGRect, from: CGPoint)
+        /// The crop tool: the selection is taken by a handle and changed.
+        case reshaping(original: CGRect, handle: AnnotationHandle)
     }
 
     /// - Parameter viewport: The room for the canvas in the window, which the zoom that fits the
     ///   whole image is worked out from.
-    init(imageSize: CGSize, viewport: CGSize = .zero) {
+    /// - Parameter pixelScale: Pixels to a point of the screenshot, which a crop is made to.
+    init(imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1) {
         self.imageSize = imageSize
         self.viewport = viewport
+        self.pixelScale = pixelScale
         zoom = .fit(imageSize: imageSize, viewport: viewport)
         toolStyles = Dictionary(
             uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, AnnotationStyle()) })
     }
 
+    /// The whole screenshot.
     private var imageBounds: CGRect { CGRect(origin: .zero, size: imageSize) }
+
+    /// What is shown, kept, hit and saved: the crop, or the whole screenshot when there is none.
+    /// What the annotations are kept inside, what the zoom fits and what a new crop is made in go
+    /// by it.
+    var picture: CGRect { crop ?? imageBounds }
+
+    /// Whether any of `annotation` is in the picture: what is wholly outside is not seen, so it
+    /// is not hit and not selected.
+    private func isShown(_ annotation: Annotation) -> Bool {
+        annotation.box.insetBy(dx: -1, dy: -1).intersects(picture)
+    }
 
     // MARK: What there is
 
@@ -154,6 +230,9 @@ final class EditorState: ObservableObject {
     /// The regions the automatic mosaic put on and the user has not touched are not something to
     /// lose: one click on the button brings them back.
     var hasAnnotations: Bool { annotations.contains { !$0.isAuto } }
+
+    /// Whether closing the window loses something: annotations the user made, or a crop.
+    var hasEdits: Bool { hasAnnotations || crop != nil }
 
     /// How many regions the automatic mosaic put on that the user has not touched since (F-103).
     /// The button of the main bar shows it.
@@ -171,6 +250,9 @@ final class EditorState: ObservableObject {
         }
         if let selected = selectedAnnotation {
             return .controls(kind: selected.kind, style: selected.style)
+        }
+        if tool == .crop {
+            return .cropHint
         }
         if let kind = tool.kind {
             return .controls(kind: kind, style: toolStyle(of: kind))
@@ -197,14 +279,22 @@ final class EditorState: ObservableObject {
 
     // MARK: Tools
 
-    /// Another tool takes the selection off. The same tool again changes nothing. Either way a
-    /// text that is being typed ends: a click on the bar is a click outside the text.
+    /// Another tool takes the selection off, and the selection of a crop with it: leaving the
+    /// crop tool for another one is giving the crop up. The same tool again changes nothing.
+    /// Either way a text that is being typed ends: a click on the bar is a click outside the text.
     func selectTool(_ tool: EditorTool) {
         guard !isBusy, drag == nil else { return }
         endTextEditing()
         guard tool != self.tool else { return }
-        self.tool = tool
+        if tool == .crop { toolBeforeCrop = self.tool }
+        switchTool(to: tool)
         selection = nil
+    }
+
+    /// The tool is `tool` now. What the crop tool had chosen does not outlive it.
+    private func switchTool(to tool: EditorTool) {
+        if self.tool == .crop { cropSelection = nil }
+        self.tool = tool
     }
 
     // MARK: The mouse
@@ -218,6 +308,11 @@ final class EditorState: ObservableObject {
         beforeDrag = annotations
         let scale = zoom.scale
 
+        if tool == .crop {
+            beginChoosing(at: point)
+            return
+        }
+
         // The handles of what is selected come first, with whatever tool.
         if let selected = selectedAnnotation,
             let handle = selected.handle(at: point, radius: Self.handleReach / scale)
@@ -228,7 +323,9 @@ final class EditorState: ObservableObject {
 
         if tool == .text {
             // A press makes a text or types in one that is there: there is nothing to drag.
-            if let text = annotations.last(where: { $0.kind == .text && $0.box.contains(point) }) {
+            if let text = annotations.last(where: {
+                $0.kind == .text && $0.box.contains(point) && isShown($0)
+            }) {
                 beginEditing(text)
             } else {
                 beginText(at: point)
@@ -238,13 +335,13 @@ final class EditorState: ObservableObject {
             let style = toolStyle(of: kind)
             if kind.isStroke {
                 var points: [CGPoint] = []
-                StrokeSampling.add(point, to: &points, within: imageBounds)
+                StrokeSampling.add(point, to: &points, within: picture)
                 drag = .stroking(kind: kind, style: style, points: points)
             } else {
                 drag = .drawing(kind: kind, start: point, style: style)
             }
         } else if let hit = annotations.last(where: {
-            $0.isHit(at: point, tolerance: Self.hitReach / scale)
+            isShown($0) && $0.isHit(at: point, tolerance: Self.hitReach / scale)
         }) {
             if clickCount == 2, hit.kind == .text {
                 beginEditing(hit)
@@ -269,19 +366,48 @@ final class EditorState: ObservableObject {
         case .drawing(let kind, let start, let style):
             draft = AnnotationCreation.make(
                 id: nextID, kind: kind, style: style, from: start, to: point,
-                constrained: constrained, within: imageBounds)
+                constrained: constrained, within: picture)
         case .stroking(let kind, let style, var points):
-            StrokeSampling.add(point, to: &points, within: imageBounds, isLast: isLast)
+            StrokeSampling.add(point, to: &points, within: picture, isLast: isLast)
             self.drag = .stroking(kind: kind, style: style, points: points)
             draft = AnnotationCreation.stroke(id: nextID, kind: kind, style: style, through: points)
         case .moving(let original, let from):
             replace(
                 original.moved(
                     by: CGSize(width: point.x - from.x, height: point.y - from.y),
-                    within: imageBounds))
+                    within: picture))
         case .resizing(let original, let handle):
-            replace(original.resized(handle, to: point, within: imageBounds))
+            replace(original.resized(handle, to: point, within: picture))
+        case .choosing(let start):
+            // Less than a click's worth of drag makes no selection, and leaves the one there.
+            if let chosen = CropGeometry.selection(from: start, to: point, within: picture) {
+                cropSelection = chosen
+            }
+        case .carrying(let original, let from):
+            cropSelection = CropGeometry.moved(
+                original, by: CGSize(width: point.x - from.x, height: point.y - from.y),
+                within: picture)
+        case .reshaping(let original, let handle):
+            cropSelection = CropGeometry.resized(original, handle, to: point, within: picture)
         }
+    }
+
+    /// A press with the crop tool on: a handle of the selection changes it, its inside carries
+    /// it, and anywhere else, a margin included, a new one begins there.
+    private func beginChoosing(at point: CGPoint) {
+        selectionBeforeDrag = cropSelection
+        if let selected = cropSelection {
+            let reach = Self.handleReach / zoom.scale
+            if let handle = CropGeometry.handle(at: point, of: selected, radius: reach) {
+                drag = .reshaping(original: selected, handle: handle)
+                return
+            }
+            if selected.contains(point) {
+                drag = .carrying(original: selected, from: point)
+                return
+            }
+        }
+        drag = .choosing(start: point)
     }
 
     func pointerUp(at point: CGPoint, constrained: Bool) {
@@ -318,6 +444,10 @@ final class EditorState: ObservableObject {
     }
 
     private func cancelDrag() {
+        switch drag {
+        case .choosing, .carrying, .reshaping: cropSelection = selectionBeforeDrag
+        default: break
+        }
         annotations = beforeDrag
         draft = nil
         drag = nil
@@ -362,7 +492,7 @@ final class EditorState: ObservableObject {
         var list = annotations
         var done: Annotation?
         if !words.isEmpty {
-            let text = Self.measured(editing.annotation, saying: words).kept(within: imageBounds)
+            let text = Self.measured(editing.annotation, saying: words).kept(within: picture)
             list.insert(text, at: min(editing.index ?? list.count, list.count))
             done = text
         }
@@ -375,7 +505,8 @@ final class EditorState: ObservableObject {
     /// A new text, with its top left corner where the press is, or at the edge of the image.
     private func beginText(at point: CGPoint) {
         let corner = CGPoint(
-            x: min(max(point.x, 0), imageSize.width), y: min(max(point.y, 0), imageSize.height))
+            x: min(max(point.x, picture.minX), picture.maxX),
+            y: min(max(point.y, picture.minY), picture.maxY))
         let text = TextLayout.annotation(
             "", at: corner, style: toolStyle(of: .text), id: nextID)
         selection = nil
@@ -427,9 +558,8 @@ final class EditorState: ObservableObject {
         defer { settle() }
         finishTextEditing()
         guard let previous = undoStack.popLast() else { return }
-        redoStack.append(annotations)
-        annotations = previous
-        dropSelectionIfGone()
+        redoStack.append(snapshot)
+        restore(previous)
     }
 
     /// The same for what waited as with `undo()`; it would also end what could be redone.
@@ -438,19 +568,33 @@ final class EditorState: ObservableObject {
         defer { settle() }
         finishTextEditing()
         guard let next = redoStack.popLast() else { return }
-        undoStack.append(annotations)
-        annotations = next
+        undoStack.append(snapshot)
+        restore(next)
+    }
+
+    /// What a step of the history would keep of the editor as it is.
+    private var snapshot: Snapshot { Snapshot(annotations: annotations, crop: crop) }
+
+    /// The annotations and the crop of a step of the history. What was chosen for a crop and not
+    /// made is given up with it, and so is a selection that is not in the picture any more.
+    private func restore(_ step: Snapshot) {
+        annotations = step.annotations
+        setCrop(step.crop)
+        cropSelection = nil
         dropSelectionIfGone()
     }
 
-    /// A new change ends what could be redone.
+    /// A new change ends what could be redone. `before` is the annotations as they were, with the
+    /// crop as it is.
     private func record(_ before: [Annotation]) {
-        undoStack.append(before)
+        undoStack.append(Snapshot(annotations: before, crop: crop))
         redoStack.removeAll()
     }
 
+    /// What is selected, and not in the picture any more, is not selected.
     private func dropSelectionIfGone() {
-        if selectedAnnotation == nil { selection = nil }
+        if let selected = selectedAnnotation, isShown(selected) { return }
+        selection = nil
     }
 
     func deleteSelection() {
@@ -501,7 +645,7 @@ final class EditorState: ObservableObject {
         copied = copy
         let offset = Self.pasteOffset * CGFloat(copy.pasted)
         let shifted = copy.annotation.moved(
-            by: CGSize(width: offset, height: offset), within: imageBounds)
+            by: CGSize(width: offset, height: offset), within: picture)
         var pasted = shifted.with(id: nextID)
         // The spotlights on the image have one dim, and a copy of one that had another takes it.
         if pasted.kind == .spotlight, let dim = dimOfTheSpotlights {
@@ -516,7 +660,7 @@ final class EditorState: ObservableObject {
         }
         nextID += 1
         selection = pasted.id
-        tool = .select
+        switchTool(to: .select)
     }
 
     // MARK: Attributes
@@ -614,13 +758,66 @@ final class EditorState: ObservableObject {
             // A region whose look the user changed is no longer the automatic mosaic's.
             changed.isAuto = false
             if selected.kind == .text {
-                changed = Self.measured(changed).kept(within: imageBounds)
+                changed = Self.measured(changed).kept(within: picture)
             }
             annotations[index] = changed
         } else if let kind = tool.kind {
             guard appliesTo(kind) else { return }
             change(&toolStyles[kind, default: AnnotationStyle()])
         }
+    }
+
+    // MARK: Crop
+
+    /// ✓: cuts the picture to what the crop tool has chosen, and ends the crop tool. With nothing
+    /// chosen it only ends it. A text that is being typed ends first, and with the crop tool not
+    /// on, or Copy or Save on, nothing happens.
+    func applyCrop() {
+        guard !isBusy, drag == nil, tool == .crop else { return }
+        let chosen = cropSelection
+        leaveCrop()
+        if let chosen { crop(to: chosen) }
+    }
+
+    /// ✕: gives up what the crop tool has chosen, cuts nothing, and ends the crop tool.
+    func cancelCrop() {
+        guard !isBusy, drag == nil, tool == .crop else { return }
+        leaveCrop()
+    }
+
+    /// The tool from before the crop is back, and the selection is gone.
+    private func leaveCrop() {
+        switchTool(to: toolBeforeCrop)
+        selection = nil
+    }
+
+    /// Cuts the picture to `rectangle`, in image points: the part of it that is in the picture,
+    /// with each edge moved to the nearest line between two pixels of the screenshot, so that
+    /// what is saved has no half pixels. It is one step of the history, with the annotations
+    /// as they are. A rectangle that makes the picture what it is already changes nothing and is
+    /// no step. A text that is being typed ends first. A crop is made in the picture, so a second
+    /// one is a part of the first, and the way back is an undo.
+    func crop(to rectangle: CGRect) {
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        let cut = CropGeometry.aligned(rectangle, scale: pixelScale, within: picture)
+        guard cut != picture else { return }
+        record(annotations)
+        setCrop(cut)
+        // What was chosen was chosen in the picture as it was.
+        cropSelection = nil
+        dropSelectionIfGone()
+    }
+
+    /// Puts the crop where it is to be, which is not a step of the history: whatever changes it
+    /// has made one, or is taking one back. A zoom that fits goes on fitting the picture.
+    private func setCrop(_ cut: CGRect?) {
+        guard cut != crop else { return }
+        let before = picture
+        crop = cut
+        let after = picture
+        zoom = zoom.viewportChanged(imageSize: after.size, viewport: viewport)
+        pictureChanges.send(PictureChange(before: before, after: after))
     }
 
     // MARK: Zoom
@@ -634,7 +831,7 @@ final class EditorState: ObservableObject {
     }
 
     func fitToWindow() {
-        zoom = .fit(imageSize: imageSize, viewport: viewport)
+        zoom = .fit(imageSize: picture.size, viewport: viewport)
     }
 
     func actualSize() {
@@ -643,13 +840,13 @@ final class EditorState: ObservableObject {
 
     /// The click on the percentage: from fit to 100%, from anything else back to fit.
     func toggleFit() {
-        zoom = zoom.toggled(imageSize: imageSize, viewport: viewport)
+        zoom = zoom.toggled(imageSize: picture.size, viewport: viewport)
     }
 
     /// The window changed size: a fit follows it, a scale the user chose stays.
     func viewportChanged(to viewport: CGSize) {
         self.viewport = viewport
-        zoom = zoom.viewportChanged(imageSize: imageSize, viewport: viewport)
+        zoom = zoom.viewportChanged(imageSize: picture.size, viewport: viewport)
     }
 
     /// The user zoomed with the trackpad: that is a scale they chose.

@@ -69,7 +69,7 @@ struct EditorGeometryTests {
         #expect(scale * (row.image.height + 48) <= viewport.height)
     }
 
-    @Test("the narrowest window is 736 points wide, which the nine tools of the main bar need")
+    @Test("the narrowest window is 736 points wide, which the ten tools of the main bar need")
     func narrowestWindow() {
         #expect(EditorGeometry.minimumContentSize == CGSize(width: 736, height: 360))
     }

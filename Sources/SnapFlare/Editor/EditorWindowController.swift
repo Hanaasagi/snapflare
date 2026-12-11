@@ -54,7 +54,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         let state = EditorState(
             imageSize: shot.pointSize,
             viewport: CGSize(
-                width: contentSize.width, height: contentSize.height - EditorGeometry.barsHeight))
+                width: contentSize.width, height: contentSize.height - EditorGeometry.barsHeight),
+            pixelScale: shot.scale)
         let window = EditorWindow(
             contentRect: CGRect(origin: .zero, size: contentSize), styleMask: Self.styleMask,
             backing: .buffered, defer: false)

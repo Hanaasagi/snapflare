@@ -4,7 +4,8 @@ import SwiftUI
 /// when nothing is, or of the text that is being typed, as much of it as the kind has: the color,
 /// the line width and the fill; for a mosaic the effect, the strength and the width of the brush;
 /// for a text the size and the background; for a spotlight the dim, and nothing else. With the
-/// select tool and nothing selected it is a line of advice instead.
+/// select tool and nothing selected it is a line of advice instead, and with the crop tool a line
+/// that says how to crop.
 ///
 /// The bar is always there and always of the same height, so the canvas never moves when it
 /// changes.
@@ -16,6 +17,9 @@ struct EditorAttributeBar: View {
             switch state.attributes {
             case .hint:
                 Text("editor.attr.hint", bundle: .snapflare)
+                    .foregroundStyle(.secondary)
+            case .cropHint:
+                Text("editor.attr.crop", bundle: .snapflare)
                     .foregroundStyle(.secondary)
             case .controls(let kind, let style):
                 if kind.usesEffect {
@@ -379,6 +383,23 @@ private func previewState(width: AnnotationWidth) -> EditorState {
 #Preview("Attribute bar: the hint, Simplified Chinese") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .select))
         .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute bar: crop") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+        .frame(width: 736)
+}
+
+#Preview("Attribute bar: crop, dark") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+        .frame(width: 736)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute bar: crop, Simplified Chinese") {
+    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+        .frame(width: 736)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
