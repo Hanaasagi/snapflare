@@ -213,7 +213,7 @@ struct EditorStateSpotlightTests {
         drawSecond(state)
         state.setDim(.strong)
 
-        // The first one, by its border.
+        // The first one, by its edge.
         state.selectTool(.select)
         state.pointerDown(at: point(50, 100))
         state.pointerUp(at: point(50, 100), constrained: false)
@@ -289,7 +289,7 @@ struct EditorStateSpotlightTests {
 
     // MARK: Hitting, moving, resizing
 
-    @Test("a spotlight is picked by its border, and not inside or in the dim outside")
+    @Test("a spotlight is picked by its edge, and not inside or in the dim outside")
     func picking() {
         let state = makeState()
         drawFirst(state)
@@ -301,7 +301,7 @@ struct EditorStateSpotlightTests {
         }
         #expect(!click(150, 100), "inside")
         #expect(!click(350, 250), "in the dim")
-        #expect(click(50, 100), "on the border")
+        #expect(click(50, 100), "on the edge")
     }
 
     @Test("what is under a spotlight can be picked through it")
@@ -316,7 +316,7 @@ struct EditorStateSpotlightTests {
         #expect(state.selectedAnnotation?.kind == .rectangle)
     }
 
-    @Test("a spotlight is moved by its border, and resized by a handle, in one step each")
+    @Test("a spotlight is moved by its edge, and resized by a handle, in one step each")
     func movingAndResizing() throws {
         let state = makeState()
         drawFirst(state)

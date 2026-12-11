@@ -3,10 +3,11 @@ import CoreGraphics
 /// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
 /// image points.
 extension Annotation {
-    /// The width of the line, or of the brush of a mosaic, in image points. A spotlight has one
-    /// width, the border's, whatever the style says.
+    /// The width of the line, or of the brush of a mosaic, in image points. A spotlight has no
+    /// line, whatever the style says: it is a hole in the dim, and the edge of the hole is all
+    /// there is of it.
     var lineWidth: CGFloat {
-        kind == .spotlight ? SpotlightLook.borderWidth : style.width.points(for: kind)
+        kind == .spotlight ? 0 : style.width.points(for: kind)
     }
 
     /// The box through the two points: the shape of a rectangle, of an ellipse and of a
@@ -41,8 +42,8 @@ extension Annotation {
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
     /// line. The outline of a selection is drawn around it. A text has no line: it is its box,
     /// which has the room for the background and for the letters that reach out. A region has no
-    /// line either: it is its box. The dim of a spotlight is all of the picture, but it is not
-    /// the spotlight's: what the box paints is its border.
+    /// line either: it is its box. So has a spotlight, and the dim of a spotlight, which is all
+    /// of the picture, is not counted in: the box is where the hole is.
     var paintedBounds: CGRect {
         if kind == .text || kind == .region { return box }
         let half = lineWidth / 2
@@ -62,8 +63,8 @@ extension Annotation {
     /// How far `point` is from what is painted of the annotation, 0 on it. For an outline that is
     /// the line, half its width to each side of the edge; for a filled shape, the inside as well;
     /// for a stroke, the path with half its width to each side; for a text and a region, its box.
-    /// For a spotlight it is the border and nothing else: the inside would cover what is under
-    /// it, and the dim is all the rest of the picture.
+    /// For a spotlight it is the edge of its box and nothing else: the inside would cover what is
+    /// under it, and the dim is all the rest of the picture.
     ///
     /// The distance to an ellipse is a first-order estimate that is closest to the truth near the
     /// edge, where the mouse is when it hits.
@@ -89,7 +90,7 @@ extension Annotation {
         case .text, .region:
             return max(0, Plane.signedDistance(from: point, toRectangle: box))
         case .spotlight:
-            return max(0, abs(Plane.signedDistance(from: point, toRectangle: box)) - half)
+            return abs(Plane.signedDistance(from: point, toRectangle: box))
         }
     }
 

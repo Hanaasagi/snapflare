@@ -623,7 +623,7 @@ private let lines: [PreviewEditor.Stroke] = [
     canvas(state: PreviewEditor.state(strokes: [accountBox(.strong)], tool: .select), page: true)
 }
 
-#Preview("Spotlight: selected, with its border and eight handles") {
+#Preview("Spotlight: selected, with its eight handles") {
     canvas(
         state: PreviewEditor.state(strokes: [accountBox()], tool: .spotlight), page: true)
 }

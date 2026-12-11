@@ -17,16 +17,12 @@ enum SpotlightDim: String, Sendable, CaseIterable {
     }
 }
 
-/// What a spotlight looks like apart from its dim, in image points. The geometry, the renderer and
-/// the previews all use these, so they are here and not in any of them.
+/// What a spotlight looks like apart from its dim, in image points. The hole has no line round
+/// it: the dim ends at the edge of the box, and a line drawn there only made a hard seam between
+/// the lit part and the dim part (F-005, M10.1, after the first trial on a real screen).
 enum SpotlightLook {
     /// The radius of the corners of the hole.
     static let cornerRadius: CGFloat = 6
-
-    /// The width of the white line round the hole, and how opaque it is. It shows where the dim
-    /// begins, and it is what the mouse takes hold of.
-    static let borderWidth: CGFloat = 1.5
-    static let borderOpacity: CGFloat = 0.9
 
     /// The radius of the corners of a hole in `box`: `cornerRadius`, or half the short side when
     /// the box is too small for it.

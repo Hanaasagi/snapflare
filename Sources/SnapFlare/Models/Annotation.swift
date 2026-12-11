@@ -18,8 +18,8 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     case region
     /// A box that is left as it is while the rest of the picture is darkened (M10.1). The dim is
     /// one layer for all the spotlights there are, with a hole for each; what the annotation
-    /// itself has is the box, which is made, moved and resized as a rectangle is, and a white
-    /// border.
+    /// itself has is the box, which is made, moved and resized as a rectangle is. There is no
+    /// line round it.
     case spotlight
 
     /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
@@ -27,7 +27,7 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     var isStroke: Bool { self == .pen || self == .mosaic }
 
     /// Whether the color of the style is used. A mosaic has none: it is the picture under it, and
-    /// so has a region. A spotlight is black and white, whatever the color is.
+    /// so has a region. The dark of a spotlight is black, whatever the color is.
     var usesColor: Bool { self != .mosaic && self != .region && self != .spotlight }
 
     /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
@@ -42,7 +42,7 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
     /// text has none; it has a size. A region has none either: it is a box, and so is a
-    /// spotlight, whose border is one width.
+    /// spotlight, which has no line.
     var usesWidth: Bool { self != .text && self != .region && self != .spotlight }
 
     /// Whether the size of the style is used: the size of the words. Only a text has one.

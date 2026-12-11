@@ -4,10 +4,10 @@ import Testing
 @testable import SnapFlare
 
 /// How spotlights are drawn (F-005, M10.1): one black layer over the whole picture, from the
-/// place of the first spotlight up, with a rounded hole for each of them, and a white border for
-/// each at its own place in the order. The pictures are 200 × 100 pixels of mid gray (127.5 of
-/// 255), at one pixel to the point unless a test says otherwise, so a dim of 55 percent leaves
-/// 57 and a hole leaves 128.
+/// place of the first spotlight up, with a rounded hole for each of them, and nothing else: no
+/// line round a hole. The pictures are 200 × 100 pixels of mid gray (127.5 of 255), at one pixel
+/// to the point unless a test says otherwise, so a dim of 55 percent leaves 57 and a hole leaves
+/// 128.
 @Suite("RendererSpotlight")
 struct RendererSpotlightTests {
     private func shot(scale: CGFloat = 1) -> Shot {
@@ -74,6 +74,26 @@ struct RendererSpotlightTests {
             && abs(Double(pixel.blue) - 89 * keep) <= 3
     }
 
+    /// How many pixels of two pictures of the same size differ by more than one step of 8 bits
+    /// in any channel.
+    private func differences(_ first: RenderedImage, _ second: RenderedImage) -> Int {
+        var count = 0
+        for row in 0..<first.height {
+            for column in 0..<first.width {
+                let one = first.pixel(column: column, row: row)
+                let other = second.pixel(column: column, row: row)
+                if abs(Int(one.red) - Int(other.red)) > 1
+                    || abs(Int(one.green) - Int(other.green)) > 1
+                    || abs(Int(one.blue) - Int(other.blue)) > 1
+                    || abs(Int(one.alpha) - Int(other.alpha)) > 1
+                {
+                    count += 1
+                }
+            }
+        }
+        return count
+    }
+
     // MARK: One spotlight
 
     @Test("the picture outside a spotlight is darkened by its dim, and inside it is as it was")
@@ -101,8 +121,7 @@ struct RendererSpotlightTests {
     @Test("the hole has rounded corners, so the corner of the box is dark and the rest light")
     func roundedHole() throws {
         let picture = try rendered([spotlight(50, 30, 150, 70)])
-        // The corner pixel of the box is outside the rounded hole, which has a radius of 6, and
-        // too far from the arc for the border to touch it.
+        // The corner pixel of the box is outside the rounded hole, which has a radius of 6.
         #expect(isDimmed(picture, 50, 30))
         // Next to the corner, along the sides and inside, it is light.
         #expect(isUntouched(picture, 60, 36))
@@ -111,21 +130,28 @@ struct RendererSpotlightTests {
         #expect(isUntouched(picture, 51, 50))
     }
 
-    @Test("the border is white, and is on both sides of the edge")
-    func border() throws {
+    @Test("there is no line round the hole: the picture goes from dimmed to lit at the edge")
+    func noBorder() throws {
         let picture = try rendered([spotlight(50, 30, 150, 70)])
-        // A point and a half wide, centered on the edge: it covers three quarters of the pixel
-        // on each side of it, with nine tenths of white.
-        let outside = picture.pixel(column: 49, row: 50)
-        let inside = picture.pixel(column: 50, row: 50)
-        #expect(outside.red > 150, "\(outside)")
-        #expect(inside.red > 190, "\(inside)")
-        // Two points from the edge it is the dimmed picture and the picture.
-        #expect(isDimmed(picture, 46, 50))
-        #expect(isUntouched(picture, 54, 50))
-        // Along the top and bottom edges too.
-        #expect(picture.pixel(column: 100, row: 29).red > 150)
-        #expect(picture.pixel(column: 100, row: 69).red > 150)
+        // The edges of the box are on the lines between the pixels, so each pixel beside an edge
+        // is wholly dimmed or wholly lit, and none is in between or lighter than the picture.
+        #expect(isDimmed(picture, 49, 50))
+        #expect(isUntouched(picture, 50, 50))
+        #expect(isUntouched(picture, 149, 50))
+        #expect(isDimmed(picture, 150, 50))
+        // Along the top and the bottom edge too.
+        #expect(isDimmed(picture, 100, 29))
+        #expect(isUntouched(picture, 100, 30))
+        #expect(isUntouched(picture, 100, 69))
+        #expect(isDimmed(picture, 100, 70))
+        // And nowhere is a pixel lighter than the picture is.
+        var lightest = 0
+        for row in 0..<picture.height {
+            for column in 0..<picture.width {
+                lightest = max(lightest, Int(picture.pixel(column: column, row: row).red))
+            }
+        }
+        #expect(lightest <= 130, "the lightest pixel is \(lightest)")
     }
 
     @Test("a spotlight that covers the whole picture dims nothing")
@@ -183,16 +209,15 @@ struct RendererSpotlightTests {
         #expect(isDimmed(picture, 30, 85))
     }
 
-    @Test("a spotlight inside another changes nothing but its own border")
+    @Test("a spotlight inside another changes nothing: it is lit already, and has no line")
     func nested() throws {
-        let picture = try rendered([
-            spotlight(id: 1, 20, 10, 180, 90), spotlight(id: 2, 80, 30, 120, 70),
-        ])
+        let outer = spotlight(id: 1, 20, 10, 180, 90)
+        let picture = try rendered([outer, spotlight(id: 2, 80, 30, 120, 70)])
         #expect(isUntouched(picture, 50, 50))
         #expect(isUntouched(picture, 100, 50))
         #expect(isDimmed(picture, 10, 50))
-        // The inner border is drawn on the light picture.
-        #expect(picture.pixel(column: 80, row: 50).red > 190)
+        // Not a pixel of it differs from the picture with the outer one alone.
+        #expect(differences(picture, try rendered([outer])) == 0)
     }
 
     @Test("the first spotlight in the order says how strong the dim is")
@@ -235,18 +260,6 @@ struct RendererSpotlightTests {
         ])
         #expect(isGreen(picture.pixel(column: 25, row: 87)))
         #expect(isDimmed(picture, 100, 85))
-    }
-
-    @Test("a border is drawn at its own place in the order, over what comes before it")
-    func borderOrder() throws {
-        let covering = Annotation(
-            id: 3, kind: .rectangle, start: CGPoint(x: 40, y: 20), end: CGPoint(x: 160, y: 80),
-            style: AnnotationStyle(color: .black, isFilled: true))
-        // Under a rectangle that covers it, the border is not to be seen; over it, it is.
-        let under = try rendered([spotlight(id: 1, 60, 30, 140, 70), covering])
-        #expect(under.pixel(column: 60, row: 50).isDark)
-        let over = try rendered([covering, spotlight(id: 1, 60, 30, 140, 70)])
-        #expect(over.pixel(column: 60, row: 50).red > 150)
     }
 
     // MARK: A part of the picture

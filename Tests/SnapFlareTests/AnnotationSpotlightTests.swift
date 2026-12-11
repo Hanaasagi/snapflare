@@ -110,14 +110,15 @@ struct AnnotationSpotlightTests {
 
     // MARK: Where it is, and what the mouse hits
 
-    @Test("its line is the border, a point and a half wide whatever width the style has")
-    func border() {
+    @Test("it has no line: what it paints is its box, whatever width the style has")
+    func noLine() {
         for width in AnnotationWidth.allCases {
             var annotation = spotlight()
             annotation.style.width = width
-            #expect(annotation.lineWidth == 1.5, "\(width)")
+            #expect(annotation.lineWidth == 0, "\(width)")
+            #expect(annotation.paintedBounds == annotation.box, "\(width)")
         }
-        #expect(spotlight().paintedBounds == CGRect(x: 9.25, y: 9.25, width: 101.5, height: 51.5))
+        #expect(spotlight().box == CGRect(x: 10, y: 10, width: 100, height: 50))
         #expect(spotlight().arrowHead == nil)
     }
 
@@ -129,8 +130,11 @@ struct AnnotationSpotlightTests {
         #expect(box.isHit(at: point(5, 35), tolerance: 6))
         #expect(!box.isHit(at: point(60, 35), tolerance: 6))
         #expect(!box.isHit(at: point(-20, 35), tolerance: 6))
-        // The middle is 25 from the nearest edges, less the half of the border.
-        #expect(abs(box.distance(to: point(60, 35)) - 24.25) < 1e-9)
+        // The distance is to the edge, and the edge has no width: the middle is 25 from the
+        // nearest edges, and a point 4 inside the edge is 4 from it.
+        #expect(box.distance(to: point(60, 35)) == 25)
+        #expect(box.distance(to: point(14, 35)) == 4)
+        #expect(box.distance(to: point(5, 35)) == 5)
         // A filled style does not make it solid: it has no fill.
         var filled = box
         filled.style.isFilled = true
