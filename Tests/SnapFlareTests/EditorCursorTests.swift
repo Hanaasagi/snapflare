@@ -139,12 +139,57 @@ struct EditorCursorTests {
         #expect(EditorCursor.at(point(200, 200), in: state) == .resizeVertical)
         #expect(EditorCursor.at(point(100, 150), in: state) == .resizeHorizontal)
         #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal)
-        // The corners have no public diagonal cursor on macOS 14.
-        #expect(EditorCursor.at(point(100, 100), in: state) == .crosshair)
-        #expect(EditorCursor.at(point(300, 200), in: state) == .crosshair)
+        // The corners pull along a diagonal: one runs from the top left to the bottom right, the
+        // other from the top right to the bottom left.
+        #expect(EditorCursor.at(point(100, 100), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(300, 100), in: state) == .resizeTopRightBottomLeft)
+        #expect(EditorCursor.at(point(100, 200), in: state) == .resizeTopRightBottomLeft)
         // Not on a handle: the middle, and a stretch of the edge between two handles.
         #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
         #expect(EditorCursor.at(point(150, 100), in: state) == .arrow)
+    }
+
+    @Test("every shape with eight handles has the same cursors on them")
+    func everyBox() {
+        for tool in [EditorTool.rectangle, .ellipse, .spotlight] {
+            let state = state(tool: tool)
+            state.pointerDown(at: point(100, 100))
+            state.pointerDragged(to: point(300, 200), constrained: false)
+            state.pointerUp(at: point(300, 200), constrained: false)
+            #expect(state.selection != nil, "\(tool)")
+
+            #expect(
+                EditorCursor.at(point(100, 100), in: state) == .resizeTopLeftBottomRight, "\(tool)")
+            #expect(
+                EditorCursor.at(point(300, 200), in: state) == .resizeTopLeftBottomRight, "\(tool)")
+            #expect(
+                EditorCursor.at(point(300, 100), in: state) == .resizeTopRightBottomLeft, "\(tool)")
+            #expect(
+                EditorCursor.at(point(100, 200), in: state) == .resizeTopRightBottomLeft, "\(tool)")
+            #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical, "\(tool)")
+            #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal, "\(tool)")
+        }
+    }
+
+    @Test(
+        "a diagonal is the cursor of the corner of a window that macOS 15 has, and a cross before")
+    func diagonals() {
+        // The cursors are not compared, as the others are in `systemCursors`: this is about which
+        // corner each one asks the system for. Each is made, which a system cursor can do in a
+        // process with no window server, and which is all that can be told of it here.
+        if #available(macOS 15, *) {
+            #expect(EditorCursor.resizeTopLeftBottomRight.framePosition == .topLeft)
+            #expect(EditorCursor.resizeTopRightBottomLeft.framePosition == .topRight)
+            let others: [EditorCursor] = [
+                .arrow, .crosshair, .iBeam, .resizeHorizontal, .resizeVertical, .brush(diameter: 8),
+            ]
+            for other in others {
+                #expect(other.framePosition == nil)
+            }
+        }
+        _ = EditorCursor.resizeTopLeftBottomRight.cursor
+        _ = EditorCursor.resizeTopRightBottomLeft.cursor
     }
 
     @Test("the handles of what is selected come before the tool, and go with the selection")

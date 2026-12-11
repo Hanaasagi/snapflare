@@ -196,6 +196,13 @@ struct EditorCanvasEventViewTests {
         #expect(
             h.layer.cursor(for: mouse(.mouseMoved, at: point(100, 150), in: h))
                 == .resizeHorizontal)
+        // The corners pull along a diagonal, each of the two ways.
+        #expect(
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(100, 100), in: h))
+                == .resizeTopLeftBottomRight)
+        #expect(
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(300, 100), in: h))
+                == .resizeTopRightBottomLeft)
 
         h.state.selectTool(.select)
         #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .arrow)
