@@ -2,7 +2,8 @@ import AppKit
 import SwiftUI
 
 /// What fills the content of the editor window (F-005): the main bar, the attribute bar, and the
-/// canvas in its scroll view, with what the automatic mosaic shows over the canvas (F-103).
+/// canvas in its scroll view, with the two buttons of the crop tool over the canvas (M10.2) and
+/// what the automatic mosaic shows over it (F-103).
 ///
 /// The two bars are SwiftUI in a hosting view, as high as `EditorGeometry` says and no higher,
 /// whatever they show. That keeps the canvas where it is when the tool, the selection or the
@@ -11,6 +12,9 @@ final class EditorContentView: NSView {
     let mainBar: NSHostingView<EditorMainBar>
     let attributeBar: NSHostingView<EditorAttributeBar>
     let scrollView: EditorScrollView
+    /// The ✕ and ✓ under what the crop tool has chosen: over the canvas and nothing else, and not
+    /// in the way of the mouse except at the buttons. Under the veil of the automatic mosaic.
+    let cropOverlay: EditorCropOverlayView
     /// The veil, its capsule and the note: over the canvas and nothing else, and not in the way of
     /// the mouse except at the Stop button.
     let overlay: AutoMosaicOverlayView
@@ -31,15 +35,21 @@ final class EditorContentView: NSView {
         let overlay = AutoMosaicOverlayView(
             auto: auto, dim: AutoMosaicVeilDim(picture: shot.image))
         self.overlay = overlay
-        // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
-        // so it asks the overlay where the capsule is: there the pointer is the arrow.
+        let cropOverlay = EditorCropOverlayView(state: state)
+        self.cropOverlay = cropOverlay
+        // The canvas sets the pointer over its whole area, also under the capsule of the overlay
+        // and the buttons of the crop, so it asks them where they are: there the pointer is the
+        // arrow.
         scrollView = EditorScrollView(
             canvas: EditorCanvasView(
-                shot: shot, state: state, isCovered: { overlay.capsuleCovers(windowPoint: $0) }),
+                shot: shot, state: state,
+                isCovered: {
+                    overlay.capsuleCovers(windowPoint: $0) || cropOverlay.covers(windowPoint: $0)
+                }),
             state: state)
         super.init(frame: .zero)
 
-        for subview in [mainBar, attributeBar, scrollView, overlay] {
+        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -57,11 +67,17 @@ final class EditorContentView: NSView {
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
+            cropOverlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            cropOverlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            cropOverlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            cropOverlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
             overlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
             overlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
             overlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
         ])
+        // The buttons are put by the part of the canvas that can be seen.
+        cropOverlay.follow(scrollView)
     }
 
     @available(*, unavailable)
