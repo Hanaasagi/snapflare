@@ -1,13 +1,15 @@
 import AppKit
 import Combine
 
-/// The canvas of the editor window (F-005): the screenshot with a border of 24 points, the
-/// annotations on it, and the outline and the handles of the selected one.
+/// The canvas of the editor window (F-005): the picture with a border of 24 points, the
+/// annotations on it, and the outline and the handles of the selected one. The picture is the
+/// whole screenshot, or the part of it that is kept (M10.2); what is outside it is not drawn, and
+/// the annotations are where they are on the screenshot.
 ///
 /// It draws. The mouse is taken by the layer on top of it, `EditorCanvasEventView`, and the
-/// zoom is the scroll view's: the canvas is as large as the image is at 100%, and the picture is
-/// the same at every zoom. The annotations are drawn by the same function that draws the picture
-/// that is copied or saved, so what is on the screen is what comes out.
+/// zoom is the scroll view's: the canvas is as large as the picture is at 100%, and the picture
+/// is the same at every zoom. The annotations are drawn by the same function that draws the
+/// picture that is copied or saved, so what is on the screen is what comes out.
 ///
 /// While a text is typed it also holds the text view the words are typed in (`EditorTextView`,
 /// ADR-021), above the layer of the mouse and over the box of the text. The view comes with the
@@ -23,6 +25,8 @@ final class EditorCanvasView: NSView {
     private var changes: AnyCancellable?
     private var draftChanges: AnyCancellable?
     private var textEditingChanges: AnyCancellable?
+    private var pictureChanges: AnyCancellable?
+    private var cropSelectionChanges: AnyCancellable?
     /// The view of the text that is being typed, if there is one.
     private var textView: EditorTextView?
 
@@ -39,11 +43,9 @@ final class EditorCanvasView: NSView {
         self.shot = shot
         self.state = state
         self.mosaics = mosaics ?? MosaicEffects(shot: shot)
-        let padding = EditorGeometry.canvasPadding
         super.init(
             frame: CGRect(
-                x: 0, y: 0, width: state.imageSize.width + 2 * padding,
-                height: state.imageSize.height + 2 * padding))
+                origin: .zero, size: EditorCanvasGeometry.canvasSize(forPicture: state.picture)))
 
         let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
         layer.frame = bounds
@@ -63,6 +65,15 @@ final class EditorCanvasView: NSView {
         // Preview starts the typing before it makes the canvas.
         textEditingChanges = state.textEditingChanges.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.textEditingChanged() }
+        }
+        // The picture is cut, or the cut is taken back: the canvas is as large as the new picture.
+        pictureChanges = state.pictureChanges.sink { [weak self] change in
+            MainActor.assumeIsolated { self?.pictureChanged(change) }
+        }
+        // What the crop tool has chosen changes with every move of the mouse, and so does the
+        // part of the picture that is drawn again.
+        cropSelectionChanges = state.cropSelectionChanges.sink { [weak self] change in
+            MainActor.assumeIsolated { self?.cropSelectionChanged(change) }
         }
         textEditingChanged()
     }
@@ -90,8 +101,8 @@ final class EditorCanvasView: NSView {
             return
         }
         let annotation = editing.annotation
-        let padding = EditorGeometry.canvasPadding
-        let frame = annotation.box.offsetBy(dx: padding, dy: padding)
+        let frame = EditorCanvasGeometry.canvasRect(
+            forImageRect: annotation.box, picture: state.picture)
 
         if let textView {
             textView.apply(annotation.style)
@@ -129,17 +140,26 @@ final class EditorCanvasView: NSView {
     }
 
     private func draftChanged(_ change: EditorState.DraftChange) {
-        guard
-            let rect = Self.dirtyRect(
-                from: change.before, to: change.after, magnification: magnification)
-        else { return }
+        guard let rect = draftDirtyRect(change) else { return }
         // A spotlight that begins or ends changes all of the picture, which comes as a rectangle
         // with no end: it is the canvas that is drawn again.
         setNeedsDisplay(rect.intersection(bounds))
     }
 
+    /// The part of the canvas that is drawn again when the draft changes. `dirtyRect` has it for
+    /// a canvas whose picture is the whole screenshot; it is moved to where the picture is.
+    func draftDirtyRect(_ change: EditorState.DraftChange) -> CGRect? {
+        guard
+            let rect = Self.dirtyRect(
+                from: change.before, to: change.after, magnification: magnification)
+        else { return nil }
+        let picture = state.picture
+        return rect.offsetBy(dx: -picture.minX, dy: -picture.minY)
+    }
+
     /// The part of the canvas, in its own points, that is drawn again when the draft goes from
-    /// `before` to `after`; nil when it is not a change. It is what differs between the two
+    /// `before` to `after`, on a canvas whose picture is the whole screenshot; nil when it is not
+    /// a change. It is what differs between the two
     /// (`AnnotationRedraw`) with room round it: the edge of a line is soft, so it reaches a
     /// pixel or two beyond where it is, and a pixel is more than a point when zoomed out.
     static func dirtyRect(
@@ -154,14 +174,18 @@ final class EditorCanvasView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let padding = EditorGeometry.canvasPadding
+        let picture = state.picture
+        let offset = EditorCanvasGeometry.offset(forPicture: picture)
         let imageBounds = CGRect(origin: .zero, size: state.imageSize)
 
+        // The points of the context are those of the screenshot: the annotations are where they
+        // are on it, and the picture is the part of it that has its corner at the border's.
         context.saveGState()
-        context.translateBy(x: padding, y: padding)
+        context.translateBy(x: offset.dx, y: offset.dy)
+        // The same clip as the picture that is saved, which has nothing outside the picture: not
+        // where the screenshot goes on, and not in the border.
+        context.clip(to: picture)
         drawScreenshot(in: context, bounds: imageBounds)
-        // The same clip as the picture that is saved, which has nothing outside the image.
-        context.clip(to: imageBounds)
         // The draft is on top of everything, so a mosaic that is being drawn hides all of it.
         let shown = state.draft.map { state.annotations + [$0] } ?? state.annotations
         // The pictures of mosaics that are gone, or never came to be, are let go, and so are the
@@ -170,14 +194,16 @@ final class EditorCanvasView: NSView {
         mosaics.keepBases(for: shown)
         Renderer.draw(shown, in: context, mosaics: mosaics)
         drawAutoMarks(of: shown, in: context)
+        if let chosen = state.cropSelection { drawCropDark(outside: chosen, in: context) }
         context.restoreGState()
 
-        if let selected = state.selectedAnnotation {
-            context.saveGState()
-            context.translateBy(x: padding, y: padding)
-            drawSelection(of: selected, in: context)
-            context.restoreGState()
-        }
+        // The outline and the handles are not cut at the edge of the picture: what is at the edge
+        // has handles that are half in the border.
+        context.saveGState()
+        context.translateBy(x: offset.dx, y: offset.dy)
+        if let chosen = state.cropSelection { drawCropChoice(chosen, in: context) }
+        if let selected = state.selectedAnnotation { drawSelection(of: selected, in: context) }
+        context.restoreGState()
     }
 
     /// The screenshot, upright: the context is flipped, and an image is drawn the other way up.
@@ -218,7 +244,6 @@ final class EditorCanvasView: NSView {
     private func drawSelection(of annotation: Annotation, in context: CGContext) {
         let unit = 1 / magnification
         let accent = NSColor.controlAccentColor.cgColor
-        let white = CGColor(gray: 1, alpha: 1)
 
         // A white line under the colored one, so that the outline shows on any screenshot.
         let outline = annotation.paintedBounds.insetBy(dx: -3 * unit, dy: -3 * unit)
@@ -229,16 +254,97 @@ final class EditorCanvasView: NSView {
         context.setLineWidth(unit)
         context.stroke(outline)
 
+        drawHandles(at: annotation.handlePositions.map(\.position), in: context)
+    }
+
+    /// A white square with a line in the accent color at each of `positions`: the handles of an
+    /// annotation, and of what the crop tool has chosen. They are as large on the screen at every
+    /// zoom.
+    private func drawHandles(at positions: [CGPoint], in context: CGContext) {
+        let unit = 1 / magnification
         let side = Self.handleSide * unit
-        context.setFillColor(white)
-        context.setStrokeColor(accent)
+        context.setFillColor(CGColor(gray: 1, alpha: 1))
+        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
         context.setLineWidth(1.5 * unit)
-        for (_, position) in annotation.handlePositions {
+        for position in positions {
             let square = CGRect(
                 x: position.x - side / 2, y: position.y - side / 2, width: side, height: side)
             context.fill(square)
             context.stroke(square)
         }
+    }
+
+    // MARK: What the crop tool has chosen
+
+    /// How dark the picture is outside what the crop tool has chosen.
+    private static let cropDarkOpacity: CGFloat = 0.5
+    /// How far a change of the choice reaches round it, in points of the screen: half a handle,
+    /// the line of it, and the soft edge of a line.
+    private static let cropChoiceRoom: CGFloat = 7
+
+    /// The picture, half dark, but for `chosen`. The context is cut to the picture.
+    private func drawCropDark(outside chosen: CGRect, in context: CGContext) {
+        context.setFillColor(CGColor(gray: 0, alpha: Self.cropDarkOpacity))
+        context.addRect(state.picture)
+        context.addRect(chosen)
+        // What the two have in common is not filled: it is the hole.
+        context.fillPath(using: .evenOdd)
+    }
+
+    /// A white line round `chosen`, as thin on the screen at every zoom, and its eight handles.
+    private func drawCropChoice(_ chosen: CGRect, in context: CGContext) {
+        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
+        context.setLineWidth(1 / magnification)
+        context.stroke(chosen)
+        drawHandles(at: CropGeometry.handlePositions(of: chosen).map(\.position), in: context)
+    }
+
+    private func cropSelectionChanged(_ change: EditorState.CropSelectionChange) {
+        guard
+            let rect = Self.cropSelectionDirtyRect(
+                from: change.before, to: change.after, picture: state.picture,
+                magnification: magnification)
+        else { return }
+        setNeedsDisplay(rect.intersection(bounds))
+    }
+
+    /// The part of the canvas, in its own points, that is drawn again when what the crop tool
+    /// has chosen goes from `before` to `after`; nil when it is not a change. When the choice
+    /// comes or goes, the dark does with it, over all of the picture; when it moves or changes
+    /// size, it is what the two of them reach.
+    static func cropSelectionDirtyRect(
+        from before: CGRect?, to after: CGRect?, picture: CGRect, magnification: CGFloat
+    ) -> CGRect? {
+        guard before != after else { return nil }
+        let changed: CGRect
+        if let before, let after {
+            changed = before.union(after)
+        } else {
+            changed = picture
+        }
+        let room = cropChoiceRoom / max(magnification, 0.01)
+        return EditorCanvasGeometry.canvasRect(forImageRect: changed, picture: picture)
+            .insetBy(dx: -room, dy: -room)
+    }
+
+    // MARK: The picture
+
+    /// The picture is cut, or the cut is taken back or made again. The canvas becomes as large as
+    /// the new picture, and what is on the screen stays where it is: the visible part of the
+    /// canvas moves as the corner of the picture does, as far as the canvas allows. In a fit the
+    /// zoom has changed already, and the canvas is in the middle of the window.
+    private func pictureChanged(_ change: EditorState.PictureChange) {
+        // Before the size changes: the clip view moves the visible part as it does.
+        let scrollView = enclosingScrollView
+        let visible = scrollView?.documentVisibleRect
+        setFrameSize(EditorCanvasGeometry.canvasSize(forPicture: change.after))
+        needsDisplay = true
+        guard let scrollView, let visible else { return }
+        let origin = EditorCanvasGeometry.visibleOrigin(
+            visible.origin, visibleSize: visible.size, afterPictureChangeFrom: change.before,
+            to: change.after)
+        scrollView.contentView.scroll(to: origin)
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     // MARK: Accessibility
@@ -249,9 +355,11 @@ final class EditorCanvasView: NSView {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
 
+    /// The size is the picture's, in pixels: what is copied and saved.
     override func accessibilityLabel() -> String? {
-        EditorText.canvasAccessibilityLabel(
-            pixelWidth: shot.image.width, pixelHeight: shot.image.height,
+        let pixels = CropGeometry.pixels(of: state.picture, scale: shot.scale)
+        return EditorText.canvasAccessibilityLabel(
+            pixelWidth: Int(pixels.width), pixelHeight: Int(pixels.height),
             annotationCount: state.annotations.count)
     }
 }

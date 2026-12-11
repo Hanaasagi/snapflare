@@ -52,11 +52,11 @@ final class EditorCanvasEventView: NSView {
         event.modifierFlags.contains(.shift)
     }
 
-    /// Where the mouse is, in image points: the canvas has a border around the image.
+    /// Where the mouse is, in image points: the canvas has a border around the picture, and the
+    /// picture is the part of the image that is kept.
     private func imagePoint(of event: NSEvent) -> CGPoint {
-        let point = convert(event.locationInWindow, from: nil)
-        return CGPoint(
-            x: point.x - EditorGeometry.canvasPadding, y: point.y - EditorGeometry.canvasPadding)
+        EditorCanvasGeometry.imagePoint(
+            forCanvasPoint: convert(event.locationInWindow, from: nil), picture: state.picture)
     }
 
     // MARK: The cursor
