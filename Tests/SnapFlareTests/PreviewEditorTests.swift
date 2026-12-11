@@ -53,6 +53,47 @@ struct PreviewEditorTests {
         #expect(state.annotations[1].box == CGRect(x: 100, y: 100, width: 200, height: 100))
     }
 
+    @Test("a state can have a cut made after the strokes: the picture is that part of the image")
+    func cut() {
+        let cut = CGRect(x: 100, y: 50, width: 500, height: 350)
+        let state = PreviewEditor.state(strokes: PreviewEditor.sample, crop: cut)
+        #expect(state.crop == cut)
+        #expect(state.picture == cut)
+        // The annotations are as they were drawn: a cut does not touch them.
+        #expect(state.annotations.count == PreviewEditor.sample.count)
+        #expect(state.tool == .arrow)
+        #expect(state.cropSelection == nil)
+    }
+
+    @Test("a state can have the crop tool on, with a selection that was made and let go of")
+    func choosing() {
+        let chosen = CGRect(x: 120, y: 90, width: 300, height: 200)
+        let state = PreviewEditor.state(strokes: PreviewEditor.sample, choosing: chosen)
+        #expect(state.tool == .crop)
+        #expect(state.cropSelection == chosen)
+        #expect(state.crop == nil)
+        #expect(state.annotations.count == PreviewEditor.sample.count)
+    }
+
+    @Test("a selection on a picture that is cut is made in the picture, as the user makes it")
+    func choosingInACut() {
+        let cut = CGRect(x: 100, y: 50, width: 500, height: 350)
+        let chosen = CGRect(x: 150, y: 100, width: 200, height: 150)
+        let state = PreviewEditor.state(crop: cut, choosing: chosen)
+        #expect(state.crop == cut)
+        #expect(state.tool == .crop)
+        #expect(state.cropSelection == chosen)
+    }
+
+    @Test("a drag of the crop tool that has not ended is a selection that is being made")
+    func draggingTheCrop() {
+        let drag = PreviewEditor.Stroke(
+            tool: .crop, from: CGPoint(x: 120, y: 60), to: CGPoint(x: 560, y: 300))
+        let state = PreviewEditor.state(dragging: drag)
+        #expect(state.tool == .crop)
+        #expect(state.cropSelection == CGRect(x: 120, y: 60, width: 440, height: 240))
+    }
+
     @Test("an automatic mosaic that has not begun is idle")
     func idle() {
         let auto = PreviewEditor.auto(for: PreviewEditor.state())

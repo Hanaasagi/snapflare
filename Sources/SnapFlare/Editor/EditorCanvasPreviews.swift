@@ -684,3 +684,166 @@ private let lines: [PreviewEditor.Stroke] = [
     state.userZoomed(to: 2)
     return canvas(state: state, page: true)
 }
+
+// MARK: - The crop
+
+/// The canvas in its scroll view with the two buttons of the crop over it, as the content of the
+/// editor has them.
+private struct CropCanvasPreview: NSViewRepresentable {
+    let state: EditorState
+    let shot: Shot
+    let size: CGSize
+
+    func makeNSView(context: Context) -> NSView {
+        let scroll = EditorScrollView(
+            canvas: EditorCanvasView(shot: shot, state: state), state: state)
+        let overlay = EditorCropOverlayView(state: state)
+        let container = NSView(frame: CGRect(origin: .zero, size: size))
+        for view in [scroll, overlay] {
+            view.frame = container.bounds
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(view)
+        }
+        overlay.follow(scroll)
+        return container
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// The size of the window that the previews of the crop are in.
+private let cropViewport = CGSize(width: 900, height: 560)
+
+/// A state with the three marks of the sample drawn, with a cut and a selection of the crop tool
+/// if they are asked for. `dragging` is a selection with the mouse still down.
+@MainActor
+private func cropState(
+    crop: CGRect? = nil, choosing: CGRect? = nil, dragging: PreviewEditor.Stroke? = nil
+) -> EditorState {
+    PreviewEditor.state(
+        viewport: cropViewport, strokes: PreviewEditor.sample, crop: crop,
+        tool: dragging == nil ? .arrow : .crop, dragging: dragging, choosing: choosing)
+}
+
+/// The canvas of `state` with the buttons of the crop. The picture is the made-up desktop, whose
+/// red circle at the top left and green square at the bottom right show what a cut takes off; with
+/// `page`, the page of writing.
+@MainActor
+private func cropCanvas(state: EditorState, scale: CGFloat = 1, page: Bool = false) -> some View {
+    let picture =
+        page
+        ? PreviewPage.shot(scale: scale)
+        : PreviewShots.desktop(width: Int(800 * scale), height: Int(500 * scale))
+    return CropCanvasPreview(
+        state: state, shot: Shot(image: picture.image, scale: scale), size: cropViewport
+    )
+    .frame(width: cropViewport.width, height: cropViewport.height)
+}
+
+#Preview("Crop: a selection being dragged, mouse down") {
+    cropCanvas(
+        state: cropState(
+            dragging: PreviewEditor.Stroke(
+                tool: .crop, from: CGPoint(x: 120, y: 70), to: CGPoint(x: 560, y: 300))))
+}
+
+#Preview("Crop: a selection, with the two buttons under it") {
+    cropCanvas(state: cropState(choosing: CGRect(x: 120, y: 70, width: 440, height: 230)))
+}
+
+#Preview("Crop: a selection, dark") {
+    cropCanvas(state: cropState(choosing: CGRect(x: 120, y: 70, width: 440, height: 230)))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Crop: a selection near the bottom, the buttons above it") {
+    cropCanvas(state: cropState(choosing: CGRect(x: 140, y: 330, width: 420, height: 150)))
+}
+
+#Preview("Crop: the whole picture, the buttons inside it") {
+    cropCanvas(state: cropState(choosing: CGRect(x: 0, y: 0, width: 800, height: 500)))
+}
+
+#Preview("Crop: a selection on the page of writing, retina") {
+    cropCanvas(
+        state: PreviewEditor.state(
+            viewport: cropViewport,
+            choosing: CGRect(x: 28, y: PreviewPage.lineMiddle(1) - 20, width: 392, height: 100)),
+        scale: 2, page: true)
+}
+
+#Preview("Crop: cut, the marks go on past the edges and are cut with it") {
+    cropCanvas(state: cropState(crop: CGRect(x: 100, y: 60, width: 520, height: 330)))
+}
+
+#Preview("Crop: cut, dark, retina") {
+    cropCanvas(state: cropState(crop: CGRect(x: 100, y: 60, width: 520, height: 330)), scale: 2)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Crop: a new selection on a cut picture") {
+    cropCanvas(
+        state: cropState(
+            crop: CGRect(x: 100, y: 60, width: 520, height: 330),
+            choosing: CGRect(x: 140, y: 100, width: 300, height: 200)))
+}
+
+#Preview("Crop: zoomed out, the buttons are as large as ever") {
+    let state = cropState(choosing: CGRect(x: 120, y: 70, width: 440, height: 230))
+    state.zoomOut()
+    state.zoomOut()
+    return cropCanvas(state: state)
+}
+
+#Preview("Crop: zoomed in, the selection is larger than the window") {
+    let state = cropState(choosing: CGRect(x: 60, y: 40, width: 700, height: 440))
+    state.zoomIn()
+    state.zoomIn()
+    state.zoomIn()
+    return cropCanvas(state: state)
+}
+
+/// The two buttons at rest, pressed and dimmed, one row of each on a screenshot, which is the
+/// reason that they are dark and have a hairline.
+private struct CropButtons: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let rows = NSStackView()
+        rows.orientation = .vertical
+        rows.spacing = 10
+        for role in EditorCropButton.Role.allCases {
+            let row = NSStackView()
+            row.spacing = 10
+            let rest = EditorCropButton(role: role, onClick: {})
+            let pressed = EditorCropButton(role: role, onClick: {})
+            pressed.isHighlighted = true
+            let dimmed = EditorCropButton(role: role, onClick: {})
+            dimmed.isEnabled = false
+            for button in [rest, pressed, dimmed] { row.addArrangedSubview(button) }
+            rows.addArrangedSubview(row)
+        }
+        return rows
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private struct CropButtonsOnPicture: View {
+    var body: some View {
+        let picture = PreviewShots.desktop(width: 300, height: 200)
+        ZStack {
+            Image(decorative: picture.image, scale: 1)
+            CropButtons()
+        }
+        .frame(width: 300, height: 200)
+        .clipped()
+    }
+}
+
+#Preview("Crop buttons: at rest, pressed, dimmed") {
+    CropButtonsOnPicture()
+}
+
+#Preview("Crop buttons: at rest, pressed, dimmed, dark") {
+    CropButtonsOnPicture()
+        .preferredColorScheme(.dark)
+}

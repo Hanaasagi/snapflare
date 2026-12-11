@@ -77,11 +77,18 @@ enum PreviewEditor {
     ///     is down; for a text, the text with its words typed and not ended.
     ///   - autoRegions: Regions that the automatic mosaic put on, after the strokes and what was
     ///     undone: nobody has touched them.
+    ///   - crop: A cut that was made after all of that, as the ✓ of the crop tool makes it: the
+    ///     picture is then this part of the image, in image points. The annotations are as they
+    ///     were drawn.
+    ///   - choosing: A selection of the crop tool, made and let go of, in the picture as it is
+    ///     after `crop`: the buttons of the crop are under it. The tool is then the crop tool,
+    ///     whatever `tool` says.
     static func state(
         imageSize: CGSize = CGSize(width: 800, height: 500),
         viewport: CGSize = CGSize(width: 900, height: 620), strokes: [Stroke] = [],
-        undone: Int = 0, autoRegions: [CGRect] = [], tool: EditorTool = .arrow,
-        select: CGPoint? = nil, dragging: Stroke? = nil
+        undone: Int = 0, autoRegions: [CGRect] = [], crop: CGRect? = nil,
+        tool: EditorTool = .arrow, select: CGPoint? = nil, dragging: Stroke? = nil,
+        choosing: CGRect? = nil
     ) -> EditorState {
         let state = EditorState(imageSize: imageSize, viewport: viewport)
         for stroke in strokes {
@@ -90,7 +97,14 @@ enum PreviewEditor {
         }
         for _ in 0..<undone { state.undo() }
         state.addAutoRegions(autoRegions)
-        if let select {
+        if let crop { state.crop(to: crop) }
+        if let choosing {
+            let corner = CGPoint(x: choosing.maxX, y: choosing.maxY)
+            state.selectTool(.crop)
+            state.pointerDown(at: choosing.origin)
+            state.pointerDragged(to: corner, constrained: false)
+            state.pointerUp(at: corner, constrained: false)
+        } else if let select {
             state.selectTool(.select)
             state.pointerDown(at: select)
             state.pointerUp(at: select, constrained: false)
