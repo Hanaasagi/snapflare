@@ -39,8 +39,12 @@ struct EditorSessionTests {
         let error: any Error
         var suggestedFileName: String { "Failing.png" }
         var suggestedFolder: URL { URL(fileURLWithPath: "/nonexistent/snapflare-tests") }
-        func copy(_ shot: Shot, annotations: [Annotation]) async throws { throw error }
-        func save(_ shot: Shot, annotations: [Annotation], to url: URL) async throws {
+        func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?) async throws {
+            throw error
+        }
+        func save(_ shot: Shot, annotations: [Annotation], crop: CGRect?, to url: URL)
+            async throws
+        {
             throw error
         }
     }
@@ -70,7 +74,8 @@ struct EditorSessionTests {
         let pasteboard = NSPasteboard(
             name: NSPasteboard.Name("io.github.hanaasagi.snapflare.tests.\(UUID().uuidString)"))
         let state = EditorState(
-            imageSize: CGSize(width: 100, height: 60), viewport: CGSize(width: 900, height: 600))
+            imageSize: CGSize(width: 100, height: 60), viewport: CGSize(width: 900, height: 600),
+            pixelScale: 2)
         let window = Window()
         let exporter =
             exporter
@@ -353,6 +358,230 @@ struct EditorSessionTests {
         #expect(h.window.panels.isEmpty)
     }
 
+    // MARK: Cut pictures
+
+    /// The part that is kept in the tests below: 40 × 30 points from (30, 20), which is 80 × 60
+    /// pixels from (60, 40). The rectangle that `draw` makes, line and all, covers from -24 to 64
+    /// across and from -24 to 44 down in pixels of the part.
+    private let crop = CGRect(x: 30, y: 20, width: 40, height: 30)
+
+    /// What `select` chooses: 10 × 10 points from (5, 5), which are 20 × 20 pixels from (10, 10).
+    private let chosen = CGRect(x: 5, y: 5, width: 10, height: 10)
+
+    /// A selection of the crop tool that is not applied: `chosen`.
+    private func select(_ state: EditorState) {
+        state.selectTool(.crop)
+        state.pointerDown(at: CGPoint(x: 5, y: 5))
+        state.pointerDragged(to: CGPoint(x: 15, y: 15), constrained: false)
+        state.pointerUp(at: CGPoint(x: 15, y: 15), constrained: false)
+    }
+
+    @Test("Copy puts the part that is kept on the pasteboard")
+    func copyCropped() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.crop(to: crop)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 80 && image.height == 60)
+        #expect(isGreen(image.pixel(column: 20, row: 20)))
+        #expect(isGreen(image.pixel(column: 55, row: 35)))
+        #expect(!isGreen(image.pixel(column: 70, row: 20)))
+        #expect(!isGreen(image.pixel(column: 20, row: 50)))
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("Save writes the part that is kept into the file")
+    func saveCropped() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.crop(to: crop)
+        let file = h.folder.url.appendingPathComponent("Cut.png")
+        h.window.chosenFile = file
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try Data(contentsOf: file))
+        #expect(image.width == 80 && image.height == 60)
+        #expect(isGreen(image.pixel(column: 20, row: 20)))
+        #expect(!isGreen(image.pixel(column: 70, row: 20)))
+        #expect(try h.folder.fileNames() == ["Cut.png"])
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("a crop that was undone is not in what is copied")
+    func copyAfterUndoingTheCrop() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.crop(to: crop)
+        h.state.undo()
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 200 && image.height == 120)
+    }
+
+    @Test("a copy that fails is told to the user, and the crop is as it was")
+    func copyFailsCropped() async throws {
+        let h = try harness(
+            exporter: FailingExporter(error: EditorExporter.Failure.renderFailed))
+        defer { h.tearDown() }
+        h.state.crop(to: crop)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(h.window.closed == 0)
+        #expect(h.state.crop == crop)
+    }
+
+    // MARK: A selection that was not applied
+
+    @Test("Copy applies a selection that was not applied, as the check mark does, and copies it")
+    func copyWithASelection() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        select(h.state)
+        #expect(h.state.cropSelection == chosen)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        // None of the green rectangle is in the part, which is red.
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 20 && image.height == 20)
+        #expect(!isGreen(image.pixel(column: 10, row: 10)))
+        #expect(image.pixel(column: 10, row: 10).red >= 250)
+        #expect(h.state.crop == chosen)
+        #expect(h.state.cropSelection == nil)
+        // The tool from before the crop is back, as it is after the check mark.
+        #expect(h.state.tool == .rectangle)
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("a selection in a picture that is cut is cut out of the screenshot: Copy copies that")
+    func copyWithASelectionInACut() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.crop(to: crop)
+        // The lower right of the picture: 15 × 25 points from (55, 25), 30 × 50 pixels.
+        h.state.selectTool(.crop)
+        h.state.pointerDown(at: CGPoint(x: 55, y: 25))
+        h.state.pointerDragged(to: CGPoint(x: 80, y: 60), constrained: false)
+        h.state.pointerUp(at: CGPoint(x: 80, y: 60), constrained: false)
+        #expect(h.state.cropSelection == CGRect(x: 55, y: 25, width: 15, height: 25))
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        // The green rectangle ends 14 pixels across and 34 down in this part.
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 30 && image.height == 50)
+        #expect(isGreen(image.pixel(column: 5, row: 10)))
+        #expect(!isGreen(image.pixel(column: 25, row: 10)))
+        #expect(!isGreen(image.pixel(column: 5, row: 45)))
+        #expect(h.state.crop == CGRect(x: 55, y: 25, width: 15, height: 25))
+    }
+
+    @Test("a selection as large as the picture changes nothing: Copy copies the picture")
+    func copyWithASelectionAsLargeAsThePicture() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.selectTool(.crop)
+        h.state.pointerDown(at: CGPoint(x: -5, y: -5))
+        h.state.pointerDragged(to: CGPoint(x: 120, y: 80), constrained: false)
+        h.state.pointerUp(at: CGPoint(x: 120, y: 80), constrained: false)
+        #expect(h.state.cropSelection == CGRect(x: 0, y: 0, width: 100, height: 60))
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 200 && image.height == 120)
+        #expect(h.state.crop == nil)
+        #expect(h.state.tool == .rectangle)
+        // It was no step of the history: the undo takes the rectangle away.
+        h.state.undo()
+        #expect(h.state.annotations.isEmpty)
+    }
+
+    @Test("with the crop tool on and nothing chosen, Copy leaves the tool as it is")
+    func copyWithNothingChosen() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.state.selectTool(.crop)
+        #expect(h.state.cropSelection == nil)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 200 && image.height == 120)
+        #expect(h.state.tool == .crop)
+        #expect(h.state.crop == nil)
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("Save applies a selection that was not applied once the file is chosen, and writes it")
+    func saveWithASelection() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        select(h.state)
+        let file = h.folder.url.appendingPathComponent("Part.png")
+        h.window.chosenFile = file
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try Data(contentsOf: file))
+        #expect(image.width == 20 && image.height == 20)
+        #expect(h.state.crop == chosen)
+        #expect(h.state.tool == .rectangle)
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("Cancel in the save panel leaves a selection that was not applied as it was")
+    func saveCancelledWithASelection() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        select(h.state)
+        h.window.chosenFile = nil
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        #expect(try h.folder.fileNames().isEmpty)
+        #expect(h.state.crop == nil)
+        #expect(h.state.cropSelection == chosen)
+        #expect(h.state.tool == .crop)
+        #expect(h.window.closed == 0)
+    }
+
+    @Test("a copy that fails after the selection was applied is told, and an undo gives it back")
+    func copyFailsWithASelection() async throws {
+        let h = try harness(
+            exporter: FailingExporter(error: EditorExporter.Failure.renderFailed), drawn: true)
+        defer { h.tearDown() }
+        select(h.state)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(h.window.closed == 0)
+        #expect(h.state.crop == chosen)
+        h.state.undo()
+        #expect(h.state.crop == nil)
+        #expect(h.state.annotations.count == 1)
+    }
+
     // MARK: Closing
 
     @Test("a window with nothing drawn closes at once")
@@ -403,6 +632,39 @@ struct EditorSessionTests {
         defer { h.tearDown() }
         h.state.undo()
 
+        #expect(h.session.windowShouldClose())
+        #expect(h.window.discardQuestions == 0)
+    }
+
+    @Test("a window with only a crop asks first: the crop is a change that would be lost")
+    func closeCropped() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        h.state.crop(to: CGRect(x: 30, y: 20, width: 40, height: 30))
+
+        #expect(!h.session.windowShouldClose())
+        #expect(h.window.discardQuestions == 1)
+        #expect(h.window.closed == 0)
+    }
+
+    @Test("a crop that was undone is nothing to lose: the window closes at once")
+    func closeAfterUndoingTheCrop() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        h.state.crop(to: CGRect(x: 30, y: 20, width: 40, height: 30))
+        h.state.undo()
+
+        #expect(h.session.windowShouldClose())
+        #expect(h.window.discardQuestions == 0)
+    }
+
+    @Test("a selection that was not applied is nothing to lose: the window closes at once")
+    func closeWithASelection() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        select(h.state)
+
+        #expect(h.state.cropSelection != nil)
         #expect(h.session.windowShouldClose())
         #expect(h.window.discardQuestions == 0)
     }

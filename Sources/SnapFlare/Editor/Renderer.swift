@@ -215,37 +215,66 @@ enum Renderer {
 
     /// The screenshot with the annotations drawn on it: the same pixels, in the same color space
     /// (sRGB for one that is not an RGB space), at the same density, so a Retina screenshot stays
-    /// one. With no annotations that is the screenshot itself, untouched. Nil when there is no
-    /// room for the picture.
+    /// one. With no annotations and no crop that is the screenshot itself, untouched. Nil when
+    /// there is no room for the picture.
+    ///
+    /// With a crop the picture is only the part of the screenshot that is kept (F-005, M10.2). The
+    /// annotations are drawn on the whole screenshot, where they are, and what is outside the crop
+    /// is left off: that is the same picture as drawing everything and then cutting. So a mosaic is
+    /// made from the whole screenshot, and its blocks stay where they are.
     ///
     /// It does not touch the main actor and takes a few milliseconds a megapixel, so it can run
     /// anywhere; what a mosaic is made from takes as long again for each mosaic.
     ///
-    /// - Parameter mosaics: Where the pictures of the mosaics are kept, for as long as they last.
-    ///   Without it they are made here and thrown away. It has to be for `shot`, and used by one
-    ///   thread at a time.
-    static func render(_ shot: Shot, annotations: [Annotation], mosaics: MosaicEffects? = nil)
-        -> Shot?
-    {
-        guard !annotations.isEmpty else { return shot }
-
+    /// - Parameters:
+    ///   - crop: The part to keep, in image points with the origin at the top left, as the editor
+    ///     keeps it: on the pixels. What is beyond the screenshot is left off, and nil is returned
+    ///     when none of it is on the screenshot. Nil keeps all of the screenshot.
+    ///   - mosaics: Where the pictures of the mosaics are kept, for as long as they last. Without
+    ///     it they are made here and thrown away. It has to be for `shot`, and used by one thread
+    ///     at a time.
+    static func render(
+        _ shot: Shot, annotations: [Annotation], crop: CGRect? = nil,
+        mosaics: MosaicEffects? = nil
+    ) -> Shot? {
         let image = shot.image
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        // The part that is kept, in pixels counted from the top left.
+        let window =
+            crop.map { CropGeometry.pixels(of: $0, scale: shot.scale).intersection(whole) }
+            ?? whole
+        guard !window.isEmpty else { return nil }
+
+        guard !annotations.isEmpty else {
+            guard window != whole else { return shot }
+            // The pixels as they are: the cut shares them with the screenshot, and copies none.
+            return image.cropping(to: window).map { Shot(image: $0, scale: shot.scale) }
+        }
+
         let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
         // A screenshot that is not in an RGB color space (a gray one, say) is drawn on in sRGB: in
         // its own the annotations would lose their colors, or the bitmap could not be made.
         let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+        let width = Int(window.width)
+        let height = Int(window.height)
         guard
             let context =
-                makeContext(width: image.width, height: image.height, space: space)
-                ?? makeContext(width: image.width, height: image.height, space: sRGB)
+                makeContext(width: width, height: height, space: space)
+                ?? makeContext(width: width, height: height, space: sRGB)
         else { return nil }
 
-        // The screenshot, pixel for pixel.
+        // The screenshot, pixel for pixel, with the part that is kept in the corner of the bitmap.
+        // The bitmap is upside down: its origin is at the bottom left.
         context.interpolationQuality = .none
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        context.draw(
+            image,
+            in: CGRect(
+                x: -window.minX, y: window.maxY - whole.height, width: whole.width,
+                height: whole.height))
 
-        // Then image points with the origin at the top left, like the canvas.
-        context.translateBy(x: 0, y: CGFloat(image.height))
+        // Then image points with the origin at the top left of the screenshot, like the canvas:
+        // the annotations are where they are on the whole, and the bitmap shows the part.
+        context.translateBy(x: -window.minX, y: window.maxY)
         context.scaleBy(x: shot.scale, y: -shot.scale)
         draw(annotations, in: context, mosaics: mosaics ?? MosaicEffects(shot: shot))
 

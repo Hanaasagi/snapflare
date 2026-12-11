@@ -57,14 +57,15 @@ final class EditorExporter {
 
     // MARK: Copy and save
 
-    /// Puts the screenshot, with the annotations on it, on the pasteboard. It returns when the
-    /// pasteboard has it; the PNG is encoded after that, as for a screenshot (`ClipboardWriter`).
-    func copy(_ shot: Shot, annotations: [Annotation]) async throws {
+    /// Puts the screenshot, with the annotations on it, on the pasteboard; only the part of it
+    /// that `crop` keeps, when there is one. It returns when the pasteboard has it; the PNG is
+    /// encoded after that, as for a screenshot (`ClipboardWriter`).
+    func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect? = nil) async throws {
         #if DEBUG
             let clock = ContinuousClock()
             let start = clock.now
         #endif
-        let rendered = try await Self.render(shot, annotations: annotations)
+        let rendered = try await Self.render(shot, annotations: annotations, crop: crop)
         #if DEBUG
             let drawn = clock.now
         #endif
@@ -81,18 +82,21 @@ final class EditorExporter {
     }
 
     /// Writes the screenshot, with the annotations on it, as a PNG file at `url`, replacing a
-    /// file that is there: the save panel has asked about that. The file is written whole or not
-    /// at all.
+    /// file that is there: the save panel has asked about that. Only the part of it that `crop`
+    /// keeps, when there is one. The file is written whole or not at all.
     ///
     /// - Throws: `SaveFailure` when the file cannot be written, `Failure.renderFailed` when the
     ///   picture cannot be made.
-    func save(_ shot: Shot, annotations: [Annotation], to url: URL) async throws {
+    func save(_ shot: Shot, annotations: [Annotation], crop: CGRect? = nil, to url: URL)
+        async throws
+    {
         try await Task.detached(priority: .userInitiated) {
             #if DEBUG
                 let clock = ContinuousClock()
                 let start = clock.now
             #endif
-            guard let rendered = Renderer.render(shot, annotations: annotations) else {
+            guard let rendered = Renderer.render(shot, annotations: annotations, crop: crop)
+            else {
                 throw Failure.renderFailed
             }
             #if DEBUG
@@ -125,9 +129,11 @@ final class EditorExporter {
         }.value
     }
 
-    private static func render(_ shot: Shot, annotations: [Annotation]) async throws -> Shot {
+    private static func render(
+        _ shot: Shot, annotations: [Annotation], crop: CGRect?
+    ) async throws -> Shot {
         let rendered = await Task.detached(priority: .userInitiated) {
-            Renderer.render(shot, annotations: annotations)
+            Renderer.render(shot, annotations: annotations, crop: crop)
         }.value
         guard let rendered else { throw Failure.renderFailed }
         return rendered

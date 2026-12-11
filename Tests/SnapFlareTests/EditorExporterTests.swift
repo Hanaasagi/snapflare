@@ -83,6 +83,10 @@ struct EditorExporterTests {
         pixel.red >= 252 && pixel.green <= 3 && pixel.blue <= 3
     }
 
+    private func isBlue(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.red <= 3 && pixel.green <= 3 && pixel.blue >= 252
+    }
+
     private func density(of data: Data) throws -> Double? {
         let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
         let properties = try #require(
@@ -217,6 +221,124 @@ struct EditorExporterTests {
         }
         #expect(try Data(contentsOf: file) == Data("old".utf8))
         #expect(try folder.fileNames() == ["edited.png"])
+    }
+
+    // MARK: Cut pictures
+
+    /// The part that is kept in the tests below: 40 × 30 points from (30, 20), which is 80 × 60
+    /// pixels from (60, 40). The filled rectangle, line and all, covers from -22 to 62 across and
+    /// from -22 to 42 down in pixels of the part. The red of the screenshot ends at the column 100,
+    /// which is the column 40 of the part, but the rectangle is over that.
+    private let crop = CGRect(x: 30, y: 20, width: 40, height: 30)
+
+    /// Whether `pixels`, which are the part that is kept with the rectangle on it, have the
+    /// rectangle where it was, and the screenshot round it.
+    private func isCutAndDrawn(_ pixels: RenderedImage) -> Bool {
+        isGreen(pixels.pixel(column: 20, row: 20)) && isGreen(pixels.pixel(column: 59, row: 20))
+            && isGreen(pixels.pixel(column: 55, row: 35))
+            && isBlue(pixels.pixel(column: 66, row: 20))
+            && isBlue(pixels.pixel(column: 70, row: 50)) && isRed(pixels.pixel(column: 20, row: 50))
+    }
+
+    @Test("Copy with a crop puts the part that is kept on the pasteboard, at the same density")
+    func copyCropped() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [rectangle], crop: crop)
+
+        let data = try #require(pasteboard.data(forType: .png))
+        let image = try decode(data)
+        #expect(image.width == 80)
+        #expect(image.height == 60)
+        #expect(isCutAndDrawn(RenderedImage(image)))
+        #expect(try density(of: data) == 144)
+    }
+
+    @Test("Copy with a crop and nothing drawn puts the pixels that were kept")
+    func copyCroppedWithoutAnnotations() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard).copy(shot(), annotations: [], crop: crop)
+
+        let data = try #require(pasteboard.data(forType: .png))
+        let image = try decode(data)
+        #expect(image.width == 80)
+        #expect(image.height == 60)
+        let pixels = RenderedImage(image)
+        #expect(isRed(pixels.pixel(column: 39, row: 30)))
+        #expect(isBlue(pixels.pixel(column: 40, row: 30)))
+        #expect(try density(of: data) == 144)
+    }
+
+    @Test("a mosaic in a cut picture is made from the whole screenshot, so its blocks stay put")
+    func copyCroppedMosaic() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard).copy(shot(), annotations: [mosaic], crop: crop)
+
+        // The block that is half red and half blue is the pixel (100, 96) of the screenshot,
+        // which is the pixel (40, 56) of the part. Blocks made from the part alone would not
+        // have the red and the blue meet in the middle of one.
+        let pixels = RenderedImage(try decode(pasteboard.data(forType: .png)))
+        #expect(isMixedBlock(pixels.pixel(column: 40, row: 56)))
+    }
+
+    @Test("Save with a crop writes the part that is kept as a PNG file, and nothing else")
+    func saveCropped() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = folder.url.appendingPathComponent("edited.png")
+
+        try await exporter().save(shot(), annotations: [rectangle], crop: crop, to: file)
+
+        let data = try Data(contentsOf: file)
+        #expect(Array(data.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let image = try decode(data)
+        #expect(image.width == 80)
+        #expect(image.height == 60)
+        #expect(isCutAndDrawn(RenderedImage(image)))
+        #expect(try density(of: data) == 144)
+        #expect(try folder.fileNames() == ["edited.png"])
+    }
+
+    @Test("Save with a crop and nothing drawn writes the pixels that were kept")
+    func saveCroppedWithoutAnnotations() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = folder.url.appendingPathComponent("edited.png")
+
+        try await exporter().save(shot(), annotations: [], crop: crop, to: file)
+
+        let image = try decode(Data(contentsOf: file))
+        #expect(image.width == 80)
+        #expect(image.height == 60)
+        let pixels = RenderedImage(image)
+        #expect(isRed(pixels.pixel(column: 39, row: 30)))
+        #expect(isBlue(pixels.pixel(column: 40, row: 30)))
+    }
+
+    @Test("a crop that is not on the screenshot is a picture that could not be made")
+    func cropOffTheScreenshot() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let off = CGRect(x: 500, y: 500, width: 10, height: 10)
+
+        await #expect(throws: EditorExporter.Failure.renderFailed) {
+            try await exporter(pasteboard: pasteboard).copy(shot(), annotations: [], crop: off)
+        }
+        await #expect(throws: EditorExporter.Failure.renderFailed) {
+            try await exporter().save(
+                shot(), annotations: [], crop: off,
+                to: folder.url.appendingPathComponent("edited.png"))
+        }
+        #expect(pasteboard.data(forType: .png) == nil)
+        #expect(try folder.fileNames().isEmpty)
     }
 
     // MARK: The save panel

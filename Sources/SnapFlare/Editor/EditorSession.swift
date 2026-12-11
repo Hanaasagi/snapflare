@@ -7,8 +7,8 @@ import Foundation
 protocol EditorExporting {
     var suggestedFileName: String { get }
     var suggestedFolder: URL { get }
-    func copy(_ shot: Shot, annotations: [Annotation]) async throws
-    func save(_ shot: Shot, annotations: [Annotation], to url: URL) async throws
+    func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?) async throws
+    func save(_ shot: Shot, annotations: [Annotation], crop: CGRect?, to url: URL) async throws
 }
 
 extension EditorExporter: EditorExporting {}
@@ -36,8 +36,8 @@ final class EditorSession {
         /// the user chose, or with nil when the user cancelled.
         var chooseFile:
             (_ suggestedName: String, _ folder: URL, _ completion: @escaping (URL?) -> Void) -> Void
-        /// Asks as a sheet whether to throw the annotations away, and calls the completion with
-        /// the answer: true to discard them.
+        /// Asks as a sheet whether to throw the changes away, the annotations and the crop, and
+        /// calls the completion with the answer: true to discard them.
         var confirmDiscard: (_ completion: @escaping (_ discard: Bool) -> Void) -> Void
         /// Whether a sheet is on the window now.
         var hasSheet: () -> Bool
@@ -78,28 +78,31 @@ final class EditorSession {
     // MARK: Copy and save
 
     /// The Copy button: the picture with the annotations goes on the clipboard, and the window
-    /// closes. Does nothing while another copy or save is under way, a sheet is open, or the
-    /// automatic mosaic detects. A text that is being typed is part of the picture: the export
-    /// ends the typing first.
+    /// closes. The picture is cut to the crop when there is one (F-005, M10.2); a selection of the
+    /// crop tool that was not applied with the check mark is applied first, as the check mark
+    /// does, and the picture that is copied is the one it makes. Does nothing while another copy
+    /// or save is under way, a sheet is open, or the automatic mosaic detects. A text that is
+    /// being typed is part of the picture: the export ends the typing first.
     func copy() {
         guard canExport else { return }
         state.endTextEditing()
-        export { exporter, shot, annotations in
-            try await exporter.copy(shot, annotations: annotations)
+        export { exporter, shot, annotations, crop in
+            try await exporter.copy(shot, annotations: annotations, crop: crop)
         }
     }
 
     /// The Save button: asks where, as a sheet, and then writes the picture there as a PNG file
-    /// and closes the window. Cancelling the panel changes nothing. A text that is being typed
-    /// is over before the panel is asked: the words stay, as they do when the user clicks away.
-    /// Does nothing while the automatic mosaic detects, as Copy does not.
+    /// and closes the window. Cancelling the panel changes nothing, a selection of the crop tool
+    /// that was not applied included: it is applied when the file is chosen, as for Copy. A text
+    /// that is being typed is over before the panel is asked: the words stay, as they do when the
+    /// user clicks away. Does nothing while the automatic mosaic detects, as Copy does not.
     func save() {
         guard canExport else { return }
         state.endTextEditing()
         hooks.chooseFile(exporter.suggestedFileName, exporter.suggestedFolder) { [weak self] url in
             guard let self, let url, !self.state.isBusy else { return }
-            self.export { exporter, shot, annotations in
-                try await exporter.save(shot, annotations: annotations, to: url)
+            self.export { exporter, shot, annotations, crop in
+                try await exporter.save(shot, annotations: annotations, crop: crop, to: url)
             }
         }
     }
@@ -112,15 +115,24 @@ final class EditorSession {
         !state.isBusy && !hooks.hasSheet() && auto?.isDetecting != true
     }
 
-    /// Runs `work` on the picture as it is now. The editor is busy meanwhile.
+    /// Runs `work` on the picture as it is now: the annotations, and the part that is kept if the
+    /// picture is cut. What the crop tool has chosen and the check mark has not applied is
+    /// applied first: the user chose that part and then asked for the picture. It is a step of
+    /// the history, and it stays when the export fails. The editor is busy meanwhile.
     private func export(
-        _ work: @escaping @MainActor (any EditorExporting, Shot, [Annotation]) async throws -> Void
+        _ work:
+            @escaping @MainActor (any EditorExporting, Shot, [Annotation], CGRect?) async throws
+            -> Void
     ) {
+        // Before the editor is busy, which does not apply a crop. With nothing chosen the crop
+        // tool stays as it is.
+        if state.cropSelection != nil { state.applyCrop() }
         state.beginExport()
         let annotations = state.annotations
+        let crop = state.crop
         exportTask = Task {
             do {
-                try await work(exporter, shot, annotations)
+                try await work(exporter, shot, annotations, crop)
                 state.endExport()
                 hooks.closeWindow()
             } catch {
@@ -142,8 +154,9 @@ final class EditorSession {
     // MARK: Closing
 
     /// The window is asked to close, by its close button or by ⌘W. Returns whether it may close
-    /// now. With annotations that were not copied or saved it asks first, and closes by itself
-    /// when the answer is to discard them.
+    /// now. With changes that were not copied or saved, annotations or a crop, it asks first, and
+    /// closes by itself when the answer is to discard them. A selection of the crop tool that was
+    /// not applied is not one: nothing is lost with it.
     ///
     /// A copy or a save under way, or a sheet already open, keeps the window as it is. A text
     /// that is being typed is over first, so that the words that were typed are annotations that
@@ -151,7 +164,7 @@ final class EditorSession {
     func windowShouldClose() -> Bool {
         guard !state.isBusy, !hooks.hasSheet() else { return false }
         state.endTextEditing()
-        guard state.hasAnnotations else { return true }
+        guard state.hasEdits else { return true }
         hooks.confirmDiscard { [weak self] discard in
             if discard { self?.hooks.closeWindow() }
         }
