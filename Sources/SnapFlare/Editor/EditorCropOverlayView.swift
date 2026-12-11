@@ -135,11 +135,14 @@ final class EditorCropButton: NSButton {
 
         guard let picture = role.image else { return }
         let side = EditorIcon.size
+        // A button is flipped, as the picture is not: asked to respect it, the picture is drawn
+        // the right way up. Without that a ✓ comes out upside down, as a caret.
         Self.white(picture).draw(
             in: NSRect(
                 x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side,
                 height: side),
-            from: .zero, operation: .sourceOver, fraction: strength)
+            from: .zero, operation: .sourceOver, fraction: strength, respectFlipped: true,
+            hints: nil)
     }
 
     /// `template` in white: a template takes the color of what draws it, and nothing that draws

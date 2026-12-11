@@ -757,7 +757,7 @@ private func cropCanvas(state: EditorState, scale: CGFloat = 1, page: Bool = fal
 }
 
 #Preview("Crop: a selection near the bottom, the buttons above it") {
-    cropCanvas(state: cropState(choosing: CGRect(x: 140, y: 330, width: 420, height: 150)))
+    cropCanvas(state: cropState(choosing: CGRect(x: 140, y: 350, width: 420, height: 150)))
 }
 
 #Preview("Crop: the whole picture, the buttons inside it") {

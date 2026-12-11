@@ -17,6 +17,9 @@ struct EditorCropButtonTests {
     private func button(
         _ role: EditorCropButton.Role, locale: Locale? = nil, onClick: @escaping () -> Void = {}
     ) -> EditorCropButton {
+        // A control sends its action through the shared application. Without one a click does
+        // nothing, and a suite that is run alone has none until something makes it.
+        _ = NSApplication.shared
         let button = EditorCropButton(role: role, locale: locale ?? english, onClick: onClick)
         button.appearance = NSAppearance(named: .aqua)
         return button
@@ -152,6 +155,27 @@ struct EditorCropButtonTests {
         #expect(abs(Int(pixel.blue) - Int((accent.blueComponent * 255).rounded())) <= 3)
         #expect(image.pixel(column: 0, row: 0).isEmpty)
         #expect(whitePixels(try render(button(.apply), scale: 2)) >= 40)
+    }
+
+    @Test("the ✓ is the right way up: where it meets is at the bottom, left of the middle")
+    func applyIsTheRightWayUp() throws {
+        // A button is flipped, which the views that draw in it plainly are not, so a picture drawn
+        // the plain way comes out upside down, and a ✓ that is turned over is a caret.
+        let image = try render(button(.apply), scale: 2)
+        var top: (column: Int, row: Int)?
+        var bottom: (column: Int, row: Int)?
+        for row in 0..<image.height {
+            for column in 0..<image.width where image.pixel(column: column, row: row).isWhite {
+                if top == nil { top = (column, row) }
+                bottom = (column, row)
+            }
+        }
+        let high = try #require(top)
+        let low = try #require(bottom)
+        // The lowest point of a ✓ is where its two strokes meet, left of the middle; the highest
+        // is the end of the long stroke, right of the middle.
+        #expect(low.column < image.width / 2)
+        #expect(high.column > image.width / 2)
     }
 
     @Test("the ✕ is the same in the dark appearance as in the light one")
