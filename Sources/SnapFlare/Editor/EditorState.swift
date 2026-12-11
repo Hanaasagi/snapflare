@@ -215,7 +215,9 @@ final class EditorState: ObservableObject {
     var picture: CGRect { crop ?? imageBounds }
 
     /// Whether any of `annotation` is in the picture: what is wholly outside is not seen, so it
-    /// is not hit and not selected.
+    /// is not hit and not selected. The box is grown by a point first, because a line is centered
+    /// on the edge of its box: what only touches the picture from outside still has half of its
+    /// line in it.
     private func isShown(_ annotation: Annotation) -> Bool {
         annotation.box.insetBy(dx: -1, dy: -1).intersects(picture)
     }

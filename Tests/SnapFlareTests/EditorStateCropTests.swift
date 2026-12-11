@@ -296,6 +296,21 @@ struct EditorStateCropTests {
         #expect(try #require(state.annotations.last).box == rect(100, 50, 200, 150))
     }
 
+    @Test("an annotation that is across the edge of the picture is brought into it when moved")
+    func movingAcrossTheEdge() throws {
+        let state = makeState()
+        state.selectTool(.rectangle)
+        drag(state, from: point(60, 60), to: point(220, 180))
+        state.crop(to: rect(100, 50, 200, 150))
+        state.selectTool(.select)
+        // Taken by its right side, which is in the picture. The first step of the drag gets the
+        // 40 points that were outside on the left in, and not just the one point of the step.
+        state.pointerDown(at: point(220, 120))
+        state.pointerDragged(to: point(221, 120), constrained: false)
+        state.pointerUp(at: point(221, 120), constrained: false)
+        #expect(try #require(state.annotations.last).box == rect(100, 60, 160, 120))
+    }
+
     @Test("a paste is kept in the picture")
     func pasteInside() throws {
         let state = makeState()
@@ -336,6 +351,25 @@ struct EditorStateCropTests {
 
         state.pointerDown(at: point(150, 100))
         state.pointerUp(at: point(150, 100), constrained: false)
+        #expect(state.selection == state.annotations.last?.id)
+    }
+
+    @Test("an annotation that only touches the picture from outside is still hit where its line is")
+    func touchingTheEdge() {
+        let state = makeState()
+        state.selectTool(.rectangle)
+        drag(state, from: point(20, 80), to: point(100, 160))
+        // Its right side is on the left edge of the picture, and a line is centered on the edge
+        // of its box: half of the line is in the picture, and is seen.
+        state.crop(to: rect(100, 50, 200, 150))
+        #expect(state.selection != nil)
+
+        state.selectTool(.select)
+        state.pointerDown(at: point(250, 100))
+        state.pointerUp(at: point(250, 100), constrained: false)
+        #expect(state.selection == nil)
+        state.pointerDown(at: point(101, 120))
+        state.pointerUp(at: point(101, 120), constrained: false)
         #expect(state.selection == state.annotations.last?.id)
     }
 

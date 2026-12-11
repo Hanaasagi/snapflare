@@ -582,6 +582,25 @@ struct EditorSessionTests {
         #expect(h.state.annotations.count == 1)
     }
 
+    @Test("a save that fails after the selection was applied is told, and an undo gives it back")
+    func saveFailsWithASelection() async throws {
+        let h = try harness(
+            exporter: FailingExporter(error: EditorExporter.Failure.renderFailed), drawn: true)
+        defer { h.tearDown() }
+        select(h.state)
+        h.window.chosenFile = h.folder.url.appendingPathComponent("Part.png")
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(h.window.closed == 0)
+        #expect(h.state.crop == chosen)
+        h.state.undo()
+        #expect(h.state.crop == nil)
+        #expect(h.state.annotations.count == 1)
+    }
+
     // MARK: Closing
 
     @Test("a window with nothing drawn closes at once")

@@ -13,7 +13,8 @@ final class EditorContentView: NSView {
     let attributeBar: NSHostingView<EditorAttributeBar>
     let scrollView: EditorScrollView
     /// The ✕ and ✓ under what the crop tool has chosen: over the canvas and nothing else, and not
-    /// in the way of the mouse except at the buttons. Under the veil of the automatic mosaic.
+    /// in the way of the mouse except at the buttons and the room between them. Under the veil of
+    /// the automatic mosaic.
     let cropOverlay: EditorCropOverlayView
     /// The veil, its capsule and the note: over the canvas and nothing else, and not in the way of
     /// the mouse except at the Stop button.
