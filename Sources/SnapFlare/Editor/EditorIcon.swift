@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1): one for each tool, for undo
-/// and redo, for the automatic mosaic and for each step of the zoom.
+/// The pictures on the buttons of the editor's bars (F-005, M10.1 and M10.2): one for each tool,
+/// for undo and redo, for the automatic mosaic, for each step of the zoom, and for the two buttons
+/// that end a crop.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -15,6 +16,10 @@ enum EditorIcon: Hashable, Sendable {
     case smartMosaic
     case zoomOut
     case zoomIn
+    /// The ✕ under a crop selection: give it up.
+    case cancel
+    /// The ✓ under a crop selection: keep what it holds.
+    case confirm
 
     /// How large a picture is on a button, in points. The button is a little larger.
     static let size: CGFloat = 18
@@ -29,12 +34,15 @@ enum EditorIcon: Hashable, Sendable {
         case .smartMosaic: "action.smartMosaic"
         case .zoomOut: "action.zoomOut"
         case .zoomIn: "action.zoomIn"
+        case .cancel: "action.cancel"
+        case .confirm: "action.confirm"
         }
     }
 
     /// Every picture the bars use.
     static var all: [EditorIcon] {
-        EditorTool.allCases.map(EditorIcon.tool) + [.undo, .redo, .smartMosaic, .zoomOut, .zoomIn]
+        EditorTool.allCases.map(EditorIcon.tool)
+            + [.undo, .redo, .smartMosaic, .zoomOut, .zoomIn, .cancel, .confirm]
     }
 }
 
@@ -78,11 +86,11 @@ private struct Gallery: View {
     }
 }
 
-#Preview("Icons: the fourteen, at the size of a button and three times as large") {
+#Preview("Icons: all of them, at the size of a button and three times as large") {
     Gallery()
 }
 
-#Preview("Icons: the fourteen, dark (the spotlight has a drawing of its own)") {
+#Preview("Icons: all of them, dark (the spotlight has a drawing of its own)") {
     Gallery()
         .preferredColorScheme(.dark)
 }

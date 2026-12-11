@@ -4,18 +4,20 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1): fourteen drawings in the
-/// asset catalog, found by name, that take the color of the button they are on. How they look is
-/// for the Previews (L3) and the real screen (L4); what is checked here is that each is there, is
-/// a template, has something drawn, and that the spotlight has a drawing for the dark appearance.
+/// The pictures on the buttons of the editor's bars (F-005, M10.1 and M10.2): seventeen drawings
+/// in the asset catalog, found by name, that take the color of the button they are on. How they
+/// look is for the Previews (L3) and the real screen (L4); what is checked here is that each is
+/// there, is a template, has something drawn, that the three of the crop are what they say, and
+/// that the spotlight has a drawing for the dark appearance.
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The fourteen pictures of the specification, by name.
+    /// The seventeen pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
-        "tool.spotlight", "tool.text", "tool.mosaic", "action.undo", "action.redo",
-        "action.smartMosaic", "action.zoomOut", "action.zoomIn",
+        "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
+        "action.smartMosaic", "action.zoomOut", "action.zoomIn", "action.cancel",
+        "action.confirm",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -57,7 +59,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the fourteen pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the seventeen pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -87,11 +89,13 @@ struct EditorIconTests {
         #expect(EditorIcon.smartMosaic.assetName == "action.smartMosaic")
         #expect(EditorIcon.zoomOut.assetName == "action.zoomOut")
         #expect(EditorIcon.zoomIn.assetName == "action.zoomIn")
+        #expect(EditorIcon.cancel.assetName == "action.cancel")
+        #expect(EditorIcon.confirm.assetName == "action.confirm")
 
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 5)
+        #expect(used.count == EditorTool.allCases.count + 7)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -107,13 +111,42 @@ struct EditorIconTests {
         #expect(alpha(dark, x: 4.5, y: 12) < 0.05 && alpha(dark, x: 12, y: 12) > 0.2)
     }
 
-    @Test("The other thirteen are one drawing in both appearances: the color comes from the button")
+    @Test("The other sixteen are one drawing in both appearances: the color comes from the button")
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
             let image = try picture(name)
             let light = try alphas(of: image, under: .aqua)
             let dark = try alphas(of: image, under: .darkAqua)
             #expect(light == dark, "\(name) differs between the appearances")
+        }
+    }
+
+    @Test("The crop is two Ls that overlap, and ✕ and ✓ are a cross and a tick, not each other")
+    func theCropPictures() throws {
+        let crop = try alphas(of: try picture("tool.crop"), under: .aqua)
+        // The ends of the first L (the stem and the foot) and of the second.
+        for (x, y) in [(7.0, 10.0), (14.0, 17.0), (10.0, 7.0), (17.0, 14.0)] {
+            #expect(alpha(crop, x: x, y: y) > 0.5, "the Ls at (\(x), \(y))")
+        }
+        // Not the corners the Ls turn their backs on, and not the middle between them.
+        for (x, y) in [(3.0, 3.0), (21.0, 21.0), (12.0, 12.0)] {
+            #expect(alpha(crop, x: x, y: y) < 0.05, "outside the Ls at (\(x), \(y))")
+        }
+
+        let cancel = try alphas(of: try picture("action.cancel"), under: .aqua)
+        for (x, y) in [(8.0, 8.0), (16.0, 8.0), (8.0, 16.0), (16.0, 16.0), (12.0, 12.0)] {
+            #expect(alpha(cancel, x: x, y: y) > 0.5, "the cross at (\(x), \(y))")
+        }
+        for (x, y) in [(12.0, 5.0), (5.0, 12.0), (19.0, 12.0), (12.0, 19.0)] {
+            #expect(alpha(cancel, x: x, y: y) < 0.05, "outside the cross at (\(x), \(y))")
+        }
+
+        let confirm = try alphas(of: try picture("action.confirm"), under: .aqua)
+        for (x, y) in [(7.25, 14.75), (9.5, 17.0), (14.25, 12.0), (18.0, 8.2)] {
+            #expect(alpha(confirm, x: x, y: y) > 0.5, "the tick at (\(x), \(y))")
+        }
+        for (x, y) in [(5.0, 5.0), (19.0, 19.0), (12.0, 5.0), (5.0, 19.0)] {
+            #expect(alpha(confirm, x: x, y: y) < 0.05, "outside the tick at (\(x), \(y))")
         }
     }
 

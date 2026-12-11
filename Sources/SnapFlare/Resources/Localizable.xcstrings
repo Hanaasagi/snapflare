@@ -946,6 +946,23 @@
         }
       }
     },
+    "editor.attr.crop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag on the picture to choose what to keep, then click ✓. Click ✕ to give up."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在图上拖出要保留的区域，满意点 ✓，不要点 ✕。"
+          }
+        }
+      }
+    },
     "editor.attr.dim" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1392,13 +1409,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Annotations that haven’t been copied or saved will be lost."
+            "value" : "Changes that haven’t been copied or saved will be lost."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚未复制或保存的标注会丢失。"
+            "value" : "尚未复制或保存的修改会丢失。"
           }
         }
       }
@@ -1409,13 +1426,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discard your annotations?"
+            "value" : "Discard your changes?"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "放弃标注？"
+            "value" : "放弃修改？"
           }
         }
       }
@@ -1552,6 +1569,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "黄色"
+          }
+        }
+      }
+    },
+    "editor.crop.apply" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apply"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用"
+          }
+        }
+      }
+    },
+    "editor.crop.cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消"
           }
         }
       }
@@ -1739,6 +1790,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "箭头"
+          }
+        }
+      }
+    },
+    "editor.tool.crop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Crop"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "裁剪"
           }
         }
       }

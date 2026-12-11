@@ -34,6 +34,7 @@ struct EditorStringsTests {
         Row(key: "editor.tool.spotlight", english: "Spotlight", chinese: "聚光灯"),
         Row(key: "editor.tool.text", english: "Text", chinese: "文字"),
         Row(key: "editor.tool.mosaic", english: "Mosaic", chinese: "马赛克"),
+        Row(key: "editor.tool.crop", english: "Crop", chinese: "裁剪"),
         Row(key: "editor.action.undo", english: "Undo", chinese: "撤销"),
         Row(key: "editor.action.undo.help", english: "Undo (⌘Z)", chinese: "撤销（⌘Z）"),
         Row(key: "editor.action.redo", english: "Redo", chinese: "重做"),
@@ -57,6 +58,13 @@ struct EditorStringsTests {
         Row(
             key: "editor.attr.hint", english: "Click an annotation to select it",
             chinese: "单击标注可选中它"),
+        Row(
+            key: "editor.attr.crop",
+            english:
+                "Drag on the picture to choose what to keep, then click ✓. Click ✕ to give up.",
+            chinese: "在图上拖出要保留的区域，满意点 ✓，不要点 ✕。"),
+        Row(key: "editor.crop.apply", english: "Apply", chinese: "应用"),
+        Row(key: "editor.crop.cancel", english: "Cancel", chinese: "取消"),
         Row(key: "editor.attr.color", english: "Color", chinese: "颜色"),
         Row(key: "editor.color.red", english: "Red", chinese: "红色"),
         Row(key: "editor.color.orange", english: "Orange", chinese: "橙色"),
@@ -87,12 +95,11 @@ struct EditorStringsTests {
         Row(key: "editor.attr.background", english: "Background", chinese: "底色"),
         Row(key: "editor.text.a11y", english: "Text annotation", chinese: "文字标注"),
         Row(
-            key: "editor.close.title", english: "Discard your annotations?",
-            chinese: "放弃标注？"),
+            key: "editor.close.title", english: "Discard your changes?", chinese: "放弃修改？"),
         Row(
             key: "editor.close.message",
-            english: "Annotations that haven’t been copied or saved will be lost.",
-            chinese: "尚未复制或保存的标注会丢失。"),
+            english: "Changes that haven’t been copied or saved will be lost.",
+            chinese: "尚未复制或保存的修改会丢失。"),
         Row(key: "editor.close.keep", english: "Keep Editing", chinese: "继续编辑"),
         Row(key: "editor.close.discard", english: "Discard", chinese: "放弃"),
         Row(
