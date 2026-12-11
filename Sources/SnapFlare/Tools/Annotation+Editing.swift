@@ -115,39 +115,11 @@ extension Annotation {
         // `.start` and `.end` are the handles of an arrow.
         guard handle != .start, handle != .end else { return self }
         let box = box
-        var minX = box.minX
-        var maxX = box.maxX
-        var minY = box.minY
-        var maxY = box.maxY
-
-        switch handle {
-        case .topLeft, .left, .bottomLeft:
-            let x = AnnotationSpan.end(
-                moving: point.x, anchor: box.maxX, within: bounds.minX...bounds.maxX, direction: -1)
-            (minX, maxX) = (min(x, box.maxX), max(x, box.maxX))
-        case .topRight, .right, .bottomRight:
-            let x = AnnotationSpan.end(
-                moving: point.x, anchor: box.minX, within: bounds.minX...bounds.maxX, direction: 1)
-            (minX, maxX) = (min(x, box.minX), max(x, box.minX))
-        default:
-            break
-        }
-        switch handle {
-        case .topLeft, .top, .topRight:
-            let y = AnnotationSpan.end(
-                moving: point.y, anchor: box.maxY, within: bounds.minY...bounds.maxY, direction: -1)
-            (minY, maxY) = (min(y, box.maxY), max(y, box.maxY))
-        case .bottomLeft, .bottom, .bottomRight:
-            let y = AnnotationSpan.end(
-                moving: point.y, anchor: box.minY, within: bounds.minY...bounds.maxY, direction: 1)
-            (minY, maxY) = (min(y, box.minY), max(y, box.minY))
-        default:
-            break
-        }
+        let corners = AnnotationSpan.resized(box, by: handle, to: point, within: bounds)
 
         var resized = self
-        resized.start = CGPoint(x: minX, y: minY)
-        resized.end = CGPoint(x: maxX, y: maxY)
+        resized.start = corners.topLeft
+        resized.end = corners.bottomRight
         // A handle dragged to where it already is leaves a region the automatic mosaic's.
         if resized.box != box { resized.isAuto = false }
         return resized

@@ -116,17 +116,7 @@ extension Annotation {
         case .arrow, .line:
             return [(.end, end), (.start, start)]
         case .rectangle, .ellipse, .region, .spotlight:
-            let box = box
-            return [
-                (.topLeft, CGPoint(x: box.minX, y: box.minY)),
-                (.topRight, CGPoint(x: box.maxX, y: box.minY)),
-                (.bottomRight, CGPoint(x: box.maxX, y: box.maxY)),
-                (.bottomLeft, CGPoint(x: box.minX, y: box.maxY)),
-                (.top, CGPoint(x: box.midX, y: box.minY)),
-                (.right, CGPoint(x: box.maxX, y: box.midY)),
-                (.bottom, CGPoint(x: box.midX, y: box.maxY)),
-                (.left, CGPoint(x: box.minX, y: box.midY)),
-            ]
+            return AnnotationHandle.positions(ofBox: box)
         case .pen, .mosaic, .text:
             return []
         }
@@ -134,14 +124,7 @@ extension Annotation {
 
     /// The handle within `radius` of `point`, the nearest one when there are several.
     func handle(at point: CGPoint, radius: CGFloat) -> AnnotationHandle? {
-        var nearest: (handle: AnnotationHandle, distance: CGFloat)?
-        for (handle, position) in handlePositions {
-            let distance = hypot(point.x - position.x, point.y - position.y)
-            guard distance <= radius else { continue }
-            if let current = nearest, current.distance <= distance { continue }
-            nearest = (handle, distance)
-        }
-        return nearest?.handle
+        AnnotationHandle.nearest(to: point, in: handlePositions, radius: radius)
     }
 }
 
