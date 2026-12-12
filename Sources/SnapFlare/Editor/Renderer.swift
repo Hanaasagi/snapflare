@@ -226,16 +226,23 @@ enum Renderer {
     /// It does not touch the main actor and takes a few milliseconds a megapixel, so it can run
     /// anywhere; what a mosaic is made from takes as long again for each mosaic.
     ///
+    /// With a decoration (M10.3) the picture is put in a larger one: the background, the margin
+    /// and the shadow round it, and its corners cut. The picture itself is the same, pixel for
+    /// pixel; the annotations are cut with it. Without a decoration none of this happens, and the
+    /// result is what it was.
+    ///
     /// - Parameters:
     ///   - crop: The part to keep, in image points with the origin at the top left, as the editor
     ///     keeps it: on the pixels. What is beyond the screenshot is left off, and nil is returned
     ///     when none of it is on the screenshot. Nil keeps all of the screenshot.
+    ///   - decoration: What is put round the picture, or nil for nothing. A background that is
+    ///     not transparent makes the whole of the result opaque.
     ///   - mosaics: Where the pictures of the mosaics are kept, for as long as they last. Without
     ///     it they are made here and thrown away. It has to be for `shot`, and used by one thread
     ///     at a time.
     static func render(
         _ shot: Shot, annotations: [Annotation], crop: CGRect? = nil,
-        mosaics: MosaicEffects? = nil
+        decoration: Decoration? = nil, mosaics: MosaicEffects? = nil
     ) -> Shot? {
         let image = shot.image
         let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -244,6 +251,12 @@ enum Renderer {
             crop.map { CropGeometry.pixels(of: $0, scale: shot.scale).intersection(whole) }
             ?? whole
         guard !window.isEmpty else { return nil }
+
+        if let decoration {
+            return renderDecorated(
+                shot, annotations: annotations, window: window, decoration: decoration,
+                mosaics: mosaics)
+        }
 
         guard !annotations.isEmpty else {
             guard window != whole else { return shot }
@@ -280,6 +293,69 @@ enum Renderer {
 
         guard let rendered = context.makeImage() else { return nil }
         return Shot(image: rendered, scale: shot.scale)
+    }
+
+    /// The part `window` of the screenshot, in pixels, with the annotations on it and the
+    /// decoration round it (M10.3). The bitmap is the picture and its margin; the margin is whole
+    /// pixels, so the picture is on the pixel grid and drawn as it is, never resampled.
+    private static func renderDecorated(
+        _ shot: Shot, annotations: [Annotation], window: CGRect, decoration: Decoration,
+        mosaics: MosaicEffects?
+    ) -> Shot? {
+        let image = shot.image
+        let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
+        let scale = shot.scale
+        let layout = DecorationLayout(
+            style: decoration.style, pictureWidth: Int(window.width),
+            pictureHeight: Int(window.height), scale: scale)
+        let margin = CGFloat(layout.marginPixels)
+        let width = layout.frameWidth
+        let height = layout.frameHeight
+
+        let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+        let space = image.colorSpace.flatMap { $0.model == .rgb ? $0 : nil }
+        guard
+            let context =
+                makeContext(width: width, height: height, space: space)
+                ?? makeContext(width: width, height: height, space: sRGB)
+        else { return nil }
+
+        // What is behind the picture, in image points: the origin at the top left of the
+        // screenshot, so that the frame is where the margin puts it.
+        let cache = DecorationCache()
+        let picture = CGRect(
+            x: window.minX / scale, y: window.minY / scale, width: window.width / scale,
+            height: window.height / scale)
+        context.saveGState()
+        context.translateBy(x: margin - window.minX, y: CGFloat(height) - margin + window.minY)
+        context.scaleBy(x: scale, y: -scale)
+        DecorationRenderer.drawBackdrop(
+            decoration, layout: layout, frame: layout.frame(around: picture),
+            shadow: cache.shadow(of: image, window: window, layout: layout), cache: cache,
+            in: context)
+        context.restoreGState()
+
+        // The picture, cut to its outline, pixel for pixel, and the annotations over it.
+        context.saveGState()
+        let outline = CGRect(x: margin, y: margin, width: window.width, height: window.height)
+        context.addPath(
+            CGPath(
+                roundedRect: outline, cornerWidth: layout.cornerRadiusPixels,
+                cornerHeight: layout.cornerRadiusPixels, transform: nil))
+        context.clip()
+        context.interpolationQuality = .none
+        context.draw(
+            image,
+            in: CGRect(
+                x: margin - window.minX, y: margin + window.maxY - whole.height,
+                width: whole.width, height: whole.height))
+        context.translateBy(x: margin - window.minX, y: CGFloat(height) - margin + window.minY)
+        context.scaleBy(x: scale, y: -scale)
+        draw(annotations, in: context, mosaics: mosaics ?? MosaicEffects(shot: shot))
+        context.restoreGState()
+
+        guard let rendered = context.makeImage() else { return nil }
+        return Shot(image: rendered, scale: scale)
     }
 
     private static func makeContext(width: Int, height: Int, space: CGColorSpace?) -> CGContext? {
