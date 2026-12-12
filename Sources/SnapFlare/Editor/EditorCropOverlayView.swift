@@ -2,13 +2,15 @@ import AppKit
 import Combine
 
 /// The ✕ or the ✓ under what the crop tool has chosen (F-005, M10.2): a square of 28 points with
-/// round corners, dark for the ✕ and in the accent color for the ✓, with the picture of the
-/// editor's own set on it, in white. It looks the same in the light and in the dark appearance, as
-/// it lies on a screenshot and not on the window.
+/// round corners, in the colors of the two buttons at the top right of the bar: gray for the ✕,
+/// as Save is, and in the accent color for the ✓, as Copy is, with the picture of the editor's own
+/// set on it. The gray follows the appearance, as Save does: nearly white in the light one, a
+/// middle gray in the dark one.
 ///
 /// It is a real button, so that a click, the tooltip and VoiceOver are the system's, and it
-/// leaves the keyboard to the picture. How it looks is drawn here: the system has no button that
-/// is a dark square with a white picture, and a dimmed one that stays as dark.
+/// leaves the keyboard to the picture. How it looks is drawn here, not by the system: it lies on
+/// a screenshot, which a system bezel is not made for (it takes its color from the window behind
+/// it), and a dimmed one has to stay what it is.
 final class EditorCropButton: NSButton {
     /// What the button is for.
     enum Role: CaseIterable {
@@ -25,7 +27,7 @@ final class EditorCropButton: NSButton {
         }
 
         /// The picture of the editor's set. It is a template, with no color of its own: the
-        /// button draws it in white.
+        /// button draws it in the color of `paint`.
         var image: NSImage? {
             Bundle.snapflare.image(forResource: NSImage.Name(icon.assetName))
         }
@@ -46,14 +48,45 @@ final class EditorCropButton: NSButton {
             }
         }
 
-        /// The color of the square: the ✕ is dark, so that it is read on any screenshot, and the ✓
-        /// has the accent color, as the one that does what was asked.
-        fileprivate var base: NSColor {
+        /// What the square is painted with.
+        fileprivate var paint: Paint {
             switch self {
-            case .cancel: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 32 / 255, alpha: 0.9)
-            case .apply: .controlAccentColor
+            case .cancel:
+                Paint(face: Self.grayOfSave, picture: .labelColor, edge: 0.2, veil: 0.16)
+            case .apply:
+                Paint(face: .controlAccentColor, picture: .white, edge: 0.18, veil: 0.2)
             }
         }
+
+        /// The gray of the Save button at the top of the bar, in the two appearances. These are
+        /// fixed values and not the system's "control" color, which is translucent in the dark
+        /// appearance: over a screenshot a translucent square would be a different gray on each
+        /// one. They were measured on Save as `make app` builds it, in the look that macOS keeps
+        /// for apps built before it (ADR-019): a middle gray, 101 of 255, in the dark appearance,
+        /// and white in the light one, where the ✕ is a little grayer (235) so that it keeps its
+        /// edge on a white screenshot, which a white square would not.
+        private static var grayOfSave: NSColor {
+            NSColor(name: nil) { appearance in
+                if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
+                    NSColor(srgbRed: 101 / 255, green: 101 / 255, blue: 101 / 255, alpha: 1)
+                } else {
+                    NSColor(srgbRed: 235 / 255, green: 235 / 255, blue: 235 / 255, alpha: 1)
+                }
+            }
+        }
+    }
+
+    /// The colors a role is drawn in.
+    fileprivate struct Paint {
+        /// The square.
+        let face: NSColor
+        /// The picture on it, which is the color of the edge and of what a press lays over it.
+        let picture: NSColor
+        /// How strong the hairline round the square is: `picture` at this alpha.
+        let edge: CGFloat
+        /// How strong the veil of a press is: `picture` at this alpha, so that it lightens a dark
+        /// square and darkens a light one.
+        let veil: CGFloat
     }
 
     /// The side of the square, in points.
@@ -105,7 +138,8 @@ final class EditorCropButton: NSButton {
 
     // MARK: Drawing
 
-    /// A button that is pressed is lighter.
+    /// A button that is pressed has a veil on it: lighter on the dark square, darker on the light
+    /// one.
     override var isHighlighted: Bool {
         didSet { needsDisplay = true }
     }
@@ -114,30 +148,34 @@ final class EditorCropButton: NSButton {
         didSet { needsDisplay = true }
     }
 
+    /// The colors are the system's, or are chosen by the appearance, so they are what the
+    /// appearance makes of them as the button is drawn. Nothing is kept from one drawing to the
+    /// next, which is why it is right again at once when the appearance changes.
     override func draw(_ dirtyRect: NSRect) {
+        let paint = role.paint
         let strength = isEnabled ? 1 : Self.dimmedStrength
         let square = NSBezierPath(
             roundedRect: bounds, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
-        role.base.withAlphaComponent(role.base.alphaComponent * strength).setFill()
+        paint.face.withAlphaComponent(strength).setFill()
         square.fill()
         if isHighlighted {
-            NSColor.white.withAlphaComponent(0.2 * strength).setFill()
+            paint.picture.withAlphaComponent(paint.veil * strength).setFill()
             square.fill()
         }
 
-        // A hairline, so that a dark square on a dark screenshot has an edge.
+        // A hairline, so that a square of the color of the screenshot under it has an edge.
         let edge = NSBezierPath(
             roundedRect: bounds.insetBy(dx: 0.25, dy: 0.25), xRadius: Self.cornerRadius - 0.25,
             yRadius: Self.cornerRadius - 0.25)
         edge.lineWidth = 0.5
-        NSColor.white.withAlphaComponent(0.18 * strength).setStroke()
+        paint.picture.withAlphaComponent(paint.edge * strength).setStroke()
         edge.stroke()
 
         guard let picture = role.image else { return }
         let side = EditorIcon.size
         // A button is flipped, as the picture is not: asked to respect it, the picture is drawn
         // the right way up. Without that a ✓ comes out upside down, as a caret.
-        Self.white(picture).draw(
+        Self.tinted(picture, with: paint.picture).draw(
             in: NSRect(
                 x: (bounds.width - side) / 2, y: (bounds.height - side) / 2, width: side,
                 height: side),
@@ -145,12 +183,12 @@ final class EditorCropButton: NSButton {
             hints: nil)
     }
 
-    /// `template` in white: a template takes the color of what draws it, and nothing that draws
-    /// here has one to give.
-    private static func white(_ template: NSImage) -> NSImage {
+    /// `template` in `color`: a template takes the color of what draws it, and nothing that
+    /// draws here has one to give.
+    private static func tinted(_ template: NSImage, with color: NSColor) -> NSImage {
         NSImage(size: template.size, flipped: false) { rect in
             template.draw(in: rect)
-            NSColor.white.set()
+            color.set()
             rect.fill(using: .sourceAtop)
             return true
         }

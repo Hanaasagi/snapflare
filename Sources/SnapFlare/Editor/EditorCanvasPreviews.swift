@@ -804,7 +804,7 @@ private func cropCanvas(state: EditorState, scale: CGFloat = 1, page: Bool = fal
 }
 
 /// The two buttons at rest, pressed and dimmed, one row of each on a screenshot, which is the
-/// reason that they are dark and have a hairline.
+/// reason that they are opaque and have a hairline.
 private struct CropButtons: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView {
         let rows = NSStackView()
@@ -845,5 +845,45 @@ private struct CropButtonsOnPicture: View {
 
 #Preview("Crop buttons: at rest, pressed, dimmed, dark") {
     CropButtonsOnPicture()
+        .preferredColorScheme(.dark)
+}
+
+/// The two buttons at rest, in a row.
+private struct CropButtonsAtRest: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let row = NSStackView()
+        row.spacing = EditorCropOverlayView.buttonSpacing
+        for role in EditorCropButton.Role.allCases {
+            row.addArrangedSubview(EditorCropButton(role: role, onClick: {}))
+        }
+        return row
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+/// The crop buttons next to the Save and Copy of the bar, which they are meant to be of one
+/// family with: the ✕ gray as Save is, the ✓ in the accent color as Copy is.
+private struct CropButtonsBesideTheBar: View {
+    var body: some View {
+        HStack(spacing: 8) {
+            Button(action: {}) { Text("editor.action.save", bundle: .snapflare) }
+            Button(action: {}) { Text("editor.action.copy", bundle: .snapflare) }
+                .buttonStyle(.borderedProminent)
+            Divider().frame(height: 18).padding(.horizontal, 6)
+            CropButtonsAtRest()
+        }
+        .padding(.horizontal, 12)
+        .frame(width: 300, height: EditorGeometry.mainBarHeight)
+        .background(.bar)
+    }
+}
+
+#Preview("Crop buttons: beside Save and Copy") {
+    CropButtonsBesideTheBar()
+}
+
+#Preview("Crop buttons: beside Save and Copy, dark") {
+    CropButtonsBesideTheBar()
         .preferredColorScheme(.dark)
 }
