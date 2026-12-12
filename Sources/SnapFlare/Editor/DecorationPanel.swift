@@ -78,18 +78,32 @@ struct DecorationPanel: View {
             Text(LocalizedStringKey(title), bundle: .snapflare)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            LazyVGrid(
-                columns: Array(repeating: GridItem(.fixed(Swatch.width), spacing: 12), count: 4),
-                alignment: .leading, spacing: 10
-            ) {
-                ForEach(choices, id: \.self) { choice in
-                    Swatch(
-                        background: choice, isSelected: state.decorationStyle.background == choice
-                    ) {
-                        state.setDecorationBackground(choice)
+            // Rows of stacks and not a lazy grid: all the swatches are there from the first
+            // layout, and so are their press areas.
+            VStack(alignment: .leading, spacing: Swatch.rowGap) {
+                ForEach(Array(Self.rows(of: choices).enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: Swatch.columnGap) {
+                        ForEach(row, id: \.self) { choice in
+                            Swatch(
+                                background: choice,
+                                isSelected: state.decorationStyle.background == choice
+                            ) {
+                                state.setDecorationBackground(choice)
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+
+    /// How many swatches there are in a row.
+    static let swatchesPerRow = 4
+
+    /// The choices in rows of `swatchesPerRow`, the last one with what is left.
+    static func rows(of choices: [DecorationBackground]) -> [[DecorationBackground]] {
+        stride(from: 0, to: choices.count, by: swatchesPerRow).map {
+            Array(choices[$0..<min($0 + swatchesPerRow, choices.count)])
         }
     }
 
@@ -187,13 +201,23 @@ struct DecorationPanel: View {
 
 /// One choice of background: a small picture of it, with a ring round the one that is on. The
 /// name is for VoiceOver and the tooltip.
+///
+/// The mouse is the press area's, which is laid over the swatch and half of the gaps round it:
+/// the areas of the swatches of a grid meet along the middle of the gaps, so a press anywhere in
+/// the grid chooses the swatch it is nearest to. The `Button` under it is for VoiceOver and the
+/// keyboard.
 private struct Swatch: View {
     static let width: CGFloat = 50
     static let height: CGFloat = 30
+    /// The space between two swatches of a row, and between two rows.
+    static let columnGap: CGFloat = 12
+    static let rowGap: CGFloat = 10
 
     let background: DecorationBackground
     let isSelected: Bool
     let action: () -> Void
+
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Button(action: action) {
@@ -203,9 +227,13 @@ private struct Swatch: View {
                 .overlay(ring)
         }
         .buttonStyle(.plain)
-        .help(Text(LocalizedStringKey(name), bundle: .snapflare))
         .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay {
+            PressArea(action: action, tooltip: RecentsText.string(name, locale: locale))
+                .padding(.horizontal, -Self.columnGap / 2)
+                .padding(.vertical, -Self.rowGap / 2)
+        }
     }
 
     /// The key of the name: `editor.decorate.` and the name the background is stored under.
@@ -261,6 +289,8 @@ private struct WallpaperTile: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         Button(action: action) {
             Image(decorative: image, scale: 1)
@@ -275,9 +305,13 @@ private struct WallpaperTile: View {
                             lineWidth: isSelected ? 2.5 : 1))
         }
         .buttonStyle(.plain)
-        .help(Text("editor.decorate.wallpaper", bundle: .snapflare))
         .accessibilityLabel(Text("editor.decorate.wallpaper", bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .overlay {
+            PressArea(
+                action: action,
+                tooltip: RecentsText.string("editor.decorate.wallpaper", locale: locale))
+        }
     }
 }
 
