@@ -139,8 +139,9 @@ final class EditorState: ObservableObject {
 
     let cropSelectionChanges = PassthroughSubject<CropSelectionChange, Never>()
 
-    /// The picture going from one rectangle to another: a crop, or an undo or a redo of one. Sent
-    /// after it has, and not when the picture is the same.
+    /// The frame going from one rectangle to another: a crop, or an undo or a redo of one, the
+    /// decoration coming or going, its margin changing, the crop tool beginning or ending (M10.3).
+    /// Sent after it has, and not when the frame is the same.
     struct PictureChange: Equatable {
         let before: CGRect
         let after: CGRect
@@ -152,8 +153,33 @@ final class EditorState: ObservableObject {
     @Published private(set) var zoom: EditorZoom
     /// True from the start of Copy or Save until it is over: nothing can be changed meanwhile.
     @Published private(set) var isBusy = false
-    /// What the next annotation of each kind looks like.
-    @Published private var toolStyles: [AnnotationKind: AnnotationStyle]
+    /// What the next annotation of each kind looks like. What the user changes is remembered for
+    /// the next window, and the next launch (M10.3).
+    @Published private var toolStyles: [AnnotationKind: AnnotationStyle] {
+        didSet { rememberToolStyles(changedFrom: oldValue) }
+    }
+
+    /// Whether the picture is decorated: the background, the margin, the corners and the shadow
+    /// of `decorationStyle` are on it, on the canvas and in what Copy and Save make (M10.3). It
+    /// is not remembered: a window starts with it off.
+    @Published private(set) var isDecorated = false
+    /// Whether the panel of the decoration is open beside the canvas.
+    @Published private(set) var isDecorationPanelOpen = false
+    /// How the picture is decorated when it is. It is remembered for the next window, and the
+    /// next launch, and it is not a step of the history.
+    @Published private(set) var decorationStyle: DecorationStyle {
+        didSet {
+            if decorationStyle != oldValue { memory?.setDecoration(decorationStyle) }
+        }
+    }
+    /// The picture of the wallpaper, when the panel got it. It lives in this window only.
+    @Published private(set) var wallpaper: WallpaperState
+    /// Where the wallpaper comes from; nil for none, which a Preview and most tests do.
+    private let wallpaperSource: WallpaperSource?
+    /// Which request for the wallpaper is the last: an answer to an earlier one is of no use.
+    private var wallpaperRequest = 0
+    /// Where the styles are remembered; nil to remember nothing.
+    private let memory: EditorStyleMemory?
     @Published private var undoStack: [Snapshot] = []
     @Published private var redoStack: [Snapshot] = []
 
@@ -197,13 +223,40 @@ final class EditorState: ObservableObject {
     /// - Parameter viewport: The room for the canvas in the window, which the zoom that fits the
     ///   whole image is worked out from.
     /// - Parameter pixelScale: Pixels to a point of the screenshot, which a crop is made to.
-    init(imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1) {
+    /// - Parameter memory: Where how the tools draw and how the picture is decorated are
+    ///   remembered between windows (M10.3). They are read from it now and written to it when
+    ///   they change. With none, a window starts with the factory styles and keeps what it
+    ///   changes to itself.
+    /// - Parameter wallpaper: What the window knows of the wallpaper to begin with.
+    /// - Parameter wallpaperSource: How the wallpaper is got when the panel of the decoration
+    ///   opens. With none there is no wallpaper.
+    init(
+        imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1,
+        memory: EditorStyleMemory? = nil, wallpaper: WallpaperState = .notAsked,
+        wallpaperSource: WallpaperSource? = nil
+    ) {
         self.imageSize = imageSize
         self.viewport = viewport
         self.pixelScale = pixelScale
+        self.memory = memory
+        self.wallpaper = wallpaper
+        self.wallpaperSource = wallpaperSource
         zoom = .fit(imageSize: imageSize, viewport: viewport)
-        toolStyles = Dictionary(
-            uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, AnnotationStyle()) })
+        toolStyles =
+            memory?.toolStyles()
+            ?? Dictionary(
+                uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, AnnotationStyle()) })
+        decorationStyle = memory?.decoration() ?? DecorationStyle()
+    }
+
+    /// Writes the style of each tool that is not what it was. Only those: a window that changed
+    /// one tool does not write over what another window changed in a second one.
+    private func rememberToolStyles(changedFrom old: [AnnotationKind: AnnotationStyle]) {
+        guard let memory else { return }
+        for kind in EditorStyleMemory.kinds {
+            guard let style = toolStyles[kind], style != old[kind] else { continue }
+            memory.setStyle(style, for: kind)
+        }
     }
 
     /// The whole screenshot.
@@ -213,6 +266,153 @@ final class EditorState: ObservableObject {
     /// What the annotations are kept inside, what the zoom fits and what a new crop is made in go
     /// by it.
     var picture: CGRect { crop ?? imageBounds }
+
+    // MARK: Decoration
+
+    /// The decoration the canvas shows round the picture; nil when the picture is not decorated,
+    /// and while the crop tool is on, which shows the picture as it is: what is chosen in it is
+    /// chosen in the picture and not in the decoration (M10.3).
+    var shownDecoration: Decoration? {
+        guard isDecorated, tool != .crop else { return nil }
+        return Decoration(style: decorationStyle, wallpaper: wallpaper.image)
+    }
+
+    /// The decoration of the picture in numbers: the margin that is drawn, the size of the
+    /// whole, the corners, the shadow. It is what the canvas and the export both draw by.
+    var decorationLayout: DecorationLayout {
+        let pixels = CropGeometry.pixels(of: picture, scale: pixelScale)
+        return DecorationLayout(
+            style: decorationStyle, pictureWidth: Int(pixels.width),
+            pictureHeight: Int(pixels.height), scale: pixelScale)
+    }
+
+    /// What the canvas is the size of, and what the zoom fits: the picture, and the margin of
+    /// the decoration round it when that is shown. The points of the annotations and of the
+    /// mouse go to the points of the canvas by where the corner of it is (`EditorCanvasGeometry`).
+    var frame: CGRect {
+        guard shownDecoration != nil else { return picture }
+        return decorationLayout.frame(around: picture)
+    }
+
+    /// What Copy and Save put round the picture: the decoration when it is on, whatever tool is
+    /// in use.
+    var exportDecoration: Decoration? {
+        isDecorated ? Decoration(style: decorationStyle, wallpaper: wallpaper.image) : nil
+    }
+
+    /// The size, in pixels, of the picture that Copy and Save make.
+    var outputPixelSize: CGSize {
+        if isDecorated { return decorationLayout.frameSize }
+        let pixels = CropGeometry.pixels(of: picture, scale: pixelScale)
+        return CGSize(width: pixels.width, height: pixels.height)
+    }
+
+    /// The button "Decorate" of the main bar. With the decoration off it turns it on and opens
+    /// the panel; with it on it opens the panel or closes it, and the decoration stays. The crop
+    /// tool ends, as it does for any other tool: what it had chosen is given up. A text that is
+    /// being typed ends first.
+    func toggleDecoration() {
+        guard !isBusy, drag == nil else { return }
+        endTextEditing()
+        if isDecorated {
+            // The panel is never open with the crop tool on, so this opens it there.
+            setDecorationPanel(open: !isDecorationPanelOpen)
+        } else {
+            reframing { isDecorated = true }
+            setDecorationPanel(open: true)
+        }
+    }
+
+    /// Opens or closes the panel, which is all of what the button does with the decoration on.
+    /// Opening it ends the crop tool and asks for the wallpaper again, so that it is the one of
+    /// now. The decoration is as it was.
+    func setDecorationPanel(open: Bool) {
+        guard !isBusy, drag == nil else { return }
+        if open, tool == .crop { leaveCrop() }
+        isDecorationPanelOpen = open
+        if open { refreshWallpaper() }
+    }
+
+    /// The switch of the panel: the decoration on or off. The panel stays as it is.
+    func setDecorated(_ decorated: Bool) {
+        guard !isBusy, drag == nil, decorated != isDecorated else { return }
+        reframing { isDecorated = decorated }
+    }
+
+    /// What is behind the picture. Chosen in the panel, remembered, and not a step of the
+    /// history.
+    func setDecorationBackground(_ background: DecorationBackground) {
+        guard !isBusy else { return }
+        decorationStyle.background = background
+    }
+
+    /// How much room there is round the picture, in points, from 0 to 160: a number outside is
+    /// taken as the nearest one inside.
+    func setDecorationMargin(_ margin: Int) {
+        guard !isBusy else { return }
+        reframing { decorationStyle.margin = margin }
+    }
+
+    /// The radius of the corners of the picture, in points, from 0 to 32.
+    func setDecorationCornerRadius(_ radius: Int) {
+        guard !isBusy else { return }
+        decorationStyle.cornerRadius = radius
+    }
+
+    /// How strong the shadow is, from 0 to 100.
+    func setDecorationShadow(_ shadow: Int) {
+        guard !isBusy else { return }
+        decorationStyle.shadow = shadow
+    }
+
+    /// The button of the panel that brings the four settings back to what they are at first. The
+    /// switch is not one of them, and the styles of the tools have no such button.
+    func resetDecoration() {
+        guard !isBusy else { return }
+        reframing { decorationStyle = .standard }
+    }
+
+    /// Asks for the wallpaper of the screen the window is on, which the panel shows and the
+    /// decoration draws when the background is it. One that was got before is kept while the new
+    /// one is on its way, and when it does not come. With no source there is none to be got: what
+    /// the window began with stays, and nothing is a wallpaper that was never asked for.
+    func refreshWallpaper() {
+        guard let wallpaperSource else {
+            if wallpaper == .notAsked { wallpaper = .unavailable }
+            return
+        }
+        wallpaperRequest += 1
+        let request = wallpaperRequest
+        wallpaper = .fetching(previous: wallpaper.image)
+        Task { [weak self] in
+            let image = await wallpaperSource()
+            self?.wallpaperArrived(image, request: request)
+        }
+    }
+
+    /// An answer to a request, which counts only when no later request has been made.
+    private func wallpaperArrived(_ image: CGImage?, request: Int) {
+        guard request == wallpaperRequest else { return }
+        if let image {
+            wallpaper = .ready(image)
+        } else if let previous = wallpaper.image {
+            wallpaper = .ready(previous)
+        } else {
+            wallpaper = .unavailable
+        }
+    }
+
+    /// Runs `change`, which may move the frame: the decoration comes or goes, the margin
+    /// changes, the crop tool begins or ends, the crop changes. When it did, the zoom that fits
+    /// goes on fitting, and the canvas hears of it from `pictureChanges`.
+    private func reframing(_ change: () -> Void) {
+        let before = frame
+        change()
+        let after = frame
+        guard after != before else { return }
+        zoom = zoom.viewportChanged(imageSize: after.size, viewport: viewport)
+        pictureChanges.send(PictureChange(before: before, after: after))
+    }
 
     /// Whether any of `annotation` is in the picture: what is wholly outside is not seen, so it
     /// is not hit and not selected. The box is grown by a point first, because a line is centered
@@ -296,7 +496,9 @@ final class EditorState: ObservableObject {
     /// The tool is `tool` now. What the crop tool had chosen does not outlive it.
     private func switchTool(to tool: EditorTool) {
         if self.tool == .crop { cropSelection = nil }
-        self.tool = tool
+        // The crop tool shows the picture without its decoration, and its panel is away.
+        reframing { self.tool = tool }
+        if tool == .crop { isDecorationPanelOpen = false }
     }
 
     // MARK: The mouse
@@ -815,11 +1017,7 @@ final class EditorState: ObservableObject {
     /// has made one, or is taking one back. A zoom that fits goes on fitting the picture.
     private func setCrop(_ cut: CGRect?) {
         guard cut != crop else { return }
-        let before = picture
-        crop = cut
-        let after = picture
-        zoom = zoom.viewportChanged(imageSize: after.size, viewport: viewport)
-        pictureChanges.send(PictureChange(before: before, after: after))
+        reframing { crop = cut }
     }
 
     // MARK: Zoom
@@ -833,7 +1031,7 @@ final class EditorState: ObservableObject {
     }
 
     func fitToWindow() {
-        zoom = .fit(imageSize: picture.size, viewport: viewport)
+        zoom = .fit(imageSize: frame.size, viewport: viewport)
     }
 
     func actualSize() {
@@ -842,13 +1040,13 @@ final class EditorState: ObservableObject {
 
     /// The click on the percentage: from fit to 100%, from anything else back to fit.
     func toggleFit() {
-        zoom = zoom.toggled(imageSize: picture.size, viewport: viewport)
+        zoom = zoom.toggled(imageSize: frame.size, viewport: viewport)
     }
 
     /// The window changed size: a fit follows it, a scale the user chose stays.
     func viewportChanged(to viewport: CGSize) {
         self.viewport = viewport
-        zoom = zoom.viewportChanged(imageSize: picture.size, viewport: viewport)
+        zoom = zoom.viewportChanged(imageSize: frame.size, viewport: viewport)
     }
 
     /// The user zoomed with the trackpad: that is a scale they chose.
