@@ -388,18 +388,18 @@ private func previewState(width: AnnotationWidth) -> EditorState {
 
 #Preview("Attribute bar: crop") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
-        .frame(width: 736)
+        .frame(width: EditorGeometry.minimumContentSize.width)
 }
 
 #Preview("Attribute bar: crop, dark") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
-        .frame(width: 736)
+        .frame(width: EditorGeometry.minimumContentSize.width)
         .preferredColorScheme(.dark)
 }
 
 #Preview("Attribute bar: crop, Simplified Chinese") {
     EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
-        .frame(width: 736)
+        .frame(width: EditorGeometry.minimumContentSize.width)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 

@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1 and M10.2): one for each tool,
-/// for undo and redo, for the automatic mosaic, for each step of the zoom, and for the two buttons
-/// that end a crop.
+/// The pictures on the buttons of the editor's bars (F-005, M10.1 to M10.3): one for each tool,
+/// for undo and redo, for the automatic mosaic, for the decoration, for each step of the zoom,
+/// and for the two buttons that end a crop.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -14,6 +14,8 @@ enum EditorIcon: Hashable, Sendable {
     case undo
     case redo
     case smartMosaic
+    /// The decoration of the picture: a frame round a smaller one (M10.3).
+    case decorate
     case zoomOut
     case zoomIn
     /// The ✕ under a crop selection: give it up.
@@ -32,6 +34,7 @@ enum EditorIcon: Hashable, Sendable {
         case .undo: "action.undo"
         case .redo: "action.redo"
         case .smartMosaic: "action.smartMosaic"
+        case .decorate: "action.decorate"
         case .zoomOut: "action.zoomOut"
         case .zoomIn: "action.zoomIn"
         case .cancel: "action.cancel"
@@ -42,7 +45,7 @@ enum EditorIcon: Hashable, Sendable {
     /// Every picture the bars use.
     static var all: [EditorIcon] {
         EditorTool.allCases.map(EditorIcon.tool)
-            + [.undo, .redo, .smartMosaic, .zoomOut, .zoomIn, .cancel, .confirm]
+            + [.undo, .redo, .smartMosaic, .decorate, .zoomOut, .zoomIn, .cancel, .confirm]
     }
 }
 

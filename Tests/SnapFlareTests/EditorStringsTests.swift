@@ -121,6 +121,61 @@ struct EditorStringsTests {
             key: "recents.hint",
             english: "Drag to another app · Click to edit · Keeps the last %lld",
             chinese: "拖动到其他 App · 单击编辑 · 仅保留最近 %lld 张"),
+        // The decoration (M10.3).
+        Row(key: "editor.action.decorate", english: "Decorate", chinese: "装饰"),
+        Row(
+            key: "editor.action.decorate.help",
+            english: "Decorate: background, padding, corners, shadow",
+            chinese: "装饰：背景、边距、圆角、阴影"),
+        Row(key: "editor.decorate.title", english: "Decorate", chinese: "装饰"),
+        Row(key: "editor.decorate.background", english: "Background", chinese: "背景"),
+        Row(key: "editor.decorate.section.plain", english: "None and solid", chinese: "无与纯色"),
+        Row(key: "editor.decorate.section.gradient", english: "Gradients", chinese: "渐变"),
+        Row(key: "editor.decorate.section.picture", english: "Desktop Picture", chinese: "桌面图片"),
+        Row(key: "editor.decorate.none", english: "None (transparent)", chinese: "无（透明）"),
+        Row(key: "editor.decorate.solid.white", english: "White", chinese: "白色"),
+        Row(key: "editor.decorate.solid.silver", english: "Light gray", chinese: "浅灰"),
+        Row(key: "editor.decorate.solid.charcoal", english: "Charcoal", chinese: "深灰"),
+        Row(key: "editor.decorate.solid.blue", english: "Blue", chinese: "蓝色"),
+        Row(key: "editor.decorate.solid.orange", english: "Orange", chinese: "橙色"),
+        Row(key: "editor.decorate.solid.green", english: "Green", chinese: "绿色"),
+        Row(key: "editor.decorate.gradient.indigo", english: "Indigo", chinese: "靛蓝"),
+        Row(key: "editor.decorate.gradient.rose", english: "Rose", chinese: "玫瑰"),
+        Row(key: "editor.decorate.gradient.aqua", english: "Aqua", chinese: "水蓝"),
+        Row(key: "editor.decorate.gradient.sunset", english: "Sunset", chinese: "日落"),
+        Row(key: "editor.decorate.gradient.midnight", english: "Midnight", chinese: "午夜"),
+        Row(key: "editor.decorate.gradient.lime", english: "Lime", chinese: "青柠"),
+        Row(key: "editor.decorate.gradient.lavender", english: "Lavender", chinese: "薰衣草"),
+        Row(key: "editor.decorate.gradient.graphite", english: "Graphite", chinese: "石墨"),
+        Row(key: "editor.decorate.wallpaper", english: "Current wallpaper", chinese: "当前壁纸"),
+        Row(
+            key: "editor.decorate.wallpaper.note",
+            english:
+                "A still of the wallpaper at the moment the panel opened; after changing the wallpaper, reopen the panel to refresh.",
+            chinese: "打开面板那一刻的壁纸的静态画面；换了壁纸，重新打开面板才会更新。"),
+        Row(
+            key: "editor.decorate.wallpaper.loading",
+            english: "Getting the wallpaper…",
+            chinese: "正在取壁纸…"),
+        Row(
+            key: "editor.decorate.wallpaper.unavailable",
+            english:
+                "Could not get the current wallpaper (Screen Recording may be off, or the capture failed just now).",
+            chinese: "没能取到当前壁纸（可能没有屏幕录制权限，或这一刻截取失败）。"),
+        Row(key: "editor.decorate.margin", english: "Padding", chinese: "边距"),
+        Row(key: "editor.decorate.corners", english: "Corners", chinese: "圆角"),
+        Row(key: "editor.decorate.shadow", english: "Shadow", chinese: "阴影"),
+        Row(key: "editor.decorate.size", english: "Output size", chinese: "导出尺寸"),
+        Row(key: "editor.decorate.reset", english: "Reset", chinese: "恢复默认"),
+        Row(
+            key: "editor.decorate.note.reduced",
+            english:
+                "The picture is large, so the padding was reduced to %lld pt to stay under 80 million pixels.",
+            chinese: "图很大，边距已减到 %lld pt，才不超过 8000 万像素。"),
+        Row(
+            key: "editor.decorate.note.shadowCut",
+            english: "The padding is smaller than the shadow, so part of the shadow is cut off.",
+            chinese: "边距比阴影小，阴影的一部分会被裁掉。"),
     ]
 
     @Test("every text of the specification is in the compiled catalog, in both languages")
@@ -161,5 +216,21 @@ struct EditorStringsTests {
         #expect(EditorText.zoomPercent(for: 1, locale: english) == "100%")
         #expect(EditorText.zoomPercent(for: 0.05, locale: chinese) == "5%")
         #expect(EditorText.zoomPercent(for: 16, locale: chinese) == "1600%")
+    }
+
+    @Test("the note of a reduced padding says the padding that is drawn, in the language asked for")
+    func reducedMarginNote() {
+        #expect(
+            EditorText.reducedMarginNote(13, locale: english)
+                == "The picture is large, so the padding was reduced to 13 pt to stay under 80 million pixels."
+        )
+        #expect(
+            EditorText.reducedMarginNote(0, locale: chinese)
+                == "图很大，边距已减到 0 pt，才不超过 8000 万像素。")
+    }
+
+    @Test("the cap that the note names, 80 million pixels, is the cap that is enforced")
+    func reducedMarginNoteNamesTheCap() {
+        #expect(DecorationGeometry.maximumPixels == 80_000_000)
     }
 }

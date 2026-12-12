@@ -4,20 +4,20 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1 and M10.2): seventeen drawings
-/// in the asset catalog, found by name, that take the color of the button they are on. How they
+/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2 and M10.3): eighteen
+/// drawings in the asset catalog, found by name, that take the color of the button they are on. How they
 /// look is for the Previews (L3) and the real screen (L4); what is checked here is that each is
 /// there, is a template, has something drawn, that the three of the crop are what they say, and
 /// that the spotlight has a drawing for the dark appearance.
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The seventeen pictures of the specification, by name.
+    /// The eighteen pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
-        "action.smartMosaic", "action.zoomOut", "action.zoomIn", "action.cancel",
-        "action.confirm",
+        "action.smartMosaic", "action.decorate", "action.zoomOut", "action.zoomIn",
+        "action.cancel", "action.confirm",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -59,7 +59,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the seventeen pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the eighteen pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -87,6 +87,7 @@ struct EditorIconTests {
         #expect(EditorIcon.undo.assetName == "action.undo")
         #expect(EditorIcon.redo.assetName == "action.redo")
         #expect(EditorIcon.smartMosaic.assetName == "action.smartMosaic")
+        #expect(EditorIcon.decorate.assetName == "action.decorate")
         #expect(EditorIcon.zoomOut.assetName == "action.zoomOut")
         #expect(EditorIcon.zoomIn.assetName == "action.zoomIn")
         #expect(EditorIcon.cancel.assetName == "action.cancel")
@@ -95,7 +96,7 @@ struct EditorIconTests {
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 7)
+        #expect(used.count == EditorTool.allCases.count + 8)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -111,7 +112,9 @@ struct EditorIconTests {
         #expect(alpha(dark, x: 4.5, y: 12) < 0.05 && alpha(dark, x: 12, y: 12) > 0.2)
     }
 
-    @Test("The other sixteen are one drawing in both appearances: the color comes from the button")
+    @Test(
+        "The other seventeen are one drawing in both appearances: the color comes from the button"
+    )
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
             let image = try picture(name)

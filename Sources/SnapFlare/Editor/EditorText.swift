@@ -28,4 +28,10 @@ enum EditorText {
             format: RecentsText.string("editor.zoom.percent", locale: locale),
             Int((scale * 100).rounded()))
     }
+
+    /// What the panel of the decoration says when the margin is smaller than the user asked for,
+    /// because the image would have too many pixels: the margin that is drawn, in points.
+    static func reducedMarginNote(_ margin: Int, locale: Locale) -> String {
+        String(format: RecentsText.string("editor.decorate.note.reduced", locale: locale), margin)
+    }
 }
