@@ -109,6 +109,7 @@ struct DecorationRenderTests {
         let original = RenderedImage(shot().image)
         for background in [
             DecorationBackground.transparent, .solid(.white), .gradient(.rose),
+            .custom(DecorationColor(120, 40, 140)),
         ] {
             let result = RenderedImage(try render(shot(), plain(background)).image)
             var wrong = 0
@@ -177,6 +178,54 @@ struct DecorationRenderTests {
             let result = try render(shot(), plain(.solid(solid)))
             #expect(isNear(pixel(result, 2, 2), red, green, blue, within: 1), "\(solid)")
         }
+    }
+
+    @Test("a color of the user's own fills the margin as a plain color does, and is opaque")
+    func customMargin() throws {
+        let decoration = plain(.custom(DecorationColor(120, 40, 140)))
+        let result = RenderedImage(try render(shot(), decoration).image)
+        for (column, row) in [(0, 0), (139, 0), (0, 99), (139, 99), (70, 10), (10, 50), (130, 90)] {
+            #expect(
+                isNear(result.pixel(column: column, row: row), 120, 40, 140, within: 1),
+                "\(column), \(row)")
+        }
+    }
+
+    @Test("every color of the user's own is drawn as it is, from black to white")
+    func customColors() throws {
+        let colors = [
+            DecorationColor(0, 0, 0), DecorationColor(255, 255, 255), DecorationColor(1, 2, 3),
+            DecorationColor(254, 253, 252), DecorationColor.standard, DecorationColor(255, 0, 0),
+            DecorationColor(0, 255, 0), DecorationColor(0, 0, 255), DecorationColor(128, 128, 128),
+        ]
+        for color in colors {
+            let result = try render(shot(), plain(.custom(color)))
+            #expect(
+                isNear(
+                    pixel(result, 2, 2), Int(color.red), Int(color.green), Int(color.blue),
+                    within: 1), "\(color.hex)")
+        }
+    }
+
+    @Test("a color that is the one of a plain color is drawn the same as that plain color")
+    func customLikeSolid() throws {
+        let solid = RenderedImage(try render(shot(), plain(.solid(.orange))).image)
+        let custom = RenderedImage(
+            try render(shot(), plain(.custom(DecorationColor(255, 159, 10)))).image)
+        #expect(solid.width == custom.width && solid.height == custom.height)
+        var differing = 0
+        for row in 0..<solid.height {
+            for column in 0..<solid.width {
+                let one = solid.pixel(column: column, row: row)
+                let other = custom.pixel(column: column, row: row)
+                if one.red != other.red || one.green != other.green || one.blue != other.blue
+                    || one.alpha != other.alpha
+                {
+                    differing += 1
+                }
+            }
+        }
+        #expect(differing == 0)
     }
 
     @Test("a gradient goes from its first color at the top left to its second at the bottom right")
@@ -422,18 +471,22 @@ struct DecorationRenderTests {
 
     @Test("with any background but nothing, no pixel of the image is transparent")
     func opaque() throws {
-        let decoration = Decoration(
-            style: DecorationStyle(
-                background: .gradient(.sunset), margin: 30, cornerRadius: 24, shadow: 60),
-            wallpaper: nil)
-        let result = RenderedImage(try render(shot(), decoration).image)
-        var transparent = 0
-        for row in 0..<result.height {
-            for column in 0..<result.width where result.pixel(column: column, row: row).alpha != 255
-            {
-                transparent += 1
+        for background in [
+            DecorationBackground.gradient(.sunset), .custom(DecorationColor(120, 40, 140)),
+        ] {
+            let decoration = Decoration(
+                style: DecorationStyle(
+                    background: background, margin: 30, cornerRadius: 24, shadow: 60),
+                wallpaper: nil)
+            let result = RenderedImage(try render(shot(), decoration).image)
+            var transparent = 0
+            for row in 0..<result.height {
+                for column in 0..<result.width
+                where result.pixel(column: column, row: row).alpha != 255 {
+                    transparent += 1
+                }
             }
+            #expect(transparent == 0, "\(background)")
         }
-        #expect(transparent == 0)
     }
 }

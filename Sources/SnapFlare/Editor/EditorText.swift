@@ -34,4 +34,14 @@ enum EditorText {
     static func reducedMarginNote(_ margin: Int, locale: Locale) -> String {
         String(format: RecentsText.string("editor.decorate.note.reduced", locale: locale), margin)
     }
+
+    /// What the swatch of the custom color is called, for the tooltip and for VoiceOver: "Custom
+    /// color…" while there is none, which says that it asks for one, and "Custom color #14B8A6"
+    /// with the color the user chose.
+    static func customColorName(_ color: DecorationColor?, locale: Locale) -> String {
+        guard let color else { return RecentsText.string("editor.decorate.custom", locale: locale) }
+        return String(
+            format: RecentsText.string("editor.decorate.custom.color", locale: locale),
+            "#" + color.hex.uppercased())
+    }
 }

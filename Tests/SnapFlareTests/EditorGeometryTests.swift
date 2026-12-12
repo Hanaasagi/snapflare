@@ -74,10 +74,9 @@ struct EditorGeometryTests {
         #expect(EditorGeometry.minimumContentSize == CGSize(width: 736, height: 360))
     }
 
-    @Test("the panel of the decoration is 264 points wide, and its tab 22 by 64")
+    @Test("the panel of the decoration is 264 points wide")
     func panelWidth() {
         #expect(EditorGeometry.decorationPanelWidth == 264)
-        #expect(EditorGeometry.decorationTabSize == CGSize(width: 22, height: 64))
     }
 
     @Test("the bars are 44 and 36 points, 80 together")

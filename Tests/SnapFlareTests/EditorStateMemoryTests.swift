@@ -260,6 +260,43 @@ struct EditorStateMemoryTests {
         #expect(window(temporary).decorationStyle == .standard)
     }
 
+    @Test("a color of the user's own is remembered, and so is the swatch that keeps it")
+    func customColorNextWindow() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let plum = DecorationColor(120, 40, 140)
+        let first = window(temporary)
+        first.setDecorationBackground(.custom(plum))
+        first.setDecorationBackground(.solid(.green))
+
+        let second = window(temporary)
+        #expect(second.decorationStyle.background == .solid(.green))
+        #expect(second.decorationStyle.customColor == plum)
+        // The swatch brings the color back without asking for it, and that is remembered too.
+        #expect(!second.pressCustomBackground())
+        #expect(second.decorationStyle.background == .custom(plum))
+        #expect(window(temporary).decorationStyle.background == .custom(plum))
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey) ?? [:]
+        #expect(
+            Set(stored.keys) == ["background", "margin", "cornerRadius", "shadow", "customColor"])
+    }
+
+    @Test("the button that brings the style back is remembered, with the color it does not take")
+    func resetRemembersTheColor() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let plum = DecorationColor(120, 40, 140)
+        let first = window(temporary)
+        first.setDecorationBackground(.custom(plum))
+        first.setDecorationMargin(100)
+        first.resetDecoration()
+
+        let second = window(temporary)
+        #expect(second.decorationStyle.background == DecorationStyle.standard.background)
+        #expect(second.decorationStyle.margin == DecorationStyle.standardMargin)
+        #expect(second.decorationStyle.customColor == plum)
+    }
+
     @Test("the wallpaper as a background is remembered by name, and the picture of it never")
     func wallpaperIsRememberedByName() {
         let temporary = TemporaryDefaults()

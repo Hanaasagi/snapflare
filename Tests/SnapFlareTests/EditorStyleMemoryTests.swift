@@ -224,6 +224,105 @@ struct EditorStyleMemoryTests {
         }
     }
 
+    @Test("a color of the user's own is stored with its digits, and comes back with the background")
+    func customColorStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let plum = DecorationColor(120, 40, 140)
+
+        memory.setDecoration(DecorationStyle(background: .custom(plum), margin: 30))
+
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey)
+        #expect(stored?["background"] as? String == "custom.78288c")
+        #expect(stored?["customColor"] as? String == "78288c")
+        #expect(stored?.count == 5)
+        let back = EditorStyleMemory(defaults: temporary.defaults).decoration()
+        #expect(back.background == .custom(plum))
+        #expect(back.customColor == plum)
+        #expect(back.margin == 30)
+    }
+
+    @Test("a color that was chosen and left for another background is kept for the swatch")
+    func customColorKept() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let plum = DecorationColor(120, 40, 140)
+        var style = DecorationStyle()
+        style.background = .custom(plum)
+        style.background = .solid(.blue)
+
+        memory.setDecoration(style)
+
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey)
+        #expect(stored?["background"] as? String == "solid.blue")
+        #expect(stored?["customColor"] as? String == "78288c")
+        let back = EditorStyleMemory(defaults: temporary.defaults).decoration()
+        #expect(back.background == .solid(.blue))
+        #expect(back.customColor == plum)
+        #expect(back == style)
+    }
+
+    @Test("a stored color that is no color is none, and the other fields are as they were")
+    func badCustomColor() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let bad: [Any] = [
+            "", "78288C", "xyz", "78288", "78288cc", "#78288c", "+78288", 5, 1.5, true, ["78288c"],
+        ]
+        for value in bad {
+            temporary.defaults.set(
+                ["background": "solid.green", "margin": 20, "customColor": value] as [String: Any],
+                forKey: EditorStyleMemory.decorationKey)
+            let style = memory.decoration()
+            #expect(style.customColor == nil, "\(value)")
+            #expect(style.background == .solid(.green), "\(value)")
+            #expect(style.margin == 20, "\(value)")
+        }
+    }
+
+    @Test("a custom background that has no stored color has the color of its name")
+    func customWithoutAStoredColor() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        temporary.defaults.set(
+            ["background": "custom.78288c"] as [String: Any],
+            forKey: EditorStyleMemory.decorationKey)
+        let style = memory.decoration()
+        #expect(style.background == .custom(DecorationColor(120, 40, 140)))
+        #expect(style.customColor == DecorationColor(120, 40, 140))
+    }
+
+    @Test(
+        "a custom background with a name that is no color is the factory one, and the color stays")
+    func badCustomName() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        for name in ["custom.zzzzzz", "custom.78288C", "custom.", "custom"] {
+            temporary.defaults.set(
+                ["background": name, "customColor": "78288c"] as [String: Any],
+                forKey: EditorStyleMemory.decorationKey)
+            let style = memory.decoration()
+            #expect(style.background == .gradient(.indigo), "\(name)")
+            #expect(style.customColor == DecorationColor(120, 40, 140), "\(name)")
+        }
+    }
+
+    @Test("a style that never had a color of its own comes back without one")
+    func noCustomColor() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        memory.setDecoration(DecorationStyle(background: .solid(.blue)))
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey)
+        #expect(stored?["customColor"] == nil)
+        #expect(memory.decoration().customColor == nil)
+    }
+
     @Test(
         "a number of the decoration that is outside its range is the factory number, not the nearest"
     )

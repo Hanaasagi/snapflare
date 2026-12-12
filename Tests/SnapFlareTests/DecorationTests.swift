@@ -129,4 +129,168 @@ struct DecorationTests {
             }
         }
     }
+
+    // MARK: A color of the user's own
+
+    @Test(
+        "a color is whole numbers of red, green and blue, and a number outside is the nearest end")
+    func colorMade() {
+        let teal = DecorationColor(20, 184, 166)
+        #expect([teal.red, teal.green, teal.blue] == [20, 184, 166])
+        let low = DecorationColor(-1, -300, Int.min)
+        #expect([low.red, low.green, low.blue] == [0, 0, 0])
+        let high = DecorationColor(256, 1_000, Int.max)
+        #expect([high.red, high.green, high.blue] == [255, 255, 255])
+        let edges = DecorationColor(0, 255, 128)
+        #expect([edges.red, edges.green, edges.blue] == [0, 255, 128])
+        #expect(DecorationColor.standard == DecorationColor(0x14, 0xB8, 0xA6))
+        #expect(DecorationColor.standard.rgb == AnnotationRGB(20, 184, 166))
+    }
+
+    @Test("numbers from 0 to 1 are taken to the nearest of the 256, and a bad number is an end")
+    func colorFromFractions() {
+        #expect(DecorationColor(red: 0, green: 0.5, blue: 1) == DecorationColor(0, 128, 255))
+        #expect(DecorationColor(red: 0.2, green: 0.4, blue: 0.6) == DecorationColor(51, 102, 153))
+        #expect(DecorationColor(red: -0.2, green: 1.7, blue: .nan) == DecorationColor(0, 255, 0))
+        #expect(
+            DecorationColor(red: .infinity, green: -.infinity, blue: 1e-9)
+                == DecorationColor(255, 0, 0))
+        // Every one of the 256 is what a number of the color panel for it comes back as.
+        for value in 0...255 {
+            let color = DecorationColor(
+                red: Double(value) / 255, green: Double(value) / 255, blue: Double(value) / 255)
+            #expect(color == DecorationColor(value, value, value), "\(value)")
+        }
+    }
+
+    @Test("a color is the six digits of its hex in small letters, and the digits give it back")
+    func colorHex() {
+        #expect(DecorationColor.standard.hex == "14b8a6")
+        #expect(DecorationColor(0, 0, 0).hex == "000000")
+        #expect(DecorationColor(255, 255, 255).hex == "ffffff")
+        #expect(DecorationColor(1, 16, 171).hex == "0110ab")
+        for value in 0...255 {
+            let color = DecorationColor(value, 255 - value, value / 2)
+            #expect(color.hex.count == 6, "\(value)")
+            #expect(DecorationColor(hex: color.hex) == color, "\(value)")
+        }
+        #expect(DecorationColor(hex: "0110ab") == DecorationColor(1, 16, 171))
+    }
+
+    @Test("digits that are not six of 0 to 9 and a to f are no color")
+    func colorHexRejected() {
+        let notColors = [
+            "", "14b8a", "14b8a66", "14B8A6", "ABCDEF", "14b8aG", "zzzzzz", "#14b8a6", " 14b8a6",
+            "14b8a6 ", "14b8a6\n", "+14b8a", "-14b8a", "14b8 6", "0x14b8", "ééé", "１４ｂ８ａ６",
+        ]
+        for text in notColors {
+            #expect(DecorationColor(hex: text) == nil, "\(text)")
+        }
+    }
+
+    @Test("a color is light when a black mark reads better on it, by how light the eye sees it")
+    func colorLight() {
+        let light = [
+            DecorationColor(255, 255, 255), DecorationColor(233, 233, 238),
+            DecorationColor(255, 255, 0), DecorationColor(0, 255, 255),
+            DecorationColor(255, 159, 10), DecorationColor(155, 155, 155),
+        ]
+        for color in light {
+            #expect(color.isLight, "\(color.hex)")
+        }
+        let dark = [
+            DecorationColor(0, 0, 0), DecorationColor(43, 43, 47), DecorationColor(10, 122, 255),
+            DecorationColor(255, 0, 0), DecorationColor(0, 255, 0), DecorationColor(0, 0, 255),
+            DecorationColor(255, 0, 255), DecorationColor(48, 178, 90), DecorationColor.standard,
+            DecorationColor(151, 151, 151),
+        ]
+        for color in dark {
+            #expect(!color.isLight, "\(color.hex)")
+        }
+    }
+
+    @Test("a custom color is a background that has the name custom and its digits")
+    func customBackground() {
+        let background = DecorationBackground.custom(.standard)
+        #expect(background.isCustom)
+        #expect(background.name == "custom.14b8a6")
+        #expect(DecorationBackground(name: "custom.14b8a6") == background)
+        for color in [DecorationColor(0, 0, 0), DecorationColor(255, 255, 255), .standard] {
+            let custom = DecorationBackground.custom(color)
+            #expect(DecorationBackground(name: custom.name) == custom, "\(color.hex)")
+        }
+        // A custom color that looks like one of the six is still a color of the user's own.
+        let white = DecorationBackground.custom(DecorationColor(255, 255, 255))
+        #expect(white != .solid(.white))
+        #expect(white.name == "custom.ffffff")
+        #expect(DecorationBackground(name: "custom.ffffff") == white)
+    }
+
+    @Test("the choices that are the same for everyone have no custom color among them")
+    func noCustomAmongTheChoices() {
+        #expect(DecorationBackground.all.allSatisfy { !$0.isCustom })
+        #expect(DecorationBackground.all.count == 16)
+    }
+
+    @Test("a name that is not custom and six digits gives no background")
+    func unknownCustomNames() {
+        let names = [
+            "custom", "custom.", "custom.14b8a", "custom.14b8a66", "custom.14B8A6",
+            "custom.#14b8a6", "Custom.14b8a6", "custom.14b8a6 ", "custom14b8a6", "solid.14b8a6",
+            "custom.custom.14b8a6", "custom.gradient.indigo",
+        ]
+        for name in names {
+            #expect(DecorationBackground(name: name) == nil, "\(name)")
+        }
+    }
+
+    @Test("a style has no color of its own until a custom background is set, and keeps the last")
+    func styleKeepsTheColor() {
+        var style = DecorationStyle()
+        #expect(style.customColor == nil)
+        style.background = .solid(.blue)
+        #expect(style.customColor == nil)
+
+        style.background = .custom(DecorationColor(1, 2, 3))
+        #expect(style.customColor == DecorationColor(1, 2, 3))
+        // It stays when another background is chosen, for the custom swatch to bring back.
+        style.background = .solid(.blue)
+        #expect(style.customColor == DecorationColor(1, 2, 3))
+        style.background = .transparent
+        #expect(style.customColor == DecorationColor(1, 2, 3))
+        style.background = .wallpaper
+        #expect(style.customColor == DecorationColor(1, 2, 3))
+        // And a second custom color is the one it keeps.
+        style.background = .custom(DecorationColor(9, 8, 7))
+        #expect(style.customColor == DecorationColor(9, 8, 7))
+        style.background = .gradient(.rose)
+        #expect(style.customColor == DecorationColor(9, 8, 7))
+    }
+
+    @Test("a style made with a custom background has its color, whatever color comes with it")
+    func styleMadeWithCustom() {
+        let own = DecorationStyle(
+            background: .custom(DecorationColor(1, 2, 3)), customColor: DecorationColor(9, 9, 9))
+        #expect(own.customColor == DecorationColor(1, 2, 3))
+        let remembered = DecorationStyle(
+            background: .solid(.blue), customColor: DecorationColor(9, 9, 9))
+        #expect(remembered.background == .solid(.blue))
+        #expect(remembered.customColor == DecorationColor(9, 9, 9))
+        #expect(DecorationStyle().customColor == nil)
+    }
+
+    @Test("a style that has a color of its own is not equal to one that has none, or another")
+    func equalityWithTheColor() {
+        let base = DecorationStyle()
+        #expect(base != DecorationStyle(customColor: DecorationColor(1, 2, 3)))
+        #expect(
+            DecorationStyle(customColor: DecorationColor(1, 2, 3))
+                != DecorationStyle(customColor: DecorationColor(1, 2, 4)))
+        #expect(
+            DecorationStyle(customColor: DecorationColor(1, 2, 3))
+                == DecorationStyle(customColor: DecorationColor(1, 2, 3)))
+        #expect(
+            DecorationStyle(background: .custom(DecorationColor(1, 2, 3)))
+                != DecorationStyle(background: .custom(DecorationColor(1, 2, 4))))
+    }
 }

@@ -216,6 +216,103 @@ struct EditorStateDecorationTests {
         #expect(state.frame == whole.insetBy(dx: -48, dy: -48))
     }
 
+    @Test("a press on the custom swatch asks for a color when there is none, and when it is chosen")
+    func customPressAsks() {
+        let state = makeState()
+        // No color of the user's own yet: the press is for the color panel to answer.
+        #expect(state.pressCustomBackground())
+        #expect(state.decorationStyle == .standard)
+
+        // The color panel answered: the color is the background, and the swatch keeps it.
+        let teal = DecorationColor(20, 184, 166)
+        state.setDecorationBackground(.custom(teal))
+        #expect(state.decorationStyle.background == .custom(teal))
+        #expect(state.decorationStyle.customColor == teal)
+        // A press on the swatch that is the background is for changing its color: it asks again.
+        #expect(state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .custom(teal))
+    }
+
+    @Test("a press on the custom swatch brings the color back when another background was chosen")
+    func customPressBringsTheColorBack() {
+        let state = makeState()
+        let plum = DecorationColor(120, 40, 140)
+        state.setDecorationBackground(.custom(plum))
+        state.setDecorationBackground(.solid(.green))
+        state.setDecorationBackground(.wallpaper)
+        #expect(state.decorationStyle.customColor == plum)
+
+        // It asks for nothing: the color is there, and it is the background again.
+        #expect(!state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .custom(plum))
+
+        // A color chosen after that replaces it, and is the one that comes back after.
+        let amber = DecorationColor(250, 190, 20)
+        state.setDecorationBackground(.custom(amber))
+        state.setDecorationBackground(.transparent)
+        #expect(!state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .custom(amber))
+    }
+
+    @Test("a custom color is drawn in the frame, is not a step of the history, and is not an edit")
+    func customColorIsOnlyAStyle() {
+        let state = makeState()
+        state.setDecorated(true)
+        let frame = state.frame
+        state.setDecorationBackground(.custom(DecorationColor(1, 2, 3)))
+        #expect(state.frame == frame)
+        #expect(state.shownDecoration?.background == .custom(DecorationColor(1, 2, 3)))
+        #expect(state.exportDecoration?.background == .custom(DecorationColor(1, 2, 3)))
+        #expect(!state.canUndo)
+        #expect(!state.hasEdits)
+    }
+
+    @Test("the button of the panel brings the style back, but not the color of the user's own")
+    func resetKeepsTheColor() {
+        let state = makeState()
+        let plum = DecorationColor(120, 40, 140)
+        state.setDecorated(true)
+        state.setDecorationBackground(.custom(plum))
+        state.setDecorationMargin(10)
+        state.setDecorationShadow(99)
+        state.resetDecoration()
+        // The four settings are what they are at first, and the swatch still has its color.
+        #expect(state.decorationStyle.background == DecorationStyle.standard.background)
+        #expect(state.decorationStyle.margin == DecorationStyle.standardMargin)
+        #expect(state.decorationStyle.shadow == DecorationStyle.standardShadow)
+        #expect(state.decorationStyle.customColor == plum)
+        #expect(state.isDecorated)
+        // And a press on the swatch brings it back, without the color panel.
+        #expect(!state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .custom(plum))
+    }
+
+    @Test("a reset with no color of the user's own is the standard style whole")
+    func resetWithoutAColor() {
+        let state = makeState()
+        state.setDecorationBackground(.solid(.green))
+        state.resetDecoration()
+        #expect(state.decorationStyle == .standard)
+        #expect(state.decorationStyle.customColor == nil)
+    }
+
+    @Test("nothing about the custom swatch changes while Copy or Save is on")
+    func customBusy() {
+        let state = makeState()
+        let plum = DecorationColor(120, 40, 140)
+        state.setDecorationBackground(.custom(plum))
+        state.setDecorationBackground(.solid(.green))
+        state.beginExport()
+        #expect(!state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .solid(.green))
+        state.setDecorationBackground(.custom(DecorationColor(1, 2, 3)))
+        #expect(state.decorationStyle.background == .solid(.green))
+        #expect(state.decorationStyle.customColor == plum)
+        state.endExport()
+        #expect(!state.pressCustomBackground())
+        #expect(state.decorationStyle.background == .custom(plum))
+    }
+
     @Test("the decoration is not a step of the history, and not an edit")
     func notInTheHistory() {
         let state = makeState()

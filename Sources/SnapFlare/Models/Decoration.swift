@@ -50,13 +50,71 @@ enum DecorationGradient: String, Sendable, CaseIterable {
     }
 }
 
+/// A plain color that the user chose themselves for the background of a decoration (F-005, M10.3,
+/// after the acceptance): whole numbers from 0 to 255 of red, green and blue, in sRGB, which is
+/// what the color panel is asked for and what the picture is drawn with. Eight bits are what a
+/// color is stored as, so the same color is always the same value, and a value can be compared.
+struct DecorationColor: Sendable, Hashable {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
+
+    /// From the usual 0 to 255 for each; a number outside is the nearest end.
+    init(_ red: Int, _ green: Int, _ blue: Int) {
+        self.red = UInt8(min(max(red, 0), 255))
+        self.green = UInt8(min(max(green, 0), 255))
+        self.blue = UInt8(min(max(blue, 0), 255))
+    }
+
+    /// From red, green and blue as numbers from 0 to 1, each taken to the nearest of the 256
+    /// there are; a number outside is the nearest end, and one that is not a number is 0.
+    init(red: Double, green: Double, blue: Double) {
+        func eight(_ value: Double) -> Int {
+            guard !value.isNaN else { return 0 }
+            return Int((min(max(value, 0), 1) * 255).rounded())
+        }
+        self.init(eight(red), eight(green), eight(blue))
+    }
+
+    /// The color that the color panel starts from when the user has not chosen one yet: a teal,
+    /// which none of the plain colors is.
+    static let standard = DecorationColor(0x14, 0xB8, 0xA6)
+
+    var rgb: AnnotationRGB { AnnotationRGB(Int(red), Int(green), Int(blue)) }
+
+    /// The six digits the color is stored as, in small letters: `14b8a6`.
+    var hex: String {
+        let digits = Array("0123456789abcdef")
+        return String(
+            [red, green, blue].flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 0xF)]] })
+    }
+
+    /// The color that `hex` is the six digits of, 0 to 9 and a to f; nil for anything else. Only
+    /// small letters are a name, so that a color has one name.
+    init?(hex: String) {
+        guard hex.utf8.count == 6,
+            hex.utf8.allSatisfy({ ($0 >= 0x30 && $0 <= 0x39) || ($0 >= 0x61 && $0 <= 0x66) }),
+            let number = UInt32(hex, radix: 16)
+        else { return nil }
+        self.init(Int(number >> 16 & 0xFF), Int(number >> 8 & 0xFF), Int(number & 0xFF))
+    }
+
+    /// Whether a mark on the color is better black than white: how light the color looks, by the
+    /// weights the eye has for the three.
+    var isLight: Bool {
+        0.299 * Double(red) + 0.587 * Double(green) + 0.114 * Double(blue) > 0.6 * 255
+    }
+}
+
 /// What is behind the picture in a decoration (F-005, M10.3): nothing, a plain color, a gradient,
-/// or the wallpaper of the desktop.
+/// a color of the user's own, or the wallpaper of the desktop.
 enum DecorationBackground: Sendable, Hashable {
     /// Nothing: the margin and what the shadow leaves are transparent, and so is the PNG.
     case transparent
     case solid(DecorationSolid)
     case gradient(DecorationGradient)
+    /// A plain color that the user chose at the color panel, and not one of the six.
+    case custom(DecorationColor)
     /// The wallpaper of the screen the editor is on, as it was when the panel opened. It is not
     /// part of the style: only the choice is.
     case wallpaper
@@ -64,26 +122,42 @@ enum DecorationBackground: Sendable, Hashable {
     /// What a decoration has until the user chooses: the first gradient.
     static let standard = DecorationBackground.gradient(.indigo)
 
-    /// Every choice, in the order the panel shows them: nothing, the plain colors, the gradients,
-    /// the wallpaper.
+    /// Every choice that is the same for everyone, in the order the panel shows them: nothing,
+    /// the plain colors, the gradients, the wallpaper. A color of the user's own is not here:
+    /// there is one for every color.
     static let all: [DecorationBackground] =
         [.transparent] + DecorationSolid.allCases.map { .solid($0) }
         + DecorationGradient.allCases.map { .gradient($0) } + [.wallpaper]
 
-    /// The name the choice is stored under, and the one the catalog uses after `editor.decorate.`
-    /// (`none`, `solid.white`, `gradient.indigo`, `wallpaper`): they stay the same whatever
-    /// the order of the cases is.
+    /// Whether it is a color of the user's own, whichever color.
+    var isCustom: Bool {
+        if case .custom = self { return true }
+        return false
+    }
+
+    /// The name the choice is stored under (`none`, `solid.white`, `gradient.indigo`,
+    /// `custom.14b8a6`, `wallpaper`): they stay the same whatever the order of the cases is. The
+    /// catalog has the names of all but a color of the user's own, after `editor.decorate.`.
     var name: String {
         switch self {
         case .transparent: "none"
         case .solid(let solid): "solid.\(solid.rawValue)"
         case .gradient(let gradient): "gradient.\(gradient.rawValue)"
+        case .custom(let color): "\(Self.customPrefix)\(color.hex)"
         case .wallpaper: "wallpaper"
         }
     }
 
+    private static let customPrefix = "custom."
+
     /// The choice that has `name`; nil for a name no choice has.
     init?(name: String) {
+        if name.hasPrefix(Self.customPrefix),
+            let color = DecorationColor(hex: String(name.dropFirst(Self.customPrefix.count)))
+        {
+            self = .custom(color)
+            return
+        }
         guard let background = Self.all.first(where: { $0.name == name }) else { return nil }
         self = background
     }
@@ -91,7 +165,8 @@ enum DecorationBackground: Sendable, Hashable {
 
 /// How a screenshot is decorated (F-005, M10.3): what is behind it, how much room there is round
 /// it, how round its corners are and how strong its shadow is. This is what the editor
-/// remembers between windows; whether the decoration is on is not part of it.
+/// remembers between windows, with the color of the user's own that the last custom background
+/// was; whether the decoration is on is not part of it.
 ///
 /// The numbers are whole and always inside their ranges: the setters and the initializer bring a
 /// number that is outside to the nearest one inside.
@@ -110,7 +185,15 @@ struct DecorationStyle: Sendable, Equatable {
     /// What the panel brings the numbers back to, and what a style that was never changed is.
     static let standard = DecorationStyle()
 
-    var background: DecorationBackground
+    var background: DecorationBackground {
+        didSet {
+            if case .custom(let color) = background { customColor = color }
+        }
+    }
+    /// The color that the user chose last for a background of their own, nil until they have
+    /// chosen one. It stays when another background is chosen, so that the swatch of the custom
+    /// color can bring it back, and a background that is a custom color is always it.
+    var customColor: DecorationColor?
     var margin: Int {
         didSet { margin = Self.clamped(margin, to: Self.marginRange) }
     }
@@ -123,9 +206,15 @@ struct DecorationStyle: Sendable, Equatable {
 
     init(
         background: DecorationBackground = .standard, margin: Int = standardMargin,
-        cornerRadius: Int = standardCornerRadius, shadow: Int = standardShadow
+        cornerRadius: Int = standardCornerRadius, shadow: Int = standardShadow,
+        customColor: DecorationColor? = nil
     ) {
         self.background = background
+        if case .custom(let color) = background {
+            self.customColor = color
+        } else {
+            self.customColor = customColor
+        }
         self.margin = Self.clamped(margin, to: Self.marginRange)
         self.cornerRadius = Self.clamped(cornerRadius, to: Self.cornerRadiusRange)
         self.shadow = Self.clamped(shadow, to: Self.shadowRange)

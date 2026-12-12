@@ -318,18 +318,18 @@ final class EditorState: ObservableObject {
     }
 
     /// Whether the panel of the decoration may come out now. It does not with the crop tool on,
-    /// where the decoration is not shown and the tab is not there, nor while Copy or Save is going
-    /// on, nor while the mouse is dragging something.
+    /// where the decoration is not shown and the handle is not there, nor while Copy or Save is
+    /// going on, nor while the mouse is dragging something.
     var canShowDecorationPanel: Bool { !isBusy && drag == nil && tool != .crop }
 
     /// How long after asking for the wallpaper the panel does not ask for it again when it comes
-    /// out: it comes and goes with the pointer, and a wallpaper does not change that often.
+    /// out: it comes and goes as the pointer does, and a wallpaper does not change that often.
     static let wallpaperRefreshInterval: TimeInterval = 5
 
-    /// Brings the panel in or puts it away, which is all that the pointer on its tab and a click
-    /// on the tab do: the decoration is as it was. Putting it away always works. Bringing it in
-    /// does not when `canShowDecorationPanel` says no, and asks for the wallpaper again, so that
-    /// it is the one of now, unless that was done a few seconds ago.
+    /// Brings the panel in or puts it away, which is all that a click on its handle and the
+    /// pointer leaving it do: the decoration is as it was. Putting it away always works.
+    /// Bringing it in does not when `canShowDecorationPanel` says no, and asks for the wallpaper
+    /// again, so that it is the one of now, unless that was done a few seconds ago.
     func setDecorationPanel(open: Bool) {
         guard open else {
             isDecorationPanelOpen = false
@@ -354,10 +354,22 @@ final class EditorState: ObservableObject {
     }
 
     /// What is behind the picture. Chosen in the panel, remembered, and not a step of the
-    /// history.
+    /// history. A color of the user's own is also the one that the swatch of the custom color
+    /// brings back.
     func setDecorationBackground(_ background: DecorationBackground) {
         guard !isBusy else { return }
         decorationStyle.background = background
+    }
+
+    /// A press on the swatch of the custom color. A color that the user chose before becomes the
+    /// background when it is not, and the answer is false. When it already is, or there is none
+    /// yet, nothing changes and the answer is true: the user is to be asked for a color.
+    func pressCustomBackground() -> Bool {
+        guard !isBusy else { return false }
+        guard let color = decorationStyle.customColor, decorationStyle.background != .custom(color)
+        else { return true }
+        decorationStyle.background = .custom(color)
+        return false
     }
 
     /// How much room there is round the picture, in points, from 0 to 160: a number outside is
@@ -380,10 +392,15 @@ final class EditorState: ObservableObject {
     }
 
     /// The button of the panel that brings the four settings back to what they are at first. The
-    /// switch is not one of them, and the styles of the tools have no such button.
+    /// switch is not one of them, nor is the color of the user's own that the custom swatch
+    /// keeps, and the styles of the tools have no such button.
     func resetDecoration() {
         guard !isBusy else { return }
-        reframing { decorationStyle = .standard }
+        reframing {
+            var standard = DecorationStyle.standard
+            standard.customColor = decorationStyle.customColor
+            decorationStyle = standard
+        }
     }
 
     /// Asks for the wallpaper of the screen the window is on, which the panel shows and the

@@ -9,13 +9,13 @@ import SwiftUI
 ///
 /// The two bars are SwiftUI in a hosting view, as high as `EditorGeometry` says and no higher,
 /// whatever they show. That keeps the canvas where it is when the tool, the selection or the
-/// zoom text changes (ADR-018). The scroll view has what is left: all of the width, or what the
-/// panel leaves it while the user keeps the panel out. The bars keep their width either way.
+/// zoom text changes (ADR-018). The scroll view has all of the width and all of the room under
+/// the bars; the bars have the whole width.
 ///
-/// The panel is not part of the layout. It lies over the canvas, under the bars, and its tab sits
-/// on its left edge: at the right edge of the window while the panel is away, so the pointer
-/// brings the panel out (`EdgeReveal`) without the canvas moving. Only a panel that is kept
-/// takes its column from the canvas, which fits the picture to what is left.
+/// The panel is not part of the layout. It lies over the canvas, under the bars, and never moves
+/// the canvas or its zoom. The handle that brings it out is a curve on its left edge: at the
+/// right edge of the window while the panel is away, where it comes up when the pointer is there
+/// and not before (`EdgeReveal`), and it goes with the panel as it comes out.
 final class EditorContentView: NSView, EdgeRevealTarget {
     let mainBar: NSHostingView<EditorMainBar>
     let attributeBar: NSHostingView<EditorAttributeBar>
@@ -23,9 +23,9 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     /// The panel of the decoration, at the right edge of the window and under the bars. It is out
     /// while `EditorState.isDecorationPanelOpen`, and hidden, past the edge, while it is not.
     let decorationPanel: NSHostingView<DecorationPanel>
-    /// The tab on its left edge. It is not there with the crop tool on.
-    let decorationTab: NSHostingView<DecorationTab>
-    /// When the panel comes out and goes back.
+    /// The handle on the left edge of the panel. It is not there with the crop tool on.
+    let edgeHandle: EdgeHandleView
+    /// When the handle comes up, and when the panel comes out and goes back.
     let reveal: EdgeReveal
     /// The ✕ and ✓ under what the crop tool has chosen: over the canvas and nothing else, and not
     /// in the way of the mouse except at the buttons and the room between them. Under the veil of
@@ -36,56 +36,72 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     let overlay: AutoMosaicOverlayView
 
     private let state: EditorState
+    private let colorPicker: any CustomColorPicking
     private let reduceMotion: () -> Bool
-    /// The canvas ends at the edge of the window, or where the panel that is kept begins: one of
-    /// the two is on.
-    private lazy var scrollToEdge = scrollView.trailingAnchor.constraint(equalTo: trailingAnchor)
-    private lazy var scrollToPanel = scrollView.trailingAnchor.constraint(
-        equalTo: trailingAnchor, constant: -EditorGeometry.decorationPanelWidth)
     /// How far past the right edge the panel is: all its width while it is away, and none while it
     /// is out. This is what slides.
     private lazy var panelOffset = decorationPanel.trailingAnchor.constraint(
         equalTo: trailingAnchor)
+    /// The right side of the handle is the left edge of the panel: with the panel out, that is
+    /// where it stands; with the panel away, it is moved in by the width of the scroller that is
+    /// at the edge, so that the handle is never over the thumb of it. This slides with the panel.
+    private lazy var handleTrailing = edgeHandle.trailingAnchor.constraint(
+        equalTo: decorationPanel.leadingAnchor)
     private let scheduler: any Scheduler
+    /// Whether the panel is out, as of the last time it was told to come or go. The state tells
+    /// before it changes, so this is what is true while the panel slides.
+    private var isPanelOut: Bool
     /// What hides the panel when it is all the way back; there is none while it is out or on its
     /// way out.
     private var hiding: ScheduledWork?
     private var subscriptions: Set<AnyCancellable> = []
-    private var windowSubscription: AnyCancellable?
+    private var windowSubscriptions: [AnyCancellable] = []
     private var trackingArea: NSTrackingArea?
 
     /// - Parameters:
     ///   - auto: The automatic mosaic of the editor, whose button is on the main bar.
     ///   - onSave: The Save button of the main bar.
     ///   - onCopy: The Copy button of the main bar.
-    ///   - scheduler: What the delays of the panel's coming and going are told by.
+    ///   - colorPicker: Where the user picks the color of a custom background: the color panel
+    ///     of the system, or a stand-in in a test.
+    ///   - scheduler: What the delays of the handle's and the panel's coming and going are told by.
     ///   - reduceMotion: Whether the user asked the system for less motion, which the panel
     ///     answers by not sliding.
     @MainActor
     init(
         shot: Shot, state: EditorState, auto: AutoMosaic, onSave: @escaping () -> Void,
-        onCopy: @escaping () -> Void, scheduler: any Scheduler = MainScheduler(),
+        onCopy: @escaping () -> Void, colorPicker: any CustomColorPicking = SystemColorPicker(),
+        scheduler: any Scheduler = MainScheduler(),
         reduceMotion: @escaping () -> Bool = {
             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         }
     ) {
         self.state = state
+        self.colorPicker = colorPicker
         self.scheduler = scheduler
         self.reduceMotion = reduceMotion
+        isPanelOut = state.isDecorationPanelOpen
         let reveal = EdgeReveal(scheduler: scheduler)
         self.reveal = reveal
         mainBar = NSHostingView(
             rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
         attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
-        // The panel and its tab have the size they are given, and do not ask the window for any.
-        let panel = NSHostingView(rootView: DecorationPanel(state: state))
+        // The panel has the size it is given, and does not ask the window for any.
+        let panel = NSHostingView(
+            rootView: DecorationPanel(
+                state: state,
+                pickCustomColor: {
+                    // The color panel starts from the color the user chose last, and every color
+                    // that is picked there is the background, as it is picked.
+                    colorPicker.show(color: state.decorationStyle.customColor ?? .standard) {
+                        state.setDecorationBackground(.custom($0))
+                    }
+                }))
         panel.sizingOptions = []
         decorationPanel = panel
-        let tab = NSHostingView(
-            rootView: DecorationTab(
-                state: state, isKept: false, onPress: { reveal.tabClicked() }))
-        tab.sizingOptions = []
-        decorationTab = tab
+        let handle = EdgeHandleView()
+        handle.onPress = { reveal.handleClicked() }
+        edgeHandle = handle
         // How much the veil dims the picture is what the picture calls for, taken once, here.
         let overlay = AutoMosaicOverlayView(
             auto: auto, dim: AutoMosaicVeilDim(picture: shot.image))
@@ -93,20 +109,20 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         let cropOverlay = EditorCropOverlayView(state: state)
         self.cropOverlay = cropOverlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
-        // the buttons of the crop and the panel with its tab, so it asks them where they are:
+        // the buttons of the crop and the panel with its handle, so it asks them where they are:
         // there the pointer is the arrow.
         scrollView = EditorScrollView(
             canvas: EditorCanvasView(
                 shot: shot, state: state,
                 isCovered: {
                     overlay.capsuleCovers(windowPoint: $0) || cropOverlay.covers(windowPoint: $0)
-                        || Self.covers(panel, windowPoint: $0) || Self.covers(tab, windowPoint: $0)
+                        || Self.covers(panel, windowPoint: $0) || handle.covers(windowPoint: $0)
                 }),
             state: state)
         super.init(frame: .zero)
 
-        // The panel and its tab are over everything else.
-        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay, panel, tab] {
+        // The panel and its handle are over everything else.
+        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay, panel, handle] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -122,15 +138,16 @@ final class EditorContentView: NSView, EdgeRevealTarget {
                 equalToConstant: EditorGeometry.attributeBarHeight),
             scrollView.topAnchor.constraint(equalTo: attributeBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
             panel.topAnchor.constraint(equalTo: attributeBar.bottomAnchor),
             panel.bottomAnchor.constraint(equalTo: bottomAnchor),
             panel.widthAnchor.constraint(equalToConstant: EditorGeometry.decorationPanelWidth),
             panelOffset,
-            tab.trailingAnchor.constraint(equalTo: panel.leadingAnchor),
-            tab.centerYAnchor.constraint(equalTo: scrollView.centerYAnchor),
-            tab.widthAnchor.constraint(equalToConstant: EditorGeometry.decorationTabSize.width),
-            tab.heightAnchor.constraint(equalToConstant: EditorGeometry.decorationTabSize.height),
+            handle.topAnchor.constraint(equalTo: panel.topAnchor),
+            handle.bottomAnchor.constraint(equalTo: panel.bottomAnchor),
+            handle.widthAnchor.constraint(equalToConstant: EdgeHandleGeometry.depth),
+            handleTrailing,
             cropOverlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
             cropOverlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             cropOverlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
@@ -144,10 +161,10 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         cropOverlay.follow(scrollView)
 
         reveal.target = self
-        reveal.onKeptChanged = { [weak self] kept in self?.panelKept(kept) }
-        place(panelOut: state.isDecorationPanelOpen)
+        place(panelOut: isPanelOut)
+        edgeHandle.isPanelOut = isPanelOut
         toolChanged(to: state.tool)
-        panelKept(reveal.isKept)
+        syncHandle()
 
         // `@Published` tells before the change: the new value is what comes with it.
         state.$isDecorationPanelOpen.dropFirst().removeDuplicates().sink { [weak self] open in
@@ -156,6 +173,20 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         .store(in: &subscriptions)
         state.$tool.dropFirst().removeDuplicates().sink { [weak self] tool in
             self?.toolChanged(to: tool)
+        }
+        .store(in: &subscriptions)
+        // A scroller that comes or goes at the right edge moves the handle out of its way.
+        if let scroller = scrollView.verticalScroller {
+            scroller.publisher(for: \.isHidden).removeDuplicates().sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.scrollerChanged() }
+            }
+            .store(in: &subscriptions)
+        }
+        NotificationCenter.default.publisher(
+            for: NSScroller.preferredScrollerStyleDidChangeNotification
+        )
+        .sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrollerChanged() }
         }
         .store(in: &subscriptions)
     }
@@ -175,19 +206,27 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     /// Puts the panel where it is out or away, with no sliding.
     private func place(panelOut: Bool) {
         panelOffset.constant = panelOut ? 0 : EditorGeometry.decorationPanelWidth
+        handleTrailing.constant = handleOffset(panelOut: panelOut)
         decorationPanel.isHidden = !panelOut
+    }
+
+    /// How far the right side of the handle is from the left edge of the panel: none with the
+    /// panel out, and, with the panel away, the width of the scroller, to the left.
+    private func handleOffset(panelOut: Bool) -> CGFloat {
+        panelOut ? 0 : -scrollerInset
     }
 
     /// How long the panel takes to come out of the edge, and to go back into it.
     static let slideOutDuration: TimeInterval = 0.22
     static let slideBackDuration: TimeInterval = 0.18
 
-    /// Slides the panel out of the edge, or back into it; with no window to show it, or when the
-    /// system is asked for less motion, it is there or gone at once.
+    /// Slides the panel out of the edge, or back into it, and the handle with it; with no window
+    /// to show it, or when the system is asked for less motion, they are there or gone at once.
     private func slide(open: Bool) {
         // A panel that was on its way back and is called out again is not to be hidden.
         hiding?.cancel()
         hiding = nil
+        isPanelOut = open
         if open {
             decorationPanel.isHidden = false
         } else {
@@ -199,6 +238,8 @@ final class EditorContentView: NSView, EdgeRevealTarget {
                 window.makeFirstResponder(nil)
             }
         }
+        edgeHandle.isPanelOut = open
+        syncHandle()
         guard window != nil, !reduceMotion() else {
             place(panelOut: open)
             return
@@ -208,6 +249,7 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             context.timingFunction = CAMediaTimingFunction(name: open ? .easeOut : .easeIn)
             context.allowsImplicitAnimation = true
             panelOffset.animator().constant = open ? 0 : EditorGeometry.decorationPanelWidth
+            handleTrailing.animator().constant = handleOffset(panelOut: open)
         }
         guard !open else { return }
         // The panel is hidden when it is all the way back, so that it is not in the way of the
@@ -219,31 +261,53 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         }
     }
 
-    /// The user keeps the panel out, or let it go: it takes its column from the canvas, or gives
-    /// it back. The canvas learns of its new size when it is laid out, and fits the zoom to it
-    /// from there (`EditorScrollView`).
-    private func panelKept(_ kept: Bool) {
-        scrollToEdge.isActive = !kept
-        scrollToPanel.isActive = kept
-        let press: () -> Void = { [reveal] in reveal.tabClicked() }
-        decorationTab.rootView = DecorationTab(state: state, isKept: kept, onPress: press)
+    /// The handle is up while the pointer has brought it up, and while the panel is out.
+    private func syncHandle() {
+        edgeHandle.isShown = reveal.isHandleRaised || isPanelOut
+        if !edgeHandle.isShown { edgeHandle.isHovered = false }
     }
 
-    /// The crop tool shows the picture and not its decoration, and has no panel and no tab.
+    /// The crop tool shows the picture and not its decoration, and has no panel and no handle.
     private func toolChanged(to tool: EditorTool) {
-        decorationTab.isHidden = tool == .crop
+        edgeHandle.isHidden = tool == .crop
         reveal.isAvailable = tool != .crop
+    }
+
+    // MARK: The scroller
+
+    /// How wide the vertical scroller of the canvas is while there is one: the canvas is larger
+    /// than the window, and has something to scroll. It is at the right edge, where the handle is.
+    var scrollerInset: CGFloat {
+        guard scrollView.hasVerticalScroller, let scroller = scrollView.verticalScroller,
+            !scroller.isHidden
+        else { return 0 }
+        return NSScroller.scrollerWidth(
+            for: scroller.controlSize, scrollerStyle: scrollView.scrollerStyle)
+    }
+
+    /// A scroller came or went, or changed its width: a handle at the edge steps aside or back.
+    private func scrollerChanged() {
+        guard !isPanelOut else { return }
+        handleTrailing.constant = handleOffset(panelOut: false)
+        needsLayout = true
     }
 
     // MARK: EdgeRevealTarget
 
-    var isPanelShown: Bool { state.isDecorationPanelOpen }
+    var isPanelShown: Bool { isPanelOut }
 
     var canShowPanel: Bool { state.canShowDecorationPanel }
 
     var isPanelHeld: Bool {
+        // The color panel is on the screen: a color is being chosen for the panel, and the panel
+        // that went away would leave the user choosing for nothing.
+        if colorPicker.isShowing { return true }
         guard let responder = window?.firstResponder as? NSView else { return false }
         return responder.isDescendant(of: decorationPanel)
+    }
+
+    func setHandle(raised: Bool) {
+        syncHandle()
     }
 
     func setPanel(shown: Bool) {
@@ -252,11 +316,50 @@ final class EditorContentView: NSView, EdgeRevealTarget {
 
     // MARK: The pointer
 
-    /// Where `point`, in this view, is as far as the panel goes.
-    private func zone(at point: CGPoint) -> EdgeReveal.Zone {
-        if !decorationTab.isHidden, decorationTab.frame.contains(point) { return .tab }
-        if !decorationPanel.isHidden, decorationPanel.frame.contains(point) { return .panel }
-        return .away
+    /// The part of the window that the canvas has, and the panel and the handle as well: they
+    /// are as high as it is.
+    private var edgeRegion: CGRect { scrollView.frame }
+
+    /// Where the panel is when it is out, wherever it is now.
+    private var restingPanelFrame: CGRect {
+        CGRect(
+            x: bounds.maxX - EditorGeometry.decorationPanelWidth, y: edgeRegion.minY,
+            width: EditorGeometry.decorationPanelWidth, height: edgeRegion.height)
+    }
+
+    /// The lens of the handle where it rests: on the left of the panel while the panel is out, and
+    /// at the right edge, left of the scroller, while it is away. The lens that is drawn while the
+    /// panel slides is somewhere between, and it is not what the pointer is measured by: that way
+    /// a pointer that is still does not come on and off the handle as it goes by.
+    private func restingHandle(panelOut: Bool) -> EdgeHandleGeometry {
+        let right =
+            panelOut
+            ? bounds.maxX - EditorGeometry.decorationPanelWidth : bounds.maxX - scrollerInset
+        return EdgeHandleGeometry(
+            frame: CGRect(
+                x: right - EdgeHandleGeometry.depth, y: edgeRegion.minY,
+                width: EdgeHandleGeometry.depth, height: edgeRegion.height))
+    }
+
+    /// The strip along the right edge, left of the scroller, where the pointer brings the handle
+    /// up. It reaches a point past the edge, so that the edge itself is in it.
+    private var triggerStrip: CGRect {
+        CGRect(
+            x: bounds.maxX - scrollerInset - EdgeHandleGeometry.triggerWidth, y: edgeRegion.minY,
+            width: EdgeHandleGeometry.triggerWidth + 1, height: edgeRegion.height)
+    }
+
+    /// Where `point`, in this view, is as far as the handle and the panel go.
+    func zone(at point: CGPoint) -> EdgeReveal.Zone {
+        guard reveal.isAvailable else { return .away }
+        if isPanelOut {
+            if restingPanelFrame.contains(point) { return .panel }
+            return restingHandle(panelOut: true).contains(point) ? .handle : .away
+        }
+        if reveal.isHandleRaised, restingHandle(panelOut: false).contains(point) {
+            return .handle
+        }
+        return triggerStrip.contains(point) ? .edge : .away
     }
 
     override func updateTrackingAreas() {
@@ -271,24 +374,40 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     }
 
     override func mouseMoved(with event: NSEvent) {
-        reveal.pointerMoved(to: zone(at: convert(event.locationInWindow, from: nil)))
+        let zone = zone(at: convert(event.locationInWindow, from: nil))
+        edgeHandle.isHovered = zone == .handle
+        reveal.pointerMoved(to: zone)
     }
 
     override func mouseExited(with event: NSEvent) {
+        edgeHandle.isHovered = false
         reveal.pointerMoved(to: .away)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        guard let window else {
+            windowSubscriptions = []
+            return
+        }
         // A window that is no longer the one in front gets no more moves of the mouse: the
         // pointer is as good as away.
-        windowSubscription = window.map { window in
-            NotificationCenter.default.publisher(
-                for: NSWindow.didResignKeyNotification, object: window
-            )
-            .sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.reveal.pointerMoved(to: .away) }
+        let resigned = NotificationCenter.default.publisher(
+            for: NSWindow.didResignKeyNotification, object: window
+        )
+        .sink { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.edgeHandle.isHovered = false
+                self?.reveal.pointerMoved(to: .away)
             }
         }
+        // A window that is closed lets go of the color panel, which the next window may want.
+        let closing = NotificationCenter.default.publisher(
+            for: NSWindow.willCloseNotification, object: window
+        )
+        .sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.colorPicker.dismiss() }
+        }
+        windowSubscriptions = [resigned, closing]
     }
 }

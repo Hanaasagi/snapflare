@@ -394,7 +394,7 @@ struct EditorCropOverlayViewTests {
         let shot = Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1)
         let view = EditorContentView(
             shot: shot, state: state, auto: AutoMosaic(state: state, detect: { [] }), onSave: {},
-            onCopy: {})
+            onCopy: {}, colorPicker: FakeColorPicker())
         view.frame = CGRect(x: 0, y: 0, width: 848, height: 628)
         view.layoutSubtreeIfNeeded()
         return (view, state)

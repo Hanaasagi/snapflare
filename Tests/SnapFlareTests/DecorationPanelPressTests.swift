@@ -19,10 +19,14 @@ struct DecorationPanelPressTests {
     private static let sample = PreviewEditor.wallpaper(width: 756, height: 204)
     private static let languages = ["en", "zh-Hans"]
 
-    /// What each swatch chooses, in reading order: the plain ones, then the gradients.
+    /// What each swatch chooses, in reading order: nothing, the plain ones, then the gradients.
+    /// The swatch after them, the sixteenth, is the custom color's.
     private static let choices: [DecorationBackground] =
         [.transparent] + DecorationSolid.allCases.map { .solid($0) }
         + DecorationGradient.allCases.map { .gradient($0) }
+
+    /// How many swatches there are: the choices and the custom color.
+    private static let swatchCount = choices.count + 1
 
     /// The panel in a window that is never shown, and the press areas that SwiftUI made of it.
     @MainActor
@@ -73,21 +77,23 @@ struct DecorationPanelPressTests {
     /// A panel for the style given, with the decoration on unless `decorated` says it is not.
     private func rig(
         decorated: Bool = true, wallpaper: WallpaperState = .unavailable,
-        background: DecorationBackground = .wallpaper, language: String = "en"
+        background: DecorationBackground = .wallpaper, customColor: DecorationColor? = nil,
+        language: String = "en", pickCustomColor: @escaping () -> Void = {}
     ) throws -> Rig {
         _ = NSApplication.shared
         let state = PreviewEditor.state(
-            decoration: DecorationStyle(background: background), decorated: decorated, panel: true,
-            wallpaper: wallpaper)
+            decoration: DecorationStyle(background: background, customColor: customColor),
+            decorated: decorated, panel: true, wallpaper: wallpaper)
         let host = NSHostingView(
             rootView: AnyView(
-                DecorationPanel(state: state).environment(\.locale, Locale(identifier: language))))
+                DecorationPanel(state: state, pickCustomColor: pickCustomColor)
+                    .environment(\.locale, Locale(identifier: language))))
         host.frame = CGRect(x: 0, y: 0, width: EditorGeometry.decorationPanelWidth, height: 720)
         let window = NSWindow(
             contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        let wanted = Self.choices.count + (wallpaper.image == nil ? 0 : 1)
+        let wanted = Self.swatchCount + (wallpaper.image == nil ? 0 : 1)
         let found = Self.spin {
             host.layoutSubtreeIfNeeded()
             return PressAreaTests.areas(in: host).count == wanted
@@ -103,29 +109,26 @@ struct DecorationPanelPressTests {
         return Rig(state: state, window: window, host: host, areas: areas)
     }
 
-    /// The areas of the swatches, which are the first fifteen less one of the sorted areas.
+    /// The areas of the swatches, which are the first sixteen of the sorted areas.
     private func swatchAreas(_ rig: Rig) -> [PressAreaView] {
-        Array(rig.areas.prefix(Self.choices.count))
+        Array(rig.areas.prefix(Self.swatchCount))
     }
 
     // MARK: Where the areas are
 
     @Test("there is an area for each swatch, and one for the wallpaper when there is a picture")
     func howManyAreas() throws {
-        #expect(try rig(wallpaper: .unavailable).areas.count == 15)
-        #expect(try rig(wallpaper: .fetching(previous: nil)).areas.count == 15)
-        #expect(try rig(wallpaper: .ready(Self.sample)).areas.count == 16)
+        #expect(try rig(wallpaper: .unavailable).areas.count == 16)
+        #expect(try rig(wallpaper: .fetching(previous: nil)).areas.count == 16)
+        #expect(try rig(wallpaper: .ready(Self.sample)).areas.count == 17)
     }
 
     @Test("the areas of a row meet, the rows meet, and no gap is left between two swatches")
     func areasMeet() throws {
         let rig = try rig()
         let frames = swatchAreas(rig).map { rig.frame($0) }
-        // The plain ones are a row of four and a row of three, the gradients two rows of four.
-        let rows = [
-            Array(frames[0..<4]), Array(frames[4..<7]), Array(frames[7..<11]),
-            Array(frames[11..<15]),
-        ]
+        // One group of sixteen: four rows of four.
+        let rows = (0..<4).map { Array(frames[$0 * 4..<$0 * 4 + 4]) }
 
         for row in rows {
             for (index, frame) in row.enumerated() {
@@ -135,53 +138,120 @@ struct DecorationPanelPressTests {
                 #expect(frame.minY == row[0].minY, "\(frame)")
             }
         }
-        // Within a group the next row starts where the one above ends.
-        #expect(rows[1][0].minY == rows[0][0].maxY)
-        #expect(rows[3][0].minY == rows[2][0].maxY)
+        // The next row starts where the one above ends, in the whole grid.
+        for row in 1..<4 { #expect(rows[row][0].minY == rows[row - 1][0].maxY) }
         // The last of a full row ends as far from the right edge as the first is from the left.
         #expect(rows[0][3].maxX == EditorGeometry.decorationPanelWidth - 8)
     }
 
-    @Test("every point of every swatch's cell, in the gaps too, is that swatch's area")
-    func everyPointIsAnArea() throws {
-        let rig = try rig()
-        /// A point in every two, from a quarter point inside the edge to a quarter point inside
-        /// the other: the edges and the middles of the gaps are in it.
-        func lattice(_ low: CGFloat, _ high: CGFloat) -> [CGFloat] {
-            Array(stride(from: low + 0.25, to: high - 0.25, by: 2)) + [high - 0.25]
-        }
-        for (index, area) in swatchAreas(rig).enumerated() {
+    /// A point in every `step`, from a quarter point inside the edge to a quarter point inside
+    /// the other: the edges and the middles of the gaps are in it.
+    private static func lattice(_ low: CGFloat, _ high: CGFloat, step: CGFloat) -> [CGFloat] {
+        Array(stride(from: low + 0.25, to: high - 0.25, by: step)) + [high - 0.25]
+    }
+
+    /// The points of the areas of `rig` that do not reach their own area: a press there goes
+    /// to something else, or to nothing. Each is told as the area's index and the point. Every
+    /// point that is tried takes the time of a hit test of SwiftUI, a tenth of a millisecond, so
+    /// a test that tries many rigs takes a point in every few.
+    private func unreached(in rig: Rig, step: CGFloat = 2) -> [(area: Int, point: CGPoint)] {
+        var missed: [(area: Int, point: CGPoint)] = []
+        for (index, area) in rig.areas.enumerated() {
             let frame = rig.frame(area)
-            var missed: [CGPoint] = []
-            for y in lattice(frame.minY, frame.maxY) {
-                for x in lattice(frame.minX, frame.maxX)
+            for y in Self.lattice(frame.minY, frame.maxY, step: step) {
+                for x in Self.lattice(frame.minX, frame.maxX, step: step)
                 where rig.hit(CGPoint(x: x, y: y)) !== area {
-                    missed.append(CGPoint(x: x, y: y))
+                    missed.append((index, CGPoint(x: x, y: y)))
                 }
             }
+        }
+        return missed
+    }
+
+    @Test("every point of every swatch's cell, in the gaps too, is that swatch's area")
+    func everyPointIsAnArea() throws {
+        let missed = unreached(in: try rig())
+
+        #expect(missed.isEmpty, "\(missed.count) points, from \(String(describing: missed.first))")
+    }
+
+    /// Shapes of the screens, as the width over the height: the screen of a laptop, which the
+    /// acceptance had, an older one, a wide one, and one that is taller than it is wide, whose
+    /// picture reaches over the whole grid.
+    private static let wallpaperShapes: [(name: String, ratio: Double)] = [
+        ("16:10", 16.0 / 10), ("4:3", 4.0 / 3), ("21:9", 21.0 / 9), ("9:16", 9.0 / 16),
+    ]
+
+    @Test("a wallpaper of any shape leaves every point of the cells to the swatches")
+    func wallpaperTakesNothingBeyondItsTile() throws {
+        for shape in Self.wallpaperShapes {
+            // The tile scales the picture to its own size, so what counts is the shape.
+            let picture = PreviewEditor.wallpaper(
+                width: 640, height: Int((640 / shape.ratio).rounded()))
+            // What the picture takes is a band of some points, and not a point: every fifth
+            // point finds it.
+            let missed = unreached(in: try rig(wallpaper: .ready(picture)), step: 5)
+
             #expect(
-                missed.isEmpty, "swatch \(index): \(missed.count) points, from \(missed.first!)")
+                missed.isEmpty,
+                "\(shape.name): \(missed.count) points, from \(String(describing: missed.first))")
         }
     }
 
-    @Test("the points just outside the grid are no area: the margins of the panel and the titles")
+    @Test("the points just outside the grid are no area: the margins of the panel and the title")
     func outsideTheGrid() throws {
         let rig = try rig()
         let frames = swatchAreas(rig).map { rig.frame($0) }
         let first = frames[0]
-        let lastGradientRow = frames[14]
-        let lastPlainRow = frames[6]
+        let last = frames[15]
         let outside: [(String, CGPoint)] = [
             ("left of the first column", CGPoint(x: first.minX - 0.5, y: first.midY)),
             ("right of the last column", CGPoint(x: frames[3].maxX + 0.5, y: first.midY)),
             ("above the first row", CGPoint(x: first.midX, y: first.minY - 0.5)),
-            ("under the last row", CGPoint(x: lastGradientRow.midX, y: lastGradientRow.maxY + 0.5)),
-            ("between the groups", CGPoint(x: first.midX, y: lastPlainRow.maxY + 2)),
-            ("the empty end of the short row", CGPoint(x: frames[3].midX, y: frames[4].midY)),
+            ("under the last row", CGPoint(x: last.midX, y: last.maxY + 0.5)),
         ]
         for (name, point) in outside {
             let hit = rig.hit(point)
             #expect(!(hit is PressAreaView), "\(name): \(String(describing: hit))")
+        }
+    }
+
+    @Test(
+        "a press low in a swatch of the last row chooses it, with the wallpaper of a laptop below")
+    func lowInTheLastRow() throws {
+        // The shape the acceptance had: the screen of a laptop is 16 to 10.
+        let picture = PreviewEditor.wallpaper(width: 640, height: 400)
+        let rig = try rig(wallpaper: .ready(picture), background: .solid(.white))
+
+        // From the middle of every swatch of the last row to its lower edge, a point at a time:
+        // the lower part is what the wallpaper took.
+        for index in 12..<15 {
+            let frame = rig.frame(rig.areas[index])
+            for y in stride(from: frame.midY, through: frame.maxY - 5, by: 1) {
+                rig.state.setDecorationBackground(.solid(.white))
+                rig.press(at: CGPoint(x: frame.midX, y: y))
+                #expect(
+                    rig.state.decorationStyle.background == Self.choices[index],
+                    "swatch \(index), \(y - frame.minY) points from its top")
+            }
+        }
+    }
+
+    @Test(
+        "a press low in the custom swatch, the last one, asks for a color, with that wallpaper too")
+    func lowInTheCustomSwatch() throws {
+        var asked = 0
+        let picture = PreviewEditor.wallpaper(width: 640, height: 400)
+        let rig = try rig(
+            wallpaper: .ready(picture), background: .solid(.white),
+            pickCustomColor: { asked += 1 })
+        let frame = rig.frame(rig.areas[15])
+
+        var presses = 0
+        for y in stride(from: frame.midY, through: frame.maxY - 5, by: 1) {
+            rig.press(at: CGPoint(x: frame.midX, y: y))
+            presses += 1
+            #expect(asked == presses, "\(y - frame.minY) points from its top")
         }
     }
 
@@ -190,7 +260,7 @@ struct DecorationPanelPressTests {
     @Test("a press on a swatch chooses it at once, whichever it is")
     func pressChooses() throws {
         let rig = try rig()
-        for (index, area) in swatchAreas(rig).enumerated() {
+        for (index, area) in swatchAreas(rig).prefix(Self.choices.count).enumerated() {
             rig.state.setDecorationBackground(.wallpaper)
             let frame = rig.frame(area)
 
@@ -217,15 +287,15 @@ struct DecorationPanelPressTests {
         #expect(first.maxX == second.minX)
         #expect(chosen(at: CGPoint(x: first.maxX - 0.25, y: first.midY)) == Self.choices[0])
         #expect(chosen(at: CGPoint(x: second.minX + 0.25, y: first.midY)) == Self.choices[1])
-        // The same across the gap between two rows, in the first column of the gradients.
-        let upper = frames[7]
-        let lower = frames[11]
+        // The same across the gap between two rows, in the first column of the second and third.
+        let upper = frames[4]
+        let lower = frames[8]
         #expect(upper.maxY == lower.minY)
-        #expect(chosen(at: CGPoint(x: upper.midX, y: upper.maxY - 0.25)) == Self.choices[7])
-        #expect(chosen(at: CGPoint(x: upper.midX, y: lower.minY + 0.25)) == Self.choices[11])
+        #expect(chosen(at: CGPoint(x: upper.midX, y: upper.maxY - 0.25)) == Self.choices[4])
+        #expect(chosen(at: CGPoint(x: upper.midX, y: lower.minY + 0.25)) == Self.choices[8])
         // The corners of a cell, which are in the gaps both ways.
-        #expect(chosen(at: CGPoint(x: upper.minX + 0.25, y: upper.minY + 0.25)) == Self.choices[7])
-        #expect(chosen(at: CGPoint(x: upper.maxX - 0.25, y: upper.maxY - 0.25)) == Self.choices[7])
+        #expect(chosen(at: CGPoint(x: upper.minX + 0.25, y: upper.minY + 0.25)) == Self.choices[4])
+        #expect(chosen(at: CGPoint(x: upper.maxX - 0.25, y: upper.maxY - 0.25)) == Self.choices[4])
     }
 
     @Test("a press chooses wherever the button is let go: the press is what counts")
@@ -250,7 +320,8 @@ struct DecorationPanelPressTests {
     @Test("presses that come one after the other all land, whichever swatch is pressed next")
     func quickPresses() throws {
         let rig = try rig()
-        let areas = swatchAreas(rig)
+        // The first fifteen: the sixteenth is not a choice but a question.
+        let areas = Array(swatchAreas(rig).prefix(Self.choices.count))
         var seed: UInt64 = 0x5EED_5EED
         func next(_ bound: Int) -> Int {
             seed = seed &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
@@ -280,7 +351,7 @@ struct DecorationPanelPressTests {
         let frame = rig.frame(tile)
 
         #expect(frame == CGRect(x: 14, y: frame.minY, width: 236, height: 64))
-        #expect(frame.minY > rig.frame(rig.areas[14]).maxY, "the tile is under the swatches")
+        #expect(frame.minY > rig.frame(rig.areas[15]).maxY, "the tile is under the swatches")
         for point in [
             CGPoint(x: frame.minX + 0.5, y: frame.minY + 0.5),
             CGPoint(x: frame.maxX - 0.5, y: frame.maxY - 0.5),
@@ -333,9 +404,10 @@ struct DecorationPanelPressTests {
         for language in Self.languages {
             let locale = Locale(identifier: language)
             let rig = try rig(wallpaper: .ready(Self.sample), language: language)
-            let names =
-                Self.choices.map { "editor.decorate.\($0.name)" } + ["editor.decorate.wallpaper"]
-            for (area, key) in zip(rig.areas, names) {
+            let keys =
+                Self.choices.map { "editor.decorate.\($0.name)" } + ["editor.decorate.custom"]
+                + ["editor.decorate.wallpaper"]
+            for (area, key) in zip(rig.areas, keys) {
                 let name = RecentsText.string(key, locale: locale)
                 #expect(name != key && !name.isEmpty, "\(language): no text for \(key)")
                 #expect(area.toolTip == name, "\(language) \(key)")
@@ -343,6 +415,84 @@ struct DecorationPanelPressTests {
             }
         }
         #expect(seen["en"] != seen["zh-Hans"], "the two languages say the same")
+    }
+
+    @Test("the custom swatch with a color says which, with its digits, in both languages")
+    func customTooltip() throws {
+        for (language, text) in [("en", "Custom color #14B8A6"), ("zh-Hans", "自定义颜色 #14B8A6")] {
+            let rig = try rig(customColor: .standard, language: language)
+
+            #expect(rig.areas[15].toolTip == text, "\(language)")
+        }
+    }
+
+    // MARK: The custom color
+
+    @Test("a press on the custom swatch with no color of the user's asks for one, and chooses none")
+    func customAsks() throws {
+        var asked = 0
+        let rig = try rig(background: .solid(.white), pickCustomColor: { asked += 1 })
+        let frame = rig.frame(rig.areas[15])
+
+        rig.press(at: CGPoint(x: frame.midX, y: frame.midY))
+
+        #expect(asked == 1)
+        #expect(rig.state.decorationStyle.background == .solid(.white))
+        #expect(rig.state.decorationStyle.customColor == nil)
+    }
+
+    @Test(
+        "with a color of the user's, the first press brings it back, and the next asks for another")
+    func customBringsItsColorBack() throws {
+        var asked = 0
+        let color = DecorationColor(20, 184, 166)
+        let rig = try rig(
+            background: .solid(.white), customColor: color, pickCustomColor: { asked += 1 })
+        let frame = rig.frame(rig.areas[15])
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+
+        rig.press(at: middle)
+        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(asked == 0)
+
+        rig.press(at: middle)
+        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(asked == 1)
+
+        // Another background, and the swatch brings the color back without asking.
+        let other = rig.frame(rig.areas[3])
+        rig.press(at: CGPoint(x: other.midX, y: other.midY))
+        #expect(rig.state.decorationStyle.background == Self.choices[3])
+        rig.press(at: middle)
+        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(asked == 1)
+    }
+
+    @Test("the custom swatch is off while the decoration is off, and while Copy or Save goes on")
+    func customOff() throws {
+        var asked = 0
+        let rig = try rig(decorated: false, pickCustomColor: { asked += 1 })
+        let frame = rig.frame(rig.areas[15])
+        let middle = CGPoint(x: frame.midX, y: frame.midY)
+        #expect(Self.spin { rig.areas.allSatisfy { !$0.isEnabled } })
+        rig.press(at: middle)
+        #expect(asked == 0)
+
+        rig.state.setDecorated(true)
+        rig.state.beginExport()
+        #expect(Self.spin { rig.areas.allSatisfy { !$0.isEnabled } })
+        rig.press(at: middle)
+        #expect(asked == 0)
+    }
+
+    @Test("the sixteen cells are one group in four rows of four: no heading between them")
+    func oneGroup() {
+        #expect(DecorationPanel.cells.count == 16)
+        #expect(DecorationPanel.rows(of: DecorationPanel.cells).map(\.count) == [4, 4, 4, 4])
+        #expect(
+            DecorationPanel.cells.prefix(15)
+                == Self.choices.map { DecorationPanel.Cell.background($0) }[...])
+        #expect(DecorationPanel.cells.last == .custom)
     }
 
     @Test("the choices are laid in rows of four, the last with what is left")
@@ -358,5 +508,47 @@ struct DecorationPanelPressTests {
         #expect(lengths(7) == [4, 3])
         #expect(lengths(8) == [4, 4])
         #expect(DecorationPanel.rows(of: Self.choices).flatMap { $0 } == Self.choices)
+    }
+
+    // MARK: Which swatch is marked
+
+    /// What the panel of `rig` looks like, a pixel to the point.
+    private func picture(of rig: Rig) throws -> RenderedImage {
+        let host = rig.host
+        let rep = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: Int(host.bounds.width),
+                pixelsHigh: Int(host.bounds.height), bitsPerSample: 8, samplesPerPixel: 4,
+                hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+                bitsPerPixel: 0))
+        rep.size = host.bounds.size
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return RenderedImage(try #require(rep.cgImage))
+    }
+
+    /// The swatch `index` in reading order as a rectangle of AppKit's geometry: its own 50 × 30
+    /// points, without the half of the gaps that its press area has besides.
+    private func swatchRect(_ index: Int, in rig: Rig) -> CGRect {
+        let inner = rig.frame(swatchAreas(rig)[index]).insetBy(dx: 6, dy: 5)
+        return CGRect(
+            x: inner.minX, y: rig.host.bounds.height - inner.maxY, width: inner.width,
+            height: inner.height)
+    }
+
+    @Test("the ring is on the custom swatch while its color is the background, and on that one")
+    func customRing() throws {
+        let color = DecorationColor(120, 40, 140)
+        let custom = try rig(background: .custom(color))
+        let white = try rig(background: .solid(.white), customColor: color)
+        let customChosen = try picture(of: custom)
+        let whiteChosen = try picture(of: white)
+
+        // A ring is a line two and a half points thick round a swatch: some hundreds of pixels.
+        let customSwatch = swatchRect(15, in: custom)
+        let whiteSwatch = swatchRect(1, in: custom)
+        let sunsetSwatch = swatchRect(10, in: custom)
+        #expect(customChosen.differences(from: whiteChosen, in: customSwatch, tolerance: 24) > 100)
+        #expect(customChosen.differences(from: whiteChosen, in: whiteSwatch, tolerance: 24) > 100)
+        #expect(customChosen.differences(from: whiteChosen, in: sunsetSwatch, tolerance: 24) == 0)
     }
 }

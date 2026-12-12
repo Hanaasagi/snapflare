@@ -125,17 +125,13 @@ struct EditorStringsTests {
         Row(key: "editor.action.decorate", english: "Decorate", chinese: "装饰"),
         Row(
             key: "editor.action.decorate.help",
-            english:
-                "Decorate: background, padding, corners, shadow. Click to keep the panel open beside the picture.",
-            chinese: "装饰：背景、边距、圆角、阴影。点击可让面板留在图片旁边。"),
+            english: "Decorate: background, padding, corners, shadow. Click to open the panel.",
+            chinese: "装饰：背景、边距、圆角、阴影。点击展开面板。"),
         Row(
-            key: "editor.action.decorate.kept.help",
-            english: "Decorate: the panel stays open. Click to let it close.",
-            chinese: "装饰：面板保持展开。点击后收起面板。"),
+            key: "editor.action.decorate.hide.help",
+            english: "Close the decoration panel.", chinese: "收起装饰面板。"),
         Row(key: "editor.decorate.title", english: "Decorate", chinese: "装饰"),
         Row(key: "editor.decorate.background", english: "Background", chinese: "背景"),
-        Row(key: "editor.decorate.section.plain", english: "None and solid", chinese: "无与纯色"),
-        Row(key: "editor.decorate.section.gradient", english: "Gradients", chinese: "渐变"),
         Row(key: "editor.decorate.section.picture", english: "Desktop Picture", chinese: "桌面图片"),
         Row(key: "editor.decorate.none", english: "None (transparent)", chinese: "无（透明）"),
         Row(key: "editor.decorate.solid.white", english: "White", chinese: "白色"),
@@ -152,6 +148,10 @@ struct EditorStringsTests {
         Row(key: "editor.decorate.gradient.lime", english: "Lime", chinese: "青柠"),
         Row(key: "editor.decorate.gradient.lavender", english: "Lavender", chinese: "薰衣草"),
         Row(key: "editor.decorate.gradient.graphite", english: "Graphite", chinese: "石墨"),
+        Row(key: "editor.decorate.custom", english: "Custom color…", chinese: "自定义颜色…"),
+        Row(
+            key: "editor.decorate.custom.color", english: "Custom color %@",
+            chinese: "自定义颜色 %@"),
         Row(key: "editor.decorate.wallpaper", english: "Current wallpaper", chinese: "当前壁纸"),
         Row(
             key: "editor.decorate.wallpaper.note",
@@ -232,6 +232,23 @@ struct EditorStringsTests {
         #expect(
             EditorText.reducedMarginNote(0, locale: chinese)
                 == "图很大，边距已减到 0 pt，才不超过 8000 万像素。")
+    }
+
+    @Test(
+        "the custom swatch is called after its color in capitals while it has one, in either language"
+    )
+    func customColorName() {
+        let teal = DecorationColor.standard
+        #expect(EditorText.customColorName(teal, locale: english) == "Custom color #14B8A6")
+        #expect(EditorText.customColorName(teal, locale: chinese) == "自定义颜色 #14B8A6")
+        let low = DecorationColor(1, 2, 171)
+        #expect(EditorText.customColorName(low, locale: english) == "Custom color #0102AB")
+    }
+
+    @Test("the custom swatch with no color yet says that it asks for one")
+    func customColorNameWithNone() {
+        #expect(EditorText.customColorName(nil, locale: english) == "Custom color…")
+        #expect(EditorText.customColorName(nil, locale: chinese) == "自定义颜色…")
     }
 
     @Test("the cap that the note names, 80 million pixels, is the cap that is enforced")

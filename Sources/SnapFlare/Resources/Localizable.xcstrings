@@ -816,30 +816,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Decorate: background, padding, corners, shadow. Click to keep the panel open beside the picture."
+            "value" : "Decorate: background, padding, corners, shadow. Click to open the panel."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "装饰：背景、边距、圆角、阴影。点击可让面板留在图片旁边。"
+            "value" : "装饰：背景、边距、圆角、阴影。点击展开面板。"
           }
         }
       }
     },
-    "editor.action.decorate.kept.help" : {
+    "editor.action.decorate.hide.help" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Decorate: the panel stays open. Click to let it close."
+            "value" : "Close the decoration panel."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "装饰：面板保持展开。点击后收起面板。"
+            "value" : "收起装饰面板。"
           }
         }
       }
@@ -1692,6 +1692,40 @@
         }
       }
     },
+    "editor.decorate.custom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom color…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义颜色…"
+          }
+        }
+      }
+    },
+    "editor.decorate.custom.color" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Custom color %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义颜色 %@"
+          }
+        }
+      }
+    },
     "editor.decorate.gradient.aqua" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1913,23 +1947,6 @@
         }
       }
     },
-    "editor.decorate.section.gradient" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gradients"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "渐变"
-          }
-        }
-      }
-    },
     "editor.decorate.section.picture" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1943,23 +1960,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "桌面图片"
-          }
-        }
-      }
-    },
-    "editor.decorate.section.plain" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None and solid"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无与纯色"
           }
         }
       }

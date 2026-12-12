@@ -92,6 +92,9 @@ enum DecorationRenderer {
         case .solid(let solid):
             context.setFillColor(color(solid.rgb))
             context.fill(frame)
+        case .custom(let custom):
+            context.setFillColor(color(custom.rgb))
+            context.fill(frame)
         case .gradient(let gradient):
             drawGradient(gradient, in: frame, context: context)
         case .wallpaper:

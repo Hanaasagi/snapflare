@@ -21,12 +21,9 @@ enum EditorGeometry {
     static let minimumContentSize = CGSize(width: 736, height: 360)
 
     /// How wide the panel of the decoration is (M10.3). It slides out over the right edge of the
-    /// canvas, under the bars, which stay as wide as the window. While the user keeps it open the
-    /// canvas gives up this much of its room; while it only looks out it does not.
+    /// canvas, under the bars, which stay as wide as the window. The canvas does not give up any
+    /// of its room for it.
     static let decorationPanelWidth: CGFloat = 264
-    /// The tab on the left of the panel, by which it is pulled out and kept: it is at the right
-    /// edge of the window when the panel is away, and goes with the panel when it comes.
-    static let decorationTabSize = CGSize(width: 22, height: 64)
     /// The window never takes more than this part of the visible area of a display.
     private static let largestShare: CGFloat = 0.9
 

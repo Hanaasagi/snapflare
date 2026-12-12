@@ -2,8 +2,7 @@ import AppKit
 import SwiftUI
 
 /// A place that takes a press of the mouse, for the small things of the editor that are chosen
-/// with one: the swatches and the wallpaper of the panel of the decoration, and the tab that
-/// brings the panel in (F-005, M10.3).
+/// with one: the swatches and the wallpaper of the panel of the decoration (F-005, M10.3).
 ///
 /// It acts at the moment the button goes down. A SwiftUI `Button` waits for the button to come up
 /// again over its picture, and does nothing when the pointer has left the picture by then: a

@@ -15,6 +15,7 @@ struct EditorContentViewTests {
     ///   - picture: What the picture is, at the size of `image`; by default red on the left half
     ///     and blue on the right, which is dark.
     ///   - panelOpen: Whether the panel of the decoration is out when the window is made.
+    ///   - picker: What takes the place of the color panel of the system.
     ///   - scheduler: What tells the delays of the panel; by default a clock that is moved by hand.
     ///   - reduceMotion: Whether the system is asked for less motion, which puts the panel where
     ///     it goes at once; by default it is, so that a test does not wait for a slide.
@@ -23,6 +24,7 @@ struct EditorContentViewTests {
         content: CGSize = CGSize(width: 848, height: 628),
         auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) },
         picture: ((Int, Int) -> CGImage)? = nil, panelOpen: Bool = false,
+        picker: FakeColorPicker = FakeColorPicker(),
         scheduler: any Scheduler = ManualScheduler(), reduceMotion: Bool = true
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
@@ -36,7 +38,7 @@ struct EditorContentViewTests {
             scale: 1)
         let view = EditorContentView(
             shot: shot, state: state, auto: auto(state), onSave: {}, onCopy: {},
-            scheduler: scheduler, reduceMotion: { reduceMotion })
+            colorPicker: picker, scheduler: scheduler, reduceMotion: { reduceMotion })
         view.frame = CGRect(origin: .zero, size: content)
         view.layoutSubtreeIfNeeded()
         return (view, state)
@@ -46,11 +48,12 @@ struct EditorContentViewTests {
     /// responder that has the keyboard, the mouse in the coordinates of the window, the slide.
     private func makeWindowed(
         content: CGSize = CGSize(width: 848, height: 628), panelOpen: Bool = false,
+        picker: FakeColorPicker = FakeColorPicker(),
         scheduler: any Scheduler = ManualScheduler(), reduceMotion: Bool = true
     ) -> (view: EditorContentView, state: EditorState, window: NSWindow) {
         _ = NSApplication.shared
         let (view, state) = make(
-            content: content, panelOpen: panelOpen, scheduler: scheduler,
+            content: content, panelOpen: panelOpen, picker: picker, scheduler: scheduler,
             reduceMotion: reduceMotion)
         let window = NSWindow(
             contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: true)
@@ -240,7 +243,7 @@ struct EditorContentViewTests {
         #expect(view.scrollView.magnification == 0.5839)
     }
 
-    // MARK: The panel of the decoration and its tab
+    // MARK: The panel of the decoration and its handle
 
     /// A move of the mouse to `point` of `view`, as the window of the view tells it.
     private func moved(_ view: NSView, to point: CGPoint) throws -> NSEvent {
@@ -251,8 +254,31 @@ struct EditorContentViewTests {
                 pressure: 0))
     }
 
+    private func mouseDown() throws -> NSEvent {
+        try #require(
+            NSEvent.mouseEvent(
+                with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
     private func center(of view: NSView) -> CGPoint {
         CGPoint(x: view.frame.midX, y: view.frame.midY)
+    }
+
+    /// In the strip along the right edge of a window of 848 points, and half way down.
+    private let atTheEdge = CGPoint(x: 843, y: 274)
+    /// The middle of the lens, with the panel away and with it out.
+    private let lensAway = CGPoint(x: 835, y: 274)
+    private let lensOut = CGPoint(x: 571, y: 274)
+    private let inThePanel = CGPoint(x: 700, y: 100)
+    private let inTheCanvas = CGPoint(x: 100, y: 100)
+
+    /// The pointer at the edge for as long as it takes the handle to come up.
+    private func raiseHandle(
+        _ view: EditorContentView, _ scheduler: ManualScheduler
+    ) throws {
+        try view.mouseMoved(with: moved(view, to: atTheEdge))
+        scheduler.advance(by: EdgeReveal.showDelay)
     }
 
     /// Waits, in turns of the main thread, until `condition` is so. The limit is long on purpose:
@@ -274,15 +300,31 @@ struct EditorContentViewTests {
         return condition()
     }
 
-    @Test("the panel is away until it is called, with only its tab at the right edge of the canvas")
+    @Test(
+        "the panel is away until it is called, with its handle at the right edge of the canvas, down"
+    )
     func panelAway() {
         let (view, _) = make()
 
         #expect(view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame == CGRect(x: 848, y: 0, width: 264, height: 548))
-        #expect(!view.decorationTab.isHidden)
-        #expect(view.decorationTab.frame == CGRect(x: 826, y: 242, width: 22, height: 64))
+        #expect(!view.edgeHandle.isHidden)
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
+        #expect(!view.edgeHandle.isShown)
+        #expect(!view.edgeHandle.isPanelOut)
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
+    }
+
+    @Test("the handle is as high as the panel, from under the bars to the bottom of the window")
+    func handleSpansTheEdge() {
+        let (view, state) = make()
+
+        #expect(view.edgeHandle.frame.minY == view.scrollView.frame.minY)
+        #expect(view.edgeHandle.frame.maxY == view.attributeBar.frame.minY)
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.edgeHandle.frame.minY == view.decorationPanel.frame.minY)
+        #expect(view.edgeHandle.frame.maxY == view.decorationPanel.frame.maxY)
     }
 
     @Test("a panel that comes out lies over the canvas, which keeps its size and its zoom")
@@ -294,33 +336,38 @@ struct EditorContentViewTests {
 
         #expect(!view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame == CGRect(x: 584, y: 0, width: 264, height: 548))
-        #expect(view.decorationTab.frame == CGRect(x: 562, y: 242, width: 22, height: 64))
+        // The handle is on the left of the panel, with its straight side on the panel's edge.
+        #expect(view.edgeHandle.frame == CGRect(x: 558, y: 0, width: 26, height: 548))
+        #expect(view.edgeHandle.isShown)
+        #expect(view.edgeHandle.isPanelOut)
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
         #expect(state.zoom.scale == 1)
         #expect(view.scrollView.magnification == 1)
         // The bars have the whole width: the panel starts under them.
         #expect(view.mainBar.frame == CGRect(x: 0, y: 584, width: 848, height: 44))
         #expect(view.attributeBar.frame == CGRect(x: 0, y: 548, width: 848, height: 36))
-        // What is over the canvas is over the canvas, and the panel and the tab are over all.
+        // What is over the canvas is over the canvas, and the panel and its handle are over all.
         #expect(view.overlay.frame == view.scrollView.frame)
         #expect(view.cropOverlay.frame == view.scrollView.frame)
         let order = view.subviews
         #expect(order.firstIndex(of: view.decorationPanel)! > order.firstIndex(of: view.overlay)!)
         #expect(
-            order.firstIndex(of: view.decorationTab)! > order.firstIndex(of: view.decorationPanel)!)
+            order.firstIndex(of: view.edgeHandle)! > order.firstIndex(of: view.decorationPanel)!)
     }
 
-    @Test("a window that is made with the panel out has it, and it is not kept")
+    @Test("a window that is made with the panel out has it, with the handle up and turned round")
     func panelOutAtTheStart() {
         let (view, _) = make(panelOpen: true)
 
         #expect(!view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame == CGRect(x: 584, y: 0, width: 264, height: 548))
+        #expect(view.edgeHandle.frame == CGRect(x: 558, y: 0, width: 26, height: 548))
+        #expect(view.edgeHandle.isShown)
+        #expect(view.edgeHandle.isPanelOut)
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
-        #expect(!view.reveal.isKept)
     }
 
-    @Test("a panel that goes back leaves its tab at the edge, and no view of its own")
+    @Test("a panel that goes back takes its handle to the edge, and puts it down")
     func panelGoesBack() {
         let (view, state) = make(panelOpen: true)
 
@@ -329,173 +376,56 @@ struct EditorContentViewTests {
 
         #expect(view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame.minX == 848)
-        #expect(view.decorationTab.frame == CGRect(x: 826, y: 242, width: 22, height: 64))
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
+        #expect(!view.edgeHandle.isShown)
+        #expect(!view.edgeHandle.isPanelOut)
     }
 
-    @Test("the panel and its tab keep to the right edge of a larger window")
+    @Test("the panel and its handle keep to the right edge of a larger window")
     func panelAndResizing() {
-        let (view, _) = make(panelOpen: true)
+        let (view, state) = make(panelOpen: true)
 
         view.setFrameSize(CGSize(width: 1200, height: 900))
         view.layoutSubtreeIfNeeded()
 
         #expect(view.decorationPanel.frame == CGRect(x: 936, y: 0, width: 264, height: 820))
-        #expect(view.decorationTab.frame == CGRect(x: 914, y: 378, width: 22, height: 64))
+        #expect(view.edgeHandle.frame == CGRect(x: 910, y: 0, width: 26, height: 820))
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
-    }
-
-    // MARK: Kept
-
-    @Test("a panel that is kept has its column, and the zoom that fits follows the canvas")
-    func keptPanelTakesItsColumn() {
-        let (view, state) = make()
-        #expect(state.zoom.scale == 1)
-
-        state.setDecorationPanel(open: true)
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-
-        #expect(view.reveal.isKept)
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 584, height: 548))
-        #expect(view.decorationPanel.frame == CGRect(x: 584, y: 0, width: 264, height: 548))
-        #expect(view.overlay.frame == view.scrollView.frame)
-        // The canvas of the image is 848 wide and has 584 now: 584 ÷ 848, rounded down.
-        #expect(state.zoom.scale == 0.6886)
-        #expect(view.scrollView.magnification == 0.6886)
-
-        // The bars keep the whole width.
-        #expect(view.mainBar.frame == CGRect(x: 0, y: 584, width: 848, height: 44))
-        #expect(view.attributeBar.frame == CGRect(x: 0, y: 548, width: 848, height: 36))
-    }
-
-    @Test("a panel that is let go gives the column back, and the picture is as large as it was")
-    func letGoPanelGivesTheColumnBack() {
-        let (view, state) = make()
-        state.setDecorationPanel(open: true)
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-
-        #expect(!view.reveal.isKept)
-        #expect(view.decorationPanel.isHidden)
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
-        #expect(state.zoom.scale == 1)
-        #expect(view.scrollView.magnification == 1)
-    }
-
-    @Test("a zoom that is fixed stays when the panel is kept and let go")
-    func fixedZoomStaysWithAKeptPanel() {
-        let (view, state) = make()
-        state.userZoomed(to: 0.5)
-        view.layoutSubtreeIfNeeded()
-
-        state.setDecorationPanel(open: true)
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-        #expect(state.zoom == .fixed(0.5))
-        #expect(view.scrollView.magnification == 0.5)
-
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-        #expect(state.zoom == .fixed(0.5))
-        #expect(view.scrollView.magnification == 0.5)
-    }
-
-    @Test("a kept panel and a larger window: the canvas takes what the panel does not")
-    func keptPanelAndResizing() {
-        let (view, _) = make(panelOpen: true)
-        view.reveal.tabClicked()
-
-        view.setFrameSize(CGSize(width: 1200, height: 900))
-        view.layoutSubtreeIfNeeded()
-
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 936, height: 820))
-        #expect(view.decorationPanel.frame == CGRect(x: 936, y: 0, width: 264, height: 820))
-    }
-
-    @Test("a kept panel that something else puts away is not kept any more")
-    func keptPanelPutAwayByOthers() {
-        let (view, state) = make()
-        state.setDecorationPanel(open: true)
-        view.reveal.tabClicked()
-        view.layoutSubtreeIfNeeded()
-        #expect(view.reveal.isKept)
 
         state.setDecorationPanel(open: false)
         view.layoutSubtreeIfNeeded()
-
-        #expect(!view.reveal.isKept)
-        #expect(view.decorationPanel.isHidden)
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
-    }
-
-    @Test("a click on the tab, in its press area, keeps the panel, and the tab says so")
-    func clickOnTheTab() throws {
-        let (view, state, window) = makeWindowed()
-        defer { withExtendedLifetime(window) {} }
-        func area() throws -> PressAreaView {
-            let deadline = Date().addingTimeInterval(3)
-            while PressAreaTests.areas(in: view.decorationTab).isEmpty, Date() < deadline {
-                view.decorationTab.layoutSubtreeIfNeeded()
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
-            }
-            return try #require(PressAreaTests.areas(in: view.decorationTab).first)
-        }
-        let locale = Locale(identifier: Locale.preferredLanguages.first ?? "en")
-        _ = locale
-        let before = try area().toolTip
-        let press = try #require(
-            NSEvent.mouseEvent(
-                with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-
-        try area().mouseDown(with: press)
-        #expect(state.isDecorationPanelOpen)
-        #expect(view.reveal.isKept)
-
-        // SwiftUI has the new tab drawn and tells its tooltip a turn of the run loop later.
-        let changed = spin(until: {
-            view.decorationTab.layoutSubtreeIfNeeded()
-            return (try? area().toolTip) != before
-        })
-        #expect(changed)
-
-        try area().mouseDown(with: press)
-        #expect(!state.isDecorationPanelOpen)
-        #expect(!view.reveal.isKept)
+        #expect(view.edgeHandle.frame == CGRect(x: 1174, y: 0, width: 26, height: 820))
     }
 
     // MARK: The crop tool
 
-    @Test("the crop tool has no panel and no tab, and the canvas has the width again")
-    func cropTakesThePanelAndTheTab() {
+    @Test("the crop tool has no panel and no handle, and the canvas is as it was")
+    func cropTakesThePanelAndTheHandle() {
         let (view, state) = make()
         state.setDecorationPanel(open: true)
-        view.reveal.tabClicked()
         view.layoutSubtreeIfNeeded()
-        #expect(view.scrollView.frame.width == 584)
+        #expect(view.edgeHandle.isShown)
 
         state.selectTool(.crop)
         view.layoutSubtreeIfNeeded()
 
         #expect(view.decorationPanel.isHidden)
-        #expect(view.decorationTab.isHidden)
-        #expect(!view.reveal.isKept)
+        #expect(view.edgeHandle.isHidden)
+        #expect(!view.edgeHandle.isShown)
         #expect(!view.reveal.isAvailable)
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
 
-        // With another tool, the tab is back at the edge, and the panel is not out.
+        // With another tool, the handle is back at the edge, down, and the panel is not out.
         state.selectTool(.arrow)
         view.layoutSubtreeIfNeeded()
-        #expect(!view.decorationTab.isHidden)
+        #expect(!view.edgeHandle.isHidden)
+        #expect(!view.edgeHandle.isShown)
         #expect(view.reveal.isAvailable)
         #expect(view.decorationPanel.isHidden)
-        #expect(view.decorationTab.frame == CGRect(x: 826, y: 242, width: 22, height: 64))
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
     }
 
-    @Test("a window that is made with the crop tool has no tab")
+    @Test("a window that is made with the crop tool has no handle")
     func cropAtTheStart() {
         let state = EditorState(
             imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 848, height: 548))
@@ -503,50 +433,142 @@ struct EditorContentViewTests {
         let view = EditorContentView(
             shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
             auto: AutoMosaic(state: state, detect: { [] }), onSave: {}, onCopy: {},
-            scheduler: ManualScheduler(), reduceMotion: { true })
+            colorPicker: FakeColorPicker(), scheduler: ManualScheduler(), reduceMotion: { true })
         view.frame = CGRect(x: 0, y: 0, width: 848, height: 628)
         view.layoutSubtreeIfNeeded()
 
-        #expect(view.decorationTab.isHidden)
+        #expect(view.edgeHandle.isHidden)
         #expect(!view.reveal.isAvailable)
+    }
+
+    // MARK: Where the pointer is
+
+    @Test("with the handle down the edge is a strip of 12 points, and everything else is away")
+    func zonesWithTheHandleDown() {
+        let (view, _) = make()
+
+        #expect(view.zone(at: CGPoint(x: 847, y: 274)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 836.5, y: 274)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 848, y: 274)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 835.5, y: 274)) == .away)
+        // The strip is as high as the canvas, and not as high as the window.
+        #expect(view.zone(at: CGPoint(x: 847, y: 0.5)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 847, y: 547.5)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 847, y: 560)) == .away)
+        #expect(view.zone(at: CGPoint(x: 847, y: 610)) == .away)
+        #expect(view.zone(at: inTheCanvas) == .away)
+        // Where the panel will be is the canvas's until it is out.
+        #expect(view.zone(at: inThePanel) == .away)
+    }
+
+    @Test(
+        "with the handle up the lens is the handle's, and the rest of the strip is still the edge")
+    func zonesWithTheHandleUp() throws {
+        let scheduler = ManualScheduler()
+        let (view, _, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+        #expect(view.reveal.isHandleRaised)
+
+        #expect(view.zone(at: lensAway) == .handle)
+        #expect(view.zone(at: CGPoint(x: 822.5, y: 274)) == .handle)
+        // Above the middle the lens is thin: 5% of the way along it is 5 points deep, and the
+        // strip is deeper.
+        #expect(view.zone(at: CGPoint(x: 845, y: 520)) == .handle)
+        #expect(view.zone(at: CGPoint(x: 838, y: 520)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 838, y: 5)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 821, y: 274)) == .away)
+        #expect(view.zone(at: inTheCanvas) == .away)
+    }
+
+    @Test(
+        "with the panel out, the panel and the handle on the left of it are what the pointer can be on"
+    )
+    func zonesWithThePanelOut() {
+        let (view, _) = make(panelOpen: true)
+
+        #expect(view.zone(at: inThePanel) == .panel)
+        #expect(view.zone(at: CGPoint(x: 584, y: 274)) == .panel)
+        #expect(view.zone(at: CGPoint(x: 847, y: 274)) == .panel)
+        #expect(view.zone(at: lensOut) == .handle)
+        #expect(view.zone(at: CGPoint(x: 559, y: 274)) == .handle)
+        #expect(view.zone(at: CGPoint(x: 557, y: 274)) == .away)
+        #expect(view.zone(at: CGPoint(x: 565, y: 5)) == .away)
+        #expect(view.zone(at: inTheCanvas) == .away)
+        // The strip at the edge is under the panel: it is not the edge's any more.
+        #expect(view.zone(at: CGPoint(x: 845, y: 274)) == .panel)
+    }
+
+    @Test("the zones are those of where the panel and the handle rest, whatever the slide is at")
+    func zonesOnTheSlide() {
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler, reduceMotion: false)
+        defer { withExtendedLifetime(window) {} }
+
+        state.setDecorationPanel(open: true)
+        // Not a moment has gone by: the panel is still at the edge, and the pointer is on it.
+        #expect(view.zone(at: inThePanel) == .panel)
+        #expect(view.zone(at: lensOut) == .handle)
+
+        state.setDecorationPanel(open: false)
+        #expect(view.zone(at: inThePanel) == .away)
+        #expect(view.zone(at: lensOut) == .away)
+    }
+
+    @Test("with the crop tool nothing is the edge, the handle or the panel")
+    func zonesWithTheCropTool() {
+        let (view, state) = make()
+        state.selectTool(.crop)
+
+        #expect(view.zone(at: CGPoint(x: 847, y: 274)) == .away)
+        #expect(view.zone(at: lensAway) == .away)
     }
 
     // MARK: The mouse
 
-    @Test("what the tab and the panel cover is theirs, and the canvas has the rest")
+    @Test("what the handle and the panel cover is theirs, and the canvas has the rest")
     func hitTesting() throws {
-        let (view, state) = make()
-        let onTab = center(of: view.decorationTab)
-        let inCanvas = CGPoint(x: 100, y: 20)
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
 
-        // Away: the tab is the tab's, and where the panel will be is the canvas's.
-        let tab = try #require(view.hitTest(onTab))
-        #expect(tab.isDescendant(of: view.decorationTab))
-        let canvas = try #require(view.hitTest(CGPoint(x: 700, y: 20)))
-        #expect(canvas.isDescendant(of: view.scrollView))
+        // Away, with the handle down: the edge is the canvas's, and so is the place of the panel.
+        let strip = try #require(view.hitTest(lensAway))
+        #expect(strip.isDescendant(of: view.scrollView))
+        let place = try #require(view.hitTest(inThePanel))
+        #expect(place.isDescendant(of: view.scrollView))
 
+        // With the handle up: the lens is the handle's, and what is in the frame of the handle
+        // outside the lens is the canvas's.
+        try raiseHandle(view, scheduler)
+        #expect(view.hitTest(lensAway) === view.edgeHandle)
+        let thin = try #require(view.hitTest(CGPoint(x: 823, y: 20)))
+        #expect(thin.isDescendant(of: view.scrollView))
+
+        // With the panel out.
         state.setDecorationPanel(open: true)
         view.layoutSubtreeIfNeeded()
-        let tabOut = try #require(view.hitTest(center(of: view.decorationTab)))
-        #expect(tabOut.isDescendant(of: view.decorationTab))
-        let panel = try #require(view.hitTest(CGPoint(x: view.decorationPanel.frame.midX, y: 20)))
+        #expect(view.hitTest(lensOut) === view.edgeHandle)
+        let panel = try #require(view.hitTest(inThePanel))
         #expect(panel.isDescendant(of: view.decorationPanel))
-        let beside = try #require(view.hitTest(inCanvas))
+        let beside = try #require(view.hitTest(inTheCanvas))
         #expect(beside.isDescendant(of: view.scrollView))
-        let leftOfTab = try #require(view.hitTest(CGPoint(x: 540, y: 274)))
-        #expect(leftOfTab.isDescendant(of: view.scrollView))
+        let leftOfLens = try #require(view.hitTest(CGPoint(x: 540, y: 274)))
+        #expect(leftOfLens.isDescendant(of: view.scrollView))
 
-        // With the crop tool, the tab is not there: the point is the canvas's.
+        // With the crop tool, the handle is not there: the point is the canvas's.
         state.selectTool(.crop)
         view.layoutSubtreeIfNeeded()
-        let cropped = try #require(view.hitTest(onTab))
-        #expect(!cropped.isDescendant(of: view.decorationTab))
+        let cropped = try #require(view.hitTest(lensOut))
+        #expect(cropped !== view.edgeHandle)
         #expect(!cropped.isDescendant(of: view.decorationPanel))
     }
 
-    @Test("over the tab and the panel the pointer is the arrow, with a pen in hand")
+    @Test("over the handle that is up and the panel the pointer is the arrow, with a pen in hand")
     func pointerOverThePanel() throws {
-        let (view, state) = make()
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
         state.selectTool(.pen)
         let canvas = try #require(view.scrollView.documentView as? EditorCanvasView)
         let layer = try #require(canvas.subviews.compactMap { $0 as? EditorCanvasEventView }.first)
@@ -556,66 +578,151 @@ struct EditorContentViewTests {
                     with: .mouseMoved, location: point, modifierFlags: [], timestamp: 0,
                     windowNumber: 0, context: nil, eventNumber: 0, clickCount: 0, pressure: 0))
         }
-        let inCanvas = CGPoint(x: 100, y: 100)
-        let inPanelPlace = CGPoint(x: 700, y: 100)
 
-        #expect(try layer.cursor(for: event(at: center(of: view.decorationTab))) == .arrow)
-        #expect(try layer.cursor(for: event(at: inCanvas)) != .arrow)
-        // The panel is not there yet: the pen is the pointer where it will be.
-        #expect(try layer.cursor(for: event(at: inPanelPlace)) != .arrow)
+        // With the handle down it is not there: the pen is the pointer where it will be.
+        #expect(try layer.cursor(for: event(at: lensAway)) != .arrow)
+        #expect(try layer.cursor(for: event(at: inTheCanvas)) != .arrow)
+
+        try raiseHandle(view, scheduler)
+        #expect(try layer.cursor(for: event(at: lensAway)) == .arrow)
+        // Where the lens is not, in the frame of the handle, the canvas has the pointer.
+        #expect(try layer.cursor(for: event(at: CGPoint(x: 823, y: 20))) != .arrow)
 
         state.setDecorationPanel(open: true)
         view.layoutSubtreeIfNeeded()
-        #expect(try layer.cursor(for: event(at: center(of: view.decorationTab))) == .arrow)
-        #expect(try layer.cursor(for: event(at: inPanelPlace)) == .arrow)
-        #expect(try layer.cursor(for: event(at: inCanvas)) != .arrow)
+        #expect(try layer.cursor(for: event(at: lensOut)) == .arrow)
+        #expect(try layer.cursor(for: event(at: inThePanel)) == .arrow)
+        #expect(try layer.cursor(for: event(at: inTheCanvas)) != .arrow)
     }
 
-    // MARK: The pointer brings the panel
+    // MARK: The pointer brings the handle, and a click brings the panel
 
-    @Test("the pointer on the tab brings the panel out, and away from both it goes back")
-    func pointerBringsThePanel() throws {
+    @Test("the pointer at the edge brings the handle up, and not the panel")
+    func pointerBringsTheHandle() throws {
         let scheduler = ManualScheduler()
         let (view, state, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
 
-        try view.mouseMoved(with: moved(view, to: center(of: view.decorationTab)))
+        try view.mouseMoved(with: moved(view, to: atTheEdge))
         scheduler.advance(by: EdgeReveal.showDelay - 0.01)
-        #expect(!state.isDecorationPanelOpen)
+        #expect(!view.edgeHandle.isShown)
         scheduler.advance(by: 0.01)
+        #expect(view.edgeHandle.isShown)
+        #expect(!view.edgeHandle.isPanelOut)
+
+        // It rests there, and nothing comes out.
+        scheduler.advance(by: 60)
+        #expect(!state.isDecorationPanelOpen)
+        #expect(view.decorationPanel.isHidden)
+    }
+
+    @Test("a click on the handle brings the panel out, and the pointer leaving it takes it back")
+    func clickBringsThePanel() throws {
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+
+        // The press is on the lens, which is the handle's, and the panel comes out.
+        let target = try #require(view.hitTest(lensAway))
+        #expect(target === view.edgeHandle)
+        target.mouseDown(with: try mouseDown())
         #expect(state.isDecorationPanelOpen)
         view.layoutSubtreeIfNeeded()
         #expect(view.decorationPanel.frame.minX == 584)
+        #expect(view.edgeHandle.isPanelOut)
         // Only the panel over the canvas: it is not a column.
         #expect(view.scrollView.frame.width == 848)
 
-        // The pointer goes from the tab to the panel, and rests there.
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 700, y: 100)))
+        // The pointer goes from the handle to the panel, and rests there.
+        try view.mouseMoved(with: moved(view, to: lensOut))
+        try view.mouseMoved(with: moved(view, to: inThePanel))
         scheduler.advance(by: 60)
         #expect(state.isDecorationPanelOpen)
 
         // It goes out of the panel, to the canvas.
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 100, y: 100)))
+        try view.mouseMoved(with: moved(view, to: inTheCanvas))
         scheduler.advance(by: EdgeReveal.hideDelay - 0.01)
         #expect(state.isDecorationPanelOpen)
         scheduler.advance(by: 0.01)
         #expect(!state.isDecorationPanelOpen)
-        #expect(!view.reveal.isKept)
+        view.layoutSubtreeIfNeeded()
+        #expect(!view.edgeHandle.isShown)
+        #expect(!view.edgeHandle.isPanelOut)
     }
 
-    @Test("a pointer that moves about the canvas does not bring the panel")
-    func canvasDoesNotBringThePanel() throws {
+    @Test("a click on the handle of a panel that is out puts the panel away, and the handle down")
+    func secondClickPutsThePanelAway() throws {
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+        view.edgeHandle.mouseDown(with: try mouseDown())
+        view.layoutSubtreeIfNeeded()
+        try view.mouseMoved(with: moved(view, to: lensOut))
+        #expect(view.hitTest(lensOut) === view.edgeHandle)
+
+        view.edgeHandle.mouseDown(with: try mouseDown())
+
+        #expect(!state.isDecorationPanelOpen)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.decorationPanel.isHidden)
+        #expect(!view.edgeHandle.isShown)
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
+    }
+
+    @Test("a pointer that moves about the canvas does not bring the handle")
+    func canvasDoesNotBringTheHandle() throws {
         let scheduler = ManualScheduler()
         let (view, state, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
 
-        for x in stride(from: 20.0, to: 800.0, by: 40) {
+        for x in stride(from: 20.0, to: 830.0, by: 40) {
             try view.mouseMoved(with: moved(view, to: CGPoint(x: x, y: 274)))
         }
         scheduler.advance(by: 60)
 
+        #expect(!view.edgeHandle.isShown)
         #expect(!state.isDecorationPanelOpen)
         #expect(scheduler.pending == 0)
+    }
+
+    @Test("a pointer that passes along the bars above the edge does not bring the handle")
+    func barsDoNotBringTheHandle() throws {
+        let scheduler = ManualScheduler()
+        let (view, _, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+
+        for y in stride(from: 552.0, to: 628.0, by: 8) {
+            try view.mouseMoved(with: moved(view, to: CGPoint(x: 845, y: y)))
+        }
+        scheduler.advance(by: 60)
+
+        #expect(!view.edgeHandle.isShown)
+        #expect(scheduler.pending == 0)
+    }
+
+    @Test("the pointer on the lens tints it, and off the lens, or out of the window, does not")
+    func hoverTint() throws {
+        let scheduler = ManualScheduler()
+        let (view, _, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+        #expect(!view.edgeHandle.isHovered)
+
+        try view.mouseMoved(with: moved(view, to: lensAway))
+        #expect(view.edgeHandle.isHovered)
+        try view.mouseMoved(with: moved(view, to: CGPoint(x: 838, y: 5)))
+        #expect(!view.edgeHandle.isHovered)
+        try view.mouseMoved(with: moved(view, to: lensAway))
+        #expect(view.edgeHandle.isHovered)
+        view.mouseExited(with: try moved(view, to: CGPoint(x: 5000, y: 100)))
+        #expect(!view.edgeHandle.isHovered)
+
+        // Down, it is no one's to tint.
+        try view.mouseMoved(with: moved(view, to: lensAway))
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        #expect(!view.edgeHandle.isHovered)
     }
 
     @Test("a pointer that leaves the window goes away from the panel as well")
@@ -623,10 +730,10 @@ struct EditorContentViewTests {
         let scheduler = ManualScheduler()
         let (view, state, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
-        try view.mouseMoved(with: moved(view, to: center(of: view.decorationTab)))
-        scheduler.advance(by: EdgeReveal.showDelay)
+        try raiseHandle(view, scheduler)
+        view.edgeHandle.mouseDown(with: try mouseDown())
         view.layoutSubtreeIfNeeded()
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 700, y: 100)))
+        try view.mouseMoved(with: moved(view, to: inThePanel))
         #expect(state.isDecorationPanelOpen)
 
         view.mouseExited(with: try moved(view, to: CGPoint(x: 5000, y: 100)))
@@ -640,16 +747,30 @@ struct EditorContentViewTests {
         let scheduler = ManualScheduler()
         let (view, state, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
-        try view.mouseMoved(with: moved(view, to: center(of: view.decorationTab)))
-        scheduler.advance(by: EdgeReveal.showDelay)
+        try raiseHandle(view, scheduler)
+        view.edgeHandle.mouseDown(with: try mouseDown())
         view.layoutSubtreeIfNeeded()
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 700, y: 100)))
+        try view.mouseMoved(with: moved(view, to: inThePanel))
         #expect(state.isDecorationPanelOpen)
 
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         scheduler.advance(by: EdgeReveal.hideDelay)
 
         #expect(!state.isDecorationPanelOpen)
+    }
+
+    @Test("a handle that is up goes down when the window is no longer the one in front")
+    func handleGoesDownWhenTheWindowLosesTheKey() throws {
+        let scheduler = ManualScheduler()
+        let (view, _, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+        #expect(view.edgeHandle.isShown)
+
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        scheduler.advance(by: EdgeReveal.hideDelay)
+
+        #expect(!view.edgeHandle.isShown)
     }
 
     @Test("the view asks for the moves of the mouse over all of its area, while its window is key")
@@ -668,24 +789,51 @@ struct EditorContentViewTests {
         )
     }
 
+    // MARK: What holds the panel
+
     @Test("what the user types in the panel is not taken away when the pointer leaves")
     func typingHoldsThePanel() throws {
         let scheduler = ManualScheduler()
         let (view, state, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
-        try view.mouseMoved(with: moved(view, to: center(of: view.decorationTab)))
-        scheduler.advance(by: EdgeReveal.showDelay)
+        try raiseHandle(view, scheduler)
+        view.edgeHandle.mouseDown(with: try mouseDown())
         view.layoutSubtreeIfNeeded()
         let field = NSTextField(frame: CGRect(x: 10, y: 10, width: 80, height: 22))
         view.decorationPanel.addSubview(field)
         #expect(window.makeFirstResponder(field))
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 700, y: 100)))
+        try view.mouseMoved(with: moved(view, to: inThePanel))
 
-        try view.mouseMoved(with: moved(view, to: CGPoint(x: 100, y: 100)))
+        try view.mouseMoved(with: moved(view, to: inTheCanvas))
         scheduler.advance(by: EdgeReveal.hideDelay * 5)
         #expect(state.isDecorationPanelOpen)
 
         window.makeFirstResponder(nil)
+        scheduler.advance(by: EdgeReveal.hideDelay)
+        #expect(!state.isDecorationPanelOpen)
+    }
+
+    @Test("a color that is being chosen holds the panel, which goes when the color panel is closed")
+    func colorPanelHoldsThePanel() throws {
+        let scheduler = ManualScheduler()
+        let picker = FakeColorPicker()
+        let (view, state, window) = makeWindowed(picker: picker, scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        try raiseHandle(view, scheduler)
+        view.edgeHandle.mouseDown(with: try mouseDown())
+        view.layoutSubtreeIfNeeded()
+        try view.mouseMoved(with: moved(view, to: inThePanel))
+        #expect(!view.isPanelHeld)
+
+        view.decorationPanel.rootView.pickCustomColor()
+        #expect(view.isPanelHeld)
+        // The color panel is the window in front now, and the pointer is not in this one.
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        scheduler.advance(by: EdgeReveal.hideDelay * 10)
+        #expect(state.isDecorationPanelOpen)
+
+        picker.isShowing = false
+        #expect(!view.isPanelHeld)
         scheduler.advance(by: EdgeReveal.hideDelay)
         #expect(!state.isDecorationPanelOpen)
     }
@@ -707,9 +855,148 @@ struct EditorContentViewTests {
         #expect(window.firstResponder === window)
     }
 
+    // MARK: The color of the user's own
+
+    @Test(
+        "the custom swatch asks the color panel for a color, which starts from the teal when there is none"
+    )
+    func customAsksForAColor() {
+        let picker = FakeColorPicker()
+        let (view, _) = make(picker: picker)
+
+        view.decorationPanel.rootView.pickCustomColor()
+
+        #expect(picker.shown == [.standard])
+    }
+
+    @Test("the color panel starts from the color that the user chose last")
+    func customStartsFromTheLastColor() {
+        let picker = FakeColorPicker()
+        let (view, state) = make(picker: picker)
+        let chosen = DecorationColor(200, 30, 90)
+        state.setDecorationBackground(.custom(chosen))
+        state.setDecorationBackground(.solid(.white))
+
+        view.decorationPanel.rootView.pickCustomColor()
+
+        #expect(picker.shown == [chosen])
+    }
+
+    @Test("every color that is picked is the background as it is picked, and is remembered")
+    func pickedColorsAreTheBackground() {
+        let picker = FakeColorPicker()
+        let (view, state) = make(picker: picker)
+        view.decorationPanel.rootView.pickCustomColor()
+
+        let first = DecorationColor(10, 20, 30)
+        let second = DecorationColor(250, 240, 230)
+        picker.pick(first)
+        #expect(state.decorationStyle.background == .custom(first))
+        #expect(state.decorationStyle.customColor == first)
+        picker.pick(second)
+        #expect(state.decorationStyle.background == .custom(second))
+        #expect(state.decorationStyle.customColor == second)
+    }
+
+    @Test("a window that is closed lets go of the color panel, and one that is not does not")
+    func closingLetsGoOfTheColorPanel() {
+        let picker = FakeColorPicker()
+        let (view, _, window) = makeWindowed(picker: picker)
+        defer { withExtendedLifetime(window) {} }
+        view.decorationPanel.rootView.pickCustomColor()
+
+        NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+        #expect(picker.dismissals == 0)
+        #expect(picker.isShowing)
+
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+        #expect(picker.dismissals == 1)
+        #expect(!picker.isShowing)
+    }
+
+    // MARK: The scroller
+
+    @Test("a vertical scroller at the edge moves the handle in by its width, and not the panel's")
+    func scrollerMovesTheHandle() throws {
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler)
+        defer { withExtendedLifetime(window) {} }
+        view.scrollView.scrollerStyle = .legacy
+        #expect(view.scrollerInset == 0)
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
+
+        // A zoom that makes the canvas larger than the window has a scroller.
+        state.userZoomed(to: 2)
+        let appeared = spin(until: {
+            view.layoutSubtreeIfNeeded()
+            return view.scrollerInset > 0
+        })
+        #expect(appeared)
+        view.layoutSubtreeIfNeeded()
+
+        // The inset is the width the scroller really has on this system, whatever that is.
+        let width = view.scrollerInset
+        #expect(width > 0)
+        #expect(width == view.scrollView.verticalScroller?.frame.width)
+        #expect(view.edgeHandle.frame == CGRect(x: 822 - width, y: 0, width: 26, height: 548))
+        // The strip is the width of the scroller away from the edge, and not over it.
+        #expect(view.zone(at: CGPoint(x: 847, y: 274)) == .away)
+        #expect(view.zone(at: CGPoint(x: 848 - width - 1, y: 274)) == .edge)
+        #expect(view.zone(at: CGPoint(x: 848 - width - 12.5, y: 274)) == .away)
+
+        // The pointer in that strip brings the handle up there, and the lens that is up is the one
+        // left of the scroller: it is the handle's, and the scroller, which is its own, is not.
+        try view.mouseMoved(with: moved(view, to: CGPoint(x: 848 - width - 5, y: 274)))
+        scheduler.advance(by: EdgeReveal.showDelay)
+        #expect(view.edgeHandle.isShown)
+        #expect(view.zone(at: CGPoint(x: 848 - width - 10, y: 274)) == .handle)
+        #expect(view.zone(at: CGPoint(x: 848 - width - 25, y: 274)) == .handle)
+        #expect(view.zone(at: CGPoint(x: 848 - width + 3, y: 274)) == .away)
+        #expect(view.zone(at: CGPoint(x: 847, y: 274)) == .away)
+
+        // The panel that is out has the edge, the scroller under it and the handle at its side.
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.edgeHandle.frame == CGRect(x: 558, y: 0, width: 26, height: 548))
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.edgeHandle.frame == CGRect(x: 822 - width, y: 0, width: 26, height: 548))
+
+        // Back to what fits, the scroller is gone, and the handle is at the edge again.
+        state.userZoomed(to: 0.5)
+        let gone = spin(until: {
+            view.layoutSubtreeIfNeeded()
+            return view.scrollerInset == 0
+        })
+        #expect(gone)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.edgeHandle.frame == CGRect(x: 822, y: 0, width: 26, height: 548))
+
+        // A scroller that comes while the panel is out is under the panel, and the handle stays
+        // at the panel's side; when the panel goes back, it is the scroller's turn to be at the
+        // edge, and the handle steps aside for it.
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+        state.userZoomed(to: 2)
+        let cameAgain = spin(until: {
+            view.layoutSubtreeIfNeeded()
+            return view.scrollerInset > 0
+        })
+        #expect(cameAgain)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.edgeHandle.frame == CGRect(x: 558, y: 0, width: 26, height: 548))
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+        #expect(
+            view.edgeHandle.frame
+                == CGRect(x: 822 - view.scrollerInset, y: 0, width: 26, height: 548))
+    }
+
     // MARK: The slide
 
-    @Test("with motion, the panel slides out of the edge and back, and is hidden when it is back")
+    @Test(
+        "with motion, the panel and its handle slide out of the edge and back, and the panel is hidden when it is back"
+    )
     func slides() async throws {
         // The one test that goes by the system's animation and the clock of the application.
         let (view, state, window) = makeWindowed(scheduler: MainScheduler(), reduceMotion: false)
@@ -725,6 +1012,7 @@ struct EditorContentViewTests {
             return view.decorationPanel.frame.minX == 584
         })
         #expect(arrived)
+        #expect(view.edgeHandle.frame.maxX == 584)
         #expect(view.scrollView.frame.width == 848)
 
         state.setDecorationPanel(open: false)
@@ -733,6 +1021,7 @@ struct EditorContentViewTests {
             return view.decorationPanel.isHidden && view.decorationPanel.frame.minX >= 847
         })
         #expect(gone)
+        #expect(view.edgeHandle.frame.maxX == 848)
     }
 
     @Test("a panel on its way back is hidden when the slide back is over, and not before")
@@ -768,6 +1057,7 @@ struct EditorContentViewTests {
 
         #expect(!view.decorationPanel.isHidden)
         #expect(state.isDecorationPanelOpen)
+        #expect(view.edgeHandle.isShown)
         #expect(scheduler.pending == 0)
     }
 
@@ -790,7 +1080,9 @@ struct EditorContentViewTests {
         #expect(view.decorationPanel.isHidden)
     }
 
-    @Test("with less motion asked for, the panel is where it goes at once, in a window as well")
+    @Test(
+        "with less motion asked for, the panel and its handle are where they go at once, in a window as well"
+    )
     func lessMotion() {
         let (view, state, window) = makeWindowed(reduceMotion: true)
         defer { withExtendedLifetime(window) {} }
@@ -799,11 +1091,13 @@ struct EditorContentViewTests {
         view.layoutSubtreeIfNeeded()
         #expect(!view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame.minX == 584)
+        #expect(view.edgeHandle.frame.minX == 558)
 
         state.setDecorationPanel(open: false)
         view.layoutSubtreeIfNeeded()
         #expect(view.decorationPanel.isHidden)
         #expect(view.decorationPanel.frame.minX == 848)
+        #expect(view.edgeHandle.frame.minX == 822)
     }
 
     @Test("with no window to show it, the panel is where it goes at once")

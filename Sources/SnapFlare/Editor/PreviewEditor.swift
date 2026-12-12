@@ -86,7 +86,7 @@ enum PreviewEditor {
     ///   - pixelScale: Pixels to a point of the screenshot: 2 for a Retina one.
     ///   - decoration: The style of the decoration, which is the standard one when nil.
     ///   - decorated: Whether the decoration is on, as the switch of its panel says.
-    ///   - panel: Whether the panel of the decoration is out, as the pointer on its tab leaves it.
+    ///   - panel: Whether the panel of the decoration is out, as a click on its handle leaves it.
     ///   - wallpaper: What the window knows of the wallpaper, as the panel shows it. The panel
     ///     does not ask for it again here, since there is no screen to ask.
     static func state(
@@ -123,6 +123,9 @@ enum PreviewEditor {
             state.selectTool(tool)
         }
         if let decoration {
+            // A color of the user's own is remembered by choosing it, and then the background is
+            // what the style says.
+            if let color = decoration.customColor { state.setDecorationBackground(.custom(color)) }
             state.setDecorationBackground(decoration.background)
             state.setDecorationMargin(decoration.margin)
             state.setDecorationCornerRadius(decoration.cornerRadius)

@@ -87,12 +87,15 @@ final class EditorStyleMemory {
     }
 
     nonisolated static func stored(_ style: DecorationStyle) -> [String: Any] {
-        [
+        var stored: [String: Any] = [
             "background": style.background.name,
             "margin": style.margin,
             "cornerRadius": style.cornerRadius,
             "shadow": style.shadow,
         ]
+        // Only when there is one: a style that never had a color of its own stores the four.
+        if let color = style.customColor { stored["customColor"] = color.hex }
+        return stored
     }
 
     nonisolated static func style(from stored: [String: Any]) -> AnnotationStyle {
@@ -123,7 +126,8 @@ final class EditorStyleMemory {
                 else: DecorationStyle.standardCornerRadius),
             shadow: number(
                 stored["shadow"], in: DecorationStyle.shadowRange,
-                else: DecorationStyle.standardShadow))
+                else: DecorationStyle.standardShadow),
+            customColor: (stored["customColor"] as? String).flatMap(DecorationColor.init(hex:)))
     }
 
     /// The case that has the stored name; `factory` for anything else.

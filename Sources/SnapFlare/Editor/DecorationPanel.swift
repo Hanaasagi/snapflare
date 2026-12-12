@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The panel of the decoration (F-005, M10.3): beside the canvas, as wide as
-/// `EditorGeometry.decorationPanelWidth`, and as high as the window. It is where the user chooses
+/// The panel of the decoration (F-005, M10.3): over the right of the canvas, as wide as
+/// `EditorGeometry.decorationPanelWidth`, and as high as the canvas. It is where the user chooses
 /// the background, the margin, the corners and the shadow, turns the decoration on and off, and
 /// sees how large the picture they get will be.
 ///
@@ -10,6 +10,9 @@ import SwiftUI
 /// while Copy or Save is going on. A panel that is taller than the window scrolls.
 struct DecorationPanel: View {
     @ObservedObject var state: EditorState
+    /// What a press on the custom swatch does when the user is to be asked for a color: it shows
+    /// the color panel, which is the window's to do. A Preview does nothing.
+    var pickCustomColor: () -> Void = {}
     @Environment(\.locale) private var locale
 
     /// The width of what is in the panel: what the padding leaves.
@@ -32,9 +35,8 @@ struct DecorationPanel: View {
             .frame(width: EditorGeometry.decorationPanelWidth, alignment: .topLeading)
         }
         .frame(width: EditorGeometry.decorationPanelWidth)
+        // The edge on the left of the panel is the curve of the handle, which has its line.
         .background(.bar)
-        // A line of its own: outside a stack a `Divider` is horizontal.
-        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
         .disabled(state.isBusy)
     }
 
@@ -63,36 +65,55 @@ struct DecorationPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("editor.decorate.background", bundle: .snapflare)
                 .font(.subheadline.weight(.semibold))
-            swatches(
-                "editor.decorate.section.plain",
-                [.transparent] + DecorationSolid.allCases.map { .solid($0) })
-            swatches(
-                "editor.decorate.section.gradient",
-                DecorationGradient.allCases.map { .gradient($0) })
+            swatches
             wallpaperSection
         }
     }
 
-    private func swatches(_ title: String, _ choices: [DecorationBackground]) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(LocalizedStringKey(title), bundle: .snapflare)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            // Rows of stacks and not a lazy grid: all the swatches are there from the first
-            // layout, and so are their press areas.
-            VStack(alignment: .leading, spacing: Swatch.rowGap) {
-                ForEach(Array(Self.rows(of: choices).enumerated()), id: \.offset) { _, row in
-                    HStack(spacing: Swatch.columnGap) {
-                        ForEach(row, id: \.self) { choice in
-                            Swatch(
-                                background: choice,
-                                isSelected: state.decorationStyle.background == choice
-                            ) {
-                                state.setDecorationBackground(choice)
-                            }
-                        }
-                    }
+    /// What a cell of the grid of swatches is: a background that is the same for everyone, or the
+    /// color of the user's own, which is the last cell.
+    enum Cell: Hashable {
+        case background(DecorationBackground)
+        case custom
+    }
+
+    /// The sixteen cells, in the order they are laid: nothing, the six plain colors, the eight
+    /// gradients, and the custom color. They are one group, in four rows of four.
+    static let cells: [Cell] =
+        ([DecorationBackground.transparent] + DecorationSolid.allCases.map { .solid($0) }
+        + DecorationGradient.allCases.map { .gradient($0) }).map { .background($0) }
+        + [.custom]
+
+    private var swatches: some View {
+        // Rows of stacks and not a lazy grid: all the swatches are there from the first layout,
+        // and so are their press areas.
+        VStack(alignment: .leading, spacing: Swatch.rowGap) {
+            ForEach(Array(Self.rows(of: Self.cells).enumerated()), id: \.offset) { _, row in
+                HStack(spacing: Swatch.columnGap) {
+                    ForEach(row, id: \.self) { cell in swatch(for: cell) }
                 }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func swatch(for cell: Cell) -> some View {
+        switch cell {
+        case .background(let background):
+            Swatch(
+                look: .background(background),
+                isSelected: state.decorationStyle.background == background
+            ) {
+                state.setDecorationBackground(background)
+            }
+        case .custom:
+            Swatch(
+                look: .custom(state.decorationStyle.customColor),
+                isSelected: state.decorationStyle.background.isCustom
+            ) {
+                // A color the user chose before comes back; with none, or when it is the one
+                // that is on, the user is asked for a color.
+                if state.pressCustomBackground() { pickCustomColor() }
             }
         }
     }
@@ -100,10 +121,10 @@ struct DecorationPanel: View {
     /// How many swatches there are in a row.
     static let swatchesPerRow = 4
 
-    /// The choices in rows of `swatchesPerRow`, the last one with what is left.
-    static func rows(of choices: [DecorationBackground]) -> [[DecorationBackground]] {
-        stride(from: 0, to: choices.count, by: swatchesPerRow).map {
-            Array(choices[$0..<min($0 + swatchesPerRow, choices.count)])
+    /// `cells` in rows of `swatchesPerRow`, the last one with what is left.
+    static func rows<Element>(of cells: [Element]) -> [[Element]] {
+        stride(from: 0, to: cells.count, by: swatchesPerRow).map {
+            Array(cells[$0..<min($0 + swatchesPerRow, cells.count)])
         }
     }
 
@@ -213,7 +234,15 @@ private struct Swatch: View {
     static let columnGap: CGFloat = 12
     static let rowGap: CGFloat = 10
 
-    let background: DecorationBackground
+    /// What is on the swatch.
+    enum Look: Hashable {
+        case background(DecorationBackground)
+        /// The color of the user's own: with none chosen yet it is an empty swatch with a plus,
+        /// which asks for one; with one it is the color, and the plus stays on it.
+        case custom(DecorationColor?)
+    }
+
+    let look: Look
     let isSelected: Bool
     let action: () -> Void
 
@@ -227,20 +256,56 @@ private struct Swatch: View {
                 .overlay(ring)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
+        .accessibilityLabel(Text(verbatim: name))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .overlay {
-            PressArea(action: action, tooltip: RecentsText.string(name, locale: locale))
+            PressArea(action: action, tooltip: name)
                 .padding(.horizontal, -Self.columnGap / 2)
                 .padding(.vertical, -Self.rowGap / 2)
         }
     }
 
-    /// The key of the name: `editor.decorate.` and the name the background is stored under.
-    private var name: String { "editor.decorate.\(background.name)" }
+    /// What the swatch is called, in the language of the panel: the text of the catalog that has
+    /// the name the background is stored under, and for the custom color, its own.
+    private var name: String {
+        switch look {
+        case .background(let background):
+            RecentsText.string("editor.decorate.\(background.name)", locale: locale)
+        case .custom(let color):
+            EditorText.customColorName(color, locale: locale)
+        }
+    }
 
     @ViewBuilder
     private var fill: some View {
+        switch look {
+        case .background(let background):
+            fill(of: background)
+        case .custom(let color):
+            ZStack {
+                if let color {
+                    Self.color(color.rgb)
+                } else {
+                    Color.primary.opacity(0.05)
+                }
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(plusStyle(on: color))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    /// The plus is dark on a light color and light on a dark one, and plain gray on the empty
+    /// swatch.
+    private func plusStyle(on color: DecorationColor?) -> AnyShapeStyle {
+        guard let color else { return AnyShapeStyle(.secondary) }
+        return AnyShapeStyle(
+            color.isLight ? Color.black.opacity(0.55) : Color.white.opacity(0.85))
+    }
+
+    @ViewBuilder
+    private func fill(of background: DecorationBackground) -> some View {
         switch background {
         case .transparent:
             Canvas { context, size in
@@ -260,6 +325,8 @@ private struct Swatch: View {
             }
         case .solid(let solid):
             Self.color(solid.rgb)
+        case .custom(let custom):
+            Self.color(custom.rgb)
         case .gradient(let gradient):
             LinearGradient(
                 colors: [Self.color(gradient.colors.start), Self.color(gradient.colors.end)],
@@ -269,11 +336,19 @@ private struct Swatch: View {
         }
     }
 
+    /// A ring round the swatch: the accent color and thick when it is the one that is on, a fine
+    /// line when it is not, and a dashed one on the custom swatch that has no color yet.
+    @ViewBuilder
     private var ring: some View {
-        RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .strokeBorder(
-                isSelected ? Color.accentColor : Color.primary.opacity(0.18),
-                lineWidth: isSelected ? 2.5 : 1)
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+        if isSelected {
+            shape.strokeBorder(Color.accentColor, lineWidth: 2.5)
+        } else if case .custom(nil) = look {
+            shape.strokeBorder(
+                Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
+        } else {
+            shape.strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+        }
     }
 
     private static func color(_ rgb: AnnotationRGB) -> Color {
@@ -283,7 +358,16 @@ private struct Swatch: View {
 
 /// The wallpaper, to choose as the background: a small picture of it, as wide as the panel's
 /// content, with a ring round it when it is the one that is on.
+///
+/// The picture fills the tile, and a picture of the shape of a screen is taller than the tile
+/// when it does: what is beyond is cut off in the drawing, but not in what the mouse reaches. A
+/// picture that is left to take presses took them from the last row of swatches above the tile,
+/// in the lower part of each (the acceptance of M10.3, after the swatches had been given press
+/// areas that fill the grid: the areas were there, and something above them took the press).
+/// The picture is so shaped that it takes none, and the tile is the rectangle that is drawn.
 private struct WallpaperTile: View {
+    static let height: CGFloat = 64
+
     let image: CGImage
     let width: CGFloat
     let isSelected: Bool
@@ -293,11 +377,16 @@ private struct WallpaperTile: View {
 
     var body: some View {
         Button(action: action) {
-            Image(decorative: image, scale: 1)
-                .resizable()
-                .aspectRatio(contentMode: .fill)
-                .frame(width: width, height: 64)
+            Color.clear
+                .frame(width: width, height: Self.height)
+                .overlay {
+                    Image(decorative: image, scale: 1)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .allowsHitTesting(false)
+                }
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .contentShape(Rectangle())
                 .overlay(
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .strokeBorder(

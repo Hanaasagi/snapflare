@@ -1,81 +1,77 @@
 import Foundation
 
-/// What `EdgeReveal` pulls out and puts away: the panel of the decoration, as the editor window
-/// sees it.
+/// What `EdgeReveal` brings up and puts away: the handle at the right edge of the window and the
+/// panel of the decoration that comes out by it, as the editor window sees them.
 @MainActor
 protocol EdgeRevealTarget: AnyObject {
     /// Whether the panel is out.
     var isPanelShown: Bool { get }
-    /// Whether it may come out at this moment: not while Copy or Save is going on, nor while the
-    /// mouse is dragging something.
+    /// Whether the handle may come up and the panel may come out at this moment: not while Copy
+    /// or Save is going on, nor while the mouse is dragging something.
     var canShowPanel: Bool { get }
-    /// Whether the user is in the middle of something in the panel, a number that is being typed,
-    /// which a panel that went away would take the keyboard from.
+    /// Whether the user is in the middle of something for the panel, a number that is being typed
+    /// or a color that is being chosen, which a panel that went away would take from them.
     var isPanelHeld: Bool { get }
+    /// Brings the handle up from the edge, or puts it down.
+    func setHandle(raised: Bool)
     /// Brings the panel out, or puts it away.
     func setPanel(shown: Bool)
 }
 
-/// When the panel of the decoration comes out of the right edge of the window and when it goes
-/// back (F-005, M10.3). It is the whole of the interaction that is not drawing: where the pointer
-/// is, and how long it has been there, becomes "out" or "away".
+/// When the handle comes up at the right edge of the window, and when the panel of the decoration
+/// comes out by it and goes back (F-005, M10.3). It is the whole of the interaction that is not
+/// drawing: where the pointer is, how long it has been there, and a click on the handle.
 ///
-/// The pointer on the tab brings the panel out after `showDelay`, so that a pointer that only
-/// crosses the edge on its way somewhere else does not. The panel stays while the pointer is on
-/// it or on the tab, and goes back `hideDelay` after the pointer has left both, so that a pointer
-/// that strays out of the panel for a moment finds it still there. A click on the tab keeps the
-/// panel out: it stays where the pointer is not, until another click lets it go.
+/// The pointer at the edge brings the handle up after `showDelay`, so that a pointer that only
+/// crosses the edge on its way somewhere else does not. The pointer does not bring the panel out:
+/// a click on the handle does, and a click on it again puts the panel away. A panel that is out,
+/// with its handle, goes back `hideDelay` after the pointer has left both, so that a pointer that
+/// strays out for a moment finds them still there, and a handle that was brought up and not
+/// clicked goes down in the same time after the pointer has left the edge.
 ///
 /// The time comes from a `Scheduler`, so a test moves a clock by hand; what the pointer does and
-/// what the panel is come in as calls and go out as calls on the `target`.
+/// what the handle and the panel are come in as calls and go out as calls on the `target`.
 @MainActor
 final class EdgeReveal {
     /// Where the pointer is, as far as this goes.
     enum Zone: Equatable, Sendable {
-        /// Not on the tab, and not on the panel.
+        /// Not at the edge, and not on the handle or the panel.
         case away
-        case tab
+        /// In the strip along the right edge of the window, where the handle comes up from.
+        case edge
+        /// On the handle: on the lens that is up, at the edge or on the left of the panel.
+        case handle
+        /// On the panel that is out.
         case panel
     }
 
-    /// How long the pointer has to be on the tab before the panel comes out.
-    static let showDelay: TimeInterval = 0.15
-    /// How long the pointer has to be away before the panel goes back.
-    static let hideDelay: TimeInterval = 0.4
+    /// How long the pointer has to be at the edge before the handle comes up.
+    static let showDelay: TimeInterval = 0.1
+    /// How long the pointer has to be away before the handle goes down and the panel goes back.
+    static let hideDelay: TimeInterval = 0.3
 
     weak var target: (any EdgeRevealTarget)?
 
-    /// The user keeps the panel out: it stays where it is until a click on the tab, or until
-    /// there is no panel any more.
-    private(set) var isKept = false {
-        didSet {
-            if isKept != oldValue { onKeptChanged?(isKept) }
-        }
-    }
+    /// Whether the pointer has brought the handle up: it is not the same as the handle being
+    /// there to see, which it also is while the panel is out.
+    private(set) var isHandleRaised = false
 
-    /// Told when `isKept` changes, after it has.
-    var onKeptChanged: ((Bool) -> Void)?
-
-    /// Whether there is a panel at all. It is not there with the crop tool on: whatever was kept
-    /// is let go, and nothing comes out until it is there again.
+    /// Whether there is a panel at all. It is not there with the crop tool on: the handle goes
+    /// down and the panel goes back, and nothing comes up until it is there again.
     var isAvailable = true {
         didSet {
             guard isAvailable != oldValue, !isAvailable else { return }
-            cancelShowing()
-            cancelHiding()
-            isKept = false
-            isSuppressed = false
+            cancelRaising()
+            cancelLowering()
+            lowerHandle()
             if target?.isPanelShown == true { target?.setPanel(shown: false) }
         }
     }
 
     private let scheduler: any Scheduler
     private var zone = Zone.away
-    /// The panel was put away by a click while the pointer is on the tab: it does not come out
-    /// again until the pointer has left the tab.
-    private var isSuppressed = false
-    private var showing: ScheduledWork?
-    private var hiding: ScheduledWork?
+    private var raising: ScheduledWork?
+    private var lowering: ScheduledWork?
 
     init(scheduler: any Scheduler) {
         self.scheduler = scheduler
@@ -87,89 +83,105 @@ final class EdgeReveal {
     /// when the zone is the same.
     func pointerMoved(to zone: Zone) {
         guard zone != self.zone else {
-            // A pointer that has rested on the tab while the panel could not come out, because a
-            // Copy or a drag was going on, brings it out with its next move.
-            if zone == .tab { showSoon() }
+            // A pointer that has rested at the edge while the handle could not come up, because
+            // a Copy or a drag was going on, brings it up with its next move.
+            if zone == .edge || zone == .handle { raiseSoon() }
             return
         }
         self.zone = zone
         switch zone {
         case .away:
-            isSuppressed = false
-            cancelShowing()
-            hideSoon()
-        case .tab:
-            cancelHiding()
-            showSoon()
+            cancelRaising()
+            lowerSoon()
+        case .edge, .handle:
+            cancelLowering()
+            raiseSoon()
         case .panel:
-            cancelShowing()
-            cancelHiding()
+            cancelRaising()
+            cancelLowering()
         }
     }
 
-    /// The panel was put away by something other than the pointer or the tab: a panel that is
-    /// not out is not kept.
-    func panelDidClose() {
-        cancelHiding()
-        isKept = false
-    }
-
-    /// A click on the tab: the panel is kept out, or, when it was, let go.
-    func tabClicked() {
-        cancelShowing()
-        cancelHiding()
+    /// A click on the handle: the panel comes out, or, when it is out, goes back. This is also
+    /// what a key or VoiceOver does, with no pointer at the edge at all.
+    func handleClicked() {
+        cancelRaising()
+        cancelLowering()
         guard let target else { return }
-        if isKept {
-            isKept = false
-            // The pointer is on the tab, which would bring the panel out again.
-            isSuppressed = true
+        if target.isPanelShown {
             target.setPanel(shown: false)
-        } else if isAvailable {
+            lowerHandle()
+        } else if isAvailable, target.canShowPanel {
+            raiseHandle()
             target.setPanel(shown: true)
-            isKept = target.isPanelShown
         }
+    }
+
+    /// The panel is not out any more, whoever put it away: the handle goes down with it, and the
+    /// pointer is somewhere that the next move of the mouse tells.
+    func panelDidClose() {
+        cancelLowering()
+        cancelRaising()
+        lowerHandle()
+        zone = .away
     }
 
     // MARK: Time
 
-    private func showSoon() {
-        guard isAvailable, !isSuppressed, showing == nil, let target, !target.isPanelShown,
+    private func raiseSoon() {
+        guard isAvailable, !isHandleRaised, raising == nil, let target, !target.isPanelShown,
             target.canShowPanel
         else { return }
-        showing = scheduler.schedule(after: Self.showDelay) { [weak self] in self?.show() }
+        raising = scheduler.schedule(after: Self.showDelay) { [weak self] in self?.raiseNow() }
     }
 
-    private func show() {
-        showing = nil
-        guard isAvailable, !isSuppressed, zone == .tab, let target, target.canShowPanel else {
-            return
+    private func raiseNow() {
+        raising = nil
+        guard isAvailable, zone == .edge || zone == .handle, let target, !target.isPanelShown,
+            target.canShowPanel
+        else { return }
+        raiseHandle()
+    }
+
+    private func lowerSoon() {
+        guard lowering == nil, let target, isHandleRaised || target.isPanelShown else { return }
+        lowering = scheduler.schedule(after: Self.hideDelay) { [weak self] in self?.lowerNow() }
+    }
+
+    private func lowerNow() {
+        lowering = nil
+        guard zone == .away, let target else { return }
+        if target.isPanelShown {
+            // Something is being typed in the panel, or a color is being chosen for it: it goes
+            // when that is over.
+            if target.isPanelHeld {
+                lowerSoon()
+                return
+            }
+            target.setPanel(shown: false)
         }
-        target.setPanel(shown: true)
+        lowerHandle()
     }
 
-    private func hideSoon() {
-        guard !isKept, hiding == nil, let target, target.isPanelShown else { return }
-        hiding = scheduler.schedule(after: Self.hideDelay) { [weak self] in self?.hide() }
+    private func raiseHandle() {
+        guard !isHandleRaised else { return }
+        isHandleRaised = true
+        target?.setHandle(raised: true)
     }
 
-    private func hide() {
-        hiding = nil
-        guard !isKept, zone == .away, let target, target.isPanelShown else { return }
-        // Something is being typed in the panel: it goes when that is over.
-        if target.isPanelHeld {
-            hideSoon()
-            return
-        }
-        target.setPanel(shown: false)
+    private func lowerHandle() {
+        guard isHandleRaised else { return }
+        isHandleRaised = false
+        target?.setHandle(raised: false)
     }
 
-    private func cancelShowing() {
-        showing?.cancel()
-        showing = nil
+    private func cancelRaising() {
+        raising?.cancel()
+        raising = nil
     }
 
-    private func cancelHiding() {
-        hiding?.cancel()
-        hiding = nil
+    private func cancelLowering() {
+        lowering?.cancel()
+        lowering = nil
     }
 }

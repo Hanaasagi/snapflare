@@ -45,6 +45,43 @@ private func panel(
     panel(decoration: DecorationStyle(background: .solid(.charcoal), margin: 96, shadow: 70))
 }
 
+#Preview("Decoration panel: a color of one's own is the background") {
+    panel(decoration: DecorationStyle(background: .custom(DecorationColor(120, 40, 140))))
+}
+
+#Preview("Decoration panel: a color of one's own, dark") {
+    panel(decoration: DecorationStyle(background: .custom(DecorationColor(120, 40, 140))))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Decoration panel: a color of one's own, Simplified Chinese") {
+    panel(decoration: DecorationStyle(background: .custom(DecorationColor(120, 40, 140))))
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Decoration panel: a light color of one's own") {
+    panel(decoration: DecorationStyle(background: .custom(DecorationColor(250, 240, 120))))
+}
+
+#Preview("Decoration panel: a dark color of one's own, dark") {
+    panel(decoration: DecorationStyle(background: .custom(DecorationColor(10, 10, 12))))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Decoration panel: a color of one's own that is kept, and another background") {
+    panel(
+        decoration: DecorationStyle(
+            background: .solid(.green), customColor: DecorationColor(250, 190, 20)))
+}
+
+#Preview("Decoration panel: a color of one's own that is kept, dark") {
+    panel(
+        decoration: DecorationStyle(
+            background: .gradient(.rose), customColor: DecorationColor(250, 190, 20))
+    )
+    .preferredColorScheme(.dark)
+}
+
 #Preview("Decoration panel: nothing behind, no corners, no shadow") {
     panel(
         decoration: DecorationStyle(
