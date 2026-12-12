@@ -86,8 +86,9 @@ enum MosaicPicture {
     }
 
     /// The tent filter of Accelerate over premultiplied 8-bit pixels, so that what is
-    /// transparent does not darken what is beside it.
-    private static func convolved(_ image: CGImage, kernelWidth: Int) -> CGImage? {
+    /// transparent does not darken what is beside it. The shadow of a decoration is blurred by
+    /// it too (`DecorationShadow`).
+    static func convolved(_ image: CGImage, kernelWidth: Int) -> CGImage? {
         let width = image.width
         let height = image.height
         guard
