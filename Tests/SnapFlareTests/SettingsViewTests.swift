@@ -130,6 +130,70 @@ struct SettingsViewTests {
         #expect(SettingsView.width == 480)
     }
 
+    // MARK: - About
+
+    /// A picture of one color, 512 points square: about as large as what the icon file holds, so
+    /// that a page which took over the size of its picture would show.
+    private static func solid(_ color: NSColor, side: CGFloat = 512) -> NSImage {
+        NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            color.setFill()
+            rect.fill()
+            return true
+        }
+    }
+
+    private static func isRed(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red > 200 && pixel.green < 60 && pixel.blue < 60
+    }
+
+    @Test("the About page shows the icon at the top and in the middle, 96 points square")
+    func aboutIcon() throws {
+        let page = try #require(
+            RenderedImage(
+                AboutSettingsView(info: AboutInfo(infoDictionary: nil), icon: Self.solid(.red))))
+
+        let down = page.runs(inColumn: page.width / 2, where: Self.isRed)
+        let rows = try #require(down.first)
+        #expect(down.count == 1)
+        #expect(rows.count == 96)
+        #expect(rows.lowerBound == 20)
+
+        let across = page.runs(inRow: rows.lowerBound + 48, where: Self.isRed)
+        #expect(across == [192..<288])
+        #expect(page.width == 480)
+    }
+
+    @Test("the About page shows the icon of the running app unless it is given another")
+    func aboutDefaultIcon() throws {
+        let info = AboutInfo(infoDictionary: nil)
+        let given = try #require(
+            RenderedImage(
+                AboutSettingsView(
+                    info: info, icon: NSApplication.shared.applicationIconImage ?? NSImage())))
+        let page = try #require(RenderedImage(AboutSettingsView(info: info)))
+        let frame = CGRect(x: 192, y: CGFloat(page.height) - 116, width: 96, height: 96)
+
+        // Something is drawn there, and it is the same thing.
+        let drawn = (20..<116).reduce(0) { count, row in
+            count + (192..<288).filter { !page.pixel(column: $0, row: row).isEmpty }.count
+        }
+        #expect(drawn > 1000)
+        #expect(page.differences(from: given, in: frame) == 0)
+    }
+
+    @Test("the About page is as tall as its text and its icon, not as the picture of the icon")
+    func aboutHeight() {
+        let small = size(
+            of: AboutSettingsView(
+                info: AboutInfo(infoDictionary: nil), icon: Self.solid(.red, side: 64)))
+        let large = size(
+            of: AboutSettingsView(
+                info: AboutInfo(infoDictionary: nil), icon: Self.solid(.red, side: 1024)))
+
+        #expect(small == large)
+        #expect(small.height < 300)
+    }
+
     // MARK: - Permission
 
     @Test("the permission page shows the status when the permission is granted, not an empty page")
