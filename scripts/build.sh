@@ -34,6 +34,9 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/SnapFlare" "$APP/Contents/MacOS/SnapFlare"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp -R "$BIN_DIR/$RESOURCE_BUNDLE" "$APP/Contents/Resources/$RESOURCE_BUNDLE"
+# The icon that CFBundleIconFile in Info.plist names. It is made by scripts/make-icon.sh and
+# committed, so building the app does not need to make it.
+cp "$ROOT/Resources/AppIcon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 # SwiftPM links with the deployment target as the SDK version (sdk 14.0 although the SDK is a
 # newer one), and macOS 26 and later draw a binary like that in the compatibility look they keep
