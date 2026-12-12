@@ -293,4 +293,92 @@ struct DecorationTests {
             DecorationStyle(background: .custom(DecorationColor(1, 2, 3)))
                 != DecorationStyle(background: .custom(DecorationColor(1, 2, 4))))
     }
+
+    // MARK: The picture of the user's own
+
+    @Test("the picture of the user's own is a background with a name, and the name gives it back")
+    func customImageName() {
+        let background = DecorationBackground.customImage
+
+        #expect(background.name == "customImage")
+        #expect(DecorationBackground(name: "customImage") == background)
+        #expect(background.isCustomImage)
+        // It is not the color of the user's own, which has an answer of its own.
+        #expect(!background.isCustom)
+        #expect(!DecorationBackground.custom(.standard).isCustomImage)
+        #expect(!DecorationBackground.wallpaper.isCustomImage)
+    }
+
+    @Test("a name that is not the picture's, though it looks like it, gives no background")
+    func unknownCustomImageNames() {
+        let names = [
+            "customimage", "CustomImage", "customImage ", " customImage", "custom.image",
+            "custom-image", "custom_image", "image", "customImage.png", "wallpaper.customImage",
+        ]
+        for name in names {
+            #expect(DecorationBackground(name: name) == nil, "\(name)")
+        }
+    }
+
+    @Test("the picture of the user's own is not among the choices that are the same for everyone")
+    func customImageIsNotAmongTheChoices() {
+        #expect(!DecorationBackground.all.contains(.customImage))
+        #expect(DecorationBackground.all.count == 16)
+        #expect(DecorationBackground.all.allSatisfy { !$0.isCustomImage })
+    }
+
+    @Test("with the picture chosen and none to draw, the background is the standard one")
+    func customImageIsGone() {
+        let style = DecorationStyle(background: .customImage)
+        let picture = TestImages.flat(width: 8, height: 8, red: 1, green: 0, blue: 0)
+
+        #expect(Decoration(style: style).background == .standard)
+        #expect(Decoration(style: style, customImage: nil).background == .standard)
+        #expect(Decoration(style: style, customImage: picture).background == .customImage)
+        // The style is what it was: only what is drawn is the standard one.
+        #expect(Decoration(style: style).style.background == .customImage)
+    }
+
+    @Test("the wallpaper is not the picture of the user's own, and neither stands in for the other")
+    func twoPicturesAreTwoBackgrounds() {
+        let picture = TestImages.flat(width: 8, height: 8, red: 1, green: 0, blue: 0)
+        let wallpaper = TestImages.flat(width: 8, height: 8, red: 0, green: 0, blue: 1)
+        let ownStyle = DecorationStyle(background: .customImage)
+        let wallpaperStyle = DecorationStyle(background: .wallpaper)
+
+        // The picture of the user's own is not drawn for the wallpaper, nor the wallpaper for it.
+        #expect(Decoration(style: ownStyle, wallpaper: wallpaper).background == .standard)
+        #expect(Decoration(style: wallpaperStyle, customImage: picture).background == .standard)
+        #expect(
+            Decoration(style: ownStyle, wallpaper: wallpaper, customImage: picture).background
+                == .customImage)
+        #expect(
+            Decoration(style: wallpaperStyle, wallpaper: wallpaper, customImage: picture)
+                .background == .wallpaper)
+    }
+
+    @Test("a picture is no use to a background that is not it")
+    func pictureIsNoUseToOthers() {
+        let picture = TestImages.flat(width: 8, height: 8, red: 1, green: 0, blue: 0)
+
+        for background in DecorationBackground.all where background != .wallpaper {
+            #expect(
+                Decoration(
+                    style: DecorationStyle(background: background), wallpaper: picture,
+                    customImage: picture
+                ).background == background, "\(background)")
+        }
+    }
+
+    @Test("the picture leaves the color of the user's own as it was, and is not stored in a style")
+    func customImageAndTheColor() {
+        var style = DecorationStyle()
+        style.background = .custom(DecorationColor(1, 2, 3))
+        style.background = .customImage
+
+        #expect(style.customColor == DecorationColor(1, 2, 3))
+        #expect(style != DecorationStyle(customColor: DecorationColor(1, 2, 3)))
+        #expect(DecorationStyle(background: .customImage) != DecorationStyle())
+        #expect(DecorationStyle(background: .customImage).customColor == nil)
+    }
 }

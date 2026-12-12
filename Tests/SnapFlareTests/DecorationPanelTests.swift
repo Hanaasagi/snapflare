@@ -17,12 +17,14 @@ struct DecorationPanelTests {
     private func state(
         _ style: DecorationStyle? = nil, decorated: Bool = true,
         wallpaper: WallpaperState = .ready(sample),
-        image: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1
+        image: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1,
+        customImage: CGImage? = nil, customImageStatus: CustomImageStatus = .idle
     ) -> EditorState {
         _ = NSApplication.shared
         return PreviewEditor.state(
             imageSize: image, pixelScale: scale, decoration: style, decorated: decorated,
-            panel: true, wallpaper: wallpaper)
+            panel: true, wallpaper: wallpaper, customImage: customImage,
+            customImageStatus: customImageStatus)
     }
 
     private func host(_ state: EditorState, language: String = "en")
@@ -126,6 +128,31 @@ struct DecorationPanelTests {
             #expect(loading < ready && gone < ready, "\(language)")
             #expect(loading < gone, "\(language): a line is shorter than the note")
             #expect(never == gone, "\(language): a wallpaper never asked for is one not to be had")
+        }
+    }
+
+    @Test("a file that could not be read is a note of a line, and a picture or a reading is none")
+    func customImageNote() {
+        let picture = PreviewEditor.ownPicture(width: 64, height: 40)
+        for language in Self.languages {
+            let plain = size(state(), language: language).height
+            let failed = size(state(customImageStatus: .failed), language: language).height
+            let reading = size(state(customImageStatus: .loading), language: language).height
+            let kept = size(state(customImage: picture), language: language).height
+            let chosen = size(
+                state(DecorationStyle(background: .customImage), customImage: picture),
+                language: language
+            ).height
+            let both = size(
+                state(customImage: picture, customImageStatus: .failed), language: language
+            ).height
+            #expect(failed > plain, "\(language): the note of the file is not there")
+            // Nothing is said while the file is read, and the swatch is as large with a picture
+            // on it as without.
+            #expect(reading == plain, "\(language)")
+            #expect(kept == plain && chosen == plain, "\(language)")
+            // A picture that was kept does not take the note away.
+            #expect(both == failed, "\(language)")
         }
     }
 

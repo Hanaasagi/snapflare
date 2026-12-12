@@ -272,8 +272,10 @@ struct EditorStateMemoryTests {
         let second = window(temporary)
         #expect(second.decorationStyle.background == .solid(.green))
         #expect(second.decorationStyle.customColor == plum)
-        // The swatch brings the color back without asking for it, and that is remembered too.
-        #expect(!second.pressCustomBackground())
+        // The color comes back as the background when it is chosen, and that is remembered too.
+        // PARKED (custom color entry): a press on the swatch did it, without asking for the
+        // color, and `pressCustomColorBackground()` is commented out.
+        second.setDecorationBackground(.custom(plum))
         #expect(second.decorationStyle.background == .custom(plum))
         #expect(window(temporary).decorationStyle.background == .custom(plum))
         let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey) ?? [:]

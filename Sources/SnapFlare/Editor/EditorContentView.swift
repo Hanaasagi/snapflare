@@ -36,7 +36,12 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     let overlay: AutoMosaicOverlayView
 
     private let state: EditorState
-    private let colorPicker: any CustomColorPicking
+    /// Where the user picks the picture of a custom background.
+    private let imagePicker: any CustomImagePicking
+    // PARKED (custom color entry): where the user picked the color of a custom background. See
+    // `EditorState.pressCustomBackground`.
+    //
+    // private let colorPicker: any CustomColorPicking
     private let reduceMotion: () -> Bool
     /// How far past the right edge the panel is: all its width while it is away, and none while it
     /// is out. This is what slides.
@@ -62,7 +67,7 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     ///   - auto: The automatic mosaic of the editor, whose button is on the main bar.
     ///   - onSave: The Save button of the main bar.
     ///   - onCopy: The Copy button of the main bar.
-    ///   - colorPicker: Where the user picks the color of a custom background: the color panel
+    ///   - imagePicker: Where the user picks the picture of a custom background: the open panel
     ///     of the system, or a stand-in in a test.
     ///   - scheduler: What the delays of the handle's and the panel's coming and going are told by.
     ///   - reduceMotion: Whether the user asked the system for less motion, which the panel
@@ -70,14 +75,14 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     @MainActor
     init(
         shot: Shot, state: EditorState, auto: AutoMosaic, onSave: @escaping () -> Void,
-        onCopy: @escaping () -> Void, colorPicker: any CustomColorPicking = SystemColorPicker(),
+        onCopy: @escaping () -> Void, imagePicker: any CustomImagePicking = SystemImagePicker(),
         scheduler: any Scheduler = MainScheduler(),
         reduceMotion: @escaping () -> Bool = {
             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         }
     ) {
         self.state = state
-        self.colorPicker = colorPicker
+        self.imagePicker = imagePicker
         self.scheduler = scheduler
         self.reduceMotion = reduceMotion
         isPanelOut = state.isDecorationPanelOpen
@@ -87,16 +92,27 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
         attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
         // The panel has the size it is given, and does not ask the window for any.
-        let panel = NSHostingView(
-            rootView: DecorationPanel(
-                state: state,
-                pickCustomColor: {
-                    // The color panel starts from the color the user chose last, and every color
-                    // that is picked there is the background, as it is picked.
-                    colorPicker.show(color: state.decorationStyle.customColor ?? .standard) {
-                        state.setDecorationBackground(.custom($0))
-                    }
-                }))
+        let panel = NSHostingView(rootView: DecorationPanel(state: state))
+        // The open panel is a sheet of the window the panel is in, and starts in the folder that
+        // the last picture was chosen from; the state reads the file that is chosen, keeps the
+        // folder for the next time, and makes the picture the background.
+        panel.rootView.pickCustomImage = { [weak panel] in
+            imagePicker.show(startingIn: state.customImageFolder, over: panel?.window) {
+                state.chooseCustomImage(at: $0)
+            }
+        }
+        // PARKED (custom color entry): what the swatch did when it asked for a color. The color
+        // panel started from the color the user chose last, and every color that was picked there
+        // was the background, as it was picked.
+        //
+        // let panel = NSHostingView(
+        //     rootView: DecorationPanel(
+        //         state: state,
+        //         pickCustomColor: {
+        //             colorPicker.show(color: state.decorationStyle.customColor ?? .standard) {
+        //                 state.setDecorationBackground(.custom($0))
+        //             }
+        //         }))
         panel.sizingOptions = []
         decorationPanel = panel
         let handle = EdgeHandleView()
@@ -299,9 +315,12 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     var canShowPanel: Bool { state.canShowDecorationPanel }
 
     var isPanelHeld: Bool {
-        // The color panel is on the screen: a color is being chosen for the panel, and the panel
+        // The open panel is on the screen: a picture is being chosen for the panel, and the panel
         // that went away would leave the user choosing for nothing.
-        if colorPicker.isShowing { return true }
+        if imagePicker.isShowing { return true }
+        // PARKED (custom color entry): the same for the color panel.
+        //
+        // if colorPicker.isShowing { return true }
         guard let responder = window?.firstResponder as? NSView else { return false }
         return responder.isDescendant(of: decorationPanel)
     }
@@ -401,12 +420,14 @@ final class EditorContentView: NSView, EdgeRevealTarget {
                 self?.reveal.pointerMoved(to: .away)
             }
         }
-        // A window that is closed lets go of the color panel, which the next window may want.
+        // A window that is closed lets go of the open panel that is on it.
+        // PARKED (custom color entry): it let go of the color panel too, which the next window
+        // may want: `self?.colorPicker.dismiss()`.
         let closing = NotificationCenter.default.publisher(
             for: NSWindow.willCloseNotification, object: window
         )
         .sink { [weak self] _ in
-            MainActor.assumeIsolated { self?.colorPicker.dismiss() }
+            MainActor.assumeIsolated { self?.imagePicker.dismiss() }
         }
         windowSubscriptions = [resigned, closing]
     }

@@ -10,9 +10,15 @@ import SwiftUI
 /// while Copy or Save is going on. A panel that is taller than the window scrolls.
 struct DecorationPanel: View {
     @ObservedObject var state: EditorState
-    /// What a press on the custom swatch does when the user is to be asked for a color: it shows
-    /// the color panel, which is the window's to do. A Preview does nothing.
-    var pickCustomColor: () -> Void = {}
+    /// What a press on the custom swatch does when the user is to be asked for a picture: it
+    /// shows the open panel, which is the window's to do. A Preview does nothing.
+    var pickCustomImage: () -> Void = {}
+    // PARKED (custom color entry): what the custom swatch did when it asked for a color at the
+    // color panel. The swatch asks for a picture now; see `EditorState.pressCustomBackground`.
+    //
+    // /// What a press on the custom swatch does when the user is to be asked for a color: it
+    // /// shows the color panel, which is the window's to do. A Preview does nothing.
+    // var pickCustomColor: () -> Void = {}
     @Environment(\.locale) private var locale
 
     /// The width of what is in the panel: what the padding leaves.
@@ -66,23 +72,29 @@ struct DecorationPanel: View {
             Text("editor.decorate.background", bundle: .snapflare)
                 .font(.subheadline.weight(.semibold))
             swatches
+            if state.customImageStatus == .failed {
+                Text("editor.decorate.customImage.failed", bundle: .snapflare)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             wallpaperSection
         }
     }
 
     /// What a cell of the grid of swatches is: a background that is the same for everyone, or the
-    /// color of the user's own, which is the last cell.
+    /// picture of the user's own, which is the last cell.
     enum Cell: Hashable {
         case background(DecorationBackground)
-        case custom
+        case customImage
     }
 
     /// The sixteen cells, in the order they are laid: nothing, the six plain colors, the eight
-    /// gradients, and the custom color. They are one group, in four rows of four.
+    /// gradients, and the picture of the user's own. They are one group, in four rows of four.
     static let cells: [Cell] =
         ([DecorationBackground.transparent] + DecorationSolid.allCases.map { .solid($0) }
         + DecorationGradient.allCases.map { .gradient($0) }).map { .background($0) }
-        + [.custom]
+        + [.customImage]
 
     private var swatches: some View {
         // Rows of stacks and not a lazy grid: all the swatches are there from the first layout,
@@ -106,15 +118,27 @@ struct DecorationPanel: View {
             ) {
                 state.setDecorationBackground(background)
             }
-        case .custom:
+        case .customImage:
             Swatch(
-                look: .custom(state.decorationStyle.customColor),
-                isSelected: state.decorationStyle.background.isCustom
+                look: .customImage(state.customImage),
+                isSelected: state.decorationStyle.background.isCustomImage
             ) {
-                // A color the user chose before comes back; with none, or when it is the one
-                // that is on, the user is asked for a color.
-                if state.pressCustomBackground() { pickCustomColor() }
+                // A picture the user chose before comes back; with none, or when it is the one
+                // that is on, the user is asked for a picture.
+                if state.pressCustomBackground() { pickCustomImage() }
             }
+        // PARKED (custom color entry): the cell that asked for a color, in the place of the
+        // one above. The look it used, `Swatch.Look.custom`, is still in `Swatch`.
+        //
+        // case .custom:
+        //     Swatch(
+        //         look: .custom(state.decorationStyle.customColor),
+        //         isSelected: state.decorationStyle.background.isCustom
+        //     ) {
+        //         // A color the user chose before comes back; with none, or when it is the one
+        //         // that is on, the user is asked for a color.
+        //         if state.pressCustomColorBackground() { pickCustomColor() }
+        //     }
         }
     }
 
@@ -235,10 +259,14 @@ private struct Swatch: View {
     static let rowGap: CGFloat = 10
 
     /// What is on the swatch.
-    enum Look: Hashable {
+    enum Look {
         case background(DecorationBackground)
+        /// The picture of the user's own: with none chosen yet it is an empty swatch with a plus,
+        /// which asks for one; with one it is the picture, and the plus stays on it.
+        case customImage(CGImage?)
         /// The color of the user's own: with none chosen yet it is an empty swatch with a plus,
-        /// which asks for one; with one it is the color, and the plus stays on it.
+        /// which asks for one; with one it is the color, and the plus stays on it. No swatch of
+        /// the panel has this look while the color is parked (see `EditorState`).
         case custom(DecorationColor?)
     }
 
@@ -266,11 +294,14 @@ private struct Swatch: View {
     }
 
     /// What the swatch is called, in the language of the panel: the text of the catalog that has
-    /// the name the background is stored under, and for the custom color, its own.
+    /// the name the background is stored under, and for the custom picture and the custom color,
+    /// their own.
     private var name: String {
         switch look {
         case .background(let background):
             RecentsText.string("editor.decorate.\(background.name)", locale: locale)
+        case .customImage(let image):
+            EditorText.customImageName(hasImage: image != nil, locale: locale)
         case .custom(let color):
             EditorText.customColorName(color, locale: locale)
         }
@@ -281,6 +312,33 @@ private struct Swatch: View {
         switch look {
         case .background(let background):
             fill(of: background)
+        case .customImage(let image):
+            ZStack {
+                if let image {
+                    // The picture fills the swatch, and a picture is of any shape: what is
+                    // beyond the swatch is cut off in the drawing, and it must not be in what
+                    // the mouse reaches either (see `WallpaperTile`). It is on white, as it is
+                    // in what is saved (`DecorationRenderer`), if it is see-through in places.
+                    Color.white
+                        .overlay {
+                            Image(decorative: image, scale: 1)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .allowsHitTesting(false)
+                        }
+                } else {
+                    Color.primary.opacity(0.05)
+                }
+                // The plus stays on the picture, so that the swatch still says that a press
+                // chooses another one: white with a soft shadow, to be seen on any picture.
+                Image(systemName: "plus")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(
+                        image == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.white)
+                    )
+                    .shadow(color: .black.opacity(image == nil ? 0 : 0.6), radius: 1.5)
+                    .accessibilityHidden(true)
+            }
         case .custom(let color):
             ZStack {
                 if let color {
@@ -331,18 +389,22 @@ private struct Swatch: View {
             LinearGradient(
                 colors: [Self.color(gradient.colors.start), Self.color(gradient.colors.end)],
                 startPoint: .topLeading, endPoint: .bottomTrailing)
-        case .wallpaper:
+        case .wallpaper, .customImage:
+            // The wallpaper has a tile of its own, and the picture of the user's own is a look.
             Color.clear
         }
     }
 
     /// A ring round the swatch: the accent color and thick when it is the one that is on, a fine
-    /// line when it is not, and a dashed one on the custom swatch that has no color yet.
+    /// line when it is not, and a dashed one on the custom swatch that has no picture yet.
     @ViewBuilder
     private var ring: some View {
         let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
         if isSelected {
             shape.strokeBorder(Color.accentColor, lineWidth: 2.5)
+        } else if case .customImage(nil) = look {
+            shape.strokeBorder(
+                Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))
         } else if case .custom(nil) = look {
             shape.strokeBorder(
                 Color.primary.opacity(0.35), style: StrokeStyle(lineWidth: 1, dash: [3, 2.5]))

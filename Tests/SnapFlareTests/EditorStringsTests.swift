@@ -152,6 +152,21 @@ struct EditorStringsTests {
         Row(
             key: "editor.decorate.custom.color", english: "Custom color %@",
             chinese: "自定义颜色 %@"),
+        Row(key: "editor.decorate.customImage", english: "Custom image", chinese: "自定义图片"),
+        Row(
+            key: "editor.decorate.customImage.choose", english: "Choose an image…",
+            chinese: "选择图片…"),
+        Row(
+            key: "editor.decorate.customImage.failed",
+            english:
+                "That file could not be read as a picture (it may not be one, or it may be damaged).",
+            chinese: "没能把这个文件当作图片读取（可能不是图片，或者文件已损坏）。"),
+        Row(
+            key: "editor.decorate.customImage.panel.message",
+            english: "Choose a picture for the background of the decoration.",
+            chinese: "选一张图片，作为装饰的背景。"),
+        Row(
+            key: "editor.decorate.customImage.panel.prompt", english: "Choose", chinese: "选择"),
         Row(key: "editor.decorate.wallpaper", english: "Current wallpaper", chinese: "当前壁纸"),
         Row(
             key: "editor.decorate.wallpaper.note",
@@ -249,6 +264,16 @@ struct EditorStringsTests {
     func customColorNameWithNone() {
         #expect(EditorText.customColorName(nil, locale: english) == "Custom color…")
         #expect(EditorText.customColorName(nil, locale: chinese) == "自定义颜色…")
+    }
+
+    @Test(
+        "the swatch of the picture is called what it does: it asks while empty, and names the picture"
+    )
+    func customImageName() {
+        #expect(EditorText.customImageName(hasImage: false, locale: english) == "Choose an image…")
+        #expect(EditorText.customImageName(hasImage: false, locale: chinese) == "选择图片…")
+        #expect(EditorText.customImageName(hasImage: true, locale: english) == "Custom image")
+        #expect(EditorText.customImageName(hasImage: true, locale: chinese) == "自定义图片")
     }
 
     @Test("the cap that the note names, 80 million pixels, is the cap that is enforced")

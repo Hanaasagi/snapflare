@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// What the editor remembers between windows and launches (F-005, M10.3): how each tool draws,
@@ -13,6 +14,11 @@ import Foundation
 /// type, or not one of the values the editor knows (say, a color that a later version added) is
 /// the factory value, and the fields next to it are kept. There is no way to reset: the user
 /// chooses what they want, and the factory values are only what the first window has.
+///
+/// Two things are kept that are not styles (third round of M10.3): the picture that the user
+/// chose for the background of a decoration, which is kept in memory only, for the windows that
+/// open while the app runs and never on the disk; and the folder it was chosen from, which is
+/// stored, so that the next time the user is asked for a picture the panel starts there.
 @MainActor
 final class EditorStyleMemory {
     /// The kinds a tool draws. The region of the automatic mosaic is not one: detection makes
@@ -25,10 +31,42 @@ final class EditorStyleMemory {
     /// The key the decoration is stored under.
     static let decorationKey = "editor.decoration"
 
+    /// The key the folder that the last picture was chosen from is stored under: its path.
+    static let customImageFolderKey = "editor.customImageFolder"
+
+    /// The one that every window of the app is given, so that a picture that was chosen in one
+    /// is in the next. It is made when it is first asked for, and it reads and writes the
+    /// preferences of the app.
+    static let shared = EditorStyleMemory()
+
+    /// The picture that the user chose from a file for the background, as it was kept: nil until
+    /// one is chosen, and nil again in every launch, since it is not written anywhere. A window
+    /// that opens gets it, and a window that chooses another leaves it for the next.
+    var customImage: CGImage?
+
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    // MARK: The folder of the picture
+
+    /// The folder that a picture was last chosen from, for the panel that asks for the next one
+    /// to start in; nil when none was, or when what is stored is not the path of a folder (an
+    /// empty text, a relative path, anything but text). The folder is not looked at on the disk:
+    /// it may be gone, or on a disk that is not there, and the panel starts where it can.
+    func customImageFolder() -> URL? {
+        guard let path = defaults.string(forKey: Self.customImageFolderKey), path.hasPrefix("/")
+        else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// Remembers the folder that a picture was chosen from, from now on. Only the folder of a
+    /// file is remembered: a URL that is not a file is not.
+    func setCustomImageFolder(_ folder: URL) {
+        guard folder.isFileURL else { return }
+        defaults.set(folder.path, forKey: Self.customImageFolderKey)
     }
 
     // MARK: Tools

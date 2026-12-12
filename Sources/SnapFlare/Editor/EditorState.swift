@@ -177,6 +177,16 @@ final class EditorState: ObservableObject {
     }
     /// The picture of the wallpaper, when the panel got it. It lives in this window only.
     @Published private(set) var wallpaper: WallpaperState
+    /// The picture that the user chose from a file for the background; nil until one is chosen.
+    /// It is kept in memory by `memory` for the windows that open next, and never written to the
+    /// disk (third round of M10.3).
+    @Published private(set) var customImage: CGImage?
+    /// What became of the file that was chosen last: being read, or not a picture.
+    @Published private(set) var customImageStatus: CustomImageStatus
+    /// How a file is read.
+    private let customImageLoad: CustomImageLoad
+    /// Which request for a picture is the last: an answer to an earlier one is of no use.
+    private var customImageRequest = 0
     /// Where the wallpaper comes from; nil for none, which a Preview and most tests do.
     private let wallpaperSource: WallpaperSource?
     /// Which request for the wallpaper is the last: an answer to an earlier one is of no use.
@@ -239,10 +249,19 @@ final class EditorState: ObservableObject {
     /// - Parameter wallpaperSource: How the wallpaper is got when the panel of the decoration
     ///   comes out. With none there is no wallpaper.
     /// - Parameter now: What time it is, for how long ago the wallpaper was asked for.
+    /// - Parameter customImage: The picture of the user's own that the window begins with. With
+    ///   none, it is the one that `memory` has kept, if it has: a window that opens while the app
+    ///   runs has the picture that an earlier window was given, and the first one after a launch
+    ///   has none.
+    /// - Parameter customImageStatus: What the window knows of the last file that was chosen to
+    ///   begin with: nothing, in a window that is opened.
+    /// - Parameter customImageLoad: How the file that the user chose is read.
     init(
         imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1,
         memory: EditorStyleMemory? = nil, wallpaper: WallpaperState = .notAsked,
-        wallpaperSource: WallpaperSource? = nil, now: @escaping () -> Date = Date.init
+        wallpaperSource: WallpaperSource? = nil, now: @escaping () -> Date = Date.init,
+        customImage: CGImage? = nil, customImageStatus: CustomImageStatus = .idle,
+        customImageLoad: @escaping CustomImageLoad = CustomImageLoader.live
     ) {
         self.imageSize = imageSize
         self.viewport = viewport
@@ -251,12 +270,22 @@ final class EditorState: ObservableObject {
         self.wallpaper = wallpaper
         self.wallpaperSource = wallpaperSource
         self.now = now
+        let picture = customImage ?? memory?.customImage
+        self.customImage = picture
+        self.customImageStatus = customImageStatus
+        self.customImageLoad = customImageLoad
         zoom = .fit(imageSize: imageSize, viewport: viewport)
         toolStyles =
             memory?.toolStyles()
             ?? Dictionary(
                 uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, AnnotationStyle()) })
-        decorationStyle = memory?.decoration() ?? DecorationStyle()
+        var style = memory?.decoration() ?? DecorationStyle()
+        // The picture is not remembered between launches, and the choice of it is: a window that
+        // has the choice and no picture to draw has the background that is chosen at first.
+        if style.background == .customImage && picture == nil {
+            style.background = DecorationStyle.standard.background
+        }
+        decorationStyle = style
     }
 
     /// Writes the style of each tool that is not what it was. Only those: a window that changed
@@ -284,7 +313,8 @@ final class EditorState: ObservableObject {
     /// chosen in the picture and not in the decoration (M10.3).
     var shownDecoration: Decoration? {
         guard isDecorated, tool != .crop else { return nil }
-        return Decoration(style: decorationStyle, wallpaper: wallpaper.image)
+        return Decoration(
+            style: decorationStyle, wallpaper: wallpaper.image, customImage: customImage)
     }
 
     /// The decoration of the picture in numbers: the margin that is drawn, the size of the
@@ -307,7 +337,10 @@ final class EditorState: ObservableObject {
     /// What Copy and Save put round the picture: the decoration when it is on, whatever tool is
     /// in use.
     var exportDecoration: Decoration? {
-        isDecorated ? Decoration(style: decorationStyle, wallpaper: wallpaper.image) : nil
+        isDecorated
+            ? Decoration(
+                style: decorationStyle, wallpaper: wallpaper.image, customImage: customImage)
+            : nil
     }
 
     /// The size, in pixels, of the picture that Copy and Save make.
@@ -354,22 +387,89 @@ final class EditorState: ObservableObject {
     }
 
     /// What is behind the picture. Chosen in the panel, remembered, and not a step of the
-    /// history. A color of the user's own is also the one that the swatch of the custom color
-    /// brings back.
+    /// history. A choice ends the note of a file that could not be read: the user has moved on.
+    /// A color of the user's own is also the one that a swatch of the custom color would bring
+    /// back (the panel has none now).
     func setDecorationBackground(_ background: DecorationBackground) {
         guard !isBusy else { return }
+        endNoteOfUnreadableFile()
         decorationStyle.background = background
     }
 
-    /// A press on the swatch of the custom color. A color that the user chose before becomes the
-    /// background when it is not, and the answer is false. When it already is, or there is none
-    /// yet, nothing changes and the answer is true: the user is to be asked for a color.
+    /// The user has moved on from a file that could not be read: the note of it ends.
+    private func endNoteOfUnreadableFile() {
+        if customImageStatus == .failed { customImageStatus = .idle }
+    }
+
+    /// A press on the sixteenth swatch of the panel, the one of the picture of the user's own. A
+    /// picture that the user chose before becomes the background when it is not, and the answer
+    /// is false. When it already is, or there is none yet, nothing changes and the answer is
+    /// true: the user is to be asked for a picture. While the file that was chosen last is being
+    /// read, or while Copy or Save is going on, the swatch takes no press: nothing changes and
+    /// the answer is false. A press ends the note of a file that could not be read: the user has
+    /// moved on.
     func pressCustomBackground() -> Bool {
-        guard !isBusy else { return false }
-        guard let color = decorationStyle.customColor, decorationStyle.background != .custom(color)
-        else { return true }
-        decorationStyle.background = .custom(color)
+        guard !isBusy, customImageStatus != .loading else { return false }
+        endNoteOfUnreadableFile()
+        guard customImage != nil, decorationStyle.background != .customImage else { return true }
+        decorationStyle.background = .customImage
         return false
+    }
+
+    // PARKED (custom color entry): the press on the swatch when it was the one of a color of the
+    // user's own, which asked for a color at the color panel. The swatch asks for a picture now,
+    // above; the color may come back as a feature of its own. The data side of it stays in use:
+    // `DecorationBackground.custom`, `DecorationStyle.customColor`, the key that stores it and
+    // the drawing of it. To bring the entry back, give it a place in the panel and uncomment
+    // this, `DecorationPanel.pickCustomColor` and what `EditorContentView` does with the picker.
+    //
+    // /// A press on the swatch of the custom color. A color that the user chose before becomes
+    // /// the background when it is not, and the answer is false. When it already is, or there is
+    // /// none yet, nothing changes and the answer is true: the user is to be asked for a color.
+    // func pressCustomColorBackground() -> Bool {
+    //     guard !isBusy else { return false }
+    //     guard let color = decorationStyle.customColor,
+    //         decorationStyle.background != .custom(color)
+    //     else { return true }
+    //     decorationStyle.background = .custom(color)
+    //     return false
+    // }
+
+    /// The folder that the panel which asks for a picture starts in: the one that the last
+    /// picture was chosen from, in this launch or an earlier one; nil when there was none, and
+    /// for a window with no memory.
+    var customImageFolder: URL? { memory?.customImageFolder() }
+
+    /// The user chose the file at `url` as the picture of the background. The folder it is in is
+    /// remembered at once, whatever the file turns out to be. The file is read off the main
+    /// thread; when it is a picture it is kept in memory, for this window and the windows that
+    /// open next, and becomes the background. When it is not, the picture that there was, and the
+    /// background, stay as they were, and `customImageStatus` says that it could not be read.
+    /// Choosing again while a file is being read is the later file's: the answer of the earlier
+    /// one is of no use.
+    func chooseCustomImage(at url: URL) {
+        memory?.setCustomImageFolder(url.deletingLastPathComponent())
+        customImageRequest += 1
+        let request = customImageRequest
+        customImageStatus = .loading
+        let load = customImageLoad
+        Task { [weak self] in
+            let picture = await load(url)
+            self?.customImageArrived(picture, request: request)
+        }
+    }
+
+    /// An answer to a request, which counts only when no later request has been made.
+    private func customImageArrived(_ picture: CGImage?, request: Int) {
+        guard request == customImageRequest else { return }
+        guard let picture else {
+            customImageStatus = .failed
+            return
+        }
+        customImage = picture
+        memory?.customImage = picture
+        customImageStatus = .idle
+        setDecorationBackground(.customImage)
     }
 
     /// How much room there is round the picture, in points, from 0 to 160: a number outside is
@@ -392,10 +492,12 @@ final class EditorState: ObservableObject {
     }
 
     /// The button of the panel that brings the four settings back to what they are at first. The
-    /// switch is not one of them, nor is the color of the user's own that the custom swatch
-    /// keeps, and the styles of the tools have no such button.
+    /// switch is not one of them, nor is the picture of the user's own that the custom swatch
+    /// keeps (or the color of the user's own, which a later version may bring back), and the
+    /// styles of the tools have no such button. The note of a file that could not be read ends.
     func resetDecoration() {
         guard !isBusy else { return }
+        endNoteOfUnreadableFile()
         reframing {
             var standard = DecorationStyle.standard
             standard.customColor = decorationStyle.customColor

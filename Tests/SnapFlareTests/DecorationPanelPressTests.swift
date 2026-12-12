@@ -20,12 +20,12 @@ struct DecorationPanelPressTests {
     private static let languages = ["en", "zh-Hans"]
 
     /// What each swatch chooses, in reading order: nothing, the plain ones, then the gradients.
-    /// The swatch after them, the sixteenth, is the custom color's.
+    /// The swatch after them, the sixteenth, is the picture of the user's own.
     private static let choices: [DecorationBackground] =
         [.transparent] + DecorationSolid.allCases.map { .solid($0) }
         + DecorationGradient.allCases.map { .gradient($0) }
 
-    /// How many swatches there are: the choices and the custom color.
+    /// How many swatches there are: the choices and the custom picture.
     private static let swatchCount = choices.count + 1
 
     /// The panel in a window that is never shown, and the press areas that SwiftUI made of it.
@@ -77,18 +77,23 @@ struct DecorationPanelPressTests {
     /// A panel for the style given, with the decoration on unless `decorated` says it is not.
     private func rig(
         decorated: Bool = true, wallpaper: WallpaperState = .unavailable,
-        background: DecorationBackground = .wallpaper, customColor: DecorationColor? = nil,
-        language: String = "en", pickCustomColor: @escaping () -> Void = {}
+        background: DecorationBackground = .wallpaper, customImage: CGImage? = nil,
+        customImageStatus: CustomImageStatus = .idle, language: String = "en",
+        pickCustomImage: @escaping () -> Void = {}
     ) throws -> Rig {
         _ = NSApplication.shared
         let state = PreviewEditor.state(
-            decoration: DecorationStyle(background: background, customColor: customColor),
-            decorated: decorated, panel: true, wallpaper: wallpaper)
+            decoration: DecorationStyle(background: background), decorated: decorated,
+            panel: true, wallpaper: wallpaper, customImage: customImage,
+            customImageStatus: customImageStatus)
         let host = NSHostingView(
             rootView: AnyView(
-                DecorationPanel(state: state, pickCustomColor: pickCustomColor)
+                DecorationPanel(state: state, pickCustomImage: pickCustomImage)
                     .environment(\.locale, Locale(identifier: language))))
         host.frame = CGRect(x: 0, y: 0, width: EditorGeometry.decorationPanelWidth, height: 720)
+        // The light appearance, whatever the machine has: what the panel draws, the colors of the
+        // + among it, are the same in every run.
+        host.appearance = NSAppearance(named: .aqua)
         let window = NSWindow(
             contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -198,6 +203,49 @@ struct DecorationPanelPressTests {
         }
     }
 
+    /// Shapes of the pictures that a user may choose: the shapes of screens and photographs, a
+    /// panorama, a strip, a column, and one that is a few pixels.
+    private static let ownPictureShapes: [(name: String, width: Int, height: Int)] = [
+        ("16:10", 640, 400), ("4:3", 640, 480), ("1:1", 400, 400), ("21:9", 840, 360),
+        ("9:16", 360, 640), ("1:8", 80, 640), ("8:1", 640, 80), ("3×2 px", 3, 2),
+    ]
+
+    @Test(
+        "a picture of the user's own of any shape leaves every point of the cells to the swatches")
+    func customImageTakesNothingBeyondItsSwatch() throws {
+        for shape in Self.ownPictureShapes {
+            // The swatch scales the picture to fill itself, so what counts is the shape. What
+            // the picture would take is a band of some points: every sixth point finds it.
+            let picture = PreviewEditor.ownPicture(width: shape.width, height: shape.height)
+            let missed = unreached(in: try rig(customImage: picture), step: 6)
+
+            #expect(
+                missed.isEmpty,
+                "\(shape.name): \(missed.count) points, from \(String(describing: missed.first))")
+        }
+    }
+
+    @Test(
+        "a press low in the swatches round the custom one chooses them, with a tall picture in it")
+    func lowAroundTheCustomSwatch() throws {
+        // A picture that is taller than the swatch reaches over the swatches above and beside
+        // it when it fills the swatch and takes presses (the acceptance of M10.3, for the
+        // wallpaper): the swatch above the custom one, and the three beside it in its row.
+        let picture = PreviewEditor.ownPicture(width: 120, height: 640)
+        let rig = try rig(background: .solid(.white), customImage: picture)
+
+        for index in [11, 12, 13, 14] {
+            let frame = rig.frame(rig.areas[index])
+            for y in stride(from: frame.midY, through: frame.maxY - 5, by: 1) {
+                rig.state.setDecorationBackground(.solid(.white))
+                rig.press(at: CGPoint(x: frame.midX, y: y))
+                #expect(
+                    rig.state.decorationStyle.background == Self.choices[index],
+                    "swatch \(index), \(y - frame.minY) points from its top")
+            }
+        }
+    }
+
     @Test("the points just outside the grid are no area: the margins of the panel and the title")
     func outsideTheGrid() throws {
         let rig = try rig()
@@ -238,13 +286,14 @@ struct DecorationPanelPressTests {
     }
 
     @Test(
-        "a press low in the custom swatch, the last one, asks for a color, with that wallpaper too")
+        "a press low in the custom swatch, the last one, asks for a picture, with that wallpaper too"
+    )
     func lowInTheCustomSwatch() throws {
         var asked = 0
         let picture = PreviewEditor.wallpaper(width: 640, height: 400)
         let rig = try rig(
             wallpaper: .ready(picture), background: .solid(.white),
-            pickCustomColor: { asked += 1 })
+            pickCustomImage: { asked += 1 })
         let frame = rig.frame(rig.areas[15])
 
         var presses = 0
@@ -405,8 +454,8 @@ struct DecorationPanelPressTests {
             let locale = Locale(identifier: language)
             let rig = try rig(wallpaper: .ready(Self.sample), language: language)
             let keys =
-                Self.choices.map { "editor.decorate.\($0.name)" } + ["editor.decorate.custom"]
-                + ["editor.decorate.wallpaper"]
+                Self.choices.map { "editor.decorate.\($0.name)" }
+                + ["editor.decorate.customImage.choose"] + ["editor.decorate.wallpaper"]
             for (area, key) in zip(rig.areas, keys) {
                 let name = RecentsText.string(key, locale: locale)
                 #expect(name != key && !name.isEmpty, "\(language): no text for \(key)")
@@ -417,61 +466,128 @@ struct DecorationPanelPressTests {
         #expect(seen["en"] != seen["zh-Hans"], "the two languages say the same")
     }
 
-    @Test("the custom swatch with a color says which, with its digits, in both languages")
-    func customTooltip() throws {
-        for (language, text) in [("en", "Custom color #14B8A6"), ("zh-Hans", "自定义颜色 #14B8A6")] {
-            let rig = try rig(customColor: .standard, language: language)
+    // PARKED (custom color entry): the tests of the swatch when it asked for a color at the
+    // color panel. They go with the entry that is commented out in `DecorationPanel`,
+    // `EditorState` and `EditorContentView`; bring them back with it.
+    //
+    // @Test("the custom swatch with a color says which, with its digits, in both languages")
+    // func customTooltip() throws {
+    //     for (language, text) in [("en", "Custom color #14B8A6"), ("zh-Hans", "自定义颜色 #14B8A6")] {
+    //         let rig = try rig(customColor: .standard, language: language)
+    //
+    //         #expect(rig.areas[15].toolTip == text, "\(language)")
+    //     }
+    // }
 
-            #expect(rig.areas[15].toolTip == text, "\(language)")
+    @Test("the custom swatch says what it does: choose while empty, the picture once it has one")
+    func customTooltip() throws {
+        let picture = PreviewEditor.ownPicture(width: 64, height: 40)
+        for (language, empty, filled) in [
+            ("en", "Choose an image…", "Custom image"), ("zh-Hans", "选择图片…", "自定义图片"),
+        ] {
+            #expect(try rig(language: language).areas[15].toolTip == empty, "\(language)")
+            #expect(
+                try rig(customImage: picture, language: language).areas[15].toolTip == filled,
+                "\(language)")
         }
     }
 
     // MARK: The custom color
 
-    @Test("a press on the custom swatch with no color of the user's asks for one, and chooses none")
+    // PARKED (custom color entry): the tests of the swatch when it asked for a color at the
+    // color panel. They go with the entry that is commented out in `DecorationPanel`,
+    // `EditorState` and `EditorContentView`; bring them back with it.
+    //
+    // @Test("a press on the custom swatch with no color of the user's asks for one, and chooses none")
+    // func customAsks() throws {
+    //     var asked = 0
+    //     let rig = try rig(background: .solid(.white), pickCustomColor: { asked += 1 })
+    //     let frame = rig.frame(rig.areas[15])
+    //
+    //     rig.press(at: CGPoint(x: frame.midX, y: frame.midY))
+    //
+    //     #expect(asked == 1)
+    //     #expect(rig.state.decorationStyle.background == .solid(.white))
+    //     #expect(rig.state.decorationStyle.customColor == nil)
+    // }
+
+    @Test("a press on the custom swatch with no picture asks for one, and chooses none")
     func customAsks() throws {
         var asked = 0
-        let rig = try rig(background: .solid(.white), pickCustomColor: { asked += 1 })
+        let rig = try rig(background: .solid(.white), pickCustomImage: { asked += 1 })
         let frame = rig.frame(rig.areas[15])
 
         rig.press(at: CGPoint(x: frame.midX, y: frame.midY))
 
         #expect(asked == 1)
         #expect(rig.state.decorationStyle.background == .solid(.white))
-        #expect(rig.state.decorationStyle.customColor == nil)
+        #expect(rig.state.customImage == nil)
     }
 
+    // PARKED (custom color entry): the tests of the swatch when it asked for a color at the
+    // color panel. They go with the entry that is commented out in `DecorationPanel`,
+    // `EditorState` and `EditorContentView`; bring them back with it.
+    //
+    // @Test(
+    //     "with a color of the user's, the first press brings it back, and the next asks for another")
+    // func customBringsItsColorBack() throws {
+    //     var asked = 0
+    //     let color = DecorationColor(20, 184, 166)
+    //     let rig = try rig(
+    //         background: .solid(.white), customColor: color, pickCustomColor: { asked += 1 })
+    //     let frame = rig.frame(rig.areas[15])
+    //     let middle = CGPoint(x: frame.midX, y: frame.midY)
+    //
+    //     rig.press(at: middle)
+    //     #expect(rig.state.decorationStyle.background == .custom(color))
+    //     #expect(asked == 0)
+    //
+    //     rig.press(at: middle)
+    //     #expect(rig.state.decorationStyle.background == .custom(color))
+    //     #expect(asked == 1)
+    //
+    //     // Another background, and the swatch brings the color back without asking.
+    //     let other = rig.frame(rig.areas[3])
+    //     rig.press(at: CGPoint(x: other.midX, y: other.midY))
+    //     #expect(rig.state.decorationStyle.background == Self.choices[3])
+    //     rig.press(at: middle)
+    //     #expect(rig.state.decorationStyle.background == .custom(color))
+    //     #expect(asked == 1)
+    // }
+
     @Test(
-        "with a color of the user's, the first press brings it back, and the next asks for another")
-    func customBringsItsColorBack() throws {
+        "with a picture of the user's, the first press brings it back, and the next asks for another"
+    )
+    func customBringsItsPictureBack() throws {
         var asked = 0
-        let color = DecorationColor(20, 184, 166)
+        let picture = PreviewEditor.ownPicture(width: 64, height: 40)
         let rig = try rig(
-            background: .solid(.white), customColor: color, pickCustomColor: { asked += 1 })
+            background: .solid(.white), customImage: picture, pickCustomImage: { asked += 1 })
         let frame = rig.frame(rig.areas[15])
         let middle = CGPoint(x: frame.midX, y: frame.midY)
 
         rig.press(at: middle)
-        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(rig.state.decorationStyle.background == .customImage)
         #expect(asked == 0)
 
         rig.press(at: middle)
-        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(rig.state.decorationStyle.background == .customImage)
         #expect(asked == 1)
 
-        // Another background, and the swatch brings the color back without asking.
+        // Another background, and the swatch brings the picture back without asking.
         let other = rig.frame(rig.areas[3])
         rig.press(at: CGPoint(x: other.midX, y: other.midY))
         #expect(rig.state.decorationStyle.background == Self.choices[3])
         rig.press(at: middle)
-        #expect(rig.state.decorationStyle.background == .custom(color))
+        #expect(rig.state.decorationStyle.background == .customImage)
         #expect(asked == 1)
+        #expect(rig.state.customImage === picture)
     }
 
     @Test("the custom swatch is off while the decoration is off, and while Copy or Save goes on")
     func customOff() throws {
         var asked = 0
-        let rig = try rig(decorated: false, pickCustomColor: { asked += 1 })
+        let rig = try rig(decorated: false, pickCustomImage: { asked += 1 })
         let frame = rig.frame(rig.areas[15])
         let middle = CGPoint(x: frame.midX, y: frame.midY)
         #expect(Self.spin { rig.areas.allSatisfy { !$0.isEnabled } })
@@ -492,7 +608,7 @@ struct DecorationPanelPressTests {
         #expect(
             DecorationPanel.cells.prefix(15)
                 == Self.choices.map { DecorationPanel.Cell.background($0) }[...])
-        #expect(DecorationPanel.cells.last == .custom)
+        #expect(DecorationPanel.cells.last == .customImage)
     }
 
     @Test("the choices are laid in rows of four, the last with what is left")
@@ -535,20 +651,124 @@ struct DecorationPanelPressTests {
             height: inner.height)
     }
 
-    @Test("the ring is on the custom swatch while its color is the background, and on that one")
+    // PARKED (custom color entry): the tests of the swatch when it asked for a color at the
+    // color panel. They go with the entry that is commented out in `DecorationPanel`,
+    // `EditorState` and `EditorContentView`; bring them back with it.
+    //
+    // @Test("the ring is on the custom swatch while its color is the background, and on that one")
+    // func customRing() throws {
+    //     let color = DecorationColor(120, 40, 140)
+    //     let custom = try rig(background: .custom(color))
+    //     let white = try rig(background: .solid(.white), customColor: color)
+    //     let customChosen = try picture(of: custom)
+    //     let whiteChosen = try picture(of: white)
+    //
+    //     // A ring is a line two and a half points thick round a swatch: some hundreds of pixels.
+    //     let customSwatch = swatchRect(15, in: custom)
+    //     let whiteSwatch = swatchRect(1, in: custom)
+    //     let sunsetSwatch = swatchRect(10, in: custom)
+    //     #expect(customChosen.differences(from: whiteChosen, in: customSwatch, tolerance: 24) > 100)
+    //     #expect(customChosen.differences(from: whiteChosen, in: whiteSwatch, tolerance: 24) > 100)
+    //     #expect(customChosen.differences(from: whiteChosen, in: sunsetSwatch, tolerance: 24) == 0)
+    // }
+
+    @Test("the swatch shows the picture the user chose, filling it to the edges, with a + on it")
+    func customSwatchShowsThePicture() throws {
+        // Red on the left half, blue on the right: a wide one, a tall one and one of the shape
+        // of the swatch are all scaled to fill it, and are cut at the edges and not squeezed.
+        for (width, height) in [(200, 60), (60, 200), (50, 30)] {
+            let rig = try rig(
+                background: .solid(.white),
+                customImage: TestImages.redBlue(width: width, height: height))
+            let shown = try picture(of: rig)
+            let swatch = swatchRect(15, in: rig)
+            let name = "\(width) × \(height)"
+
+            // Near each corner, which the + is far from and the rounded corner is not in.
+            for (x, y, left) in [
+                (swatch.minX + 8, swatch.minY + 4, true), (swatch.minX + 8, swatch.maxY - 4, true),
+                (swatch.maxX - 8, swatch.minY + 4, false),
+                (swatch.maxX - 8, swatch.maxY - 4, false),
+            ] {
+                let pixel = shown.pixel(at: CGPoint(x: x, y: y))
+                let isRed = pixel.red > 200 && pixel.green < 60 && pixel.blue < 60
+                let isBlue = pixel.blue > 200 && pixel.red < 60 && pixel.green < 60
+                #expect(left ? isRed : isBlue, "\(name): \(left ? "left" : "right") at \(x), \(y)")
+            }
+            // The + is white on a picture: it is the only thing in the middle that has green in
+            // it, since the picture is red and blue. A gray + is not as bright as that in green
+            // (about 120 at most), and a white one is (a few tens of pixels are over 180).
+            var lit = 0
+            for y in Int(swatch.midY) - 8...Int(swatch.midY) + 8 {
+                for x in Int(swatch.midX) - 8...Int(swatch.midX) + 8
+                where shown.pixel(at: CGPoint(x: x, y: y)).green > 180 { lit += 1 }
+            }
+            #expect(lit > 10, "\(name): \(lit) pixels of the + in the middle")
+        }
+    }
+
+    @Test("a picture that is see-through in places is on white in the swatch, as it is saved")
+    func customSwatchPutsASeeThroughPictureOnWhite() throws {
+        // Clear on the left half, red on the right: a PNG with no background.
+        let seeThrough = TestImages.drawn(width: 50, height: 30) { context in
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 25, y: 0, width: 25, height: 30))
+        }
+        let rig = try rig(background: .solid(.white), customImage: seeThrough)
+        // The dark appearance: what is behind the swatch is dark, so that a picture which is not
+        // on white shows it, and is not white where it is clear.
+        rig.host.appearance = NSAppearance(named: .darkAqua)
+        rig.host.layoutSubtreeIfNeeded()
+        let shown = try picture(of: rig)
+        let swatch = swatchRect(15, in: rig)
+
+        // Near the corners on the left, which the + is far from and the rounded corner is not in.
+        for y in [swatch.minY + 4, swatch.maxY - 4] {
+            let pixel = shown.pixel(at: CGPoint(x: swatch.minX + 8, y: y))
+            #expect(
+                pixel.alpha == 255 && pixel.red > 250 && pixel.green > 250 && pixel.blue > 250,
+                "left at \(y): \(pixel)")
+        }
+        let right = shown.pixel(at: CGPoint(x: swatch.maxX - 8, y: swatch.minY + 4))
+        #expect(right.red > 200 && right.green < 60 && right.blue < 60, "right: \(right)")
+    }
+
+    @Test("a swatch with no picture has none of one drawn, and the others do not change")
+    func emptySwatchHasNoPicture() throws {
+        let empty = try rig(background: .solid(.white))
+        let kept = try rig(
+            background: .solid(.white), customImage: TestImages.redBlue(width: 60, height: 40))
+        let emptyShown = try picture(of: empty)
+        let keptShown = try picture(of: kept)
+
+        let swatch = swatchRect(15, in: empty)
+        #expect(emptyShown.differences(from: keptShown, in: swatch, tolerance: 24) > 200)
+        // The swatches of the others, and every point of the panel outside the last swatch.
+        for index in 0..<15 {
+            let other = swatchRect(index, in: empty)
+            #expect(
+                emptyShown.differences(from: keptShown, in: other, tolerance: 24) == 0, "\(index)")
+        }
+        let below = CGRect(x: 0, y: 0, width: empty.host.bounds.width, height: swatch.minY - 2)
+        #expect(emptyShown.differences(from: keptShown, in: below, tolerance: 24) == 0)
+    }
+
+    @Test("the ring is on the custom swatch while its picture is the background, and on that one")
     func customRing() throws {
-        let color = DecorationColor(120, 40, 140)
-        let custom = try rig(background: .custom(color))
-        let white = try rig(background: .solid(.white), customColor: color)
-        let customChosen = try picture(of: custom)
+        let own = try rig(
+            background: .customImage, customImage: PreviewEditor.ownPicture(width: 64, height: 40))
+        let white = try rig(
+            background: .solid(.white), customImage: PreviewEditor.ownPicture(width: 64, height: 40)
+        )
+        let ownChosen = try picture(of: own)
         let whiteChosen = try picture(of: white)
 
         // A ring is a line two and a half points thick round a swatch: some hundreds of pixels.
-        let customSwatch = swatchRect(15, in: custom)
-        let whiteSwatch = swatchRect(1, in: custom)
-        let sunsetSwatch = swatchRect(10, in: custom)
-        #expect(customChosen.differences(from: whiteChosen, in: customSwatch, tolerance: 24) > 100)
-        #expect(customChosen.differences(from: whiteChosen, in: whiteSwatch, tolerance: 24) > 100)
-        #expect(customChosen.differences(from: whiteChosen, in: sunsetSwatch, tolerance: 24) == 0)
+        let customSwatch = swatchRect(15, in: own)
+        let whiteSwatch = swatchRect(1, in: own)
+        let sunsetSwatch = swatchRect(10, in: own)
+        #expect(ownChosen.differences(from: whiteChosen, in: customSwatch, tolerance: 24) > 100)
+        #expect(ownChosen.differences(from: whiteChosen, in: whiteSwatch, tolerance: 24) > 100)
+        #expect(ownChosen.differences(from: whiteChosen, in: sunsetSwatch, tolerance: 24) == 0)
     }
 }

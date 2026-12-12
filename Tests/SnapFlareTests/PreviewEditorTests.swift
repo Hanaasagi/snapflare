@@ -4,7 +4,8 @@ import Testing
 @testable import SnapFlare
 
 /// What the previews of the editor are made with (F-005, F-103): a state with strokes and regions,
-/// and an automatic mosaic that can be left detecting for as long as a preview is looked at.
+/// a made-up picture that is see-through in places, and an automatic mosaic that can be left
+/// detecting for as long as a preview is looked at.
 @MainActor
 @Suite("PreviewEditor")
 struct PreviewEditorTests {
@@ -17,6 +18,21 @@ struct PreviewEditorTests {
             #expect(picture.contains(region))
             for other in regions[(index + 1)...] { #expect(!region.intersects(other)) }
         }
+    }
+
+    @Test("the made-up picture that is see-through: clear at the corners, half clear in a ring")
+    func seeThroughPicture() {
+        let picture = PreviewEditor.seeThroughPicture(width: 400, height: 300)
+        #expect(picture.width == 400)
+        #expect(picture.height == 300)
+        let pixels = RenderedImage(picture)
+        #expect(pixels.pixel(column: 2, row: 2).isEmpty)
+        #expect(pixels.pixel(column: 397, row: 297).isEmpty)
+        // The middle is solid; the ring is between 0.3 and 0.46 of the short side (300) from it,
+        // so 114 pixels to the right of the middle is in the ring and is half clear.
+        #expect(pixels.pixel(column: 200, row: 150).alpha == 255)
+        let ring = pixels.pixel(column: 314, row: 150)
+        #expect(ring.alpha > 110 && ring.alpha < 145)
     }
 
     @Test("a state has the regions it is asked for besides its strokes, and they are untouched")

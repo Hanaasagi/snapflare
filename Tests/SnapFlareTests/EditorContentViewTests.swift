@@ -15,7 +15,10 @@ struct EditorContentViewTests {
     ///   - picture: What the picture is, at the size of `image`; by default red on the left half
     ///     and blue on the right, which is dark.
     ///   - panelOpen: Whether the panel of the decoration is out when the window is made.
-    ///   - picker: What takes the place of the color panel of the system.
+    ///   - picker: What takes the place of the open panel of the system.
+    ///   - memory: Where the state remembers what it is told to, if anywhere.
+    ///   - customImageLoad: How the state reads the file that is chosen in the open panel; by
+    ///     default one that finds no picture in it.
     ///   - scheduler: What tells the delays of the panel; by default a clock that is moved by hand.
     ///   - reduceMotion: Whether the system is asked for less motion, which puts the panel where
     ///     it goes at once; by default it is, so that a test does not wait for a slide.
@@ -24,12 +27,14 @@ struct EditorContentViewTests {
         content: CGSize = CGSize(width: 848, height: 628),
         auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) },
         picture: ((Int, Int) -> CGImage)? = nil, panelOpen: Bool = false,
-        picker: FakeColorPicker = FakeColorPicker(),
+        picker: FakeImagePicker = FakeImagePicker(), memory: EditorStyleMemory? = nil,
+        customImageLoad: @escaping CustomImageLoad = { _ in nil },
         scheduler: any Scheduler = ManualScheduler(), reduceMotion: Bool = true
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
             imageSize: image,
-            viewport: CGSize(width: content.width, height: content.height - 80))
+            viewport: CGSize(width: content.width, height: content.height - 80), memory: memory,
+            customImageLoad: customImageLoad)
         if panelOpen { state.setDecorationPanel(open: true) }
         let width = Int(image.width)
         let height = Int(image.height)
@@ -38,7 +43,7 @@ struct EditorContentViewTests {
             scale: 1)
         let view = EditorContentView(
             shot: shot, state: state, auto: auto(state), onSave: {}, onCopy: {},
-            colorPicker: picker, scheduler: scheduler, reduceMotion: { reduceMotion })
+            imagePicker: picker, scheduler: scheduler, reduceMotion: { reduceMotion })
         view.frame = CGRect(origin: .zero, size: content)
         view.layoutSubtreeIfNeeded()
         return (view, state)
@@ -48,13 +53,14 @@ struct EditorContentViewTests {
     /// responder that has the keyboard, the mouse in the coordinates of the window, the slide.
     private func makeWindowed(
         content: CGSize = CGSize(width: 848, height: 628), panelOpen: Bool = false,
-        picker: FakeColorPicker = FakeColorPicker(),
+        picker: FakeImagePicker = FakeImagePicker(), memory: EditorStyleMemory? = nil,
+        customImageLoad: @escaping CustomImageLoad = { _ in nil },
         scheduler: any Scheduler = ManualScheduler(), reduceMotion: Bool = true
     ) -> (view: EditorContentView, state: EditorState, window: NSWindow) {
         _ = NSApplication.shared
         let (view, state) = make(
-            content: content, panelOpen: panelOpen, picker: picker, scheduler: scheduler,
-            reduceMotion: reduceMotion)
+            content: content, panelOpen: panelOpen, picker: picker, memory: memory,
+            customImageLoad: customImageLoad, scheduler: scheduler, reduceMotion: reduceMotion)
         let window = NSWindow(
             contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
@@ -433,7 +439,7 @@ struct EditorContentViewTests {
         let view = EditorContentView(
             shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
             auto: AutoMosaic(state: state, detect: { [] }), onSave: {}, onCopy: {},
-            colorPicker: FakeColorPicker(), scheduler: ManualScheduler(), reduceMotion: { true })
+            imagePicker: FakeImagePicker(), scheduler: ManualScheduler(), reduceMotion: { true })
         view.frame = CGRect(x: 0, y: 0, width: 848, height: 628)
         view.layoutSubtreeIfNeeded()
 
@@ -813,10 +819,40 @@ struct EditorContentViewTests {
         #expect(!state.isDecorationPanelOpen)
     }
 
-    @Test("a color that is being chosen holds the panel, which goes when the color panel is closed")
-    func colorPanelHoldsThePanel() throws {
+    // PARKED (custom color entry): the test of the color panel that the custom swatch showed. It
+    // goes with the entry that is commented out in `DecorationPanel`, `EditorState` and
+    // `EditorContentView`; bring it back with it.
+    //
+    // @Test("a color that is being chosen holds the panel, which goes when the color panel is closed")
+    // func colorPanelHoldsThePanel() throws {
+    //     let scheduler = ManualScheduler()
+    //     let picker = FakeColorPicker()
+    //     let (view, state, window) = makeWindowed(picker: picker, scheduler: scheduler)
+    //     defer { withExtendedLifetime(window) {} }
+    //     try raiseHandle(view, scheduler)
+    //     view.edgeHandle.mouseDown(with: try mouseDown())
+    //     view.layoutSubtreeIfNeeded()
+    //     try view.mouseMoved(with: moved(view, to: inThePanel))
+    //     #expect(!view.isPanelHeld)
+    //
+    //     view.decorationPanel.rootView.pickCustomColor()
+    //     #expect(view.isPanelHeld)
+    //     // The color panel is the window in front now, and the pointer is not in this one.
+    //     NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+    //     scheduler.advance(by: EdgeReveal.hideDelay * 10)
+    //     #expect(state.isDecorationPanelOpen)
+    //
+    //     picker.isShowing = false
+    //     #expect(!view.isPanelHeld)
+    //     scheduler.advance(by: EdgeReveal.hideDelay)
+    //     #expect(!state.isDecorationPanelOpen)
+    // }
+
+    @Test(
+        "a picture that is being chosen holds the panel, which goes when the open panel is closed")
+    func openPanelHoldsThePanel() throws {
         let scheduler = ManualScheduler()
-        let picker = FakeColorPicker()
+        let picker = FakeImagePicker()
         let (view, state, window) = makeWindowed(picker: picker, scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
         try raiseHandle(view, scheduler)
@@ -825,9 +861,10 @@ struct EditorContentViewTests {
         try view.mouseMoved(with: moved(view, to: inThePanel))
         #expect(!view.isPanelHeld)
 
-        view.decorationPanel.rootView.pickCustomColor()
+        view.decorationPanel.rootView.pickCustomImage()
         #expect(view.isPanelHeld)
-        // The color panel is the window in front now, and the pointer is not in this one.
+        // The open panel is a sheet, so this window is not the one in front, and the pointer is
+        // not in it.
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         scheduler.advance(by: EdgeReveal.hideDelay * 10)
         #expect(state.isDecorationPanelOpen)
@@ -855,55 +892,98 @@ struct EditorContentViewTests {
         #expect(window.firstResponder === window)
     }
 
-    // MARK: The color of the user's own
+    // MARK: The picture of the user's own
 
-    @Test(
-        "the custom swatch asks the color panel for a color, which starts from the teal when there is none"
-    )
-    func customAsksForAColor() {
-        let picker = FakeColorPicker()
-        let (view, _) = make(picker: picker)
-
-        view.decorationPanel.rootView.pickCustomColor()
-
-        #expect(picker.shown == [.standard])
+    /// A file in `folder`, and its URL. What is in it is nothing a reader could use: the readers
+    /// of these tests are stand-ins that answer for the URL.
+    private func file(_ name: String, in folder: TemporaryFolder) throws -> URL {
+        let url = folder.url.appendingPathComponent(name)
+        try Data("a file that the reader of this test does not open".utf8).write(to: url)
+        return url
     }
 
-    @Test("the color panel starts from the color that the user chose last")
-    func customStartsFromTheLastColor() {
-        let picker = FakeColorPicker()
+    @Test("the custom swatch asks the open panel for a picture, over the window of the panel")
+    func customAsksForAPicture() {
+        let picker = FakeImagePicker()
+        let (view, state, window) = makeWindowed(picker: picker)
+        defer { withExtendedLifetime(window) {} }
+
+        view.decorationPanel.rootView.pickCustomImage()
+
+        #expect(picker.shown.count == 1)
+        #expect(picker.shown.first?.window === window)
+        // No folder was remembered: the system puts the panel where it likes.
+        #expect(picker.shown.first?.folder == nil)
+        #expect(picker.isShowing)
+        // Nothing is chosen by asking.
+        #expect(state.decorationStyle == .standard)
+    }
+
+    @Test("the open panel starts in the folder that the last picture was chosen from")
+    func customStartsInTheLastFolder() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let folder = URL(fileURLWithPath: "/tmp/snapflare-last-folder", isDirectory: true)
+        EditorStyleMemory(defaults: temporary.defaults).setCustomImageFolder(folder)
+        let picker = FakeImagePicker()
+        let (view, _) = make(
+            picker: picker, memory: EditorStyleMemory(defaults: temporary.defaults))
+
+        view.decorationPanel.rootView.pickCustomImage()
+
+        #expect(picker.shown.map(\.folder) == [folder])
+    }
+
+    @Test("a file that is chosen in the open panel is read, and its picture is the background")
+    func chosenFileIsTheBackground() async throws {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let url = try file("dusk.png", in: folder)
+        let picture = PreviewEditor.ownPicture(width: 64, height: 40)
+        let picker = FakeImagePicker()
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let (view, state) = make(
+            picker: picker, memory: memory,
+            customImageLoad: { read in read == url ? picture : nil })
+        view.decorationPanel.rootView.pickCustomImage()
+
+        picker.pick(url)
+        for _ in 0..<10 { await Task.yield() }
+
+        #expect(state.customImage === picture)
+        #expect(state.decorationStyle.background == .customImage)
+        #expect(!picker.isShowing)
+        // The folder is the one that the next panel starts in.
+        #expect(memory.customImageFolder()?.standardizedFileURL == folder.url.standardizedFileURL)
+        view.decorationPanel.rootView.pickCustomImage()
+        #expect(
+            picker.shown.last?.folder?.standardizedFileURL == folder.url.standardizedFileURL)
+    }
+
+    @Test("a panel that is cancelled changes nothing, and lets the panel of the decoration go")
+    func cancelledPanel() async {
+        let picker = FakeImagePicker()
         let (view, state) = make(picker: picker)
-        let chosen = DecorationColor(200, 30, 90)
-        state.setDecorationBackground(.custom(chosen))
-        state.setDecorationBackground(.solid(.white))
+        view.decorationPanel.rootView.pickCustomImage()
+        #expect(view.isPanelHeld)
 
-        view.decorationPanel.rootView.pickCustomColor()
+        picker.cancel()
+        for _ in 0..<10 { await Task.yield() }
 
-        #expect(picker.shown == [chosen])
+        #expect(!view.isPanelHeld)
+        #expect(state.customImage == nil)
+        #expect(state.customImageStatus == .idle)
+        #expect(state.decorationStyle == .standard)
     }
 
-    @Test("every color that is picked is the background as it is picked, and is remembered")
-    func pickedColorsAreTheBackground() {
-        let picker = FakeColorPicker()
-        let (view, state) = make(picker: picker)
-        view.decorationPanel.rootView.pickCustomColor()
-
-        let first = DecorationColor(10, 20, 30)
-        let second = DecorationColor(250, 240, 230)
-        picker.pick(first)
-        #expect(state.decorationStyle.background == .custom(first))
-        #expect(state.decorationStyle.customColor == first)
-        picker.pick(second)
-        #expect(state.decorationStyle.background == .custom(second))
-        #expect(state.decorationStyle.customColor == second)
-    }
-
-    @Test("a window that is closed lets go of the color panel, and one that is not does not")
-    func closingLetsGoOfTheColorPanel() {
-        let picker = FakeColorPicker()
+    @Test("a window that is closed lets go of the open panel, and one that is not does not")
+    func closingLetsGoOfTheOpenPanel() {
+        let picker = FakeImagePicker()
         let (view, _, window) = makeWindowed(picker: picker)
         defer { withExtendedLifetime(window) {} }
-        view.decorationPanel.rootView.pickCustomColor()
+        view.decorationPanel.rootView.pickCustomImage()
 
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         #expect(picker.dismissals == 0)
@@ -913,6 +993,67 @@ struct EditorContentViewTests {
         #expect(picker.dismissals == 1)
         #expect(!picker.isShowing)
     }
+
+    // PARKED (custom color entry): the test of the color panel that the custom swatch showed. It
+    // goes with the entry that is commented out in `DecorationPanel`, `EditorState` and
+    // `EditorContentView`; bring it back with it.
+    //
+    // @Test(
+    //     "the custom swatch asks the color panel for a color, which starts from the teal when there is none"
+    // )
+    // func customAsksForAColor() {
+    //     let picker = FakeColorPicker()
+    //     let (view, _) = make(picker: picker)
+    //
+    //     view.decorationPanel.rootView.pickCustomColor()
+    //
+    //     #expect(picker.shown == [.standard])
+    // }
+    //
+    // @Test("the color panel starts from the color that the user chose last")
+    // func customStartsFromTheLastColor() {
+    //     let picker = FakeColorPicker()
+    //     let (view, state) = make(picker: picker)
+    //     let chosen = DecorationColor(200, 30, 90)
+    //     state.setDecorationBackground(.custom(chosen))
+    //     state.setDecorationBackground(.solid(.white))
+    //
+    //     view.decorationPanel.rootView.pickCustomColor()
+    //
+    //     #expect(picker.shown == [chosen])
+    // }
+    //
+    // @Test("every color that is picked is the background as it is picked, and is remembered")
+    // func pickedColorsAreTheBackground() {
+    //     let picker = FakeColorPicker()
+    //     let (view, state) = make(picker: picker)
+    //     view.decorationPanel.rootView.pickCustomColor()
+    //
+    //     let first = DecorationColor(10, 20, 30)
+    //     let second = DecorationColor(250, 240, 230)
+    //     picker.pick(first)
+    //     #expect(state.decorationStyle.background == .custom(first))
+    //     #expect(state.decorationStyle.customColor == first)
+    //     picker.pick(second)
+    //     #expect(state.decorationStyle.background == .custom(second))
+    //     #expect(state.decorationStyle.customColor == second)
+    // }
+    //
+    // @Test("a window that is closed lets go of the color panel, and one that is not does not")
+    // func closingLetsGoOfTheColorPanel() {
+    //     let picker = FakeColorPicker()
+    //     let (view, _, window) = makeWindowed(picker: picker)
+    //     defer { withExtendedLifetime(window) {} }
+    //     view.decorationPanel.rootView.pickCustomColor()
+    //
+    //     NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
+    //     #expect(picker.dismissals == 0)
+    //     #expect(picker.isShowing)
+    //
+    //     NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: window)
+    //     #expect(picker.dismissals == 1)
+    //     #expect(!picker.isShowing)
+    // }
 
     // MARK: The scroller
 

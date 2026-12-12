@@ -367,4 +367,130 @@ struct EditorStyleMemoryTests {
             #expect(memory.decoration() == style)
         }
     }
+
+    // MARK: The picture of the user's own, and its folder
+
+    @Test("the picture as the background is stored by its name, and comes back with the rest")
+    func customImageBackground() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+
+        memory.setDecoration(DecorationStyle(background: .customImage, margin: 30))
+
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey)
+        #expect(stored?["background"] as? String == "customImage")
+        #expect(stored?.count == 4)
+        let back = EditorStyleMemory(defaults: temporary.defaults).decoration()
+        #expect(back.background == .customImage)
+        #expect(back.margin == 30)
+    }
+
+    @Test("with nothing stored there is no folder and no picture")
+    func noFolder() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+
+        #expect(memory.customImageFolder() == nil)
+        #expect(memory.customImage == nil)
+    }
+
+    @Test("the folder of the last picture is stored as its path, and comes back in a later memory")
+    func folderRoundTrip() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        // The folder need not be there: it is not looked at.
+        let folder = URL(fileURLWithPath: "/tmp/snapflare-pictures/holiday", isDirectory: true)
+
+        EditorStyleMemory(defaults: temporary.defaults).setCustomImageFolder(folder)
+
+        let back = EditorStyleMemory(defaults: temporary.defaults).customImageFolder()
+        #expect(back == folder)
+        #expect(back?.path == "/tmp/snapflare-pictures/holiday")
+        #expect(
+            temporary.defaults.string(forKey: EditorStyleMemory.customImageFolderKey)
+                == "/tmp/snapflare-pictures/holiday")
+        #expect(EditorStyleMemory.customImageFolderKey == "editor.customImageFolder")
+    }
+
+    @Test("a folder that is chosen later replaces the one before")
+    func laterFolder() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+
+        memory.setCustomImageFolder(URL(fileURLWithPath: "/tmp/one", isDirectory: true))
+        memory.setCustomImageFolder(URL(fileURLWithPath: "/tmp/two", isDirectory: true))
+
+        #expect(memory.customImageFolder() == URL(fileURLWithPath: "/tmp/two", isDirectory: true))
+    }
+
+    @Test("what is stored for the folder is a folder only when it is the path of one")
+    func folderIsCheckedWhenRead() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let values: [Any] = [
+            "", "pictures", "relative/dir", "./dir", "~/Pictures", "file:///tmp/a", " /tmp", 42,
+            true, ["/tmp"], ["path": "/tmp"],
+        ]
+        for value in values {
+            temporary.defaults.set(value, forKey: EditorStyleMemory.customImageFolderKey)
+
+            #expect(memory.customImageFolder() == nil, "\(value)")
+        }
+        temporary.defaults.set("/tmp/ok", forKey: EditorStyleMemory.customImageFolderKey)
+        #expect(memory.customImageFolder() == URL(fileURLWithPath: "/tmp/ok", isDirectory: true))
+    }
+
+    @Test("a URL that is not a file is not a folder, and leaves the one that was remembered")
+    func notAFileFolder() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let folder = URL(fileURLWithPath: "/tmp/kept", isDirectory: true)
+        memory.setCustomImageFolder(folder)
+
+        memory.setCustomImageFolder(URL(string: "https://example.com/pictures")!)
+
+        #expect(memory.customImageFolder() == folder)
+    }
+
+    @Test("the folder is stored alone: the decoration and the tools are not written with it")
+    func folderIsWrittenAlone() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+
+        memory.setCustomImageFolder(URL(fileURLWithPath: "/tmp/alone", isDirectory: true))
+
+        let keys = temporary.defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("editor.")
+        }
+        #expect(Set(keys) == [EditorStyleMemory.customImageFolderKey])
+        #expect(memory.decoration() == DecorationStyle.standard)
+    }
+
+    @Test("the picture is kept in memory only: a memory made afterwards has none")
+    func pictureIsInMemoryOnly() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let picture = TestImages.flat(width: 8, height: 8, red: 1, green: 0, blue: 0)
+
+        memory.customImage = picture
+
+        #expect(memory.customImage === picture)
+        #expect(EditorStyleMemory(defaults: temporary.defaults).customImage == nil)
+        #expect(
+            temporary.defaults.dictionaryRepresentation().keys.filter {
+                $0.hasPrefix("editor.")
+            }.isEmpty)
+    }
+
+    @Test("the memory of the app is one, which every window is given")
+    func sharedMemory() {
+        #expect(EditorStyleMemory.shared === EditorStyleMemory.shared)
+    }
 }

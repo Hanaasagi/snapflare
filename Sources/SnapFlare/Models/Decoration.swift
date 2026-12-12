@@ -107,7 +107,9 @@ struct DecorationColor: Sendable, Hashable {
 }
 
 /// What is behind the picture in a decoration (F-005, M10.3): nothing, a plain color, a gradient,
-/// a color of the user's own, or the wallpaper of the desktop.
+/// the wallpaper of the desktop, or a picture of the user's own. A color of the user's own is
+/// also a case, kept for the custom color that a later version may offer again: no panel asks
+/// for one now.
 enum DecorationBackground: Sendable, Hashable {
     /// Nothing: the margin and what the shadow leaves are transparent, and so is the PNG.
     case transparent
@@ -118,26 +120,37 @@ enum DecorationBackground: Sendable, Hashable {
     /// The wallpaper of the screen the editor is on, as it was when the panel opened. It is not
     /// part of the style: only the choice is.
     case wallpaper
+    /// A picture that the user chose from a file (F-005, M10.3, third round), drawn as the
+    /// wallpaper is. Like the wallpaper it is not part of the style: only the choice is. The
+    /// picture lives in memory, in the editor and not on the disk, so a launch that follows has
+    /// none.
+    case customImage
 
     /// What a decoration has until the user chooses: the first gradient.
     static let standard = DecorationBackground.gradient(.indigo)
 
     /// Every choice that is the same for everyone, in the order the panel shows them: nothing,
     /// the plain colors, the gradients, the wallpaper. A color of the user's own is not here:
-    /// there is one for every color.
+    /// there is one for every color. Nor is the picture of the user's own, which the sixteenth
+    /// swatch of the panel stands for, and not one of these.
     static let all: [DecorationBackground] =
         [.transparent] + DecorationSolid.allCases.map { .solid($0) }
         + DecorationGradient.allCases.map { .gradient($0) } + [.wallpaper]
 
-    /// Whether it is a color of the user's own, whichever color.
+    /// Whether it is a color of the user's own, whichever color. The picture of the user's own is
+    /// not: it has its own answer, in `isCustomImage`.
     var isCustom: Bool {
         if case .custom = self { return true }
         return false
     }
 
+    /// Whether it is the picture of the user's own.
+    var isCustomImage: Bool { self == .customImage }
+
     /// The name the choice is stored under (`none`, `solid.white`, `gradient.indigo`,
-    /// `custom.14b8a6`, `wallpaper`): they stay the same whatever the order of the cases is. The
-    /// catalog has the names of all but a color of the user's own, after `editor.decorate.`.
+    /// `custom.14b8a6`, `wallpaper`, `customImage`): they stay the same whatever the order of the
+    /// cases is. The catalog has the names of all but a color of the user's own, after
+    /// `editor.decorate.`.
     var name: String {
         switch self {
         case .transparent: "none"
@@ -145,10 +158,12 @@ enum DecorationBackground: Sendable, Hashable {
         case .gradient(let gradient): "gradient.\(gradient.rawValue)"
         case .custom(let color): "\(Self.customPrefix)\(color.hex)"
         case .wallpaper: "wallpaper"
+        case .customImage: Self.customImageName
         }
     }
 
     private static let customPrefix = "custom."
+    private static let customImageName = "customImage"
 
     /// The choice that has `name`; nil for a name no choice has.
     init?(name: String) {
@@ -156,6 +171,10 @@ enum DecorationBackground: Sendable, Hashable {
             let color = DecorationColor(hex: String(name.dropFirst(Self.customPrefix.count)))
         {
             self = .custom(color)
+            return
+        }
+        if name == Self.customImageName {
+            self = .customImage
             return
         }
         guard let background = Self.all.first(where: { $0.name == name }) else { return nil }
@@ -225,23 +244,32 @@ struct DecorationStyle: Sendable, Equatable {
     }
 }
 
-/// A decoration that is ready to be drawn: the style, and the wallpaper when the style has it
-/// as its background and it has been got (F-005, M10.3). The canvas draws it, and the export puts
-/// it round the picture that is saved.
+/// A decoration that is ready to be drawn: the style, and the wallpaper or the picture of the
+/// user's own when the style has it as its background and it is there (F-005, M10.3). The canvas
+/// draws it, and the export puts it round the picture that is saved.
 struct Decoration: Sendable {
     let style: DecorationStyle
     /// The picture of the wallpaper, in the pixels of the screen it was taken from.
     let wallpaper: CGImage?
+    /// The picture that the user chose from a file, as large as it was kept (see
+    /// `CustomImageLoader`).
+    let customImage: CGImage?
 
-    init(style: DecorationStyle, wallpaper: CGImage? = nil) {
+    init(style: DecorationStyle, wallpaper: CGImage? = nil, customImage: CGImage? = nil) {
         self.style = style
         self.wallpaper = wallpaper
+        self.customImage = customImage
     }
 
-    /// What is drawn behind the picture. The wallpaper that is not there (it is being got, or
-    /// could not be) is the first gradient, in the canvas and in the export alike, so that what
-    /// is on the screen is what is saved.
+    /// What is drawn behind the picture. A wallpaper that is not there (it is being got, or could
+    /// not be), and a picture of the user's own that is not there (a launch that follows the one
+    /// where it was chosen has none), is the first gradient, in the canvas and in the export
+    /// alike, so that what is on the screen is what is saved.
     var background: DecorationBackground {
-        style.background == .wallpaper && wallpaper == nil ? .standard : style.background
+        switch style.background {
+        case .wallpaper where wallpaper == nil: .standard
+        case .customImage where customImage == nil: .standard
+        default: style.background
+        }
     }
 }

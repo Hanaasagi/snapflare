@@ -489,4 +489,160 @@ struct DecorationRenderTests {
             #expect(transparent == 0, "\(background)")
         }
     }
+
+    // MARK: The picture of the user's own
+
+    /// A decoration with `picture` as the picture of the user's own and no margin of shadow or
+    /// corners: the background is all that the margin shows.
+    private func ownPicture(_ picture: CGImage?, wallpaper: CGImage? = nil) -> Decoration {
+        Decoration(
+            style: DecorationStyle(
+                background: .customImage, margin: 20, cornerRadius: 0, shadow: 0),
+            wallpaper: wallpaper, customImage: picture)
+    }
+
+    private var square: Shot {
+        Shot(image: TestImages.flat(width: 60, height: 60, red: 1, green: 1, blue: 1), scale: 1)
+    }
+
+    @Test("with no picture of the user's own to draw, that background is the standard gradient")
+    func customImageGone() throws {
+        let result = try render(square, ownPicture(nil))
+
+        #expect(isNear(pixel(result, 0, 0), 91, 141, 239, within: 4))
+        #expect(isNear(pixel(result, 99, 99), 122, 90, 248, within: 4))
+    }
+
+    @Test("the picture of the user's own is drawn the right way up, covering the frame")
+    func customImageIsUpright() throws {
+        // A frame of 100 × 100: 60 × 60 and a margin of 20.
+        let result = try render(square, ownPicture(quadrants()))
+
+        #expect(isNear(pixel(result, 5, 5), 255, 0, 0, within: 2))
+        #expect(isNear(pixel(result, 94, 5), 0, 255, 0, within: 2))
+        #expect(isNear(pixel(result, 5, 94), 0, 0, 255, within: 2))
+        #expect(isNear(pixel(result, 94, 94), 255, 255, 0, within: 2))
+    }
+
+    @Test("a picture of the user's own that is wider than the frame is cut at the sides")
+    func customImageIsCentered() throws {
+        // 200 × 100, blue in the left half and green in the right half: in a frame of 100 × 100
+        // the middle 100 columns are what is seen.
+        let wide = TestImages.drawn(width: 200, height: 100) { context in
+            context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: 100, height: 100))
+            context.setFillColor(red: 0, green: 1, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 100, y: 0, width: 100, height: 100))
+        }
+
+        let result = try render(square, ownPicture(wide))
+
+        #expect(isNear(pixel(result, 3, 50), 0, 0, 255, within: 2))
+        #expect(isNear(pixel(result, 46, 3), 0, 0, 255, within: 2))
+        #expect(isNear(pixel(result, 54, 3), 0, 255, 0, within: 2))
+        #expect(isNear(pixel(result, 96, 50), 0, 255, 0, within: 2))
+    }
+
+    @Test(
+        "a picture of the user's own that is much smaller than the frame is blurred, and a large one is sharp"
+    )
+    func customImageBlur() throws {
+        let big = Shot(
+            image: TestImages.flat(width: 200, height: 200, red: 1, green: 1, blue: 1), scale: 1)
+        func halves(_ size: Int) -> CGImage {
+            TestImages.drawn(width: size, height: size) { context in
+                context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+                context.fill(CGRect(x: 0, y: 0, width: size / 2, height: size))
+                context.setFillColor(red: 0, green: 0, blue: 1, alpha: 1)
+                context.fill(CGRect(x: size / 2, y: 0, width: size / 2, height: size))
+            }
+        }
+        // The frame is 200 + 2 × 20 = 240 square: 240 / 40 = 6 times the picture.
+        let blurred = try render(big, ownPicture(halves(40)))
+        let nearMiddle = pixel(blurred, 100, 8)
+        #expect(nearMiddle.blue > 30 && nearMiddle.red > 30, "\(nearMiddle)")
+        // 240 / 200 = 1.2 times: sharp, so ten pixels from the middle it is a pure color.
+        let sharp = try render(big, ownPicture(halves(200)))
+        #expect(isNear(pixel(sharp, 100, 8), 255, 0, 0, within: 3))
+        #expect(isNear(pixel(sharp, 140, 8), 0, 0, 255, within: 3))
+    }
+
+    @Test("each of the two pictures is drawn for its own background, and not for the other's")
+    func twoPicturesAreNotMixed() throws {
+        let red = TestImages.flat(width: 100, height: 100, red: 1, green: 0, blue: 0)
+        let blue = TestImages.flat(width: 100, height: 100, red: 0, green: 0, blue: 1)
+        func decoration(_ background: DecorationBackground) -> Decoration {
+            Decoration(
+                style: DecorationStyle(
+                    background: background, margin: 20, cornerRadius: 0, shadow: 0),
+                wallpaper: red, customImage: blue)
+        }
+
+        let wallpaper = try render(square, decoration(.wallpaper))
+        let own = try render(square, decoration(.customImage))
+
+        #expect(isNear(pixel(wallpaper, 5, 5), 255, 0, 0, within: 2))
+        #expect(isNear(pixel(own, 5, 5), 0, 0, 255, within: 2))
+    }
+
+    @Test("with the picture of the user's own behind, the screenshot is exact and the image opaque")
+    func customImageIsOpaqueAndTheScreenshotIsExact() throws {
+        let original = RenderedImage(shot().image)
+        let decoration = Decoration(
+            style: DecorationStyle(
+                background: .customImage, margin: 20, cornerRadius: 12, shadow: 60),
+            customImage: quadrants())
+        let result = RenderedImage(try render(shot(), decoration).image)
+
+        var transparent = 0
+        for row in 0..<result.height {
+            for column in 0..<result.width where result.pixel(column: column, row: row).alpha != 255
+            {
+                transparent += 1
+            }
+        }
+        #expect(transparent == 0)
+        // The middle of the screenshot is the same pixels, as it is over any background.
+        for (column, row) in [(30, 30), (70, 30), (30, 50), (90, 50)] {
+            let before = original.pixel(column: column, row: row)
+            let after = result.pixel(column: column + 20, row: row + 20)
+            #expect(
+                before.red == after.red && before.green == after.green
+                    && before.blue == after.blue, "\(column), \(row)")
+        }
+    }
+
+    @Test("a picture of the user's own that is see-through in places is over white, and opaque")
+    func customImageThatIsSeeThroughIsOverWhite() throws {
+        // A PNG with no background: clear on the left half, red through half of the way in the
+        // next quarter, and red.
+        let seeThrough = TestImages.drawn(width: 100, height: 100) { context in
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 0.5)
+            context.fill(CGRect(x: 50, y: 0, width: 25, height: 100))
+            context.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            context.fill(CGRect(x: 75, y: 0, width: 25, height: 100))
+        }
+        // A frame of 100 × 100, as the picture is: the screenshot is 60 × 60 and the margin 20.
+        let square = Shot(
+            image: TestImages.flat(width: 60, height: 60, red: 0, green: 0, blue: 0), scale: 1)
+        let decoration = Decoration(
+            style: DecorationStyle(
+                background: .customImage, margin: 20, cornerRadius: 0, shadow: 0),
+            customImage: seeThrough)
+        let result = try render(square, decoration)
+
+        #expect(isNear(pixel(result, 5, 50), 255, 255, 255, within: 2))
+        #expect(isNear(pixel(result, 5, 94), 255, 255, 255, within: 2))
+        #expect(isNear(pixel(result, 62, 5), 255, 128, 128, within: 4))
+        #expect(isNear(pixel(result, 94, 5), 255, 0, 0, within: 2))
+
+        let whole = RenderedImage(result.image)
+        var transparent = 0
+        for row in 0..<whole.height {
+            for column in 0..<whole.width where whole.pixel(column: column, row: row).alpha != 255 {
+                transparent += 1
+            }
+        }
+        #expect(transparent == 0)
+    }
 }

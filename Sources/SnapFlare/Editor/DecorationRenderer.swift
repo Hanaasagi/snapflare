@@ -1,9 +1,9 @@
 import CoreGraphics
 
 /// The pictures a decoration is drawn from that cost something to make: the shadow, and the
-/// wallpaper when it has to be blurred. Each is made once and kept for as long as what it is made
-/// from stays the same, so that drawing the canvas again, which happens with every move of the
-/// mouse, costs none of it.
+/// wallpaper, or the picture of the user's own, when it has to be blurred. Each is made once and
+/// kept for as long as what it is made from stays the same, so that drawing the canvas again,
+/// which happens with every move of the mouse, costs none of it.
 ///
 /// It belongs to one thread at a time: the canvas has one for the main thread, and an export
 /// makes one for itself.
@@ -100,6 +100,17 @@ enum DecorationRenderer {
         case .wallpaper:
             if let wallpaper = decoration.wallpaper {
                 drawWallpaper(wallpaper, layout: layout, frame: frame, cache: cache, in: context)
+            }
+        case .customImage:
+            // The picture of the user's own is placed as the wallpaper is: it covers the frame, in
+            // the middle of it, and one that is made much larger is blurred. A picture is of any
+            // kind (a PNG with a see-through background is one), so it goes over white: what is
+            // saved is as opaque as it is behind every background but "none", and the canvas
+            // shows what is saved.
+            if let picture = decoration.customImage {
+                context.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+                context.fill(frame)
+                drawWallpaper(picture, layout: layout, frame: frame, cache: cache, in: context)
             }
         }
 

@@ -56,7 +56,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             backing: .buffered, defer: false)
         // The wallpaper of the decoration (M10.3) is the one of the screen the window is on when
         // it is asked for, which is when the panel opens. The tool styles and the style of the
-        // decoration are what the app remembered, read now and written when they change.
+        // decoration are what the app remembered, read now and written when they change. Every
+        // window has the same memory, so that the picture that the user chose for the background
+        // in one is in the windows that open after it, until the app quits.
         let wallpaperSource: WallpaperSource = { [weak window] in
             await WallpaperCapture.live().capture(window?.screen?.displayID)
         }
@@ -64,7 +66,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             imageSize: shot.pointSize,
             viewport: CGSize(
                 width: contentSize.width, height: contentSize.height - EditorGeometry.barsHeight),
-            pixelScale: shot.scale, memory: EditorStyleMemory(),
+            pixelScale: shot.scale, memory: EditorStyleMemory.shared,
             wallpaperSource: wallpaperSource)
         // The automatic mosaic of this window (F-103): it detects when the user asks, in the
         // window's own picture, and its result goes on the picture through the state.

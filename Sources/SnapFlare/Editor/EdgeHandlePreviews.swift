@@ -24,6 +24,9 @@ private struct WindowRight: View {
     var isPanelOut = false
     var width: CGFloat = 848
     var height: CGFloat = 548
+    /// The picture of the user's own that the window has, and is the background when the panel
+    /// shows it so.
+    var customImage: CGImage?
 
     var body: some View {
         ZStack(alignment: .trailing) {
@@ -35,8 +38,11 @@ private struct WindowRight: View {
                 if isPanelOut {
                     DecorationPanel(
                         state: PreviewEditor.state(
+                            decoration: customImage == nil
+                                ? nil : DecorationStyle(background: .customImage),
                             decorated: true, panel: true,
-                            wallpaper: .ready(PreviewEditor.wallpaper(width: 756, height: 204))))
+                            wallpaper: .ready(PreviewEditor.wallpaper(width: 756, height: 204)),
+                            customImage: customImage))
                 }
             }
         }
@@ -74,6 +80,15 @@ private struct WindowRight: View {
 
 #Preview("Edge handle: the panel is out, Simplified Chinese") {
     WindowRight(isPanelOut: true).environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Edge handle: the panel is out, a picture of one's own is the background") {
+    WindowRight(isPanelOut: true, customImage: PreviewEditor.ownPicture())
+}
+
+#Preview("Edge handle: the panel is out, a picture of one's own, dark") {
+    WindowRight(isPanelOut: true, customImage: PreviewEditor.ownPicture())
+        .preferredColorScheme(.dark)
 }
 
 #Preview("Edge handle: the smallest window, 736 by 360") {

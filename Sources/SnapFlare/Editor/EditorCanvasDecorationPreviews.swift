@@ -38,14 +38,16 @@ private func windowShaped(_ shot: Shot, radius: CGFloat = 24) -> Shot {
 private func decorated(
     _ decoration: DecorationStyle = .standard, scale: CGFloat = 1, dark: Bool = false,
     wallpaper: WallpaperState = .ready(PreviewEditor.wallpaper()), decorating: Bool = true,
-    crop: CGRect? = nil, tool: EditorTool = .arrow, window: Bool = false
+    crop: CGRect? = nil, tool: EditorTool = .arrow, window: Bool = false,
+    customImage: CGImage? = nil
 ) -> some View {
     let viewport = CGSize(width: 1000, height: 720)
     let page = PreviewPage.shot(scale: scale, blank: false, dark: dark)
     let shot = window ? windowShaped(page) : page
     let state = PreviewEditor.state(
         viewport: viewport, strokes: PreviewEditor.sample, crop: crop, tool: tool,
-        pixelScale: scale, decoration: decoration, decorated: decorating, wallpaper: wallpaper)
+        pixelScale: scale, decoration: decoration, decorated: decorating, wallpaper: wallpaper,
+        customImage: customImage)
     return DecoratedCanvas(state: state, shot: Shot(image: shot.image, scale: scale))
         .frame(width: viewport.width, height: viewport.height)
 }
@@ -81,6 +83,52 @@ private func decorated(
 
 #Preview("Decorated: the wallpaper was chosen and is gone, the standard gradient") {
     decorated(DecorationStyle(background: .wallpaper), wallpaper: .unavailable)
+}
+
+#Preview("Decorated: a picture of one's own") {
+    decorated(DecorationStyle(background: .customImage), customImage: PreviewEditor.ownPicture())
+}
+
+#Preview("Decorated: a picture of one's own, dark") {
+    decorated(
+        DecorationStyle(background: .customImage), dark: true,
+        customImage: PreviewEditor.ownPicture()
+    )
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Decorated: a tall picture of one's own, cut to the shape") {
+    decorated(
+        DecorationStyle(background: .customImage),
+        customImage: PreviewEditor.ownPicture(width: 500, height: 1400))
+}
+
+#Preview("Decorated: a small picture of one's own, enlarged and blurred") {
+    decorated(
+        DecorationStyle(background: .customImage),
+        customImage: PreviewEditor.ownPicture(width: 160, height: 100))
+}
+
+#Preview("Decorated: a picture of one's own, a Retina screenshot") {
+    decorated(
+        DecorationStyle(background: .customImage), scale: 2,
+        customImage: PreviewEditor.ownPicture())
+}
+
+#Preview("Decorated: a picture of one's own, the window with transparent corners") {
+    decorated(
+        DecorationStyle(background: .customImage), window: true,
+        customImage: PreviewEditor.ownPicture())
+}
+
+#Preview("Decorated: a picture that is see-through in places is on white, as it is saved") {
+    decorated(
+        DecorationStyle(background: .customImage),
+        customImage: PreviewEditor.seeThroughPicture())
+}
+
+#Preview("Decorated: a picture of one's own was chosen and is gone, the standard gradient") {
+    decorated(DecorationStyle(background: .customImage))
 }
 
 #Preview("Decorated: no margin") {

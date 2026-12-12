@@ -89,17 +89,22 @@ enum PreviewEditor {
     ///   - panel: Whether the panel of the decoration is out, as a click on its handle leaves it.
     ///   - wallpaper: What the window knows of the wallpaper, as the panel shows it. The panel
     ///     does not ask for it again here, since there is no screen to ask.
+    ///   - customImage: The picture of the user's own that the window has, as the panel and the
+    ///     decoration show it: `ownPicture()` is a made-up one.
+    ///   - customImageStatus: What became of the file that was chosen last, as the panel shows
+    ///     it: being read, or not a picture.
     static func state(
         imageSize: CGSize = CGSize(width: 800, height: 500),
         viewport: CGSize = CGSize(width: 900, height: 620), strokes: [Stroke] = [],
         undone: Int = 0, autoRegions: [CGRect] = [], crop: CGRect? = nil,
         tool: EditorTool = .arrow, select: CGPoint? = nil, dragging: Stroke? = nil,
         choosing: CGRect? = nil, pixelScale: CGFloat = 1, decoration: DecorationStyle? = nil,
-        decorated: Bool = false, panel: Bool = false, wallpaper: WallpaperState = .notAsked
+        decorated: Bool = false, panel: Bool = false, wallpaper: WallpaperState = .notAsked,
+        customImage: CGImage? = nil, customImageStatus: CustomImageStatus = .idle
     ) -> EditorState {
         let state = EditorState(
             imageSize: imageSize, viewport: viewport, pixelScale: pixelScale,
-            wallpaper: wallpaper)
+            wallpaper: wallpaper, customImage: customImage, customImageStatus: customImageStatus)
         for stroke in strokes {
             begin(stroke, on: state)
             state.pointerUp(at: stroke.to, constrained: false)
@@ -163,6 +168,62 @@ enum PreviewEditor {
         context.setFillColor(CGColor(red: 0.07, green: 0.16, blue: 0.2, alpha: 1))
         context.fillEllipse(
             in: CGRect(x: w * 0.3, y: -h * 0.6, width: w * 0.95, height: h * 0.8))
+        return context.makeImage()!
+    }
+
+    /// A made-up picture of the user's own, `width` × `height` pixels: a dusk from violet to amber
+    /// across the picture, with a few soft discs. Nobody's picture, and not the wallpaper above,
+    /// so that the two can be told apart; the previews and the tests that need one use it.
+    static func ownPicture(width: Int = 1600, height: Int = 1000) -> CGImage {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let w = CGFloat(width)
+        let h = CGFloat(height)
+        let dusk = CGGradient(
+            colorsSpace: space,
+            colors: [
+                CGColor(red: 0.30, green: 0.14, blue: 0.62, alpha: 1),
+                CGColor(red: 0.98, green: 0.70, blue: 0.22, alpha: 1),
+            ] as CFArray,
+            locations: [0, 1])!
+        context.drawLinearGradient(
+            dusk, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
+        let discs: [(x: CGFloat, y: CGFloat, size: CGFloat, alpha: CGFloat)] = [
+            (0.22, 0.62, 0.34, 0.22), (0.58, 0.30, 0.46, 0.18), (0.82, 0.70, 0.24, 0.26),
+        ]
+        for disc in discs {
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: disc.alpha))
+            let side = min(w, h) * disc.size
+            context.fillEllipse(
+                in: CGRect(
+                    x: w * disc.x - side / 2, y: h * disc.y - side / 2, width: side, height: side))
+        }
+        return context.makeImage()!
+    }
+
+    /// A made-up picture of the user's own that is see-through in places, as a PNG with no
+    /// background is, `width` × `height` pixels: a solid violet disc, a half-clear amber ring
+    /// round it, and nothing at all outside the ring. Nobody's picture; the previews and a test
+    /// that need one use it.
+    static func seeThroughPicture(width: Int = 1200, height: Int = 800) -> CGImage {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        // A context made with no data starts clear, which is what is wanted outside the ring.
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let middle = CGPoint(x: CGFloat(width) / 2, y: CGFloat(height) / 2)
+        let side = CGFloat(min(width, height))
+        func disc(_ size: CGFloat) -> CGRect {
+            CGRect(
+                x: middle.x - side * size / 2, y: middle.y - side * size / 2,
+                width: side * size, height: side * size)
+        }
+        context.setFillColor(CGColor(red: 0.98, green: 0.70, blue: 0.22, alpha: 0.5))
+        context.fillEllipse(in: disc(0.92))
+        context.setFillColor(CGColor(red: 0.30, green: 0.14, blue: 0.62, alpha: 1))
+        context.fillEllipse(in: disc(0.6))
         return context.makeImage()!
     }
 

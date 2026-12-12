@@ -35,6 +35,15 @@ enum EditorText {
         String(format: RecentsText.string("editor.decorate.note.reduced", locale: locale), margin)
     }
 
+    /// What the swatch of the picture of the user's own is called, for the tooltip and for
+    /// VoiceOver: "Choose an image…" while there is none, which says that it asks for one, and
+    /// "Custom image" once there is one, which a press brings back.
+    static func customImageName(hasImage: Bool, locale: Locale) -> String {
+        RecentsText.string(
+            hasImage ? "editor.decorate.customImage" : "editor.decorate.customImage.choose",
+            locale: locale)
+    }
+
     /// What the swatch of the custom color is called, for the tooltip and for VoiceOver: "Custom
     /// color…" while there is none, which says that it asks for one, and "Custom color #14B8A6"
     /// with the color the user chose.
