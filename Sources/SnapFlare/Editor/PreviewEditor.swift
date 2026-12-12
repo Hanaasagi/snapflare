@@ -83,14 +83,24 @@ enum PreviewEditor {
     ///   - choosing: A selection of the crop tool, made and let go of, in the picture as it is
     ///     after `crop`: the buttons of the crop are under it. The tool is then the crop tool,
     ///     whatever `tool` says.
+    ///   - pixelScale: Pixels to a point of the screenshot: 2 for a Retina one.
+    ///   - decoration: The style of the decoration, which is the standard one when nil.
+    ///   - decorated: Whether the decoration is on, as the switch of its panel says.
+    ///   - panel: Whether the panel of the decoration is open, as the button of the main bar
+    ///     leaves it.
+    ///   - wallpaper: What the window knows of the wallpaper, as the panel shows it. The panel
+    ///     does not ask for it again here, since there is no screen to ask.
     static func state(
         imageSize: CGSize = CGSize(width: 800, height: 500),
         viewport: CGSize = CGSize(width: 900, height: 620), strokes: [Stroke] = [],
         undone: Int = 0, autoRegions: [CGRect] = [], crop: CGRect? = nil,
         tool: EditorTool = .arrow, select: CGPoint? = nil, dragging: Stroke? = nil,
-        choosing: CGRect? = nil
+        choosing: CGRect? = nil, pixelScale: CGFloat = 1, decoration: DecorationStyle? = nil,
+        decorated: Bool = false, panel: Bool = false, wallpaper: WallpaperState = .notAsked
     ) -> EditorState {
-        let state = EditorState(imageSize: imageSize, viewport: viewport)
+        let state = EditorState(
+            imageSize: imageSize, viewport: viewport, pixelScale: pixelScale,
+            wallpaper: wallpaper)
         for stroke in strokes {
             begin(stroke, on: state)
             state.pointerUp(at: stroke.to, constrained: false)
@@ -113,7 +123,45 @@ enum PreviewEditor {
         } else {
             state.selectTool(tool)
         }
+        if let decoration {
+            state.setDecorationBackground(decoration.background)
+            state.setDecorationMargin(decoration.margin)
+            state.setDecorationCornerRadius(decoration.cornerRadius)
+            state.setDecorationShadow(decoration.shadow)
+        }
+        if decorated { state.setDecorated(true) }
+        if panel { state.setDecorationPanel(open: true) }
         return state
+    }
+
+    /// A made-up wallpaper of `width` × `height` pixels: a sky from teal to coral, a sun, and two
+    /// hills. It is nobody's wallpaper, and the previews and the tests that need one use it.
+    static func wallpaper(width: Int = 1512, height: Int = 982) -> CGImage {
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        let context = CGContext(
+            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let w = CGFloat(width)
+        let h = CGFloat(height)
+        let sky = CGGradient(
+            colorsSpace: space,
+            colors: [
+                CGColor(red: 0.98, green: 0.55, blue: 0.45, alpha: 1),
+                CGColor(red: 0.13, green: 0.55, blue: 0.62, alpha: 1),
+            ] as CFArray,
+            locations: [0, 1])!
+        context.drawLinearGradient(
+            sky, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 0, y: h), options: [])
+        context.setFillColor(CGColor(red: 1, green: 0.92, blue: 0.7, alpha: 1))
+        context.fillEllipse(
+            in: CGRect(x: w * 0.62, y: h * 0.45, width: h * 0.22, height: h * 0.22))
+        context.setFillColor(CGColor(red: 0.12, green: 0.25, blue: 0.3, alpha: 1))
+        context.fillEllipse(
+            in: CGRect(x: -w * 0.2, y: -h * 0.55, width: w * 0.9, height: h * 0.85))
+        context.setFillColor(CGColor(red: 0.07, green: 0.16, blue: 0.2, alpha: 1))
+        context.fillEllipse(
+            in: CGRect(x: w * 0.3, y: -h * 0.6, width: w * 0.95, height: h * 0.8))
+        return context.makeImage()!
     }
 
     /// Presses the mouse where `stroke` starts and drags it to where it ends, without letting go.

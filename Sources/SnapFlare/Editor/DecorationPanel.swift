@@ -1,0 +1,388 @@
+import SwiftUI
+
+/// The panel of the decoration (F-005, M10.3): beside the canvas, as wide as
+/// `EditorGeometry.decorationPanelWidth`, and as high as the window. It is where the user chooses
+/// the background, the margin, the corners and the shadow, turns the decoration on and off, and
+/// sees how large the picture they get will be.
+///
+/// It only shows `EditorState` and reports what the user did; what the numbers mean, and what
+/// they come to, is `DecorationLayout`'s. The controls are dimmed while the decoration is off, and
+/// while Copy or Save is going on. A panel that is taller than the window scrolls.
+struct DecorationPanel: View {
+    @ObservedObject var state: EditorState
+    @Environment(\.locale) private var locale
+
+    /// The width of what is in the panel: what the padding leaves.
+    private static let contentWidth = EditorGeometry.decorationPanelWidth - 2 * padding
+    private static let padding: CGFloat = 14
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                VStack(alignment: .leading, spacing: 16) {
+                    backgrounds
+                    numbers
+                    output
+                    reset
+                }
+                .disabled(!state.isDecorated)
+            }
+            .padding(Self.padding)
+            .frame(width: EditorGeometry.decorationPanelWidth, alignment: .topLeading)
+        }
+        .frame(width: EditorGeometry.decorationPanelWidth)
+        .background(.bar)
+        // A line of its own: outside a stack a `Divider` is horizontal.
+        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
+        .disabled(state.isBusy)
+    }
+
+    // MARK: Header
+
+    private var header: some View {
+        HStack {
+            Text("editor.decorate.title", bundle: .snapflare)
+                .font(.headline)
+            Spacer()
+            // The title is the switch's name: for VoiceOver, and not shown a second time.
+            Toggle(
+                isOn: Binding(get: { state.isDecorated }, set: { state.setDecorated($0) })
+            ) {
+                Text("editor.decorate.title", bundle: .snapflare)
+            }
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        }
+    }
+
+    // MARK: Background
+
+    private var backgrounds: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("editor.decorate.background", bundle: .snapflare)
+                .font(.subheadline.weight(.semibold))
+            swatches(
+                "editor.decorate.section.plain",
+                [.transparent] + DecorationSolid.allCases.map { .solid($0) })
+            swatches(
+                "editor.decorate.section.gradient",
+                DecorationGradient.allCases.map { .gradient($0) })
+            wallpaperSection
+        }
+    }
+
+    private func swatches(_ title: String, _ choices: [DecorationBackground]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(LocalizedStringKey(title), bundle: .snapflare)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.fixed(Swatch.width), spacing: 12), count: 4),
+                alignment: .leading, spacing: 10
+            ) {
+                ForEach(choices, id: \.self) { choice in
+                    Swatch(
+                        background: choice, isSelected: state.decorationStyle.background == choice
+                    ) {
+                        state.setDecorationBackground(choice)
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wallpaper: a picture of it to choose when there is one, what it is when there is not.
+    private var wallpaperSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("editor.decorate.section.picture", bundle: .snapflare)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            if let image = state.wallpaper.image {
+                WallpaperTile(
+                    image: image, width: Self.contentWidth,
+                    isSelected: state.decorationStyle.background == .wallpaper
+                ) {
+                    state.setDecorationBackground(.wallpaper)
+                }
+                Text("editor.decorate.wallpaper.note", bundle: .snapflare)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if state.wallpaper.isFetchingWithoutPicture {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("editor.decorate.wallpaper.loading", bundle: .snapflare)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            } else {
+                Text("editor.decorate.wallpaper.unavailable", bundle: .snapflare)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: Numbers
+
+    private var numbers: some View {
+        let layout = state.decorationLayout
+        return VStack(alignment: .leading, spacing: 14) {
+            NumberRow(
+                title: "editor.decorate.margin", unit: "pt", value: state.decorationStyle.margin,
+                range: DecorationStyle.marginRange,
+                note: layout.isMarginReduced
+                    ? EditorText.reducedMarginNote(layout.reducedMargin, locale: locale) : nil
+            ) {
+                state.setDecorationMargin($0)
+            }
+            NumberRow(
+                title: "editor.decorate.corners", unit: "pt",
+                value: state.decorationStyle.cornerRadius, range: DecorationStyle.cornerRadiusRange
+            ) {
+                state.setDecorationCornerRadius($0)
+            }
+            NumberRow(
+                title: "editor.decorate.shadow", unit: nil, value: state.decorationStyle.shadow,
+                range: DecorationStyle.shadowRange,
+                noteKey: layout.isShadowCut ? "editor.decorate.note.shadowCut" : nil
+            ) {
+                state.setDecorationShadow($0)
+            }
+        }
+    }
+
+    // MARK: Output and reset
+
+    /// How large the picture is that Copy and Save make, in pixels.
+    private var output: some View {
+        let size = state.outputPixelSize
+        return HStack {
+            Text("editor.decorate.size", bundle: .snapflare)
+            Spacer()
+            Text(
+                verbatim: RecentsText.size(
+                    width: Int(size.width), height: Int(size.height), locale: locale) + " px"
+            )
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Brings the four settings back to what they are at first. The switch stays as it is.
+    private var reset: some View {
+        Button {
+            state.resetDecoration()
+        } label: {
+            Text("editor.decorate.reset", bundle: .snapflare)
+        }
+        .controlSize(.small)
+    }
+}
+
+// MARK: Parts
+
+/// One choice of background: a small picture of it, with a ring round the one that is on. The
+/// name is for VoiceOver and the tooltip.
+private struct Swatch: View {
+    static let width: CGFloat = 50
+    static let height: CGFloat = 30
+
+    let background: DecorationBackground
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            fill
+                .frame(width: Self.width, height: Self.height)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(ring)
+        }
+        .buttonStyle(.plain)
+        .help(Text(LocalizedStringKey(name), bundle: .snapflare))
+        .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    /// The key of the name: `editor.decorate.` and the name the background is stored under.
+    private var name: String { "editor.decorate.\(background.name)" }
+
+    @ViewBuilder
+    private var fill: some View {
+        switch background {
+        case .transparent:
+            Canvas { context, size in
+                let side: CGFloat = 6
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(.white))
+                for row in 0..<Int((size.height / side).rounded(.up)) {
+                    for column in 0..<Int((size.width / side).rounded(.up))
+                    where (row + column) % 2 == 0 {
+                        context.fill(
+                            Path(
+                                CGRect(
+                                    x: CGFloat(column) * side, y: CGFloat(row) * side, width: side,
+                                    height: side)),
+                            with: .color(Color(white: 0.82)))
+                    }
+                }
+            }
+        case .solid(let solid):
+            Self.color(solid.rgb)
+        case .gradient(let gradient):
+            LinearGradient(
+                colors: [Self.color(gradient.colors.start), Self.color(gradient.colors.end)],
+                startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .wallpaper:
+            Color.clear
+        }
+    }
+
+    private var ring: some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .strokeBorder(
+                isSelected ? Color.accentColor : Color.primary.opacity(0.18),
+                lineWidth: isSelected ? 2.5 : 1)
+    }
+
+    private static func color(_ rgb: AnnotationRGB) -> Color {
+        Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: 1)
+    }
+}
+
+/// The wallpaper, to choose as the background: a small picture of it, as wide as the panel's
+/// content, with a ring round it when it is the one that is on.
+private struct WallpaperTile: View {
+    let image: CGImage
+    let width: CGFloat
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .aspectRatio(contentMode: .fill)
+                .frame(width: width, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(
+                            isSelected ? Color.accentColor : Color.primary.opacity(0.18),
+                            lineWidth: isSelected ? 2.5 : 1))
+        }
+        .buttonStyle(.plain)
+        .help(Text("editor.decorate.wallpaper", bundle: .snapflare))
+        .accessibilityLabel(Text("editor.decorate.wallpaper", bundle: .snapflare))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// What a number field of the panel makes of the text that was typed in it.
+enum NumberFieldInput {
+    /// The number that `text` means, taken to the nearest number inside `range`: a number typed
+    /// outside it is the largest or the smallest, and a decimal is rounded. Nil when it is no
+    /// number at all (letters, nothing), which the field answers by going back to the number it
+    /// had.
+    static func number(in text: String, within range: ClosedRange<Int>) -> Int? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let typed = Double(trimmed), typed.isFinite else { return nil }
+        let nearest = min(max(typed, Double(range.lowerBound)), Double(range.upperBound))
+        return Int(nearest.rounded())
+    }
+}
+
+/// A number the user can set: its name, a field to type it in, and a slider, with a line under
+/// them when there is something to say about it. The text in the field is the user's until they
+/// are done with it (Return, or leaving the field); then the row takes it as a number inside the
+/// range and shows that number, so the field never keeps a text that is not the row's number.
+private struct NumberRow: View {
+    let title: String
+    let unit: String?
+    let value: Int
+    let range: ClosedRange<Int>
+    var note: String?
+    var noteKey: String?
+    let change: (Int) -> Void
+    /// What is in the field.
+    @State private var draft: String
+    @FocusState private var isTyping: Bool
+
+    init(
+        title: String, unit: String?, value: Int, range: ClosedRange<Int>, note: String? = nil,
+        noteKey: String? = nil, change: @escaping (Int) -> Void
+    ) {
+        self.title = title
+        self.unit = unit
+        self.value = value
+        self.range = range
+        self.note = note
+        self.noteKey = noteKey
+        self.change = change
+        _draft = State(initialValue: String(value))
+    }
+
+    /// Takes the text as the number of the row, and shows the number it came to, which is not
+    /// the text when that is outside the range or is no number.
+    private func commit() {
+        guard let number = NumberFieldInput.number(in: draft, within: range) else {
+            draft = String(value)
+            return
+        }
+        if number != value { change(number) }
+        draft = String(number)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Text(LocalizedStringKey(title), bundle: .snapflare)
+                Spacer()
+                TextField("", text: $draft)
+                    .focused($isTyping)
+                    .onSubmit(commit)
+                    .onChange(of: isTyping) { _, typing in
+                        if !typing { commit() }
+                    }
+                    // The slider, the button that brings the numbers back, and anything else
+                    // that changes the number is what the field shows.
+                    .onChange(of: value) { _, number in
+                        draft = String(number)
+                    }
+                    .labelsHidden()
+                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder)
+                    .controlSize(.small)
+                    .frame(width: 48)
+                    .accessibilityLabel(Text(LocalizedStringKey(title), bundle: .snapflare))
+                if let unit {
+                    Text(verbatim: unit)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            // No `step`: a stepped slider draws a tick for every number.
+            Slider(
+                value: Binding(get: { Double(value) }, set: { change(Int($0.rounded())) }),
+                in: Double(range.lowerBound)...Double(range.upperBound)
+            ) {
+                Text(LocalizedStringKey(title), bundle: .snapflare)
+            }
+            .labelsHidden()
+            if let note {
+                Text(verbatim: note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let noteKey {
+                Text(LocalizedStringKey(noteKey), bundle: .snapflare)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}
