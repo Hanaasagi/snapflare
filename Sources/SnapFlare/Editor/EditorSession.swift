@@ -7,8 +7,12 @@ import Foundation
 protocol EditorExporting {
     var suggestedFileName: String { get }
     var suggestedFolder: URL { get }
-    func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?) async throws
-    func save(_ shot: Shot, annotations: [Annotation], crop: CGRect?, to url: URL) async throws
+    func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?)
+        async throws
+    func save(
+        _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+        to url: URL
+    ) async throws
 }
 
 extension EditorExporter: EditorExporting {}
@@ -43,6 +47,8 @@ final class EditorSession {
         var hasSheet: () -> Bool
         /// Whether an input method is composing in the text view that has the keyboard.
         var isComposing: () -> Bool = { false }
+        /// Whether a field of the panel of the decoration has the keyboard.
+        var isTypingInField: () -> Bool = { false }
     }
 
     let state: EditorState
@@ -72,7 +78,7 @@ final class EditorSession {
             copy: { [weak self] in self?.copy() },
             save: { [weak self] in self?.save() },
             close: { [weak self] in self?.hooks.performClose() },
-            isComposing: hooks.isComposing)
+            isComposing: hooks.isComposing, isTypingInField: hooks.isTypingInField)
     }
 
     // MARK: Copy and save
@@ -86,8 +92,9 @@ final class EditorSession {
     func copy() {
         guard canExport else { return }
         state.endTextEditing()
-        export { exporter, shot, annotations, crop in
-            try await exporter.copy(shot, annotations: annotations, crop: crop)
+        export { exporter, shot, annotations, crop, decoration in
+            try await exporter.copy(
+                shot, annotations: annotations, crop: crop, decoration: decoration)
         }
     }
 
@@ -101,8 +108,9 @@ final class EditorSession {
         state.endTextEditing()
         hooks.chooseFile(exporter.suggestedFileName, exporter.suggestedFolder) { [weak self] url in
             guard let self, let url, !self.state.isBusy else { return }
-            self.export { exporter, shot, annotations, crop in
-                try await exporter.save(shot, annotations: annotations, crop: crop, to: url)
+            self.export { exporter, shot, annotations, crop, decoration in
+                try await exporter.save(
+                    shot, annotations: annotations, crop: crop, decoration: decoration, to: url)
             }
         }
     }
@@ -115,14 +123,16 @@ final class EditorSession {
         !state.isBusy && !hooks.hasSheet() && auto?.isDetecting != true
     }
 
-    /// Runs `work` on the picture as it is now: the annotations, and the part that is kept if the
-    /// picture is cut. What the crop tool has chosen and the check mark has not applied is
-    /// applied first: the user chose that part and then asked for the picture. It is a step of
-    /// the history, and it stays when the export fails. The editor is busy meanwhile.
+    /// Runs `work` on the picture as it is now: the annotations, the part that is kept if the
+    /// picture is cut, and the decoration if it is on (M10.3). What the crop tool has chosen and
+    /// the check mark has not applied is applied first: the user chose that part and then asked
+    /// for the picture. It is a step of the history, and it stays when the export fails. The
+    /// editor is busy meanwhile.
     private func export(
         _ work:
-            @escaping @MainActor (any EditorExporting, Shot, [Annotation], CGRect?) async throws
-            -> Void
+            @escaping @MainActor (
+                any EditorExporting, Shot, [Annotation], CGRect?, Decoration?
+            ) async throws -> Void
     ) {
         // Before the editor is busy, which does not apply a crop. With nothing chosen the crop
         // tool stays as it is.
@@ -130,9 +140,10 @@ final class EditorSession {
         state.beginExport()
         let annotations = state.annotations
         let crop = state.crop
+        let decoration = state.exportDecoration
         exportTask = Task {
             do {
-                try await work(exporter, shot, annotations, crop)
+                try await work(exporter, shot, annotations, crop, decoration)
                 state.endExport()
                 hooks.closeWindow()
             } catch {

@@ -7,7 +7,8 @@
 /// to say, and the key is the window's all the same, so it is not heard as a beep.)
 ///
 /// While a text is typed the keyboard is the text view's, and the window keeps only the keys that
-/// have nothing to do with typing: ⌘S, ⌘W and the zoom (M3.2b).
+/// have nothing to do with typing: ⌘S, ⌘W and the zoom (M3.2b). The same goes for a number that is
+/// typed in the panel of the decoration (M10.3): ⌘Z, ⌘C and ⌘V are the field's then.
 @MainActor
 struct EditorCommands {
     let state: EditorState
@@ -18,6 +19,8 @@ struct EditorCommands {
     let close: () -> Void
     /// Whether an input method is composing in the text view, which then has every key.
     var isComposing: () -> Bool = { false }
+    /// Whether a field of the panel of the decoration has the keyboard.
+    var isTypingInField: () -> Bool = { false }
 
     /// What the window still takes while a text is typed.
     private static let keptWhileTyping: Set<EditorAction> = [
@@ -51,12 +54,14 @@ struct EditorCommands {
 
     /// Whether the key press is one of the shortcuts, which the window then takes: also when it
     /// does nothing at the moment, so that a key that means something is not passed on to be
-    /// heard as a beep. While a text is typed, only the keys of the window are; while an input
-    /// method is composing, none.
+    /// heard as a beep. While a text or a number is typed, only the keys of the window are; while
+    /// an input method is composing, none.
     func handle(_ event: EditorKeyEvent) -> Bool {
         guard !isComposing() else { return false }
         guard let action = EditorKeyMap.action(for: event) else { return false }
-        if state.isEditingText, !Self.keptWhileTyping.contains(action) { return false }
+        if state.isEditingText || isTypingInField(), !Self.keptWhileTyping.contains(action) {
+            return false
+        }
         perform(action)
         return true
     }

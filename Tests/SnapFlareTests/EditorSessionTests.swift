@@ -31,6 +31,8 @@ struct EditorSessionTests {
         var typingWhenAsked: [Bool] = []
         /// Whether an input method is composing in the text view.
         var isComposing = false
+        /// Whether a number is being typed in a field of the panel of the decoration.
+        var isTypingInField = false
     }
 
     /// An exporter that fails as it is told, for the failures that cannot be made to happen to
@@ -39,12 +41,15 @@ struct EditorSessionTests {
         let error: any Error
         var suggestedFileName: String { "Failing.png" }
         var suggestedFolder: URL { URL(fileURLWithPath: "/nonexistent/snapflare-tests") }
-        func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?) async throws {
+        func copy(
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?
+        ) async throws {
             throw error
         }
-        func save(_ shot: Shot, annotations: [Annotation], crop: CGRect?, to url: URL)
-            async throws
-        {
+        func save(
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+            to url: URL
+        ) async throws {
             throw error
         }
     }
@@ -104,7 +109,8 @@ struct EditorSessionTests {
                 window.discardQuestions += 1
                 if let discards = window.discards { completion(discards) }
             },
-            hasSheet: { window.hasSheet }, isComposing: { window.isComposing })
+            hasSheet: { window.hasSheet }, isComposing: { window.isComposing },
+            isTypingInField: { window.isTypingInField })
         let session = EditorSession(shot: shot(), state: state, exporter: exporter, hooks: hooks)
         if drawn { draw(state) }
         return Harness(
@@ -599,6 +605,140 @@ struct EditorSessionTests {
         h.state.undo()
         #expect(h.state.crop == nil)
         #expect(h.state.annotations.count == 1)
+    }
+
+    // MARK: Decoration
+
+    /// The decoration that the tests of the export use: white, 10 points of margin all round, no
+    /// corners and no shadow, so that every pixel of the picture is known.
+    private func decorate(_ state: EditorState) {
+        state.toggleDecoration()
+        state.setDecorationBackground(.solid(.white))
+        state.setDecorationMargin(10)
+        state.setDecorationCornerRadius(0)
+        state.setDecorationShadow(0)
+    }
+
+    private func isWhite(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red >= 253 && pixel.green >= 253 && pixel.blue >= 253
+    }
+
+    @Test("Copy puts the decorated picture on the clipboard when the decoration is on")
+    func copyDecorated() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        decorate(h.state)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        // 100 × 60 points at scale 2, and 10 points of margin each side: 240 × 160 pixels, with
+        // the picture 20 pixels in.
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 240 && image.height == 160)
+        #expect(isWhite(image.pixel(column: 5, row: 5)))
+        #expect(isWhite(image.pixel(column: 235, row: 155)))
+        #expect(isGreen(image.pixel(column: 100, row: 70)))
+        #expect(h.window.closed == 1)
+        #expect(h.window.alerts.isEmpty)
+    }
+
+    @Test("Save writes the decorated picture into the file when the decoration is on")
+    func saveDecorated() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        decorate(h.state)
+        let file = h.folder.url.appendingPathComponent("Decorated.png")
+        h.window.chosenFile = file
+
+        h.session.save()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try Data(contentsOf: file))
+        #expect(image.width == 240 && image.height == 160)
+        #expect(isWhite(image.pixel(column: 5, row: 5)))
+        #expect(isGreen(image.pixel(column: 100, row: 70)))
+        #expect(try h.folder.fileNames() == ["Decorated.png"])
+        #expect(h.window.closed == 1)
+    }
+
+    @Test("with the decoration off, what is set in the panel is not in the picture")
+    func copyUndecorated() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        decorate(h.state)
+        h.state.setDecorated(false)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 200 && image.height == 120)
+        #expect(isGreen(image.pixel(column: 80, row: 50)))
+    }
+
+    @Test("the part that is kept is what is decorated, and a selection that was not applied counts")
+    func copyCroppedAndDecorated() async throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        decorate(h.state)
+        h.state.selectTool(.crop)
+        h.state.pointerDown(at: CGPoint(x: 10, y: 10))
+        h.state.pointerDragged(to: CGPoint(x: 50, y: 40), constrained: false)
+        h.state.pointerUp(at: CGPoint(x: 50, y: 40), constrained: false)
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        // 40 × 30 points, with the margin: 60 × 50 points, 120 × 100 pixels.
+        let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
+        #expect(image.width == 120 && image.height == 100)
+        #expect(isWhite(image.pixel(column: 5, row: 5)))
+        #expect(isGreen(image.pixel(column: 60, row: 50)))
+    }
+
+    @Test(
+        "the decoration is not a change that would be lost: a window with only that closes at once"
+    )
+    func closeWithOnlyADecoration() throws {
+        let h = try harness()
+        defer { h.tearDown() }
+        decorate(h.state)
+
+        #expect(h.session.windowShouldClose())
+        #expect(h.window.discardQuestions == 0)
+    }
+
+    @Test("a decorated export that fails is told, and the decoration is as it was")
+    func decoratedFailure() async throws {
+        let h = try harness(
+            exporter: FailingExporter(error: EditorExporter.Failure.renderFailed), drawn: true)
+        defer { h.tearDown() }
+        decorate(h.state)
+        let style = h.state.decorationStyle
+
+        h.session.copy()
+        await h.session.exportTask?.value
+
+        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(h.window.closed == 0)
+        #expect(h.state.isDecorated)
+        #expect(h.state.decorationStyle == style)
+        #expect(!h.state.isBusy)
+    }
+
+    @Test(
+        "while a number is typed in the panel, the keys of editing are the field's, and ⌘S is the window's"
+    )
+    func shortcutsWhileTypingANumber() throws {
+        let h = try harness(drawn: true)
+        defer { h.tearDown() }
+        h.window.isTypingInField = true
+
+        #expect(!h.session.commands.handle(key("z", code: 6)))
+        #expect(h.state.annotations.count == 1)
+        #expect(h.session.commands.handle(key("s", code: 1)))
+        #expect(h.window.panels.count == 1)
     }
 
     // MARK: Closing

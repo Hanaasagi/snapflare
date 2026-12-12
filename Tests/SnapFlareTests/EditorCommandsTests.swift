@@ -15,6 +15,8 @@ struct EditorCommandsTests {
         var hasSheet = false
         /// Whether an input method is composing in the text view.
         var isComposing = false
+        /// Whether a number is being typed in a field of the panel of the decoration.
+        var isTypingInField = false
     }
 
     @MainActor
@@ -30,7 +32,8 @@ struct EditorCommandsTests {
             commands = EditorCommands(
                 state: state, hasSheet: { window.hasSheet },
                 copy: { window.copies += 1 }, save: { window.saves += 1 },
-                close: { window.closes += 1 }, isComposing: { window.isComposing })
+                close: { window.closes += 1 }, isComposing: { window.isComposing },
+                isTypingInField: { window.isTypingInField })
         }
 
         /// A text that is being typed: the text tool pressed at (50, 50), with `words` in it.
@@ -357,6 +360,58 @@ struct EditorCommandsTests {
         fixture.window.isComposing = false
         #expect(fixture.commands.handle(key(1, "s", [.command])))
         #expect(fixture.window.saves == 1)
+    }
+
+    @Test(
+        "while a number is typed in the panel the window keeps ⌘S, ⌘W and the zoom, and the field has the rest"
+    )
+    func typingInAFieldKeepsTheWindowKeys() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.window.isTypingInField = true
+
+        // ⌘Z, ⇧⌘Z, ⌘C, ⌘V, Delete and Esc are the field's: undoing in a field is undoing what
+        // was typed in it, and not taking the arrow off the picture.
+        let theFields: [EditorKeyEvent] = [
+            key(6, "z", [.command]), key(6, "z", [.command, .shift]), key(8, "c", [.command]),
+            key(9, "v", [.command]), key(51, "\u{7F}", []), key(53, "\u{1B}", []),
+        ]
+        for event in theFields {
+            #expect(!fixture.commands.handle(event), "\(event)")
+        }
+        #expect(fixture.state.annotations.count == 1)
+        #expect(!fixture.state.canPaste)
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 0, 0))
+
+        #expect(fixture.commands.handle(key(1, "s", [.command])))
+        #expect(fixture.commands.handle(key(13, "w", [.command])))
+        #expect((fixture.window.copies, fixture.window.saves, fixture.window.closes) == (0, 1, 1))
+        #expect(fixture.commands.handle(key(24, "=", [.command])))
+        #expect(fixture.state.zoom == .fixed(1.25))
+        #expect(fixture.commands.handle(key(29, "0", [.command])))
+        #expect(fixture.state.zoom.mode == .fit)
+    }
+
+    @Test("when the field lets go of the keyboard the keys are the window's again")
+    func afterTheField() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.window.isTypingInField = true
+        #expect(!fixture.commands.handle(key(6, "z", [.command])))
+        #expect(fixture.state.annotations.count == 1)
+
+        fixture.window.isTypingInField = false
+        #expect(fixture.commands.handle(key(6, "z", [.command])))
+        #expect(fixture.state.annotations.isEmpty)
+    }
+
+    @Test("an input method that is composing has every key, in a field as in a text")
+    func composingInAField() {
+        let fixture = Fixture()
+        fixture.window.isTypingInField = true
+        fixture.window.isComposing = true
+        #expect(!fixture.commands.handle(key(1, "s", [.command])))
+        #expect(fixture.window.saves == 0)
     }
 
     @Test("once the typing is over the keys are the window's again, as they were before")

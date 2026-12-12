@@ -341,6 +341,142 @@ struct EditorExporterTests {
         #expect(try folder.fileNames().isEmpty)
     }
 
+    // MARK: Decoration
+
+    /// The decoration of these tests: white, 10 points of margin all round, no corners and no
+    /// shadow, so that every pixel of the result is known.
+    private func plain(_ background: DecorationBackground = .solid(.white)) -> Decoration {
+        Decoration(
+            style: DecorationStyle(
+                background: background, margin: 10, cornerRadius: 0, shadow: 0),
+            wallpaper: nil)
+    }
+
+    private func isWhite(_ pixel: RenderedImage.Pixel) -> Bool {
+        pixel.alpha == 255 && pixel.red >= 253 && pixel.green >= 253 && pixel.blue >= 253
+    }
+
+    @Test("Copy with a decoration puts the larger picture on the pasteboard, at the same density")
+    func copyDecorated() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [rectangle], decoration: plain())
+
+        // 100 × 60 points and 10 points of margin each side, two pixels to a point.
+        let data = try #require(pasteboard.data(forType: .png))
+        let image = try decode(data)
+        #expect(image.width == 240)
+        #expect(image.height == 160)
+        let pixels = RenderedImage(image)
+        #expect(isWhite(pixels.pixel(column: 5, row: 5)))
+        #expect(isWhite(pixels.pixel(column: 235, row: 155)))
+        // The screenshot is 20 pixels in, as it was, with what is drawn on it.
+        #expect(isGreen(pixels.pixel(column: 100, row: 70)))
+        #expect(isRed(pixels.pixel(column: 30, row: 120)))
+        #expect(isBlue(pixels.pixel(column: 210, row: 120)))
+        #expect(try density(of: data) == 144)
+    }
+
+    @Test("Copy with a decoration keeps the color space of the screenshot")
+    func copyDecoratedKeepsTheColorSpace() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(displayP3: true), annotations: [], decoration: plain())
+
+        let image = try decode(pasteboard.data(forType: .png))
+        #expect(image.colorSpace?.name as String? == CGColorSpace.displayP3 as String)
+    }
+
+    @Test("Save with a decoration writes the larger picture as a PNG file, and nothing else")
+    func saveDecorated() async throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = folder.url.appendingPathComponent("decorated.png")
+
+        try await exporter().save(
+            shot(), annotations: [rectangle], decoration: plain(), to: file)
+
+        let data = try Data(contentsOf: file)
+        #expect(Array(data.prefix(8)) == [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])
+        let image = try decode(data)
+        #expect(image.width == 240 && image.height == 160)
+        let pixels = RenderedImage(image)
+        #expect(isWhite(pixels.pixel(column: 5, row: 5)))
+        #expect(isGreen(pixels.pixel(column: 100, row: 70)))
+        #expect(try density(of: data) == 144)
+        #expect(try folder.fileNames() == ["decorated.png"])
+    }
+
+    @Test("a background of none leaves the margin transparent in the PNG, and the picture opaque")
+    func transparentBackground() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [], decoration: plain(.transparent))
+
+        let pixels = RenderedImage(try decode(pasteboard.data(forType: .png)))
+        #expect(pixels.pixel(column: 5, row: 5).alpha == 0)
+        #expect(pixels.pixel(column: 235, row: 155).alpha == 0)
+        #expect(isRed(pixels.pixel(column: 30, row: 120)))
+    }
+
+    @Test("with a crop, it is the part that is kept that is decorated")
+    func copyCroppedAndDecorated() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [rectangle], crop: crop, decoration: plain())
+
+        // The crop is 40 × 30 points: 60 × 50 points with the margin.
+        let image = try decode(pasteboard.data(forType: .png))
+        #expect(image.width == 120 && image.height == 100)
+        let pixels = RenderedImage(image)
+        #expect(isWhite(pixels.pixel(column: 5, row: 5)))
+        // What is drawn is cut where the crop is, and put where it is in the crop.
+        #expect(isGreen(pixels.pixel(column: 30, row: 30)))
+        #expect(isWhite(pixels.pixel(column: 115, row: 95)))
+    }
+
+    @Test(
+        "a decoration on a crop that is not on the screenshot is a picture that could not be made"
+    )
+    func decoratedCropOffTheScreenshot() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let off = CGRect(x: 500, y: 500, width: 10, height: 10)
+
+        await #expect(throws: EditorExporter.Failure.renderFailed) {
+            try await exporter(pasteboard: pasteboard)
+                .copy(shot(), annotations: [], crop: off, decoration: plain())
+        }
+        #expect(pasteboard.data(forType: .png) == nil)
+    }
+
+    @Test("with no decoration the picture is what it was: a copy and a save of the same picture")
+    func noDecorationIsWhatItWas() async throws {
+        let pasteboard = makePasteboard()
+        defer { pasteboard.releaseGlobally() }
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = folder.url.appendingPathComponent("plain.png")
+
+        try await exporter(pasteboard: pasteboard)
+            .copy(shot(), annotations: [rectangle], decoration: nil)
+        try await exporter().save(shot(), annotations: [rectangle], decoration: nil, to: file)
+
+        let copied = try decode(pasteboard.data(forType: .png))
+        let saved = try decode(Data(contentsOf: file))
+        #expect(copied.width == 200 && copied.height == 120)
+        #expect(saved.width == 200 && saved.height == 120)
+        #expect(isGreen(RenderedImage(copied).pixel(column: 80, row: 50)))
+    }
+
     // MARK: The save panel
 
     @Test("the save panel starts with the name of a screenshot of this moment, and its folder")
