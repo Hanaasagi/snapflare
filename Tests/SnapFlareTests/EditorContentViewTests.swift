@@ -14,15 +14,17 @@ struct EditorContentViewTests {
     ///     finds nothing.
     ///   - picture: What the picture is, at the size of `image`; by default red on the left half
     ///     and blue on the right, which is dark.
+    ///   - panelOpen: Whether the panel of the decoration is open when the window is made.
     private func make(
         image: CGSize = CGSize(width: 800, height: 500),
         content: CGSize = CGSize(width: 848, height: 628),
         auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) },
-        picture: ((Int, Int) -> CGImage)? = nil
+        picture: ((Int, Int) -> CGImage)? = nil, panelOpen: Bool = false
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
             imageSize: image,
             viewport: CGSize(width: content.width, height: content.height - 80))
+        if panelOpen { state.setDecorationPanel(open: true) }
         let width = Int(image.width)
         let height = Int(image.height)
         let shot = Shot(
@@ -59,8 +61,9 @@ struct EditorContentViewTests {
 
     @Test("at the smallest window the bars still have their height")
     func smallest() {
-        // The main bar asks for 720 points in this process with its ten tools, in English (the
-        // application needs 16 less): the narrowest window, 736, has the room for it.
+        // The main bar asks for 752 points in this process with its ten tools and the decoration,
+        // in English (the application needs 16 less): the narrowest window, 768, has the room
+        // for it.
         let size = EditorGeometry.minimumContentSize
         let (view, _) = make(content: size)
 
@@ -211,5 +214,124 @@ struct EditorContentViewTests {
         // The canvas has 600 × 320 now, and the height decides: 320 ÷ 548.
         #expect(state.zoom.scale == 0.5839)
         #expect(view.scrollView.magnification == 0.5839)
+    }
+
+    // MARK: The panel of the decoration
+
+    @Test("the panel is not there until it is opened, and the canvas has all the width")
+    func panelClosed() {
+        let (view, _) = make()
+
+        #expect(view.decorationPanel.isHidden)
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
+    }
+
+    @Test("an open panel is a column on the right, under the bars, and the canvas has the rest")
+    func panelOpen() {
+        let (view, state) = make()
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(!view.decorationPanel.isHidden)
+        #expect(view.decorationPanel.frame == CGRect(x: 584, y: 0, width: 264, height: 548))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 584, height: 548))
+        // The bars have the whole width: the panel starts under them.
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 584, width: 848, height: 44))
+        #expect(view.attributeBar.frame == CGRect(x: 0, y: 548, width: 848, height: 36))
+        // What is over the canvas is over the canvas, and not over the panel.
+        #expect(view.overlay.frame == view.scrollView.frame)
+        #expect(view.cropOverlay.frame == view.scrollView.frame)
+    }
+
+    @Test("a window that is made with the panel open has it")
+    func panelOpenAtTheStart() {
+        let (view, _) = make(panelOpen: true)
+
+        #expect(!view.decorationPanel.isHidden)
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 584, height: 548))
+    }
+
+    @Test("closing the panel gives the room back to the canvas")
+    func panelCloses() {
+        let (view, state) = make(panelOpen: true)
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.decorationPanel.isHidden)
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
+    }
+
+    @Test("the panel keeps its width in a larger window, and the canvas takes the rest")
+    func panelAndResizing() {
+        let (view, _) = make(panelOpen: true)
+
+        view.setFrameSize(CGSize(width: 1200, height: 900))
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.decorationPanel.frame == CGRect(x: 936, y: 0, width: 264, height: 820))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 936, height: 820))
+    }
+
+    @Test("the zoom that fits follows the panel: a narrower canvas is a smaller picture")
+    func zoomFollowsThePanel() {
+        let (view, state) = make()
+        #expect(state.zoom.scale == 1)
+
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+        // The canvas of the image is 848 wide and has 584 now: 584 ÷ 848, rounded down.
+        #expect(state.zoom.scale == 0.6886)
+        #expect(view.scrollView.magnification == 0.6886)
+
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+        #expect(state.zoom.scale == 1)
+        #expect(view.scrollView.magnification == 1)
+    }
+
+    @Test("a zoom that is fixed stays when the panel comes and goes")
+    func fixedZoomStaysWithThePanel() {
+        let (view, state) = make()
+        state.userZoomed(to: 0.5)
+        view.layoutSubtreeIfNeeded()
+
+        state.setDecorationPanel(open: true)
+        view.layoutSubtreeIfNeeded()
+        #expect(state.zoom == .fixed(0.5))
+        #expect(view.scrollView.magnification == 0.5)
+
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+        #expect(state.zoom == .fixed(0.5))
+        #expect(view.scrollView.magnification == 0.5)
+    }
+
+    @Test("the crop tool closes the panel, and the canvas has the width again")
+    func cropClosesThePanel() {
+        let (view, state) = make(panelOpen: true)
+
+        state.selectTool(.crop)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.decorationPanel.isHidden)
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
+    }
+
+    @Test("a click in the column of the panel is the panel's, and not the canvas's")
+    func panelTakesTheMouse() throws {
+        let (view, state) = make(panelOpen: true)
+        let inPanel = CGPoint(x: view.decorationPanel.frame.midX, y: 20)
+        let inCanvas = CGPoint(x: 100, y: 20)
+
+        let panelHit = try #require(view.hitTest(inPanel))
+        #expect(panelHit.isDescendant(of: view.decorationPanel))
+        let canvasHit = try #require(view.hitTest(inCanvas))
+        #expect(canvasHit.isDescendant(of: view.scrollView))
+
+        // Closed, the column has no view at all: the canvas has the point.
+        state.setDecorationPanel(open: false)
+        view.layoutSubtreeIfNeeded()
+        let after = try #require(view.hitTest(inPanel))
+        #expect(!after.isDescendant(of: view.decorationPanel))
     }
 }

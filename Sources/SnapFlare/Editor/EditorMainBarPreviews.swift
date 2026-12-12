@@ -35,3 +35,33 @@ private struct EveryTool: View {
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
+
+/// The main bar with the panel of the decoration closed, then open: the button of the decoration
+/// is on in the second.
+private struct DecorationButtonStates: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach([false, true], id: \.self) { open in
+                let state = PreviewEditor.state(
+                    strokes: PreviewEditor.sample, decorated: open, panel: open)
+                EditorMainBar(
+                    state: state, auto: PreviewEditor.auto(for: state), onSave: {}, onCopy: {})
+            }
+        }
+        .frame(width: EditorGeometry.minimumContentSize.width)
+    }
+}
+
+#Preview("Main bar: the decoration button, the panel closed and open") {
+    DecorationButtonStates()
+}
+
+#Preview("Main bar: the decoration button, dark") {
+    DecorationButtonStates()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Main bar: the decoration button, Simplified Chinese") {
+    DecorationButtonStates()
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}

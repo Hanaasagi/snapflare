@@ -51,14 +51,21 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 contentSize: contentSize, titleBarHeight: titleBarHeight, in: visible),
             step: openCount, in: visible)
 
+        let window = EditorWindow(
+            contentRect: CGRect(origin: .zero, size: contentSize), styleMask: Self.styleMask,
+            backing: .buffered, defer: false)
+        // The wallpaper of the decoration (M10.3) is the one of the screen the window is on when
+        // it is asked for, which is when the panel opens. The tool styles and the style of the
+        // decoration are what the app remembered, read now and written when they change.
+        let wallpaperSource: WallpaperSource = { [weak window] in
+            await WallpaperCapture.live().capture(window?.screen?.displayID)
+        }
         let state = EditorState(
             imageSize: shot.pointSize,
             viewport: CGSize(
                 width: contentSize.width, height: contentSize.height - EditorGeometry.barsHeight),
-            pixelScale: shot.scale)
-        let window = EditorWindow(
-            contentRect: CGRect(origin: .zero, size: contentSize), styleMask: Self.styleMask,
-            backing: .buffered, defer: false)
+            pixelScale: shot.scale, memory: EditorStyleMemory(),
+            wallpaperSource: wallpaperSource)
         // The automatic mosaic of this window (F-103): it detects when the user asks, in the
         // window's own picture, and its result goes on the picture through the state.
         let image = shot.image
@@ -87,6 +94,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 hasSheet: { [weak window] in window?.attachedSheet != nil },
                 isComposing: { [weak window] in
                     (window?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
+                },
+                isTypingInField: { [weak window] in
+                    (window?.firstResponder as? NSTextView)?.isFieldEditor ?? false
                 }),
             auto: auto)
         super.init()
