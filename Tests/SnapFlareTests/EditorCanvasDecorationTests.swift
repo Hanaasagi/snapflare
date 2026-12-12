@@ -64,7 +64,7 @@ struct EditorCanvasDecorationTests {
         _ state: EditorState, _ background: DecorationBackground, margin: Int = 48,
         cornerRadius: Int = 0, shadow: Int = 0
     ) {
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(background)
         state.setDecorationMargin(margin)
         state.setDecorationCornerRadius(cornerRadius)
@@ -78,7 +78,7 @@ struct EditorCanvasDecorationTests {
         let state = makeState()
         let view = makeView(state)
         #expect(view.frame.size == CGSize(width: 848, height: 548))
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(view.frame.size == CGSize(width: 944, height: 644))
         state.setDecorationMargin(10)
         #expect(view.frame.size == CGSize(width: 868, height: 568))
@@ -89,7 +89,7 @@ struct EditorCanvasDecorationTests {
     @Test("a canvas that is made with the decoration on is as large as the frame at once")
     func sizeAtTheStart() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(makeView(state).frame.size == CGSize(width: 944, height: 644))
     }
 
@@ -99,7 +99,7 @@ struct EditorCanvasDecorationTests {
     func cropToolSize() {
         let state = makeState()
         let view = makeView(state)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.selectTool(.crop)
         #expect(view.frame.size == CGSize(width: 848, height: 548))
         state.selectTool(.arrow)
@@ -110,7 +110,7 @@ struct EditorCanvasDecorationTests {
     func cropSize() {
         let state = makeState()
         let view = makeView(state)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.crop(to: CGRect(x: 100, y: 100, width: 300, height: 200))
         #expect(view.frame.size == CGSize(width: 300 + 96 + 48, height: 200 + 96 + 48))
     }
@@ -153,7 +153,7 @@ struct EditorCanvasDecorationTests {
     func plainColor() throws {
         let state = makeState()
         let view = makeView(state)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationShadow(0)
         state.setDecorationCornerRadius(0)
         for (solid, red, green, blue) in [
@@ -357,6 +357,8 @@ struct EditorCanvasDecorationTests {
             wallpaperSource: { red })
         let view = makeView(state)
         decorate(state, .wallpaper)
+        // The panel coming out is what asks for the wallpaper.
+        state.setDecorationPanel(open: true)
         // On its way: the standard gradient is what is drawn.
         #expect(state.wallpaper == .fetching(previous: nil))
         let before = pixel(try render(view), inFrame: 10, 10)
@@ -396,7 +398,7 @@ struct EditorCanvasDecorationTests {
     func canvasIsTheExport() throws {
         let state = makeState()
         let view = makeView(state)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.gradient(.sunset))
         state.setDecorationMargin(60)
         state.setDecorationCornerRadius(20)
@@ -457,7 +459,7 @@ struct EditorCanvasDecorationTests {
             style: AnnotationStyle())
         let change = EditorState.DraftChange(before: before, after: after)
         let alone = try #require(view.draftDirtyRect(change))
-        state.toggleDecoration()
+        state.setDecorated(true)
         let framed = try #require(view.draftDirtyRect(change))
         #expect(framed == alone.offsetBy(dx: 48, dy: 48))
     }
@@ -467,7 +469,7 @@ struct EditorCanvasDecorationTests {
         let state = makeState()
         let view = makeView(state)
         let layer = try #require(view.subviews.compactMap { $0 as? EditorCanvasEventView }.first)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.selectTool(.rectangle)
         func event(_ type: NSEvent.EventType, atImage point: CGPoint) -> NSEvent {
             // The canvas has the border, and the frame is the picture and its margin.
@@ -491,7 +493,7 @@ struct EditorCanvasDecorationTests {
         let view = makeView(state)
         let alone = view.accessibilityLabel() ?? ""
         #expect(alone.contains("800") && alone.contains("500"))
-        state.toggleDecoration()
+        state.setDecorated(true)
         let framed = view.accessibilityLabel() ?? ""
         #expect(framed.contains("896") && framed.contains("596"))
         #expect(!framed.contains("800"))

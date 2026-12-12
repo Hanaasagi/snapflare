@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The main bar of the editor window (F-005): the tools, undo and redo, the automatic mosaic, the
-/// decoration, the zoom, and the two ways to finish.
+/// zoom, and the two ways to finish.
 ///
 /// Its height is fixed, so nothing the user does, a new tool or another percentage, moves the
 /// canvas under it. While a copy or a save is going on none of the buttons works.
@@ -61,13 +61,6 @@ struct EditorMainBar: View {
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
             AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
-            // The panel of the decoration is open: the button is on, as a tool is.
-            BarButton(
-                icon: .decorate, title: "editor.action.decorate",
-                help: "editor.action.decorate.help", isSelected: state.isDecorationPanelOpen
-            ) {
-                state.toggleDecoration()
-            }
             Spacer(minLength: 8)
             zoom
             Spacer(minLength: 8)

@@ -1,5 +1,6 @@
 import Combine
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import SnapFlare
@@ -12,14 +13,23 @@ import Testing
 struct EditorStateDecorationTests {
     private let whole = CGRect(x: 0, y: 0, width: 400, height: 300)
 
+    /// The time, which a test moves by hand.
+    @MainActor
+    private final class Clock {
+        private(set) var now = Date(timeIntervalSinceReferenceDate: 1_000)
+
+        func advance(by seconds: TimeInterval) { now.addTimeInterval(seconds) }
+    }
+
     private func makeState(
         size: CGSize = CGSize(width: 400, height: 300),
         viewport: CGSize = CGSize(width: 800, height: 600), pixelScale: CGFloat = 1,
-        wallpaper: WallpaperState = .notAsked, source: WallpaperSource? = nil
+        wallpaper: WallpaperState = .notAsked, source: WallpaperSource? = nil,
+        clock: Clock = Clock()
     ) -> EditorState {
         EditorState(
             imageSize: size, viewport: viewport, pixelScale: pixelScale, wallpaper: wallpaper,
-            wallpaperSource: source)
+            wallpaperSource: source, now: { clock.now })
     }
 
     private func image(_ red: CGFloat = 1) -> CGImage {
@@ -47,55 +57,50 @@ struct EditorStateDecorationTests {
         #expect(state.wallpaper == .notAsked)
     }
 
-    // MARK: The button and the switch
+    // MARK: The switch and the panel
 
-    @Test("the button turns the decoration on and opens the panel")
-    func buttonTurnsItOn() {
-        let state = makeState()
-        state.toggleDecoration()
-        #expect(state.isDecorated)
-        #expect(state.isDecorationPanelOpen)
-        #expect(state.shownDecoration?.style == .standard)
-        #expect(state.exportDecoration?.style == .standard)
-    }
-
-    @Test(
-        "with the decoration on, the button opens the panel and closes it, and the decoration stays"
-    )
-    func buttonOpensAndCloses() {
-        let state = makeState()
-        state.toggleDecoration()
-        state.toggleDecoration()
-        #expect(state.isDecorated && !state.isDecorationPanelOpen)
-        #expect(state.shownDecoration != nil)
-        state.toggleDecoration()
-        #expect(state.isDecorated && state.isDecorationPanelOpen)
-    }
-
-    @Test("the switch turns the decoration off and on, and the panel stays as it was")
+    @Test("the switch turns the decoration on and off, and the panel stays as it was")
     func theSwitch() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
+        state.setDecorated(true)
+        #expect(state.isDecorated && state.isDecorationPanelOpen)
+        #expect(state.shownDecoration?.style == .standard)
+        #expect(state.exportDecoration?.style == .standard)
+
         state.setDecorated(false)
         #expect(!state.isDecorated && state.isDecorationPanelOpen)
         #expect(state.shownDecoration == nil)
         #expect(state.exportDecoration == nil)
         #expect(state.frame == whole)
-        // With the decoration off the button turns it on, and the panel is open as it was.
-        state.toggleDecoration()
-        #expect(state.isDecorated && state.isDecorationPanelOpen)
+
         state.setDecorationPanel(open: false)
-        state.setDecorated(false)
-        #expect(!state.isDecorated && !state.isDecorationPanelOpen)
         state.setDecorated(true)
         #expect(state.isDecorated && !state.isDecorationPanelOpen)
         #expect(state.exportDecoration != nil)
     }
 
+    @Test("the panel coming out turns nothing on, and going away turns nothing off")
+    func panelAndDecorationAreIndependent() {
+        let state = makeState()
+
+        state.setDecorationPanel(open: true)
+        #expect(state.isDecorationPanelOpen && !state.isDecorated)
+        #expect(state.shownDecoration == nil)
+        state.setDecorationPanel(open: false)
+        #expect(!state.isDecorationPanelOpen && !state.isDecorated)
+
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
+        state.setDecorationPanel(open: false)
+        #expect(state.isDecorated && !state.isDecorationPanelOpen)
+        #expect(state.shownDecoration != nil)
+    }
+
     @Test("the style is the same after the decoration is turned off and on")
     func styleSurvivesTheSwitch() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.solid(.blue))
         state.setDecorationMargin(90)
         state.setDecorated(false)
@@ -104,14 +109,13 @@ struct EditorStateDecorationTests {
         #expect(state.decorationStyle.margin == 90)
     }
 
-    @Test("nothing about the decoration changes while Copy or Save is on")
+    @Test("nothing about the decoration changes while Copy or Save is on, but the panel can go")
     func busy() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         state.beginExport()
-        state.toggleDecoration()
         state.setDecorated(false)
-        state.setDecorationPanel(open: false)
         state.setDecorationBackground(.transparent)
         state.setDecorationMargin(10)
         state.setDecorationCornerRadius(0)
@@ -119,33 +123,50 @@ struct EditorStateDecorationTests {
         state.resetDecoration()
         #expect(state.isDecorated && state.isDecorationPanelOpen)
         #expect(state.decorationStyle == .standard)
+
+        // Putting the panel away always works, and a panel that is away does not come out.
+        state.setDecorationPanel(open: false)
+        #expect(!state.isDecorationPanelOpen)
+        state.setDecorationPanel(open: true)
+        #expect(!state.isDecorationPanelOpen)
+        #expect(!state.canShowDecorationPanel)
+
         state.endExport()
+        #expect(state.canShowDecorationPanel)
         state.setDecorationMargin(10)
         #expect(state.decorationStyle.margin == 10)
+        state.setDecorationPanel(open: true)
+        #expect(state.isDecorationPanelOpen)
     }
 
-    @Test("nothing about the decoration changes in the middle of a drag")
+    @Test("nothing about the decoration changes in the middle of a drag, and the panel stays away")
     func midDrag() {
         let state = makeState()
         state.selectTool(.rectangle)
         state.pointerDown(at: CGPoint(x: 10, y: 10))
         state.pointerDragged(to: CGPoint(x: 50, y: 50), constrained: false)
-        state.toggleDecoration()
         state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         #expect(!state.isDecorated && !state.isDecorationPanelOpen)
+        #expect(!state.canShowDecorationPanel)
         state.pointerUp(at: CGPoint(x: 50, y: 50), constrained: false)
-        state.toggleDecoration()
-        #expect(state.isDecorated)
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
+        #expect(state.isDecorated && state.isDecorationPanelOpen)
     }
 
-    @Test("a text that is being typed ends when the button is pressed")
-    func buttonEndsTheTyping() {
+    @Test("a text that is being typed ends when the switch is turned")
+    func switchEndsTheTyping() {
         let state = makeState()
         state.selectTool(.text)
         state.pointerDown(at: CGPoint(x: 20, y: 20))
         state.textChanged(to: "hello")
         #expect(state.isEditingText)
-        state.toggleDecoration()
+
+        state.setDecorationPanel(open: true)
+        #expect(state.isEditingText, "the panel coming out does not end it")
+        state.setDecorated(true)
+
         #expect(!state.isEditingText)
         #expect(state.annotations.count == 1)
     }
@@ -182,7 +203,8 @@ struct EditorStateDecorationTests {
     @Test("the button of the panel brings the style back, and not the switch")
     func reset() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         state.setDecorationBackground(.solid(.green))
         state.setDecorationMargin(10)
         state.setDecorationCornerRadius(2)
@@ -197,7 +219,7 @@ struct EditorStateDecorationTests {
     @Test("the decoration is not a step of the history, and not an edit")
     func notInTheHistory() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.solid(.blue))
         state.setDecorationMargin(10)
         state.setDecorationCornerRadius(2)
@@ -216,7 +238,7 @@ struct EditorStateDecorationTests {
         let state = makeState()
         state.selectTool(.rectangle)
         drag(state, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 60))
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationMargin(30)
         state.undo()
         #expect(state.annotations.isEmpty)
@@ -232,7 +254,7 @@ struct EditorStateDecorationTests {
     @Test("the frame is the picture with the margin on every side, only while the decoration is on")
     func frame() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(state.frame == CGRect(x: -48, y: -48, width: 496, height: 396))
         state.setDecorationMargin(10)
         #expect(state.frame == CGRect(x: -10, y: -10, width: 420, height: 320))
@@ -247,7 +269,7 @@ struct EditorStateDecorationTests {
     func frameAroundTheCrop() {
         let state = makeState()
         state.crop(to: CGRect(x: 100, y: 50, width: 200, height: 150))
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(state.picture == CGRect(x: 100, y: 50, width: 200, height: 150))
         #expect(state.frame == CGRect(x: 52, y: 2, width: 296, height: 246))
         state.undo()
@@ -258,7 +280,7 @@ struct EditorStateDecorationTests {
     func frameOnRetina() {
         let state = makeState(
             size: CGSize(width: 200, height: 100), pixelScale: 2)
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(state.frame == CGRect(x: -48, y: -48, width: 296, height: 196))
         #expect(state.outputPixelSize == CGSize(width: 592, height: 392))
         state.setDecorationMargin(11)
@@ -273,7 +295,7 @@ struct EditorStateDecorationTests {
         #expect(state.outputPixelSize == CGSize(width: 800, height: 600))
         state.crop(to: CGRect(x: 100, y: 50, width: 200, height: 150))
         #expect(state.outputPixelSize == CGSize(width: 400, height: 300))
-        state.toggleDecoration()
+        state.setDecorated(true)
         #expect(state.outputPixelSize == CGSize(width: 400 + 192, height: 300 + 192))
         state.setDecorated(false)
         #expect(state.outputPixelSize == CGSize(width: 400, height: 300))
@@ -282,7 +304,7 @@ struct EditorStateDecorationTests {
     @Test("a picture too large for a margin gets a smaller one, and the panel can say so")
     func marginReduced() {
         let state = makeState(size: CGSize(width: 5_200, height: 3_800), pixelScale: 2)
-        state.toggleDecoration()
+        state.setDecorated(true)
         let layout = state.decorationLayout
         #expect(layout.isMarginReduced)
         #expect(layout.reducedMargin < 48)
@@ -302,7 +324,7 @@ struct EditorStateDecorationTests {
             imageSize: CGSize(width: 400, height: 300), viewport: CGSize(width: 500, height: 400))
         #expect(state.zoom.mode == .fit && state.zoom.scale == alone)
 
-        state.toggleDecoration()
+        state.setDecorated(true)
         let framed = EditorGeometry.fitScale(
             imageSize: CGSize(width: 496, height: 396), viewport: CGSize(width: 500, height: 400))
         #expect(framed < alone)
@@ -321,7 +343,7 @@ struct EditorStateDecorationTests {
         state.zoomIn()
         let chosen = state.zoom
         #expect(chosen.mode == .fixed)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationMargin(100)
         state.setDecorated(false)
         #expect(state.zoom == chosen)
@@ -337,7 +359,7 @@ struct EditorStateDecorationTests {
         defer { subscription.cancel() }
         let framed = whole.insetBy(dx: -48, dy: -48)
 
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationMargin(48)
         state.setDecorationBackground(.solid(.white))
         state.setDecorationCornerRadius(2)
@@ -362,7 +384,7 @@ struct EditorStateDecorationTests {
     @Test("a crop that changes the picture changes the frame, in the same message")
     func cropChangesTheFrame() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         var changes: [EditorState.PictureChange] = []
         let subscription = state.pictureChanges.sink { changes.append($0) }
         defer { subscription.cancel() }
@@ -382,7 +404,8 @@ struct EditorStateDecorationTests {
     )
     func cropToolHidesTheDecoration() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         var changes: [EditorState.PictureChange] = []
         let subscription = state.pictureChanges.sink { changes.append($0) }
         defer { subscription.cancel() }
@@ -397,7 +420,7 @@ struct EditorStateDecorationTests {
         state.selectTool(.arrow)
         #expect(state.shownDecoration != nil)
         #expect(state.frame == framed)
-        // The panel stays closed: the user opens it again when they want it.
+        // The panel stays away: the pointer brings it out again when the user wants it.
         #expect(!state.isDecorationPanelOpen)
         #expect(
             changes == [.init(before: framed, after: whole), .init(before: whole, after: framed)])
@@ -406,7 +429,7 @@ struct EditorStateDecorationTests {
     @Test("Copy and Save follow the switch, with the crop tool on as with any other")
     func exportWithTheCropTool() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.selectTool(.crop)
         #expect(state.exportDecoration?.style == .standard)
         #expect(state.outputPixelSize == CGSize(width: 496, height: 396))
@@ -414,57 +437,41 @@ struct EditorStateDecorationTests {
         #expect(state.exportDecoration == nil)
     }
 
-    @Test(
-        "opening the panel ends the crop tool, gives up what it chose and goes back to the tool before"
-    )
-    func panelEndsTheCropTool() {
-        let state = makeState()
-        state.selectTool(.rectangle)
-        state.selectTool(.crop)
-        drag(state, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 150, y: 120))
-        #expect(state.cropSelection != nil)
-
-        state.toggleDecoration()
-        #expect(state.tool == .rectangle)
-        #expect(state.cropSelection == nil)
-        #expect(state.crop == nil)
-        #expect(state.isDecorated && state.isDecorationPanelOpen)
-        #expect(state.frame == whole.insetBy(dx: -48, dy: -48))
-    }
-
-    @Test("with the decoration on already, the button ends the crop tool too and opens the panel")
-    func buttonEndsTheCropTool() {
-        let state = makeState()
-        state.toggleDecoration()
-        state.toggleDecoration()
-        state.selectTool(.crop)
-        state.toggleDecoration()
-        #expect(state.tool != .crop)
-        #expect(state.isDecorationPanelOpen)
-        state.selectTool(.crop)
-        state.setDecorationPanel(open: true)
-        #expect(state.tool != .crop)
-        #expect(state.isDecorationPanelOpen)
-    }
-
-    @Test(
-        "choosing the crop tool closes the panel, and the switch of a closed panel does not open it"
-    )
+    @Test("the crop tool puts the panel away, and nothing brings it out while the tool is on")
     func cropToolClosesThePanel() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         state.selectTool(.crop)
         #expect(!state.isDecorationPanelOpen)
+        #expect(!state.canShowDecorationPanel)
+
+        // The tool is as it was, with what it had chosen: the panel does not end it.
+        drag(state, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 150, y: 120))
+        let chosen = state.cropSelection
+        #expect(chosen != nil)
+        state.setDecorationPanel(open: true)
+        #expect(!state.isDecorationPanelOpen)
+        #expect(state.tool == .crop)
+        #expect(state.cropSelection == chosen)
+
+        // The switch is for the decoration, and does not bring the panel out either.
         state.setDecorated(false)
         state.setDecorated(true)
         #expect(!state.isDecorationPanelOpen)
         #expect(state.shownDecoration == nil)
+
+        state.selectTool(.arrow)
+        #expect(state.canShowDecorationPanel)
+        state.setDecorationPanel(open: true)
+        #expect(state.isDecorationPanelOpen)
     }
 
     @Test("the other tools leave the panel as it is")
     func otherToolsKeepThePanel() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         for tool in EditorTool.allCases where tool != .crop {
             state.selectTool(tool)
             #expect(state.isDecorationPanelOpen, "\(tool)")
@@ -476,7 +483,7 @@ struct EditorStateDecorationTests {
     @Test("an annotation is drawn in the picture, with the mouse in the margin or not")
     func drawingFromTheMargin() throws {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.selectTool(.rectangle)
         drag(state, from: CGPoint(x: -30, y: -30), to: CGPoint(x: 50, y: 50))
         let box = try #require(state.annotations.last).box
@@ -488,7 +495,7 @@ struct EditorStateDecorationTests {
         let state = makeState()
         state.selectTool(.rectangle)
         drag(state, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 60, y: 60))
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.selectTool(.select)
         state.pointerDown(at: CGPoint(x: 30, y: 10))
         state.pointerUp(at: CGPoint(x: 30, y: 10), constrained: false)
@@ -524,12 +531,12 @@ struct EditorStateDecorationTests {
         for _ in 0..<10 { await Task.yield() }
     }
 
-    @Test("opening the panel asks for the wallpaper once, and the answer is the wallpaper")
+    @Test("the panel coming out asks for the wallpaper once, and the answer is the wallpaper")
     func wallpaperIsAsked() async {
         let door = Door()
         let state = makeState(source: door.source)
         let picture = image()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         #expect(state.wallpaper == .fetching(previous: nil))
         await settle()
         #expect(door.asked == 1)
@@ -542,11 +549,14 @@ struct EditorStateDecorationTests {
     @Test("nothing else asks again: not the margin, not the background, not the switch")
     func wallpaperIsAskedOnlyByThePanel() async {
         let door = Door()
-        let state = makeState(source: door.source)
-        state.toggleDecoration()
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
+        state.setDecorated(true)
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(0, with: image())
         await settle()
+        clock.advance(by: 3_600)
         state.setDecorationMargin(10)
         state.setDecorationBackground(.wallpaper)
         state.setDecorated(false)
@@ -561,7 +571,7 @@ struct EditorStateDecorationTests {
     func wallpaperUnavailable() async {
         let door = Door()
         let state = makeState(source: door.source)
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(0, with: nil)
         await settle()
@@ -570,20 +580,22 @@ struct EditorStateDecorationTests {
     }
 
     @Test(
-        "opening the panel again asks again, and the wallpaper of before is still there meanwhile"
+        "the panel coming out again asks again, and the wallpaper of before is still there meanwhile"
     )
     func wallpaperIsAskedAgain() async {
         let door = Door()
-        let state = makeState(source: door.source)
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
         let first = image(1)
         let second = image(0.5)
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(0, with: first)
         await settle()
 
-        state.toggleDecoration()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: false)
+        clock.advance(by: EditorState.wallpaperRefreshInterval)
+        state.setDecorationPanel(open: true)
         #expect(state.wallpaper == .fetching(previous: first))
         #expect(state.wallpaper.image === first)
         await settle()
@@ -593,17 +605,60 @@ struct EditorStateDecorationTests {
         #expect(state.wallpaper == .ready(second))
     }
 
-    @Test("when the wallpaper is not got the second time, the one of the first time stays")
-    func wallpaperStaysWhenItFails() async {
+    @Test("a panel that comes out again within a few seconds does not ask again")
+    func wallpaperIsNotAskedAtOnce() async {
         let door = Door()
-        let state = makeState(source: door.source)
-        let first = image()
-        state.toggleDecoration()
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
+        let first = image(1)
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(0, with: first)
         await settle()
-        state.toggleDecoration()
-        state.toggleDecoration()
+
+        // The pointer goes in and out of the edge, over and over.
+        for _ in 0..<5 {
+            state.setDecorationPanel(open: false)
+            clock.advance(by: 0.9)
+            state.setDecorationPanel(open: true)
+        }
+        await settle()
+        #expect(door.asked == 1)
+        #expect(state.wallpaper == .ready(first))
+
+        // Five seconds after the first time, it is asked again.
+        state.setDecorationPanel(open: false)
+        clock.advance(by: 0.6)
+        state.setDecorationPanel(open: true)
+        await settle()
+        #expect(door.asked == 2)
+    }
+
+    @Test("a panel that is out already is not asked for again by being told to come out")
+    func openPanelIsNotOpenedAgain() async {
+        let door = Door()
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
+        state.setDecorationPanel(open: true)
+        clock.advance(by: 3_600)
+        state.setDecorationPanel(open: true)
+        await settle()
+        #expect(door.asked == 1)
+    }
+
+    @Test("when the wallpaper is not got the second time, the one of the first time stays")
+    func wallpaperStaysWhenItFails() async {
+        let door = Door()
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
+        let first = image()
+        state.setDecorationPanel(open: true)
+        await settle()
+        door.answer(0, with: first)
+        await settle()
+        state.setDecorationPanel(open: false)
+        clock.advance(by: 60)
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(1, with: nil)
         await settle()
@@ -613,13 +668,15 @@ struct EditorStateDecorationTests {
     @Test("an answer to an earlier request that comes in late is of no use")
     func lateAnswer() async {
         let door = Door()
-        let state = makeState(source: door.source)
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
         let old = image(1)
         let new = image(0.5)
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         await settle()
-        state.toggleDecoration()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: false)
+        clock.advance(by: 60)
+        state.setDecorationPanel(open: true)
         await settle()
         #expect(door.asked == 2)
         door.answer(1, with: new)
@@ -633,12 +690,14 @@ struct EditorStateDecorationTests {
     @Test("an answer that comes after the wallpaper was asked for again does not undo it")
     func lateFailure() async {
         let door = Door()
-        let state = makeState(source: door.source)
+        let clock = Clock()
+        let state = makeState(source: door.source, clock: clock)
         let new = image(0.5)
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         await settle()
-        state.toggleDecoration()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: false)
+        clock.advance(by: 60)
+        state.setDecorationPanel(open: true)
         await settle()
         door.answer(1, with: new)
         await settle()
@@ -647,10 +706,10 @@ struct EditorStateDecorationTests {
         #expect(state.wallpaper == .ready(new))
     }
 
-    @Test("with no source there is no wallpaper: the panel opens, and says it is none")
+    @Test("with no source there is no wallpaper: the panel comes out, and says it is none")
     func noSource() {
         let state = makeState()
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         #expect(state.wallpaper == .unavailable)
         #expect(state.isDecorationPanelOpen)
     }
@@ -659,7 +718,7 @@ struct EditorStateDecorationTests {
     func noSourceKeepsWhatItHas() {
         let picture = image()
         let state = makeState(wallpaper: .ready(picture))
-        state.toggleDecoration()
+        state.setDecorationPanel(open: true)
         #expect(state.wallpaper == .ready(picture))
     }
 
@@ -667,7 +726,7 @@ struct EditorStateDecorationTests {
     func wallpaperDecoration() {
         let picture = image()
         let state = makeState(wallpaper: .ready(picture))
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.wallpaper)
         #expect(state.shownDecoration?.wallpaper === picture)
         #expect(state.shownDecoration?.background == .wallpaper)
@@ -677,7 +736,7 @@ struct EditorStateDecorationTests {
     @Test("with the wallpaper chosen and none to draw, the decoration is the standard gradient")
     func wallpaperChosenAndGone() {
         let state = makeState(wallpaper: .unavailable)
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.wallpaper)
         #expect(state.decorationStyle.background == .wallpaper)
         #expect(state.shownDecoration?.background == .standard)

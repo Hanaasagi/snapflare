@@ -132,32 +132,6 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The Decorate button is on while the panel is open, and nothing else on the bar changes")
-    func decorateButtonIsOnWithThePanel() throws {
-        for language in Self.languages {
-            func picture(open: Bool) throws -> RenderedImage {
-                let editor = state()
-                editor.setDecorationPanel(open: open)
-                let bar = mainBar(editor).environment(\.locale, Locale(identifier: language))
-                return try #require(RenderedImage(bar))
-            }
-            let closed = try picture(open: false)
-            let open = try picture(open: true)
-            #expect(closed.width == open.width && closed.height == open.height)
-
-            // One button changes, and it is in the middle of the bar, between the buttons of the
-            // tools and the automatic mosaic at the left, and the zoom, Save and Copy at the right.
-            let whole = CGRect(x: 0, y: 0, width: closed.width, height: closed.height)
-            let changed = open.changedRuns(from: closed, in: whole)
-            #expect(changed.count == 1, "\(language): \(changed)")
-            let button = try #require(changed.first)
-            let width = Double(closed.width)
-            #expect(Double(button.lowerBound) > width * 0.5, "\(language): \(button)")
-            #expect(Double(button.upperBound) < width * 0.75, "\(language): \(button)")
-            #expect((20...40).contains(button.count), "\(language): \(button)")
-        }
-    }
-
     @Test("The main bar is as wide for 1600% as for 5%: the percentage never moves a button")
     func mainBarDoesNotDependOnTheZoomText() {
         for language in Self.languages {

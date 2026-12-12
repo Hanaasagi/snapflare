@@ -16,14 +16,17 @@ enum EditorGeometry {
     static var barsHeight: CGFloat { mainBarHeight + attributeBarHeight }
 
     /// The smallest the content of the window can get. The width is what the main bar needs: ten
-    /// tools, undo and redo, the automatic mosaic, the decoration, the zoom, Save and Copy, in
-    /// English and in Chinese, with some to spare. Every button that is added to the bar takes 32
-    /// points.
-    static let minimumContentSize = CGSize(width: 768, height: 360)
+    /// tools, undo and redo, the automatic mosaic, the zoom, Save and Copy, in English and in
+    /// Chinese, with some to spare. Every button that is added to the bar takes 32 points.
+    static let minimumContentSize = CGSize(width: 736, height: 360)
 
-    /// How wide the panel of the decoration is, beside the canvas (M10.3). The bars stay as wide
-    /// as the window; the canvas gives up this much of its room while the panel is open.
+    /// How wide the panel of the decoration is (M10.3). It slides out over the right edge of the
+    /// canvas, under the bars, which stay as wide as the window. While the user keeps it open the
+    /// canvas gives up this much of its room; while it only looks out it does not.
     static let decorationPanelWidth: CGFloat = 264
+    /// The tab on the left of the panel, by which it is pulled out and kept: it is at the right
+    /// edge of the window when the panel is away, and goes with the panel when it comes.
+    static let decorationTabSize = CGSize(width: 22, height: 64)
     /// The window never takes more than this part of the visible area of a display.
     private static let largestShare: CGFloat = 0.9
 

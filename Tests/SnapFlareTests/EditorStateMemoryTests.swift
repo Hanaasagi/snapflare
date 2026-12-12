@@ -207,7 +207,7 @@ struct EditorStateMemoryTests {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
         let first = window(temporary)
-        first.toggleDecoration()
+        first.setDecorated(true)
         first.setDecorationBackground(.solid(.charcoal))
         first.setDecorationMargin(96)
         first.setDecorationCornerRadius(20)
@@ -229,7 +229,6 @@ struct EditorStateMemoryTests {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }
         let state = window(temporary)
-        state.toggleDecoration()
         state.setDecorated(true)
         #expect(storedKeys(temporary).isEmpty)
         state.setDecorationMargin(10)
@@ -269,7 +268,7 @@ struct EditorStateMemoryTests {
         let first = EditorState(
             imageSize: size, viewport: CGSize(width: 800, height: 600),
             memory: EditorStyleMemory(defaults: temporary.defaults), wallpaper: .ready(picture))
-        first.toggleDecoration()
+        first.setDecorated(true)
         first.setDecorationBackground(.wallpaper)
 
         let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.decorationKey) ?? [:]

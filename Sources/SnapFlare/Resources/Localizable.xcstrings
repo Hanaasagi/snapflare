@@ -816,13 +816,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Decorate: background, padding, corners, shadow"
+            "value" : "Decorate: background, padding, corners, shadow. Click to keep the panel open beside the picture."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "装饰：背景、边距、圆角、阴影"
+            "value" : "装饰：背景、边距、圆角、阴影。点击可让面板留在图片旁边。"
+          }
+        }
+      }
+    },
+    "editor.action.decorate.kept.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Decorate: the panel stays open. Click to let it close."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "装饰：面板保持展开。点击后收起面板。"
           }
         }
       }

@@ -1,5 +1,6 @@
 import Combine
 import CoreGraphics
+import Foundation
 
 /// Which tool the next drag on the canvas uses. The raw value is the name the catalog uses:
 /// `editor.tool.<raw value>`.
@@ -163,7 +164,9 @@ final class EditorState: ObservableObject {
     /// of `decorationStyle` are on it, on the canvas and in what Copy and Save make (M10.3). It
     /// is not remembered: a window starts with it off.
     @Published private(set) var isDecorated = false
-    /// Whether the panel of the decoration is open beside the canvas.
+    /// Whether the panel of the decoration is out over the right edge of the canvas: the pointer
+    /// pulled it out, or the user keeps it there. The decoration is on or off by the switch in
+    /// the panel, whatever the panel does.
     @Published private(set) var isDecorationPanelOpen = false
     /// How the picture is decorated when it is. It is remembered for the next window, and the
     /// next launch, and it is not a step of the history.
@@ -178,6 +181,11 @@ final class EditorState: ObservableObject {
     private let wallpaperSource: WallpaperSource?
     /// Which request for the wallpaper is the last: an answer to an earlier one is of no use.
     private var wallpaperRequest = 0
+    /// When the wallpaper was asked for last, so that the panel does not ask again at once each
+    /// time it comes out.
+    private var wallpaperAskedAt: Date?
+    /// The time, which a test sets by hand.
+    private let now: () -> Date
     /// Where the styles are remembered; nil to remember nothing.
     private let memory: EditorStyleMemory?
     @Published private var undoStack: [Snapshot] = []
@@ -229,11 +237,12 @@ final class EditorState: ObservableObject {
     ///   changes to itself.
     /// - Parameter wallpaper: What the window knows of the wallpaper to begin with.
     /// - Parameter wallpaperSource: How the wallpaper is got when the panel of the decoration
-    ///   opens. With none there is no wallpaper.
+    ///   comes out. With none there is no wallpaper.
+    /// - Parameter now: What time it is, for how long ago the wallpaper was asked for.
     init(
         imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1,
         memory: EditorStyleMemory? = nil, wallpaper: WallpaperState = .notAsked,
-        wallpaperSource: WallpaperSource? = nil
+        wallpaperSource: WallpaperSource? = nil, now: @escaping () -> Date = Date.init
     ) {
         self.imageSize = imageSize
         self.viewport = viewport
@@ -241,6 +250,7 @@ final class EditorState: ObservableObject {
         self.memory = memory
         self.wallpaper = wallpaper
         self.wallpaperSource = wallpaperSource
+        self.now = now
         zoom = .fit(imageSize: imageSize, viewport: viewport)
         toolStyles =
             memory?.toolStyles()
@@ -307,35 +317,39 @@ final class EditorState: ObservableObject {
         return CGSize(width: pixels.width, height: pixels.height)
     }
 
-    /// The button "Decorate" of the main bar. With the decoration off it turns it on and opens
-    /// the panel; with it on it opens the panel or closes it, and the decoration stays. The crop
-    /// tool ends, as it does for any other tool: what it had chosen is given up. A text that is
-    /// being typed ends first.
-    func toggleDecoration() {
-        guard !isBusy, drag == nil else { return }
-        endTextEditing()
-        if isDecorated {
-            // The panel is never open with the crop tool on, so this opens it there.
-            setDecorationPanel(open: !isDecorationPanelOpen)
-        } else {
-            reframing { isDecorated = true }
-            setDecorationPanel(open: true)
-        }
-    }
+    /// Whether the panel of the decoration may come out now. It does not with the crop tool on,
+    /// where the decoration is not shown and the tab is not there, nor while Copy or Save is going
+    /// on, nor while the mouse is dragging something.
+    var canShowDecorationPanel: Bool { !isBusy && drag == nil && tool != .crop }
 
-    /// Opens or closes the panel, which is all of what the button does with the decoration on.
-    /// Opening it ends the crop tool and asks for the wallpaper again, so that it is the one of
-    /// now. The decoration is as it was.
+    /// How long after asking for the wallpaper the panel does not ask for it again when it comes
+    /// out: it comes and goes with the pointer, and a wallpaper does not change that often.
+    static let wallpaperRefreshInterval: TimeInterval = 5
+
+    /// Brings the panel in or puts it away, which is all that the pointer on its tab and a click
+    /// on the tab do: the decoration is as it was. Putting it away always works. Bringing it in
+    /// does not when `canShowDecorationPanel` says no, and asks for the wallpaper again, so that
+    /// it is the one of now, unless that was done a few seconds ago.
     func setDecorationPanel(open: Bool) {
-        guard !isBusy, drag == nil else { return }
-        if open, tool == .crop { leaveCrop() }
-        isDecorationPanelOpen = open
-        if open { refreshWallpaper() }
+        guard open else {
+            isDecorationPanelOpen = false
+            return
+        }
+        guard canShowDecorationPanel, !isDecorationPanelOpen else { return }
+        isDecorationPanelOpen = true
+        if let asked = wallpaperAskedAt,
+            now().timeIntervalSince(asked) < Self.wallpaperRefreshInterval
+        {
+            return
+        }
+        refreshWallpaper()
     }
 
-    /// The switch of the panel: the decoration on or off. The panel stays as it is.
+    /// The switch of the panel: the decoration on or off. The panel stays as it is. A text that
+    /// is being typed ends first, as it does for what else changes the picture.
     func setDecorated(_ decorated: Bool) {
         guard !isBusy, drag == nil, decorated != isDecorated else { return }
+        endTextEditing()
         reframing { isDecorated = decorated }
     }
 
@@ -383,6 +397,7 @@ final class EditorState: ObservableObject {
         }
         wallpaperRequest += 1
         let request = wallpaperRequest
+        wallpaperAskedAt = now()
         wallpaper = .fetching(previous: wallpaper.image)
         Task { [weak self] in
             let image = await wallpaperSource()

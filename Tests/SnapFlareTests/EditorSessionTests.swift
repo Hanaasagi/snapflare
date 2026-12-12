@@ -612,7 +612,7 @@ struct EditorSessionTests {
     /// The decoration that the tests of the export use: white, 10 points of margin all round, no
     /// corners and no shadow, so that every pixel of the picture is known.
     private func decorate(_ state: EditorState) {
-        state.toggleDecoration()
+        state.setDecorated(true)
         state.setDecorationBackground(.solid(.white))
         state.setDecorationMargin(10)
         state.setDecorationCornerRadius(0)

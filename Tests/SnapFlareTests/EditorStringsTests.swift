@@ -125,8 +125,13 @@ struct EditorStringsTests {
         Row(key: "editor.action.decorate", english: "Decorate", chinese: "装饰"),
         Row(
             key: "editor.action.decorate.help",
-            english: "Decorate: background, padding, corners, shadow",
-            chinese: "装饰：背景、边距、圆角、阴影"),
+            english:
+                "Decorate: background, padding, corners, shadow. Click to keep the panel open beside the picture.",
+            chinese: "装饰：背景、边距、圆角、阴影。点击可让面板留在图片旁边。"),
+        Row(
+            key: "editor.action.decorate.kept.help",
+            english: "Decorate: the panel stays open. Click to let it close.",
+            chinese: "装饰：面板保持展开。点击后收起面板。"),
         Row(key: "editor.decorate.title", english: "Decorate", chinese: "装饰"),
         Row(key: "editor.decorate.background", english: "Background", chinese: "背景"),
         Row(key: "editor.decorate.section.plain", english: "None and solid", chinese: "无与纯色"),
