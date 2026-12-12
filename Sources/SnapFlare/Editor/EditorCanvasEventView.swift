@@ -36,6 +36,12 @@ final class EditorCanvasEventView: NSView {
     // MARK: The mouse
 
     override func mouseDown(with event: NSEvent) {
+        // A number that is being typed in the panel of the decoration is ended by a click on the
+        // canvas, as it is by a click on another control: it counts, and the keyboard is the
+        // window's again. The canvas takes no focus of its own.
+        if let window, (window.firstResponder as? NSTextView)?.isFieldEditor == true {
+            window.makeFirstResponder(nil)
+        }
         state.pointerDown(at: imagePoint(of: event), clickCount: event.clickCount)
     }
 
@@ -52,11 +58,12 @@ final class EditorCanvasEventView: NSView {
         event.modifierFlags.contains(.shift)
     }
 
-    /// Where the mouse is, in image points: the canvas has a border around the picture, and the
-    /// picture is the part of the image that is kept.
+    /// Where the mouse is, in image points: the canvas has a border around the frame, and the
+    /// frame is the part of the image that is kept, with the margin of its decoration if that is
+    /// shown.
     private func imagePoint(of event: NSEvent) -> CGPoint {
         EditorCanvasGeometry.imagePoint(
-            forCanvasPoint: convert(event.locationInWindow, from: nil), picture: state.picture)
+            forCanvasPoint: convert(event.locationInWindow, from: nil), picture: state.frame)
     }
 
     // MARK: The cursor

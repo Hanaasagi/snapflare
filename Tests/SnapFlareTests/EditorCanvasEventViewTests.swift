@@ -300,4 +300,51 @@ struct EditorCanvasEventViewTests {
         #expect(h.state.textEditing?.annotation.start == point(500, 300))
         #expect(textViews(h).count == 1)
     }
+
+    @Test(
+        "a click on the canvas ends a number that is being typed in the panel, and is a click on the canvas"
+    )
+    func clickingTheCanvasEndsAField() throws {
+        _ = NSApplication.shared
+        let h = harness(tool: .rectangle)
+        // A window that is never shown: it only has a first responder to keep.
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 1_200, height: 900), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let content = try #require(window.contentView)
+        h.canvas.frame.origin = .zero
+        content.addSubview(h.canvas)
+        let field = NSTextField(frame: CGRect(x: 900, y: 800, width: 60, height: 22))
+        content.addSubview(field)
+        #expect(window.makeFirstResponder(field))
+        #expect((window.firstResponder as? NSTextView)?.isFieldEditor == true)
+
+        drag(h, from: point(100, 100), to: point(300, 200))
+
+        // The field is not the keyboard's any more: the window is, as after a click on a control.
+        #expect((window.firstResponder as? NSTextView)?.isFieldEditor != true)
+        #expect(h.state.annotations.count == 1)
+    }
+
+    @Test("a click on the canvas with no field typed in leaves the first responder alone")
+    func clickingTheCanvasWithNoField() throws {
+        _ = NSApplication.shared
+        let h = harness(tool: .rectangle)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 1_200, height: 900), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let content = try #require(window.contentView)
+        content.addSubview(h.canvas)
+        let other = NSView(frame: CGRect(x: 900, y: 800, width: 60, height: 22))
+        other.wantsLayer = true
+        content.addSubview(other)
+        let before = window.firstResponder
+
+        drag(h, from: point(100, 100), to: point(300, 200))
+
+        #expect(window.firstResponder === before)
+        #expect(h.state.annotations.count == 1)
+    }
 }

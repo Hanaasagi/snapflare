@@ -22,6 +22,9 @@ final class EditorCanvasView: NSView {
     private let state: EditorState
     /// The pictures of the mosaics, which are made when they are first drawn and kept after.
     private let mosaics: MosaicEffects
+    /// The shadow of the decoration, and the wallpaper when it is blurred, which are made when
+    /// they are first drawn and kept until what they are made from changes.
+    private let decorationCache = DecorationCache()
     private var changes: AnyCancellable?
     private var draftChanges: AnyCancellable?
     private var textEditingChanges: AnyCancellable?
@@ -45,7 +48,7 @@ final class EditorCanvasView: NSView {
         self.mosaics = mosaics ?? MosaicEffects(shot: shot)
         super.init(
             frame: CGRect(
-                origin: .zero, size: EditorCanvasGeometry.canvasSize(forPicture: state.picture)))
+                origin: .zero, size: EditorCanvasGeometry.canvasSize(forPicture: state.frame)))
 
         let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
         layer.frame = bounds
@@ -102,7 +105,7 @@ final class EditorCanvasView: NSView {
         }
         let annotation = editing.annotation
         let frame = EditorCanvasGeometry.canvasRect(
-            forImageRect: annotation.box, picture: state.picture)
+            forImageRect: annotation.box, picture: state.frame)
 
         if let textView {
             textView.apply(annotation.style)
@@ -147,14 +150,14 @@ final class EditorCanvasView: NSView {
     }
 
     /// The part of the canvas that is drawn again when the draft changes. `dirtyRect` has it for
-    /// a canvas whose picture is the whole screenshot; it is moved to where the picture is.
+    /// a canvas whose frame is the whole screenshot; it is moved to where the frame is.
     func draftDirtyRect(_ change: EditorState.DraftChange) -> CGRect? {
         guard
             let rect = Self.dirtyRect(
                 from: change.before, to: change.after, magnification: magnification)
         else { return nil }
-        let picture = state.picture
-        return rect.offsetBy(dx: -picture.minX, dy: -picture.minY)
+        let frame = state.frame
+        return rect.offsetBy(dx: -frame.minX, dy: -frame.minY)
     }
 
     /// The part of the canvas, in its own points, that is drawn again when the draft goes from
@@ -175,16 +178,25 @@ final class EditorCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let picture = state.picture
-        let offset = EditorCanvasGeometry.offset(forPicture: picture)
+        let frame = state.frame
+        let offset = EditorCanvasGeometry.offset(forPicture: frame)
         let imageBounds = CGRect(origin: .zero, size: state.imageSize)
 
         // The points of the context are those of the screenshot: the annotations are where they
-        // are on it, and the picture is the part of it that has its corner at the border's.
+        // are on it, and the frame is the part of it that has its corner at the border's. The
+        // frame is the picture, or the picture and the margin of its decoration.
         context.saveGState()
         context.translateBy(x: offset.dx, y: offset.dy)
+        let outline = drawDecoration(around: picture, frame: frame, in: context)
         // The same clip as the picture that is saved, which has nothing outside the picture: not
-        // where the screenshot goes on, and not in the border.
-        context.clip(to: picture)
+        // where the screenshot goes on, and not in the border, and not past the corners that the
+        // decoration rounds.
+        if let outline {
+            context.addPath(outline)
+            context.clip()
+        } else {
+            context.clip(to: picture)
+        }
         drawScreenshot(in: context, bounds: imageBounds)
         // The draft is on top of everything, so a mosaic that is being drawn hides all of it.
         let shown = state.draft.map { state.annotations + [$0] } ?? state.annotations
@@ -203,6 +215,64 @@ final class EditorCanvasView: NSView {
         context.translateBy(x: offset.dx, y: offset.dy)
         if let chosen = state.cropSelection { drawCropChoice(chosen, in: context) }
         if let selected = state.selectedAnnotation { drawSelection(of: selected, in: context) }
+        context.restoreGState()
+    }
+
+    /// What the decoration has behind the picture, when it is shown: the squares that show a
+    /// transparent background, the background, and the shadow. The same function draws it into
+    /// the picture that is saved. Returns the outline that the picture is cut to, nil when there
+    /// is no decoration.
+    private func drawDecoration(
+        around picture: CGRect, frame: CGRect, in context: CGContext
+    ) -> CGPath? {
+        guard let decoration = state.shownDecoration else { return nil }
+        let layout = state.decorationLayout
+        if decoration.background == .transparent { drawSquares(in: frame, context: context) }
+        let window = CropGeometry.pixels(of: picture, scale: shot.scale)
+        DecorationRenderer.drawBackdrop(
+            decoration, layout: layout, frame: frame,
+            shadow: decorationCache.shadow(of: shot.image, window: window, layout: layout),
+            cache: decorationCache, in: context)
+        return DecorationRenderer.outline(of: picture, layout: layout)
+    }
+
+    /// The side of a square of the pattern that shows what is transparent, on the screen.
+    private static let squareSide: CGFloat = 8
+    private static let lightSquare = CGColor(
+        srgbRed: 241 / 255, green: 241 / 255, blue: 244 / 255, alpha: 1)
+    private static let darkSquare = CGColor(
+        srgbRed: 212 / 255, green: 212 / 255, blue: 218 / 255, alpha: 1)
+
+    /// Light and dark squares over `frame`, as large on the screen at every zoom: what a
+    /// transparent background is, and what the picture that is saved has there, which is nothing.
+    /// Only what can be drawn on is made.
+    private func drawSquares(in frame: CGRect, context: CGContext) {
+        let side = Self.squareSide / max(magnification, 0.01)
+        let reachable = context.boundingBoxOfClipPath.intersection(frame)
+        guard !reachable.isNull, !reachable.isEmpty else { return }
+        context.saveGState()
+        context.clip(to: frame)
+        context.setFillColor(Self.lightSquare)
+        context.fill(frame)
+        let columns =
+            Int(
+                ((reachable.minX - frame.minX) / side).rounded(.down))...Int(
+                ((reachable.maxX - frame.minX) / side).rounded(.up))
+        let rows =
+            Int(
+                ((reachable.minY - frame.minY) / side).rounded(.down))...Int(
+                ((reachable.maxY - frame.minY) / side).rounded(.up))
+        var dark: [CGRect] = []
+        for row in rows {
+            for column in columns where (row + column) % 2 == 0 {
+                dark.append(
+                    CGRect(
+                        x: frame.minX + CGFloat(column) * side,
+                        y: frame.minY + CGFloat(row) * side, width: side, height: side))
+            }
+        }
+        context.setFillColor(Self.darkSquare)
+        context.fill(dark)
         context.restoreGState()
     }
 
@@ -302,7 +372,7 @@ final class EditorCanvasView: NSView {
     private func cropSelectionChanged(_ change: EditorState.CropSelectionChange) {
         guard
             let rect = Self.cropSelectionDirtyRect(
-                from: change.before, to: change.after, picture: state.picture,
+                from: change.before, to: change.after, picture: state.frame,
                 magnification: magnification)
         else { return }
         setNeedsDisplay(rect.intersection(bounds))
@@ -355,9 +425,10 @@ final class EditorCanvasView: NSView {
 
     override func accessibilityRole() -> NSAccessibility.Role? { .image }
 
-    /// The size is the picture's, in pixels: what is copied and saved.
+    /// The size is that of what is copied and saved, in pixels: the picture with its decoration
+    /// when it has one.
     override func accessibilityLabel() -> String? {
-        let pixels = CropGeometry.pixels(of: state.picture, scale: shot.scale)
+        let pixels = state.outputPixelSize
         return EditorText.canvasAccessibilityLabel(
             pixelWidth: Int(pixels.width), pixelHeight: Int(pixels.height),
             annotationCount: state.annotations.count)

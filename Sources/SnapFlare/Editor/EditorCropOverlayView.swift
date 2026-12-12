@@ -309,7 +309,7 @@ final class EditorCropOverlayView: NSView {
             return
         }
         let onCanvas = EditorCanvasGeometry.canvasRect(
-            forImageRect: chosen, picture: state.picture)
+            forImageRect: chosen, picture: state.frame)
         let selection = convert(onCanvas, from: canvas)
         let seen = convert(scrollView.contentView.frame, from: scrollView)
         let spot = CropGeometry.buttonFrame(under: selection, size: Self.barSize, within: seen)
