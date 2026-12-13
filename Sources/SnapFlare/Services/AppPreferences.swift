@@ -12,6 +12,7 @@ import os
 final class AppPreferences: @unchecked Sendable {
     static let screenshotFolderKey = "screenshotFolder"
     static let recentRetentionDaysKey = "recentRetentionDays"
+    static let quickEditAfterSelectionKey = "quickEditAfterSelection"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -33,6 +34,8 @@ final class AppPreferences: @unchecked Sendable {
         /// How many days the recent screenshots are kept; always inside
         /// `RecentRetention.allowedDays`.
         var recentRetentionDays: Int
+        /// Whether a selected area is edited in place before it is delivered (F-014).
+        var quickEditAfterSelection: Bool
     }
 
     private let defaults: UserDefaults
@@ -47,7 +50,8 @@ final class AppPreferences: @unchecked Sendable {
         values = OSAllocatedUnfairLock(
             initialState: Values(
                 shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults),
-                recentRetentionDays: Self.recentRetentionDays(in: defaults)))
+                recentRetentionDays: Self.recentRetentionDays(in: defaults),
+                quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -92,6 +96,18 @@ final class AppPreferences: @unchecked Sendable {
         defaults.set(days, forKey: Self.recentRetentionDaysKey)
     }
 
+    /// Whether a selected area, and a full-screen capture, wait for the user to edit and confirm
+    /// them before they are delivered (F-014). Off until the user turns it on: nothing stored is
+    /// off, and so is anything that is not a Boolean.
+    var quickEditAfterSelection: Bool {
+        values.withLock { $0.quickEditAfterSelection }
+    }
+
+    func setQuickEditAfterSelection(_ isOn: Bool) {
+        values.withLock { $0.quickEditAfterSelection = isOn }
+        defaults.set(isOn, forKey: Self.quickEditAfterSelectionKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -128,6 +144,12 @@ final class AppPreferences: @unchecked Sendable {
             RecentRetention.allowedDays.contains(days)
         else { return RecentRetention.standardDays }
         return days
+    }
+
+    /// Only a stored Boolean counts: anything else, a string or a number a hand wrote there, is
+    /// off, which is what the user has until they turn it on.
+    private static func quickEditAfterSelection(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: quickEditAfterSelectionKey) as? Bool ?? false
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {

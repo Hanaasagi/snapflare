@@ -305,4 +305,85 @@ struct AppPreferencesTests {
         #expect(preferences.screenshotFolder == "/Users/tester/A")
         #expect(preferences.shortcut(for: .region) == HotKeyAction.region.defaultBinding)
     }
+
+    // MARK: - Editing in place after a selection
+
+    @Test("with nothing stored a selection is delivered at once, as it always was (F-014)")
+    func quickEditIsOffByDefault() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection == false)
+        #expect(temporary.defaults.object(forKey: AppPreferences.quickEditAfterSelectionKey) == nil)
+    }
+
+    @Test("the switch is read back by the next launch, on and off")
+    func quickEditRoundTrip() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+
+        preferences.setQuickEditAfterSelection(true)
+
+        #expect(preferences.quickEditAfterSelection)
+        #expect(temporary.defaults.bool(forKey: AppPreferences.quickEditAfterSelectionKey))
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection)
+
+        preferences.setQuickEditAfterSelection(false)
+
+        #expect(preferences.quickEditAfterSelection == false)
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection == false)
+    }
+
+    @Test("only a stored Boolean can turn it on: a string or a number written by hand is off")
+    func quickEditNeedsABoolean() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let key = AppPreferences.quickEditAfterSelectionKey
+
+        let notBooleans: [Any] = ["YES", "true", "on", Data()]
+        for stored in notBooleans {
+            temporary.defaults.set(stored, forKey: key)
+            #expect(
+                AppPreferences(defaults: temporary.defaults).quickEditAfterSelection == false,
+                "\(stored) should mean off")
+        }
+        temporary.defaults.set(true, forKey: key)
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection)
+    }
+
+    @Test("the switch is stored under the name it was made with, and a choice made earlier is read")
+    func quickEditKeyIsStable() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        // Spelled out: a name that is changed leaves every choice that was made behind.
+        let name = "quickEditAfterSelection"
+
+        AppPreferences(defaults: temporary.defaults).setQuickEditAfterSelection(true)
+        #expect(temporary.defaults.object(forKey: name) as? Bool == true)
+
+        temporary.defaults.set(false, forKey: name)
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection == false)
+        temporary.defaults.set(true, forKey: name)
+        #expect(AppPreferences(defaults: temporary.defaults).quickEditAfterSelection)
+    }
+
+    @Test("the switch does not touch the other values, and they do not touch it")
+    func quickEditIsSeparate() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+        preferences.setScreenshotFolder("/Users/tester/A")
+        preferences.setRecentRetentionDays(14)
+
+        preferences.setQuickEditAfterSelection(true)
+
+        #expect(preferences.screenshotFolder == "/Users/tester/A")
+        #expect(preferences.recentRetentionDays == 14)
+
+        preferences.setRecentRetentionDays(30)
+        preferences.setScreenshotFolder(nil)
+
+        #expect(preferences.quickEditAfterSelection)
+    }
 }
