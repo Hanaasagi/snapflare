@@ -291,4 +291,75 @@ struct AttributeLayerGeometryTests {
             #expect(!below.contains(CGPoint(x: caretX + 30, y: 2)), "\(caretX)")
         }
     }
+
+    // MARK: Which side first (F-014)
+
+    @Test("asked for under the button, the layer goes under it when it fits there")
+    func prefersUnder() {
+        let anchor = CGRect(x: 600, y: 600, width: 28, height: 24)
+
+        let placed = AttributeLayerGeometry.place(
+            anchor: anchor, window: visible, visible: visible, size: size, prefers: .below)
+
+        #expect(placed.edge == .below)
+        // 600 − 3 − 47
+        #expect(placed.frame.minY == 550)
+    }
+
+    @Test("asked for under the button with no room there, it goes above when that fits")
+    func prefersUnderButOnlyAboveFits() {
+        // The button is 30 points from the foot of the visible area: nothing fits under it.
+        let anchor = CGRect(x: 600, y: 30, width: 28, height: 24)
+
+        let placed = AttributeLayerGeometry.place(
+            anchor: anchor, window: visible, visible: visible, size: size, prefers: .below)
+
+        #expect(placed.edge == .above)
+        #expect(placed.frame.minY == 57)
+    }
+
+    @Test("asked for under the button with room nowhere, it is under it, as high as it can be")
+    func prefersUnderWithRoomNowhere() {
+        let short = CGRect(x: 0, y: 0, width: 1470, height: 60)
+        let anchor = CGRect(x: 600, y: 20, width: 28, height: 24)
+
+        let placed = AttributeLayerGeometry.place(
+            anchor: anchor, window: short, visible: short, size: size, prefers: .below)
+
+        #expect(placed.edge == .below)
+        #expect(placed.frame.minY == short.minY + AttributeLayerGeometry.screenMargin)
+    }
+
+    @Test("under fits exactly when its lower edge is 4 points inside the visible area")
+    func underFitsAtTheLimit() {
+        // 51 = 4 + 47: the button's lower edge at 54 puts the layer's at 4.
+        let fits = CGRect(x: 600, y: 54, width: 28, height: 24)
+        let doesNotFit = CGRect(x: 600, y: 53, width: 28, height: 24)
+
+        #expect(
+            AttributeLayerGeometry.place(
+                anchor: fits, window: visible, visible: visible, size: size, prefers: .below
+            ).edge == .below)
+        #expect(
+            AttributeLayerGeometry.place(
+                anchor: doesNotFit, window: visible, visible: visible, size: size, prefers: .below
+            ).edge == .above)
+    }
+
+    @Test("asked for above, it is what it was before the preference existed")
+    func prefersAboveIsTheOldRule() {
+        let anchors = [
+            CGRect(x: 600, y: 600, width: 28, height: 24),
+            CGRect(x: 600, y: 880, width: 28, height: 24),
+            CGRect(x: 600, y: 10, width: 28, height: 24),
+        ]
+        for anchor in anchors {
+            let implicit = AttributeLayerGeometry.place(
+                anchor: anchor, window: visible, visible: visible, size: size)
+            let asked = AttributeLayerGeometry.place(
+                anchor: anchor, window: visible, visible: visible, size: size, prefers: .above)
+
+            #expect(implicit == asked)
+        }
+    }
 }

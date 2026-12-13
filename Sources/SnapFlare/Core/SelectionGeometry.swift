@@ -99,6 +99,24 @@ enum SelectionGeometry {
         return CGRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 
+    /// `selection`, which is in AppKit's global coordinates (the y axis points up), as a rectangle
+    /// in the points of `display`: the origin is the top left corner of the display, the y axis
+    /// points down, and the points are those of the frozen picture of the display, which is
+    /// what the annotations of the editor are in too (M10.5, F-014).
+    static func imageRect(of selection: CGRect, in display: CGRect) -> CGRect {
+        CGRect(
+            x: selection.minX - display.minX, y: display.maxY - selection.maxY,
+            width: selection.width, height: selection.height)
+    }
+
+    /// The other way: `imageRect`, in the points of `display`, as a rectangle in AppKit's global
+    /// coordinates.
+    static func globalRect(of imageRect: CGRect, in display: CGRect) -> CGRect {
+        CGRect(
+            x: display.minX + imageRect.minX, y: display.maxY - imageRect.maxY,
+            width: imageRect.width, height: imageRect.height)
+    }
+
     // MARK: - Dimming
 
     /// The rectangles that are dimmed: `bounds` without `hole`, as up to four strips that touch

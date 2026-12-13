@@ -421,4 +421,60 @@ struct SelectionGeometryTests {
 
         #expect(frame.minY == 0)
     }
+
+    // MARK: - In the points of the display (F-014)
+
+    @Test("a selection is a rectangle of the display, counted from its top left, y pointing down")
+    func imageRect() {
+        // 100 from the left of the display, 300 up from its foot: 956 − 300 − 200 = 456 down.
+        let selection = CGRect(x: 100, y: 300, width: 400, height: 200)
+
+        #expect(
+            SelectionGeometry.imageRect(of: selection, in: main)
+                == CGRect(x: 100, y: 456, width: 400, height: 200))
+    }
+
+    @Test("on a display that is not at the origin it is counted from the display's corner")
+    func imageRectOfAnotherDisplay() {
+        // The second display sits left of the main one and a little higher: negative x.
+        let second = CGRect(x: -1920, y: 120, width: 1920, height: 1080)
+        let selection = CGRect(x: -1820, y: 1000, width: 300, height: 100)
+
+        // 1920 − 100 from its left; the display's top is at 1200, the selection's top at 1100.
+        #expect(
+            SelectionGeometry.imageRect(of: selection, in: second)
+                == CGRect(x: 100, y: 100, width: 300, height: 100))
+    }
+
+    @Test("the whole display is the rectangle of the display from its corner")
+    func imageRectOfTheWholeDisplay() {
+        #expect(
+            SelectionGeometry.imageRect(of: main, in: main)
+                == CGRect(x: 0, y: 0, width: 1470, height: 956))
+    }
+
+    @Test("the two ways between the global coordinates and the display's go back and forth")
+    func imageRectRoundTrip() {
+        let second = CGRect(x: -1920, y: 120, width: 1920, height: 1080)
+        let selections = [
+            CGRect(x: -1820, y: 1000, width: 300, height: 100),
+            CGRect(x: -1920, y: 120, width: 1920, height: 1080),
+            CGRect(x: -500.5, y: 600.25, width: 33.5, height: 7),
+        ]
+        for selection in selections {
+            let local = SelectionGeometry.imageRect(of: selection, in: second)
+            #expect(SelectionGeometry.globalRect(of: local, in: second) == selection)
+            #expect(local.size == selection.size)
+        }
+    }
+
+    @Test("the rectangle in points of the display is the one whose pixels the cut takes")
+    func imageRectAgreesWithTheCut() {
+        let selection = CGRect(x: 100.5, y: 300, width: 400, height: 200.5)
+
+        let local = SelectionGeometry.imageRect(of: selection, in: main)
+        let pixels = CropGeometry.pixels(of: local, scale: 2)
+
+        #expect(pixels == SelectionGeometry.cropRect(of: selection, in: main, scale: 2))
+    }
 }

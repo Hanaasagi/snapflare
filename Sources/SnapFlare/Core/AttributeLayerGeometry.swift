@@ -49,27 +49,38 @@ enum AttributeLayerGeometry {
     /// Where the layer of `size` goes for the button at `anchor`, in the window at `window`, on a
     /// display whose usable part is `visible`: all in the coordinates of the screen.
     ///
-    /// It goes above the button when it fits there, which is when its upper edge is not past the
-    /// visible area less `screenMargin`; and under the button when it does not. When it fits
-    /// nowhere, it is under the button, as far up as the visible area lets it be.
+    /// It goes on the side of the button that `preferred` says when it fits there: above, when its
+    /// upper edge is not past the visible area less `screenMargin`; under, when its lower edge is
+    /// not past it less the same. When it does not fit there it goes to the other side, and when
+    /// it fits nowhere it is under the button, as far up as the visible area lets it be. The
+    /// editor window has no reason to prefer the lower side and takes the default; the bar of the
+    /// editing in place prefers it when the bar is under the selection, so that the layer does
+    /// not cover what is selected (F-014).
     ///
     /// Sideways its middle is the middle of the button, kept within the window less
     /// `windowMargin` on each side (at the left edge when the window is narrower than the layer),
     /// and then within the visible area less `screenMargin`. The caret stays on the middle of the
     /// button, as far as the corners of the card let it.
     static func place(
-        anchor: CGRect, window: CGRect, visible: CGRect, size: CGSize
+        anchor: CGRect, window: CGRect, visible: CGRect, size: CGSize,
+        prefers preferred: Edge = .above
     ) -> Placement {
         let aboveY = anchor.maxY + tipGap
+        let belowY = anchor.minY - tipGap - size.height
+        let fitsAbove = aboveY + size.height <= visible.maxY - screenMargin
+        let fitsBelow = belowY >= visible.minY + screenMargin
         let edge: Edge
+        switch preferred {
+        case .above: edge = fitsAbove ? .above : .below
+        case .below: edge = fitsBelow || !fitsAbove ? .below : .above
+        }
         var y: CGFloat
-        if aboveY + size.height <= visible.maxY - screenMargin {
-            edge = .above
+        switch edge {
+        case .above:
             y = aboveY
-        } else {
-            edge = .below
-            y = anchor.minY - tipGap - size.height
-            y = clamped(y, visible.minY + screenMargin, visible.maxY - screenMargin - size.height)
+        case .below:
+            y = clamped(
+                belowY, visible.minY + screenMargin, visible.maxY - screenMargin - size.height)
         }
 
         var x = anchor.midX - size.width / 2
