@@ -1065,23 +1065,6 @@
         }
       }
     },
-    "editor.attr.hint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click an annotation to select it"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "单击标注可选中它"
-          }
-        }
-      }
-    },
     "editor.attr.size" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2338,6 +2321,23 @@
         }
       }
     },
+    "editor.layer.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tool Options"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工具选项"
+          }
+        }
+      }
+    },
     "editor.saveFailed.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2555,6 +2555,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择"
+          }
+        }
+      }
+    },
+    "editor.tool.select.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select: click an annotation to select it"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "选择：单击标注可选中它"
           }
         }
       }

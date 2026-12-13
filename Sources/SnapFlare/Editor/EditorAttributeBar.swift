@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// The attribute bar of the editor window (F-005): the look of what is selected, or of the tool
-/// when nothing is, or of the text that is being typed, as much of it as the kind has: the color,
-/// the line width and the fill; for a mosaic the effect, the strength and the width of the brush;
-/// for a text the size and the background; for a spotlight the dim, and nothing else. With the
-/// select tool and nothing selected it is a line of advice instead, and with the crop tool a line
-/// that says how to crop.
+/// The attributes in one row (F-005, M10.4): the look of what is selected, or of the tool when
+/// nothing is, or of the text that is being typed, as much of it as the kind has: the color, the
+/// line width and the fill; for a mosaic the effect, the strength and the width of the brush; for a
+/// text the size and the background; for a spotlight the dim, and nothing else. With the crop tool
+/// it is a line that says how to crop.
 ///
-/// The bar is always there and always of the same height, so the canvas never moves when it
-/// changes.
+/// The row is what `AttributeLayerCard` holds: the card above the bar, out of the window, has
+/// this and its own look, and no more. With the select tool and nothing selected there is no layer
+/// and the row has nothing.
 struct EditorAttributeBar: View {
     @ObservedObject var state: EditorState
 
@@ -16,8 +16,7 @@ struct EditorAttributeBar: View {
         HStack(spacing: 12) {
             switch state.attributes {
             case .hint:
-                Text("editor.attr.hint", bundle: .snapflare)
-                    .foregroundStyle(.secondary)
+                EmptyView()
             case .cropHint:
                 Text("editor.attr.crop", bundle: .snapflare)
                     .foregroundStyle(.secondary)
@@ -55,13 +54,8 @@ struct EditorAttributeBar: View {
                     .toggleStyle(.checkbox)
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .frame(height: EditorGeometry.attributeBarHeight)
         .disabled(state.isBusy)
-        .background(.bar)
-        .overlay(alignment: .bottom) { Divider() }
     }
 
     private func colors(selected: AnnotationColor) -> some View {
@@ -305,35 +299,30 @@ private struct WidthButton: View {
     }
 }
 
-#Preview("Attribute bar: arrow") {
-    EditorAttributeBar(state: PreviewEditor.state())
+#Preview("Attribute layer: arrow") {
+    AttributeLayerCard(state: PreviewEditor.state())
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: rectangle, filled, blue") {
+#Preview("Attribute layer: rectangle, filled, blue") {
     let state = PreviewEditor.state(tool: .rectangle)
     state.setColor(.blue)
     state.setFilled(true)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: ellipse selected on the canvas") {
-    EditorAttributeBar(
+#Preview("Attribute layer: ellipse selected on the canvas") {
+    AttributeLayerCard(
         state: PreviewEditor.state(strokes: PreviewEditor.sample, select: CGPoint(x: 580, y: 360))
     )
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: select tool, nothing selected") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 600)
-}
-
-#Preview("Attribute bar: each of the three widths") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: each of the three widths") {
+    VStack(spacing: 10) {
         ForEach(AnnotationWidth.allCases, id: \.self) { width in
-            EditorAttributeBar(state: previewState(width: width))
+            AttributeLayerCard(state: previewState(width: width))
         }
     }
     .frame(width: 600)
@@ -346,138 +335,126 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     return state
 }
 
-#Preview("Attribute bar: dark, black selected") {
+#Preview("Attribute layer: dark, black selected") {
     let state = PreviewEditor.state(tool: .ellipse)
     state.setColor(.black)
     state.setWidth(.thick)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: dark, white selected") {
+#Preview("Attribute layer: dark, white selected") {
     let state = PreviewEditor.state(tool: .ellipse)
     state.setColor(.white)
     state.setWidth(.thin)
     state.setFilled(true)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: the hint, dark") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 600)
-        .preferredColorScheme(.dark)
-}
-
-#Preview("Attribute bar: Simplified Chinese") {
+#Preview("Attribute layer: Simplified Chinese") {
     let state = PreviewEditor.state(tool: .rectangle)
     state.setColor(.orange)
     state.setFilled(true)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: the hint, Simplified Chinese") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .select))
-        .frame(width: 600)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Attribute bar: crop") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+#Preview("Attribute layer: crop") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
         .frame(width: EditorGeometry.minimumContentSize.width)
 }
 
-#Preview("Attribute bar: crop, dark") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+#Preview("Attribute layer: crop, dark") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
         .frame(width: EditorGeometry.minimumContentSize.width)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: crop, Simplified Chinese") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .crop))
+#Preview("Attribute layer: crop, Simplified Chinese") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
         .frame(width: EditorGeometry.minimumContentSize.width)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: pen") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
+#Preview("Attribute layer: pen") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .pen))
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: pen, thick and purple, dark") {
+#Preview("Attribute layer: pen, thick and purple, dark") {
     let state = PreviewEditor.state(tool: .pen)
     state.setColor(.purple)
     state.setWidth(.thick)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: a pen line selected on the canvas") {
+#Preview("Attribute layer: a pen line selected on the canvas") {
     let line = PreviewEditor.Stroke(
         tool: .pen, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 300, y: 110),
         through: [CGPoint(x: 160, y: 60), CGPoint(x: 210, y: 110), CGPoint(x: 260, y: 70)],
         style: AnnotationStyle(color: .orange, width: .thin))
-    return EditorAttributeBar(
+    return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [line], select: CGPoint(x: 120, y: 90))
     )
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: mosaic, the effects and the strengths") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: mosaic, the effects and the strengths") {
+    VStack(spacing: 10) {
         ForEach(MosaicEffect.allCases, id: \.self) { effect in
             ForEach(MosaicStrength.allCases, id: \.self) { strength in
-                EditorAttributeBar(state: previewState(effect: effect, strength: strength))
+                AttributeLayerCard(state: previewState(effect: effect, strength: strength))
             }
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: mosaic, each of the three brushes") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: mosaic, each of the three brushes") {
+    VStack(spacing: 10) {
         ForEach(AnnotationWidth.allCases, id: \.self) { width in
-            EditorAttributeBar(state: previewState(effect: .pixelate, width: width))
+            AttributeLayerCard(state: previewState(effect: .pixelate, width: width))
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: a mosaic selected on the canvas") {
+#Preview("Attribute layer: a mosaic selected on the canvas") {
     let mosaic = PreviewEditor.Stroke(
         tool: .mosaic, from: CGPoint(x: 150, y: 250), to: CGPoint(x: 650, y: 250),
         style: AnnotationStyle(width: .thick, effect: .blur, strength: .strong))
-    return EditorAttributeBar(
+    return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [mosaic], select: CGPoint(x: 400, y: 250))
     )
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: mosaic, dark") {
-    EditorAttributeBar(state: previewState(effect: .blur, strength: .weak))
+#Preview("Attribute layer: mosaic, dark") {
+    AttributeLayerCard(state: previewState(effect: .blur, strength: .weak))
         .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: pen, Simplified Chinese") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .pen))
+#Preview("Attribute layer: pen, Simplified Chinese") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .pen))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: mosaic, Simplified Chinese") {
-    EditorAttributeBar(state: previewState(effect: .blur, strength: .strong))
+#Preview("Attribute layer: mosaic, Simplified Chinese") {
+    AttributeLayerCard(state: previewState(effect: .blur, strength: .strong))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: mosaic, Simplified Chinese, dark") {
-    EditorAttributeBar(state: previewState(effect: .pixelate, strength: .medium))
+#Preview("Attribute layer: mosaic, Simplified Chinese, dark") {
+    AttributeLayerCard(state: previewState(effect: .pixelate, strength: .medium))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
@@ -494,70 +471,70 @@ private func previewState(
     return state
 }
 
-#Preview("Attribute bar: text") {
-    EditorAttributeBar(state: PreviewEditor.state(tool: .text))
+#Preview("Attribute layer: text") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .text))
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: text, each of the eight sizes") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: text, each of the eight sizes") {
+    VStack(spacing: 10) {
         ForEach(TextSize.allCases, id: \.self) { size in
-            EditorAttributeBar(state: previewState(textSize: size))
+            AttributeLayerCard(state: previewState(textSize: size))
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: text, each of the eight sizes, dark") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: text, each of the eight sizes, dark") {
+    VStack(spacing: 10) {
         ForEach(TextSize.allCases, id: \.self) { size in
-            EditorAttributeBar(state: previewState(textSize: size))
+            AttributeLayerCard(state: previewState(textSize: size))
         }
     }
     .frame(width: 600)
     .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: text, 96 points, blue on a background, dark") {
+#Preview("Attribute layer: text, 96 points, blue on a background, dark") {
     let state = PreviewEditor.state(tool: .text)
     state.setColor(.blue)
     state.setTextSize(.pt96)
     state.setFilled(true)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: a text selected on the canvas") {
+#Preview("Attribute layer: a text selected on the canvas") {
     let text = PreviewEditor.words(
         "Look here", at: CGPoint(x: 120, y: 90),
         style: AnnotationStyle(color: .orange, textSize: .pt36, isFilled: true))
-    return EditorAttributeBar(
+    return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [text], select: CGPoint(x: 140, y: 110))
     )
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: a text being typed, Simplified Chinese") {
+#Preview("Attribute layer: a text being typed, Simplified Chinese") {
     let text = PreviewEditor.words(
         "看这里", at: CGPoint(x: 120, y: 90),
         style: AnnotationStyle(color: .green, textSize: .pt24, isFilled: true))
-    return EditorAttributeBar(state: PreviewEditor.state(dragging: text))
+    return AttributeLayerCard(state: PreviewEditor.state(dragging: text))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: text, Simplified Chinese, dark") {
-    EditorAttributeBar(state: previewState(textSize: .pt48))
+#Preview("Attribute layer: text, Simplified Chinese, dark") {
+    AttributeLayerCard(state: previewState(textSize: .pt48))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: text, Simplified Chinese, each of the eight sizes") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: text, Simplified Chinese, each of the eight sizes") {
+    VStack(spacing: 10) {
         ForEach(TextSize.allCases, id: \.self) { size in
-            EditorAttributeBar(state: previewState(textSize: size))
+            AttributeLayerCard(state: previewState(textSize: size))
         }
     }
     .frame(width: 600)
@@ -580,58 +557,58 @@ private func previewState(dim: SpotlightDim) -> EditorState {
     return state
 }
 
-#Preview("Attribute bar: line") {
+#Preview("Attribute layer: line") {
     let state = PreviewEditor.state(tool: .line)
     state.setColor(.blue)
     state.setWidth(.thick)
-    return EditorAttributeBar(state: state)
+    return AttributeLayerCard(state: state)
         .frame(width: 600)
 }
 
-#Preview("Attribute bar: spotlight, each of the three dims") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: spotlight, each of the three dims") {
+    VStack(spacing: 10) {
         ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            EditorAttributeBar(state: previewState(dim: dim))
+            AttributeLayerCard(state: previewState(dim: dim))
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: spotlight, each of the three dims, dark") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: spotlight, each of the three dims, dark") {
+    VStack(spacing: 10) {
         ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            EditorAttributeBar(state: previewState(dim: dim))
+            AttributeLayerCard(state: previewState(dim: dim))
         }
     }
     .frame(width: 600)
     .preferredColorScheme(.dark)
 }
 
-#Preview("Attribute bar: spotlight, Simplified Chinese") {
-    VStack(spacing: 0) {
+#Preview("Attribute layer: spotlight, Simplified Chinese") {
+    VStack(spacing: 10) {
         ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            EditorAttributeBar(state: previewState(dim: dim))
+            AttributeLayerCard(state: previewState(dim: dim))
         }
     }
     .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 
-#Preview("Attribute bar: a spotlight selected on the canvas") {
+#Preview("Attribute layer: a spotlight selected on the canvas") {
     let spotlight = PreviewEditor.Stroke(
         tool: .spotlight, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 400, y: 200),
         style: AnnotationStyle(dim: .strong))
-    return EditorAttributeBar(
+    return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [spotlight], select: CGPoint(x: 120, y: 140))
     )
     .frame(width: 600)
 }
 
-#Preview("Attribute bar: a line selected on the canvas, Simplified Chinese, dark") {
+#Preview("Attribute layer: a line selected on the canvas, Simplified Chinese, dark") {
     let line = PreviewEditor.Stroke(
         tool: .line, from: CGPoint(x: 120, y: 90), to: CGPoint(x: 400, y: 200),
         style: AnnotationStyle(color: .orange, width: .thin))
-    return EditorAttributeBar(
+    return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [line], select: CGPoint(x: 260, y: 145))
     )
     .frame(width: 600)

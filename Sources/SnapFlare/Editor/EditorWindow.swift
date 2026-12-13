@@ -29,15 +29,23 @@ final class EditorWindow: NSWindow {
 }
 
 extension EditorWindow {
-    /// The system's numbers of the editor windows that are on screen. A capture keeps them where
+    /// The system's numbers of the editor windows that are on screen, and of the layers of their
+    /// attributes (M10.4), which are part of the editor on the screen. A capture keeps them where
     /// it leaves out the other windows of the app: the user may want a picture of an editor
     /// (F-005). A minimized window is not on screen, and so not in it.
     static func onScreenWindowIDs() -> Set<CGWindowID> {
+        windowIDs(of: NSApplication.shared.windows, isVisible: { $0.isVisible })
+    }
+
+    /// The numbers of those of `windows` that are a part of an editor and for which `isVisible`
+    /// says that they are on screen.
+    static func windowIDs(of windows: [NSWindow], isVisible: (NSWindow) -> Bool) -> Set<CGWindowID>
+    {
         Set(
-            NSApplication.shared.windows.compactMap { window in
-                guard window is EditorWindow, window.isVisible, window.windowNumber > 0 else {
-                    return nil
-                }
+            windows.compactMap { window in
+                guard window is EditorWindow || window is AttributeLayerPanel, isVisible(window),
+                    window.windowNumber > 0
+                else { return nil }
                 return CGWindowID(window.windowNumber)
             })
     }
