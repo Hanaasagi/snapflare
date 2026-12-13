@@ -194,6 +194,45 @@ struct EditorGeometryTests {
                 == 0.05)
     }
 
+    @Test("the fit of the width is the fit of the whole when the width holds it back")
+    func fitWidth() {
+        // 1512 × 982 in 1323 × 722: the height holds it back, and the width alone allows 0.848.
+        let image = CGSize(width: 1512, height: 982)
+        let viewport = CGSize(width: 1323, height: 722)
+        #expect(EditorGeometry.fitScale(imageSize: image, viewport: viewport) == 0.7009)
+        #expect(EditorGeometry.fitWidthScale(imageSize: image, viewport: viewport) == 0.848)
+
+        // 6000 × 400: the width holds it back, and it is the same.
+        let wide = CGSize(width: 6000, height: 400)
+        #expect(
+            EditorGeometry.fitWidthScale(imageSize: wide, viewport: viewport)
+                == EditorGeometry.fitScale(imageSize: wide, viewport: viewport))
+    }
+
+    @Test("the fit of the width is never more than 100%, and is rounded down like the fit")
+    func fitWidthLimits() {
+        let viewport = CGSize(width: 1323, height: 722)
+        #expect(
+            EditorGeometry.fitWidthScale(
+                imageSize: CGSize(width: 100, height: 9000), viewport: viewport)
+                == 1)
+        // 1323 ÷ 3048 = 0.43406…: the image with its border is not a hair wider than the viewport.
+        let wide = CGSize(width: 3000, height: 9000)
+        let scale = EditorGeometry.fitWidthScale(imageSize: wide, viewport: viewport)
+        #expect(scale == 0.434)
+        #expect(scale * (wide.width + 48) <= viewport.width)
+        #expect(EditorGeometry.fitWidthScale(imageSize: .zero, viewport: viewport) == 0.05)
+        #expect(
+            EditorGeometry.fitWidthScale(
+                imageSize: CGSize(width: 100, height: 100), viewport: .zero)
+                == 0.05)
+    }
+
+    @Test("a picture is legible whole from half of its size on")
+    func legibleScale() {
+        #expect(EditorGeometry.legibleScale == 0.5)
+    }
+
     @Test("a very long image fits no smaller than 5%")
     func fitIsAtLeastFivePercent() {
         let scale = EditorGeometry.fitScale(

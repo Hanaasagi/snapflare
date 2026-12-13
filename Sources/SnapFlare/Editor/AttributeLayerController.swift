@@ -49,10 +49,9 @@ struct AttributeLayerWindowFacts {
 /// a move or a resize of the window is answered at once, so that the layer is not a turn behind
 /// the window it is meant to be on.
 ///
-/// The layer is off the screen while the window is minimized, going full screen or coming back
-/// from it, has a sheet (a sheet is the window's, and the layer would be a control of it that is
-/// out of the sheet's reach), or is not visible, and when the state has no layer to show or the
-/// user put it away.
+/// The layer is off the screen while the window is minimized, has a sheet (a sheet is the
+/// window's, and the layer would be a control of it that is out of the sheet's reach), or is not
+/// visible, and when the state has no layer to show or the user put it away.
 @MainActor
 final class AttributeLayerController {
     private let window: NSWindow
@@ -64,15 +63,7 @@ final class AttributeLayerController {
 
     private var subscriptions: Set<AnyCancellable> = []
     private var pending: ScheduledWork?
-    private var isChangingFullScreen = false
-    /// Puts an end to a transition that the system does not: one that fails sends no word that
-    /// it is over, and the layer must not stay away for good.
-    private var fullScreenGuard: ScheduledWork?
     private var isClosed = false
-
-    /// How long a full-screen transition is waited for before the layer comes back whether it
-    /// is over or not (the system's own takes about a second).
-    static let fullScreenTimeout: TimeInterval = 3
 
     /// Where the layer was last put, nil while it is off the screen.
     private(set) var placement: AttributeLayerGeometry.Placement?
@@ -118,8 +109,8 @@ final class AttributeLayerController {
 
     /// Where the layer goes now, nil when it is not on the screen.
     private func target() -> AttributeLayerGeometry.Placement? {
-        guard state.isAttributeLayerShown, facts.isOnScreen(), !isChangingFullScreen,
-            !facts.hasSheet(), let anchor = anchors.frameOnScreen(of: state.tool),
+        guard state.isAttributeLayerShown, facts.isOnScreen(), !facts.hasSheet(),
+            let anchor = anchors.frameOnScreen(of: state.tool),
             let visible = facts.visibleFrame()
         else { return nil }
         let size = presenter.fittingSize()
@@ -143,8 +134,6 @@ final class AttributeLayerController {
         isClosed = true
         pending?.cancel()
         pending = nil
-        fullScreenGuard?.cancel()
-        fullScreenGuard = nil
         subscriptions.removeAll()
         placement = nil
         presenter.hide()
@@ -186,36 +175,5 @@ final class AttributeLayerController {
             MainActor.assumeIsolated { self?.refreshSoon() }
         }
         .store(in: &subscriptions)
-
-        // The window goes full screen and comes back in a move of its own, which the layer does
-        // not follow: it is off the screen for the whole of it, and put where it goes after.
-        for (name, changing) in [
-            (NSWindow.willEnterFullScreenNotification, true),
-            (NSWindow.willExitFullScreenNotification, true),
-            (NSWindow.didEnterFullScreenNotification, false),
-            (NSWindow.didExitFullScreenNotification, false),
-        ] {
-            center.publisher(for: name, object: window).sink { [weak self] _ in
-                MainActor.assumeIsolated { self?.fullScreenTransition(changing: changing) }
-            }
-            .store(in: &subscriptions)
-        }
-    }
-
-    /// The window starts going full screen or coming back (`changing`), or has done it.
-    private func fullScreenTransition(changing: Bool) {
-        fullScreenGuard?.cancel()
-        fullScreenGuard = nil
-        isChangingFullScreen = changing
-        guard changing else {
-            refreshSoon()
-            return
-        }
-        refresh()
-        fullScreenGuard = scheduler.schedule(after: Self.fullScreenTimeout) { [weak self] in
-            self?.fullScreenGuard = nil
-            self?.isChangingFullScreen = false
-            self?.refresh()
-        }
     }
 }

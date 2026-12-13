@@ -18,6 +18,29 @@ struct EditorZoom: Equatable, Sendable {
             mode: .fit, scale: EditorGeometry.fitScale(imageSize: imageSize, viewport: viewport))
     }
 
+    /// The zoom a window opens with. The whole image in view, as `fit`; except for a long image
+    /// that would be shown below `EditorGeometry.legibleScale` then, one that a scrolling capture
+    /// makes: its details cannot be seen from there, and the editor is for editing them. That one
+    /// opens at the scale that fits its width, 100% at most, and is the top of the image in view,
+    /// with the rest of it a scroll away. It is a scale like the one that the user chooses: a
+    /// bigger or a smaller window does not change it, and a click on the percentage goes to the
+    /// whole image.
+    ///
+    /// - Parameter scrollerWidth: How much of the width a scroller at the side takes, for the
+    ///   system that gives it a column of its own: a long image has one. None when it floats over
+    ///   the canvas.
+    static func opening(
+        imageSize: CGSize, viewport: CGSize, scrollerWidth: CGFloat = 0
+    ) -> EditorZoom {
+        let whole = fit(imageSize: imageSize, viewport: viewport)
+        guard whole.scale < EditorGeometry.legibleScale else { return whole }
+        let width = EditorGeometry.fitWidthScale(
+            imageSize: imageSize,
+            viewport: CGSize(width: viewport.width - scrollerWidth, height: viewport.height))
+        // A picture that is wide and not tall is held back by its width, and is shown whole.
+        return width > whole.scale ? .fixed(width) : whole
+    }
+
     /// A scale of the user's choosing, within the range the editor zooms in.
     static func fixed(_ scale: CGFloat) -> EditorZoom {
         EditorZoom(mode: .fixed, scale: EditorGeometry.clamped(scale))

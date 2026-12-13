@@ -1,21 +1,18 @@
 import AppKit
 
 /// What a double click on the bar does: what the user chose in the system settings for a double
-/// click on the title bar of a window (M10.4).
+/// click on the title bar of a window, as far as this window can do it (M10.4). The window cannot
+/// be zoomed, so a double click that would is a double click that does nothing, which is what the
+/// title bar of a window that cannot be zoomed does.
 enum TitleBarDoubleClick: Equatable, Sendable {
-    case zoom
     case minimize
     case nothing
 
-    /// The action for the value of the setting `AppleActionOnDoubleClick`: `Maximize` zooms,
-    /// `Minimize` minimizes, `None` does nothing. A setting that was never made, or that has a
-    /// name this does not know, is what a window does without one: zooms.
+    /// The action for the value of the setting `AppleActionOnDoubleClick`: `Minimize` minimizes.
+    /// `Maximize`, `None`, a setting that was never made and a name this does not know are
+    /// nothing.
     init(setting: String?) {
-        switch setting {
-        case "Minimize": self = .minimize
-        case "None": self = .nothing
-        default: self = .zoom
-        }
+        self = setting == "Minimize" ? .minimize : .nothing
     }
 
     /// The action the user chose: the system keeps it in the global preferences.
@@ -45,7 +42,6 @@ final class EditorBarDragView: NSView {
         guard let window else { return }
         if event.clickCount == 2 {
             switch doubleClickAction() {
-            case .zoom: window.performZoom(nil)
             case .minimize: window.performMiniaturize(nil)
             case .nothing: break
             }

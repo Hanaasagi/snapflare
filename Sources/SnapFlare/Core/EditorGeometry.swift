@@ -109,10 +109,29 @@ enum EditorGeometry {
     static func fitScale(imageSize: CGSize, viewport: CGSize) -> CGFloat {
         guard imageSize.width > 0, imageSize.height > 0, viewport.width > 0, viewport.height > 0
         else { return minimumScale }
-        let fit = min(
-            1, viewport.width / (imageSize.width + 2 * canvasPadding),
-            viewport.height / (imageSize.height + 2 * canvasPadding))
-        return clamped((fit * 10_000).rounded(.down) / 10_000)
+        return roundedDown(
+            min(
+                1, viewport.width / (imageSize.width + 2 * canvasPadding),
+                viewport.height / (imageSize.height + 2 * canvasPadding)))
+    }
+
+    /// The scale that shows the whole width of the image with its border in a viewport of
+    /// `viewport` points, and never more than 100%. How long the image is does not matter: it is
+    /// the scale of the whole image when the width is what holds it back, and larger when the
+    /// height is.
+    static func fitWidthScale(imageSize: CGSize, viewport: CGSize) -> CGFloat {
+        guard imageSize.width > 0, viewport.width > 0 else { return minimumScale }
+        return roundedDown(min(1, viewport.width / (imageSize.width + 2 * canvasPadding)))
+    }
+
+    /// Below this scale the whole of a picture is too small to work on: the words in it cannot be
+    /// read, and the places to point at are too small to hit. A window that would open at less
+    /// shows the picture larger, and the rest of it is a scroll away (`EditorZoom.opening`).
+    static let legibleScale: CGFloat = 0.5
+
+    /// `scale` rounded down to four decimals, within the range the editor zooms in.
+    private static func roundedDown(_ scale: CGFloat) -> CGFloat {
+        clamped((scale * 10_000).rounded(.down) / 10_000)
     }
 
     /// `scale` within the range the editor zooms in: 5% to 1600%.

@@ -6,9 +6,15 @@ import AppKit
 /// Neither the menu nor the first responder is relied on. The app is an accessory app, so no menu
 /// bar is on screen, and the system menu has no ⌘S, ⌘+, ⌘− or ⌘0. Whatever has the keyboard in the
 /// window, the shortcuts get to `commands` first.
+///
+/// The window is never zoomed to the size of the screen, whoever asks: the green light is grey
+/// (`EditorWindowChrome`), and what does not go through it, a double click on the bar or a menu
+/// that has Zoom, does nothing either.
 final class EditorWindow: NSWindow {
     /// What the shortcuts do, set once the window has a session.
     var commands: (@MainActor () -> EditorCommands)?
+
+    override func zoom(_ sender: Any?) {}
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if handle(event) { return true }

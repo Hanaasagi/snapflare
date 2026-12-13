@@ -15,12 +15,12 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     /// All three traffic lights, in the bar (M10.4); see `EditorWindowChrome`.
     static let styleMask = EditorWindowChrome.styleMask
 
-    /// The window can go full screen, as most windows can: the green light then has the full
-    /// screen glyph and takes the window full screen. Without this the light zooms the window and
-    /// shows a plus, which no other window on the screen has (L4, 2026-11-24). Only the full
-    /// screen part of the behavior is set; where the window shows up among the desktops is left
-    /// as it was.
-    static let collectionBehavior: NSWindow.CollectionBehavior = [.fullScreenPrimary]
+    /// The window cannot go full screen, and cannot be maximized either (L4, 2026-12-13): the
+    /// green light is grey, as it is in the windows of other editors of pictures. It was the full
+    /// screen glyph from 2026-11-24 on, and a window that was maximized lost its bar. Only the
+    /// full screen part of the behavior is set; where the window shows up among the desktops is
+    /// left as it was.
+    static let collectionBehavior: NSWindow.CollectionBehavior = [.fullScreenNone]
 
     private let window: EditorWindow
     private let session: EditorSession
@@ -68,7 +68,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             viewport: CGSize(
                 width: contentSize.width, height: contentSize.height - chrome.barHeight),
             pixelScale: shot.scale, memory: EditorStyleMemory.shared,
-            wallpaperSource: wallpaperSource)
+            wallpaperSource: wallpaperSource, scrollerWidth: Self.scrollerWidth)
         // The automatic mosaic of this window (F-103): it detects when the user asks, in the
         // window's own picture, and its result goes on the picture through the state.
         let image = shot.image
@@ -138,6 +138,15 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
 
     // MARK: Display
 
+    /// How much of the width of the canvas a scroller takes at its side: the width of one that has
+    /// a column of its own, which is what the system gives with a mouse, and nothing for one that
+    /// floats over the canvas, which is what it gives with a trackpad. A picture that is longer
+    /// than the window has a scroller, and opens as large as the rest of the width allows.
+    static var scrollerWidth: CGFloat {
+        NSScroller.preferredScrollerStyle == .legacy
+            ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
+    }
+
     /// The usable area of the display under the mouse: not the display the screenshot was taken
     /// on, which may be gone.
     private static func visibleFrameUnderTheMouse() -> CGRect {
@@ -167,6 +176,12 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     // MARK: NSWindowDelegate
+
+    /// The window is not zoomed to the size of the screen: the light for it is grey, and a call
+    /// that does not go through the light says no here as well.
+    func windowShouldZoom(_ window: NSWindow, toFrame newFrame: NSRect) -> Bool {
+        false
+    }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         session.windowShouldClose()

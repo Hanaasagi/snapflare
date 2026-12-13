@@ -25,15 +25,13 @@ struct EditorWindowControllerTests {
         #expect(EditorWindowController.styleMask == EditorWindowChrome.styleMask)
     }
 
-    @Test("the green light takes the window full screen, which is what it does in other apps")
-    func fullScreen() {
+    @Test("the window cannot be taken full screen: the other editors of pictures do not either")
+    func noFullScreen() {
         let behavior = EditorWindowController.collectionBehavior
 
-        // A window that can go full screen has the full screen glyph on its green light; one that
-        // cannot has a plus, which no other window on the screen has.
-        #expect(behavior.contains(.fullScreenPrimary))
-        // These two of the same group take the full screen away from the window again.
+        #expect(behavior.contains(.fullScreenNone))
+        // These two of the same group give the window a full screen again.
+        #expect(!behavior.contains(.fullScreenPrimary))
         #expect(!behavior.contains(.fullScreenAuxiliary))
-        #expect(!behavior.contains(.fullScreenNone))
     }
 }

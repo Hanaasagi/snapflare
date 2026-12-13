@@ -8,6 +8,11 @@ import AppKit
 /// its items, there are none; it is what makes the system put the traffic lights in the middle
 /// of a bar of the height of a toolbar, 52 points on macOS 26. The bar itself is the app's view
 /// (`EditorMainBar`). Everything here is public AppKit.
+///
+/// The window cannot be maximized or taken full screen, and its green light is drawn grey, as it
+/// is in the windows of other editors of pictures: a window that is as large as its picture and
+/// the display allow has nothing to gain from more, and the layer of the attributes and the bar
+/// are laid out for a window that is not the whole screen (M10.4, 2026-12-13).
 @MainActor
 enum EditorWindowChrome {
     /// The title bar with the three traffic lights, and content that reaches up to the top. Without
@@ -29,6 +34,10 @@ enum EditorWindowChrome {
         toolbar.displayMode = .iconOnly
         window.toolbar = toolbar
         window.toolbarStyle = .unified
+        // After the toolbar, which the system lays the lights out again for. The light stays where
+        // it is, and is grey: a window that is resizable has a zoom light that works, unless it
+        // is told not to.
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
     }
 
     /// How high the bar of `window` is, and how far in the traffic lights reach. It has to be

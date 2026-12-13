@@ -52,13 +52,15 @@ struct EditorStateCropToolTests {
         #expect(!state.canUndo)
     }
 
-    @Test("the attribute bar of the crop is a line of advice, and the others are as they were")
+    @Test(
+        "the crop has nothing to set, as the select tool has nothing, and the others are as they were"
+    )
     func attributes() {
         let state = makeState()
         state.selectTool(.select)
-        #expect(state.attributes == .hint)
+        #expect(state.attributes == .nothing)
         state.selectTool(.crop)
-        #expect(state.attributes == .cropHint)
+        #expect(state.attributes == .nothing)
         state.selectTool(.arrow)
         #expect(state.attributes == .controls(kind: .arrow, style: AnnotationStyle()))
     }

@@ -65,6 +65,108 @@ struct EditorStateMemoryTests {
         #expect(second.toolStyle(of: .arrow) == AnnotationStyle())
     }
 
+    // MARK: The tool of the last choice
+
+    @Test("a first window opens with the arrow, and choosing nothing writes nothing")
+    func firstWindowTool() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let state = window(temporary)
+        #expect(state.tool == .arrow)
+        #expect(storedKeys(temporary).isEmpty)
+    }
+
+    @Test("the tool that was chosen is the tool the next window opens with, and its layer is out")
+    func nextWindowTool() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let first = window(temporary)
+        first.selectTool(.spotlight)
+
+        let second = window(temporary)
+        #expect(second.tool == .spotlight)
+        #expect(second.attributes == .controls(kind: .spotlight, style: AnnotationStyle()))
+        #expect(second.isAttributeLayerShown)
+        #expect(second.annotations.isEmpty)
+        // The window that chose it has it, and the choice is not undone by opening another.
+        #expect(first.tool == .spotlight)
+    }
+
+    @Test("a click on a tool in the bar is a choice too, and the last one is the one that stays")
+    func pressedToolIsRemembered() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let first = window(temporary)
+        first.pressTool(.text)
+        first.pressTool(.mosaic)
+        // The same tool again puts its layer away, which is not a choice of a tool.
+        first.pressTool(.mosaic)
+
+        #expect(window(temporary).tool == .mosaic)
+    }
+
+    @Test("every tool that the user can choose comes back, the select tool too")
+    func everyToolIsRemembered() {
+        for tool in EditorTool.allCases where tool != .crop {
+            let temporary = TemporaryDefaults()
+            defer { temporary.remove() }
+            let first = window(temporary)
+            first.selectTool(tool)
+            #expect(window(temporary).tool == tool, "\(tool)")
+        }
+    }
+
+    @Test("the crop is not a tool to start a window with: the tool from before it is remembered")
+    func cropIsNotRemembered() {
+        for end in [EditorState.applyCrop, EditorState.cancelCrop] {
+            let temporary = TemporaryDefaults()
+            defer { temporary.remove() }
+            let first = window(temporary)
+            first.selectTool(.pen)
+            first.selectTool(.crop)
+            // A window that is left with the crop tool on, or opened now, has the pen.
+            #expect(window(temporary).tool == .pen)
+
+            end(first)()
+            #expect(first.tool == .pen)
+            #expect(window(temporary).tool == .pen)
+        }
+    }
+
+    @Test("a tool that a paste puts on is not a choice of the user, and is not remembered")
+    func pasteIsNotAChoice() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let first = window(temporary)
+        first.selectTool(.rectangle)
+        drag(first, from: CGPoint(x: 50, y: 50), to: CGPoint(x: 150, y: 120))
+        first.copySelection()
+        first.paste()
+        #expect(first.tool == .select)
+
+        #expect(window(temporary).tool == .rectangle)
+    }
+
+    @Test("a window with no memory opens with the arrow, and remembers nothing")
+    func noMemoryTool() {
+        let state = EditorState(imageSize: size, viewport: CGSize(width: 800, height: 600))
+        #expect(state.tool == .arrow)
+        state.selectTool(.pen)
+        #expect(
+            EditorState(imageSize: size, viewport: CGSize(width: 800, height: 600)).tool == .arrow)
+    }
+
+    @Test("a tool that is stored wrong opens as the arrow, and the window can choose again")
+    func wrongToolStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        temporary.defaults.set("lasso", forKey: EditorStyleMemory.lastToolKey)
+        let state = window(temporary)
+        #expect(state.tool == .arrow)
+        state.selectTool(.line)
+        #expect(window(temporary).tool == .line)
+    }
+
     @Test("each tool has its own style: the text size, the mosaic, the spotlight")
     func eachTool() {
         let temporary = TemporaryDefaults()
@@ -119,7 +221,11 @@ struct EditorStateMemoryTests {
         let third = window(temporary)
         #expect(third.toolStyle(of: .pen).color == .orange)
         #expect(third.toolStyle(of: .arrow).color == .green)
-        #expect(storedKeys(temporary) == ["editor.style.arrow", "editor.style.pen"])
+        // The tool that was chosen is written as well: the pen of the window that chose it. The
+        // other window had the arrow on already, and a click on a tool that is on is no choice.
+        #expect(
+            storedKeys(temporary) == ["editor.lastTool", "editor.style.arrow", "editor.style.pen"])
+        #expect(third.tool == .pen)
     }
 
     @Test("a change to what the tool already had writes nothing")

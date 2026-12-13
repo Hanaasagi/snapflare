@@ -3,8 +3,8 @@ import SwiftUI
 /// The attributes in one row (F-005, M10.4): the look of what is selected, or of the tool when
 /// nothing is, or of the text that is being typed, as much of it as the kind has: the color, the
 /// line width and the fill; for a mosaic the effect, the strength and the width of the brush; for a
-/// text the size and the background; for a spotlight the dim, and nothing else. With the crop tool
-/// it is a line that says how to crop.
+/// text the size and the background; for a spotlight the dim, and nothing else. A tool that has
+/// nothing to set, the crop tool among them, has no row.
 ///
 /// The row is what `AttributeLayerCard` holds: the card above the bar, out of the window, has
 /// this and its own look, and no more. With the select tool and nothing selected there is no layer
@@ -15,11 +15,8 @@ struct EditorAttributeBar: View {
     var body: some View {
         HStack(spacing: 12) {
             switch state.attributes {
-            case .hint:
+            case .nothing:
                 EmptyView()
-            case .cropHint:
-                Text("editor.attr.crop", bundle: .snapflare)
-                    .foregroundStyle(.secondary)
             case .controls(let kind, let style):
                 if kind.usesEffect {
                     effects(selected: style.effect)
@@ -360,23 +357,6 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setFilled(true)
     return AttributeLayerCard(state: state)
         .frame(width: 600)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Attribute layer: crop") {
-    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
-        .frame(width: EditorGeometry.minimumContentSize.width)
-}
-
-#Preview("Attribute layer: crop, dark") {
-    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
-        .frame(width: EditorGeometry.minimumContentSize.width)
-        .preferredColorScheme(.dark)
-}
-
-#Preview("Attribute layer: crop, Simplified Chinese") {
-    AttributeLayerCard(state: PreviewEditor.state(tool: .crop))
-        .frame(width: EditorGeometry.minimumContentSize.width)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }
 

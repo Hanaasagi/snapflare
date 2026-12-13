@@ -14,12 +14,13 @@ private final class SpyWindow: NSWindow {
 }
 
 /// What a press on the part of the bar that has no button does (M10.4): the window is moved, and
-/// a double click does what the user chose for the title bar.
+/// a double click does what the user chose for the title bar, as far as the window can: it cannot
+/// be zoomed.
 @MainActor
 @Suite("EditorBarDragView")
 struct EditorBarDragViewTests {
     private func make(
-        _ action: TitleBarDoubleClick = .zoom
+        _ action: TitleBarDoubleClick = .nothing
     ) -> (view: EditorBarDragView, window: SpyWindow) {
         _ = NSApplication.shared
         let window = SpyWindow(
@@ -40,19 +41,19 @@ struct EditorBarDragViewTests {
                 clickCount: clickCount, pressure: 1))
     }
 
-    @Test("the setting of the system for a double click on the title bar: zoom, minimize, none")
+    @Test("the setting of the system for a double click on the title bar: only minimize is done")
     func settings() {
-        #expect(TitleBarDoubleClick(setting: "Maximize") == .zoom)
         #expect(TitleBarDoubleClick(setting: "Minimize") == .minimize)
         #expect(TitleBarDoubleClick(setting: "None") == .nothing)
     }
 
-    @Test("no setting, or one that is not known, is what a window does without one: zoom")
-    func unknownSettings() {
-        #expect(TitleBarDoubleClick(setting: nil) == .zoom)
-        #expect(TitleBarDoubleClick(setting: "") == .zoom)
-        #expect(TitleBarDoubleClick(setting: "Fill") == .zoom)
-        #expect(TitleBarDoubleClick(setting: "minimize") == .zoom)
+    @Test("maximize is not done, since the window cannot be zoomed: it is nothing, like no setting")
+    func zoomSettingIsNothing() {
+        #expect(TitleBarDoubleClick(setting: "Maximize") == .nothing)
+        #expect(TitleBarDoubleClick(setting: nil) == .nothing)
+        #expect(TitleBarDoubleClick(setting: "") == .nothing)
+        #expect(TitleBarDoubleClick(setting: "Fill") == .nothing)
+        #expect(TitleBarDoubleClick(setting: "minimize") == .nothing)
     }
 
     @Test("a press on the bar takes hold of the window to move it")
@@ -62,11 +63,14 @@ struct EditorBarDragViewTests {
         #expect(window.calls == ["drag"])
     }
 
-    @Test("a double click zooms the window, as the title bar does by default")
-    func doubleClickZooms() throws {
-        let (view, window) = make(.zoom)
+    @Test(
+        "a double click does not zoom the window, as the title bar of a window that cannot be does not"
+    )
+    func doubleClickDoesNotZoom() throws {
+        // What the system setting `Maximize` comes to.
+        let (view, window) = make(TitleBarDoubleClick(setting: "Maximize"))
         view.mouseDown(with: try press(window, clickCount: 2))
-        #expect(window.calls == ["zoom"])
+        #expect(window.calls.isEmpty)
     }
 
     @Test("a double click minimizes the window when the user chose that")
@@ -85,7 +89,7 @@ struct EditorBarDragViewTests {
 
     @Test("a third click is a press like the first, and does not do the double click over again")
     func thirdClick() throws {
-        let (view, window) = make(.zoom)
+        let (view, window) = make(.minimize)
         view.mouseDown(with: try press(window, clickCount: 3))
         #expect(window.calls == ["drag"])
     }

@@ -18,9 +18,10 @@ struct EditorScrollViewTests {
 
     private func harness(
         image: CGSize = CGSize(width: 800, height: 500),
-        viewport: CGSize = CGSize(width: 1000, height: 700)
+        viewport: CGSize = CGSize(width: 1000, height: 700),
+        scrollerWidth: CGFloat = 0
     ) -> Harness {
-        let state = EditorState(imageSize: image, viewport: viewport)
+        let state = EditorState(imageSize: image, viewport: viewport, scrollerWidth: scrollerWidth)
         let shot = Shot(
             image: TestImages.redBlue(width: Int(image.width), height: Int(image.height)),
             scale: 1)
@@ -87,10 +88,53 @@ struct EditorScrollViewTests {
             image: CGSize(width: 3000, height: 2000), viewport: CGSize(width: 600, height: 400))
         h.state.actualSize()
         scroll(h, to: CGPoint(x: -500, y: -500))
-        #expect(h.scroll.documentVisibleRect.origin == .zero)
+        // Zero, as far as the magnification leaves it: it can leave a speck of 1e-13.
+        #expect(closeEnough(h.scroll.documentVisibleRect.minX, 0))
+        #expect(closeEnough(h.scroll.documentVisibleRect.minY, 0))
         scroll(h, to: CGPoint(x: 99_999, y: 99_999))
         #expect(closeEnough(h.scroll.documentVisibleRect.maxX, 3048))
         #expect(closeEnough(h.scroll.documentVisibleRect.maxY, 2048))
+    }
+
+    @Test("a long picture opens at the fit of its width, with the top of it in view")
+    func longPictureOpensAtTheTop() {
+        // A scroll capture of 1660 × 4926 pixels, in a canvas of 878 × 778.
+        let h = harness(
+            image: CGSize(width: 830, height: 2463), viewport: CGSize(width: 878, height: 778))
+
+        #expect(h.state.zoom == .fixed(1))
+        #expect(closeEnough(h.scroll.magnification, 1, within: 0.00001))
+        let visible = h.scroll.documentVisibleRect
+        #expect(closeEnough(visible.minX, 0))
+        #expect(closeEnough(visible.minY, 0))
+        // All of the width is in view, and the rest is what the scroller is for.
+        #expect(closeEnough(visible.width, 878))
+        #expect(visible.height < h.canvas.frame.height)
+    }
+
+    @Test("a long picture that is as wide as the window, opens with all of its width in view")
+    func longPictureOpensToTheWidth() {
+        let h = harness(
+            image: CGSize(width: 1660, height: 4926), viewport: CGSize(width: 1000, height: 700))
+
+        // 1000 ÷ 1708 = 0.5854: the picture and its border are as wide as the window is.
+        #expect(h.state.zoom == .fixed(0.5854))
+        #expect(closeEnough(h.scroll.magnification, 0.5854, within: 0.00001))
+        let visible = h.scroll.documentVisibleRect
+        #expect(closeEnough(visible.minY, 0))
+        #expect(visible.minX <= 0.001)
+        #expect(visible.maxX >= h.canvas.frame.width - 0.001)
+    }
+
+    @Test("with a scroller that has a column of its own, the width of the picture leaves room")
+    func longPictureWithAScroller() {
+        let h = harness(
+            image: CGSize(width: 830, height: 2463), viewport: CGSize(width: 878, height: 778),
+            scrollerWidth: 15)
+
+        #expect(h.state.zoom == .fixed(0.9829))
+        #expect(closeEnough(h.scroll.magnification, 0.9829, within: 0.00001))
+        #expect(closeEnough(h.scroll.documentVisibleRect.minY, 0))
     }
 
     // MARK: The window

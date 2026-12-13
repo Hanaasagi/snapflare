@@ -2,8 +2,8 @@ import CoreGraphics
 import Foundation
 
 /// What the editor remembers between windows and launches (F-005, M10.3): how each tool draws,
-/// and how a screenshot is decorated. Annotations, the crop and whether the decoration is on are
-/// not remembered: they belong to the window.
+/// how a screenshot is decorated, and which tool the user chose last (M10.4). Annotations, the
+/// crop and whether the decoration is on are not remembered: they belong to the window.
 ///
 /// Each tool is stored under a key of its own, as a plain dictionary of strings, numbers and
 /// booleans, and what changed is the only thing written, so that a window that changed one tool
@@ -30,6 +30,9 @@ final class EditorStyleMemory {
 
     /// The key the decoration is stored under.
     static let decorationKey = "editor.decoration"
+
+    /// The key the tool that the user chose last is stored under: its name.
+    static let lastToolKey = "editor.lastTool"
 
     /// The key the folder that the last picture was chosen from is stored under: its path.
     static let customImageFolderKey = "editor.customImageFolder"
@@ -94,6 +97,27 @@ final class EditorStyleMemory {
     func setStyle(_ style: AnnotationStyle, for kind: AnnotationKind) {
         guard Self.kinds.contains(kind) else { return }
         defaults.set(Self.stored(style), forKey: Self.key(for: kind))
+    }
+
+    // MARK: The tool of the last choice
+
+    /// The tool that the user chose last, which the next window opens with: someone who marks up
+    /// every picture with the spotlight has it under the pointer from the start, instead of the
+    /// arrow, and one click less to make each time. The arrow when none was chosen, and for
+    /// anything stored that is not the name of a tool. The crop is never the answer: it is a step
+    /// in a picture, not a tool to start a window with.
+    func lastTool() -> EditorTool {
+        guard let name = defaults.string(forKey: Self.lastToolKey),
+            let tool = EditorTool(rawValue: name), tool != .crop
+        else { return .arrow }
+        return tool
+    }
+
+    /// Remembers the tool that was chosen, from now on. The crop is not remembered: what was
+    /// remembered before it stays.
+    func setLastTool(_ tool: EditorTool) {
+        guard tool != .crop else { return }
+        defaults.set(tool.rawValue, forKey: Self.lastToolKey)
     }
 
     // MARK: Decoration

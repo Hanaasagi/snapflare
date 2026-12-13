@@ -34,12 +34,6 @@ struct EditorMainBar: View {
     /// The name of the coordinate space that the frames of the buttons are in.
     fileprivate static let space = "editor.bar"
 
-    /// What the button of a tool says when it is hovered, if that is more than its name: the
-    /// select tool has no layer to explain it while nothing is selected, so its button does.
-    static func help(for tool: EditorTool) -> String? {
-        tool == .select ? "editor.tool.select.help" : nil
-    }
-
     init(
         state: EditorState, auto: AutoMosaic, chrome: EditorChrome = .standard,
         onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
@@ -69,7 +63,6 @@ struct EditorMainBar: View {
             ForEach(EditorTool.allCases, id: \.self) { tool in
                 BarButton(
                     icon: .tool(tool), title: "editor.tool.\(tool.rawValue)",
-                    help: Self.help(for: tool),
                     isSelected: state.tool == tool
                 ) {
                     state.pressTool(tool)

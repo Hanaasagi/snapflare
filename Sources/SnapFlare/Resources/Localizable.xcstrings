@@ -997,23 +997,6 @@
         }
       }
     },
-    "editor.attr.crop" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drag on the picture to choose what to keep, then click ✓. Click ✕ to give up."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在图上拖出要保留的区域，满意点 ✓，不要点 ✕。"
-          }
-        }
-      }
-    },
     "editor.attr.dim" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2555,23 +2538,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "选择"
-          }
-        }
-      }
-    },
-    "editor.tool.select.help" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select: click an annotation to select it"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "选择：单击标注可选中它"
           }
         }
       }

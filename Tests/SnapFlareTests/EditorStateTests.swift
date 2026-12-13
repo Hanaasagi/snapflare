@@ -843,11 +843,11 @@ struct EditorStateTests {
         #expect(state.annotations.first?.style.isFilled == true)
     }
 
-    @Test("the attribute bar shows a hint with the selection tool and nothing selected")
+    @Test("the attribute bar shows nothing with the selection tool and nothing selected")
     func attributeBar() {
         let state = state()
         state.selectTool(.select)
-        #expect(state.attributes == .hint)
+        #expect(state.attributes == .nothing)
 
         state.selectTool(.rectangle)
         drag(state, from: point(50, 50), to: point(150, 100))
@@ -855,7 +855,7 @@ struct EditorStateTests {
         click(state, at: point(50, 75))
         #expect(state.attributes == .controls(kind: .rectangle, style: AnnotationStyle()))
         state.escape()
-        #expect(state.attributes == .hint)
+        #expect(state.attributes == .nothing)
     }
 
     @Test("a look that is the one the annotation has is not a step of the history")
@@ -983,6 +983,50 @@ struct EditorStateTests {
         #expect(state.zoom == .actualSize)
         state.userZoomed(to: 3)
         #expect(state.zoom == .fixed(3))
+    }
+
+    @Test("a long picture, such as a scroll capture, opens at the fit of its width, not at 31%")
+    func longPictureOpens() {
+        // 1660 × 4926 pixels of a Retina display, in a canvas that is 878 × 778.
+        let long = CGSize(width: 830, height: 2463)
+        let canvas = CGSize(width: 878, height: 778)
+        let state = EditorState(imageSize: long, viewport: canvas)
+        #expect(state.zoom == .fixed(1))
+
+        // The whole of it is one command away, and so is the way back.
+        state.fitToWindow()
+        #expect(state.zoom.mode == .fit)
+        #expect(state.zoom.scale == 0.3098)
+        state.toggleFit()
+        #expect(state.zoom == .actualSize)
+    }
+
+    @Test(
+        "the scale a long picture opened with is a scale the user chose: the window does not move it"
+    )
+    func longPictureStaysPut() {
+        let state = EditorState(
+            imageSize: CGSize(width: 830, height: 2463), viewport: CGSize(width: 878, height: 778))
+        state.viewportChanged(to: CGSize(width: 1200, height: 500))
+        #expect(state.zoom == .fixed(1))
+    }
+
+    @Test("a window with a scroller that has a column of its own opens a long picture to fit it")
+    func longPictureWithAScroller() {
+        let state = EditorState(
+            imageSize: CGSize(width: 830, height: 2463), viewport: CGSize(width: 878, height: 778),
+            scrollerWidth: 15)
+        #expect(state.zoom == .fixed(0.9829))
+    }
+
+    @Test("a picture that is legible whole opens whole, long or not, and a window follows it")
+    func legiblePictureOpensWhole() {
+        // 2560 × 1440: 0.5072 in the canvas of the biggest window.
+        let state = EditorState(
+            imageSize: CGSize(width: 2560, height: 1440), viewport: CGSize(width: 1323, height: 778)
+        )
+        #expect(state.zoom.mode == .fit)
+        #expect(state.zoom.scale == 0.5072)
     }
 
     // MARK: Export

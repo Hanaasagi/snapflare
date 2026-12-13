@@ -155,14 +155,6 @@ struct EditorBarsTests {
         #expect(last == [0..<picture.width], "\(last)")
     }
 
-    @Test("Only the button of the select tool has a tooltip that is more than its name")
-    func selectButtonHasATooltip() {
-        #expect(EditorMainBar.help(for: .select) == "editor.tool.select.help")
-        for tool in EditorTool.allCases where tool != .select {
-            #expect(EditorMainBar.help(for: tool) == nil, "\(tool)")
-        }
-    }
-
     @Test("The main bar is as wide for 1600% as for 5%: the percentage never moves a button")
     func mainBarDoesNotDependOnTheZoomText() {
         for language in Self.languages {
@@ -204,13 +196,12 @@ struct EditorBarsTests {
         weakSpotlight.setDim(.weak)
         let strongSpotlight = state(tool: .spotlight)
         strongSpotlight.setDim(.strong)
-        let crop = state(tool: .crop)
         let states = [
             ("arrow", arrow), ("rectangle", filledRectangle), ("pen", pen),
             ("mosaic of pixels", pixels), ("mosaic of blur", blur), ("text", text),
             ("text, large, on a background", largeBackedText), ("text being typed", typed),
             ("line", line), ("spotlight, weak", weakSpotlight),
-            ("spotlight, strong", strongSpotlight), ("crop", crop),
+            ("spotlight, strong", strongSpotlight),
         ]
         for language in Self.languages {
             for (name, state) in states {
@@ -248,19 +239,6 @@ struct EditorBarsTests {
             let arrow = ideal(AttributeLayerCard(state: state()), language: language)
             let line = ideal(AttributeLayerCard(state: state(tool: .line)), language: language)
             #expect(line == arrow, "\(language)")
-        }
-    }
-
-    @Test("The card of the crop is a line of advice of its own, and there is nothing to set")
-    func cropCard() {
-        for language in Self.languages {
-            let arrow = ideal(AttributeLayerCard(state: state()), language: language)
-            let crop = ideal(AttributeLayerCard(state: state(tool: .crop)), language: language)
-            // Not the controls of a tool: a line of words, as wide as it needs, in the same
-            // card, and it fits the narrowest window.
-            #expect(crop.width != arrow.width, "\(language): \(crop) \(arrow)")
-            #expect(crop.width <= Self.widestCard, "\(language): \(crop)")
-            #expect(crop.height == AttributeLayerGeometry.layerHeight, "\(language)")
         }
     }
 

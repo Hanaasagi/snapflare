@@ -27,6 +27,68 @@ struct EditorStyleMemoryTests {
         #expect(memory.decoration() == DecorationStyle.standard)
     }
 
+    // MARK: The tool of the last choice
+
+    @Test("with nothing stored the tool is the arrow")
+    func noToolStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        #expect(EditorStyleMemory(defaults: temporary.defaults).lastTool() == .arrow)
+    }
+
+    @Test(
+        "a tool that was chosen is the one a memory made afterwards gives, for every tool but the crop",
+        arguments: EditorTool.allCases.filter { $0 != .crop })
+    func toolRoundTrip(tool: EditorTool) {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        EditorStyleMemory(defaults: temporary.defaults).setLastTool(tool)
+
+        #expect(EditorStyleMemory(defaults: temporary.defaults).lastTool() == tool)
+    }
+
+    @Test("the crop is not remembered: what was remembered before it stays, and with none, nothing")
+    func cropIsNotRemembered() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        memory.setLastTool(.crop)
+        #expect(memory.lastTool() == .arrow)
+        #expect(temporary.defaults.object(forKey: EditorStyleMemory.lastToolKey) == nil)
+
+        memory.setLastTool(.spotlight)
+        memory.setLastTool(.crop)
+        #expect(memory.lastTool() == .spotlight)
+    }
+
+    @Test("what is stored that is not the name of a tool, or is the crop, is the arrow")
+    func toolStoredWrong() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        for stored: Any in ["", "lasso", "crop", "Spotlight", " spotlight", 3, true, ["spotlight"]]
+        {
+            temporary.defaults.set(stored, forKey: EditorStyleMemory.lastToolKey)
+            #expect(memory.lastTool() == .arrow, "\(stored)")
+        }
+        temporary.defaults.set("spotlight", forKey: EditorStyleMemory.lastToolKey)
+        #expect(memory.lastTool() == .spotlight)
+    }
+
+    @Test("the tool is stored under a key of its own, as its name, and nothing else is written")
+    func toolKey() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        EditorStyleMemory(defaults: temporary.defaults).setLastTool(.mosaic)
+
+        #expect(EditorStyleMemory.lastToolKey == "editor.lastTool")
+        #expect(temporary.defaults.string(forKey: "editor.lastTool") == "mosaic")
+        let keys = temporary.defaults.dictionaryRepresentation().keys.filter {
+            $0.hasPrefix("editor.")
+        }
+        #expect(keys == ["editor.lastTool"])
+    }
+
     @Test("the tools that draw are every kind but the region of the automatic mosaic")
     func kinds() {
         #expect(EditorStyleMemory.kinds.count == 8)

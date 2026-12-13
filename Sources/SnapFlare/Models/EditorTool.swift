@@ -1,0 +1,33 @@
+import Foundation
+
+/// Which tool the next drag on the canvas uses. The raw value is the name the catalog uses:
+/// `editor.tool.<raw value>`, and the name the tool that the user chose last is remembered under
+/// (`EditorStyleMemory`).
+enum EditorTool: String, Sendable, CaseIterable {
+    case select
+    case arrow
+    case line
+    case rectangle
+    case ellipse
+    case pen
+    case spotlight
+    case text
+    case mosaic
+    /// Cuts the picture to a rectangle that a drag chooses (M10.2). It draws nothing.
+    case crop
+
+    /// What the tool draws; nil for the one that selects and the one that crops.
+    var kind: AnnotationKind? {
+        switch self {
+        case .select, .crop: nil
+        case .arrow: .arrow
+        case .line: .line
+        case .rectangle: .rectangle
+        case .ellipse: .ellipse
+        case .pen: .pen
+        case .spotlight: .spotlight
+        case .text: .text
+        case .mosaic: .mosaic
+        }
+    }
+}

@@ -43,6 +43,31 @@ struct EditorWindowChromeTests {
         #expect(window.title == "Edit Screenshot")
     }
 
+    @Test("the green light is there and grey: the window cannot be maximized or taken full screen")
+    func zoomLightIsGrey() throws {
+        let window = makeWindow()
+        EditorWindowChrome.configure(window)
+
+        let zoom = try #require(window.standardWindowButton(.zoomButton))
+        #expect(!zoom.isEnabled)
+        // The other two lights work as they did.
+        #expect(try #require(window.standardWindowButton(.closeButton)).isEnabled)
+        #expect(try #require(window.standardWindowButton(.miniaturizeButton)).isEnabled)
+    }
+
+    @Test("a zoom that does not come from the light, a menu or a call, leaves the frame as it is")
+    func zoomDoesNothing() {
+        let window = makeWindow()
+        EditorWindowChrome.configure(window)
+        let frame = CGRect(x: 100, y: 100, width: 900, height: 700)
+        window.setFrame(frame, display: false)
+
+        window.zoom(nil)
+
+        #expect(window.frame == frame)
+        #expect(!window.isZoomed)
+    }
+
     @Test("a window that was made and laid out has a bar and lights that can be believed")
     func measuredOnAWindow() throws {
         let window = makeWindow()

@@ -590,7 +590,7 @@ struct EditorStateTextTests {
     @Test("what the bar shows while typing is the text the user is typing")
     func attributesWhileTyping() {
         let state = state(tool: .select)
-        #expect(state.attributes == .hint)
+        #expect(state.attributes == .nothing)
         state.selectTool(.text)
         #expect(state.attributes == .controls(kind: .text, style: AnnotationStyle()))
 

@@ -16,8 +16,11 @@ struct EditorStateAttributeLayerTests {
         return state
     }
 
-    /// The tools that have something to set, or to be told.
-    private nonisolated static let toolsWithALayer = EditorTool.allCases.filter { $0 != .select }
+    /// The tools that have something to set: not the select tool, which has nothing to set until
+    /// something is selected, and not the crop, which has nothing to set at all.
+    private nonisolated static let toolsWithALayer = EditorTool.allCases.filter {
+        $0 != .select && $0 != .crop
+    }
 
     private func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
@@ -41,7 +44,7 @@ struct EditorStateAttributeLayerTests {
     // MARK: Whether there is a layer
 
     @Test(
-        "every tool that has something to set, or to be told, has its layer out from the start",
+        "every tool that has something to set has its layer out from the start",
         arguments: toolsWithALayer)
     func layerIsOut(tool: EditorTool) {
         let state = state(tool: tool)
@@ -52,7 +55,7 @@ struct EditorStateAttributeLayerTests {
     @Test("the select tool with nothing selected has no layer, and a click on it changes nothing")
     func selectWithNothingSelected() {
         let state = state(tool: .select)
-        #expect(state.attributes == .hint)
+        #expect(state.attributes == .nothing)
         #expect(!state.isAttributeLayerShown)
 
         state.pressTool(.select)
@@ -145,25 +148,28 @@ struct EditorStateAttributeLayerTests {
         #expect(state.isAttributeLayerShown)
     }
 
-    @Test("the line of advice of the crop is a layer that can be put away as well")
-    func cropAdvice() {
+    @Test("the crop has no layer, not a card of words either, and a click on it changes nothing")
+    func cropHasNoLayer() {
         let state = state(tool: .crop)
-        #expect(state.attributes == .cropHint)
-        #expect(state.isAttributeLayerShown)
+        #expect(state.attributes == .nothing)
+        #expect(!state.isAttributeLayerShown)
 
         state.pressTool(.crop)
+        #expect(state.tool == .crop)
+        #expect(!state.isAttributeLayerFolded)
         #expect(!state.isAttributeLayerShown)
-        state.pressTool(.crop)
-        #expect(state.isAttributeLayerShown)
     }
 
     @Test("the crop, done or given up, brings the tool from before it back with its layer out")
     func cropRoundTrip() {
         for end in [EditorState.applyCrop, EditorState.cancelCrop] {
             let state = state(tool: .rectangle)
-            state.selectTool(.crop)
-            state.pressTool(.crop)
+            // The layer of the rectangle is put away, and the crop is a tool of its own: the
+            // rectangle comes back with its layer out, as every tool does.
+            state.pressTool(.rectangle)
             #expect(state.isAttributeLayerFolded)
+            state.selectTool(.crop)
+            #expect(!state.isAttributeLayerShown)
 
             end(state)()
             #expect(state.tool == .rectangle)

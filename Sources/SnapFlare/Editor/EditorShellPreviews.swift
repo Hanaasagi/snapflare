@@ -209,7 +209,7 @@ private let zhHans = Locale(identifier: "zh-Hans")
     shell(shellState(tool: .mosaic))
 }
 
-#Preview("Shell: crop, the hint") {
+#Preview("Shell: crop, no layer") {
     shell(shellState(tool: .crop))
 }
 
@@ -241,7 +241,7 @@ private let zhHans = Locale(identifier: "zh-Hans")
         atTheTop: true)
 }
 
-#Preview("Shell: at the top of the screen, crop") {
+#Preview("Shell: at the top of the screen, crop, no layer") {
     shell(shellState(tool: .crop), atTheTop: true)
 }
 
@@ -305,7 +305,7 @@ private let narrowShell = CGSize(
         .environment(\.locale, zhHans)
 }
 
-#Preview("Shell: Simplified Chinese, crop, the hint") {
+#Preview("Shell: Simplified Chinese, crop, no layer") {
     shell(shellState(tool: .crop))
         .environment(\.locale, zhHans)
 }

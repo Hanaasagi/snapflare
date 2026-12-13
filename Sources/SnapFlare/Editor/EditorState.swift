@@ -2,44 +2,12 @@ import Combine
 import CoreGraphics
 import Foundation
 
-/// Which tool the next drag on the canvas uses. The raw value is the name the catalog uses:
-/// `editor.tool.<raw value>`.
-enum EditorTool: String, Sendable, CaseIterable {
-    case select
-    case arrow
-    case line
-    case rectangle
-    case ellipse
-    case pen
-    case spotlight
-    case text
-    case mosaic
-    /// Cuts the picture to a rectangle that a drag chooses (M10.2). It draws nothing.
-    case crop
-
-    /// What the tool draws; nil for the one that selects and the one that crops.
-    var kind: AnnotationKind? {
-        switch self {
-        case .select, .crop: nil
-        case .arrow: .arrow
-        case .line: .line
-        case .rectangle: .rectangle
-        case .ellipse: .ellipse
-        case .pen: .pen
-        case .spotlight: .spotlight
-        case .text: .text
-        case .mosaic: .mosaic
-        }
-    }
-}
-
 /// What the layer of the attributes shows (M10.4), above the bar and out of the editor window.
 enum EditorAttributes: Equatable, Sendable {
-    /// Nothing to set: the selection tool with nothing selected. The layer is not there; the
-    /// tooltip of the tool says what it is for.
-    case hint
-    /// Nothing to set either: the crop tool. The layer is a line that says how it is used.
-    case cropHint
+    /// Nothing to set: the select tool with nothing selected, and the crop tool. The layer is not
+    /// there, and there is no card of words in its place: what a tool is for is told by what it
+    /// does under the pointer, its cursor and its handles, and not by a line of advice.
+    case nothing
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
     /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground`, `usesEffect` and `usesDim`.
@@ -66,6 +34,9 @@ final class EditorState: ObservableObject {
     /// Pixels to a point of the screenshot: 2 on a Retina display. A crop goes to whole pixels.
     let pixelScale: CGFloat
 
+    /// The tool the next drag uses: the one that the user chose last, in this window or in an
+    /// earlier one (`EditorStyleMemory`), and the arrow for a window that has no memory or a user
+    /// who never chose one.
     @Published private(set) var tool: EditorTool = .arrow {
         didSet {
             // Another tool brings its own layer of attributes out, whether or not the one of the
@@ -267,12 +238,18 @@ final class EditorState: ObservableObject {
     /// - Parameter customImageStatus: What the window knows of the last file that was chosen to
     ///   begin with: nothing, in a window that is opened.
     /// - Parameter customImageLoad: How the file that the user chose is read.
+    /// - Parameter scrollerWidth: The width of the scroller that takes a column of its own at the
+    ///   side of the canvas, which a picture that is longer than the window needs: the zoom that
+    ///   a long picture opens with is made for what is left of the width (`EditorZoom.opening`).
+    ///   None for the scrollers that float over the canvas, which is what the system has with a
+    ///   trackpad.
     init(
         imageSize: CGSize, viewport: CGSize = .zero, pixelScale: CGFloat = 1,
         memory: EditorStyleMemory? = nil, wallpaper: WallpaperState = .notAsked,
         wallpaperSource: WallpaperSource? = nil, now: @escaping () -> Date = Date.init,
         customImage: CGImage? = nil, customImageStatus: CustomImageStatus = .idle,
-        customImageLoad: @escaping CustomImageLoad = CustomImageLoader.live
+        customImageLoad: @escaping CustomImageLoad = CustomImageLoader.live,
+        scrollerWidth: CGFloat = 0
     ) {
         self.imageSize = imageSize
         self.viewport = viewport
@@ -285,7 +262,8 @@ final class EditorState: ObservableObject {
         self.customImage = picture
         self.customImageStatus = customImageStatus
         self.customImageLoad = customImageLoad
-        zoom = .fit(imageSize: imageSize, viewport: viewport)
+        zoom = .opening(imageSize: imageSize, viewport: viewport, scrollerWidth: scrollerWidth)
+        if let remembered = memory?.lastTool() { tool = remembered }
         toolStyles =
             memory?.toolStyles()
             ?? Dictionary(
@@ -598,13 +576,10 @@ final class EditorState: ObservableObject {
         if let selected = selectedAnnotation {
             return .controls(kind: selected.kind, style: selected.style)
         }
-        if tool == .crop {
-            return .cropHint
-        }
         if let kind = tool.kind {
             return .controls(kind: kind, style: toolStyle(of: kind))
         }
-        return .hint
+        return .nothing
     }
 
     /// The look the tool of `kind` draws with next. For the spotlight the dim is the one the
@@ -636,31 +611,31 @@ final class EditorState: ObservableObject {
         if tool == .crop { toolBeforeCrop = self.tool }
         switchTool(to: tool)
         selection = nil
+        // The next window opens with the tool that the user chose last. The crop is a stop on the
+        // way and not a tool to stay in: the memory leaves it out, and it ends with the tool from
+        // before it, which is the one that stays remembered.
+        memory?.setLastTool(tool)
     }
 
     /// A click on the button of `tool` in the bar. It does what `selectTool` does, and when the
     /// tool was on already puts away the layer of the attributes, or brings it back, as long as
-    /// there is a layer to put away: a tool with nothing to set has none, and a click on it
-    /// changes nothing. A click that ended the typing of a text did that and no more.
+    /// there is a layer to put away: a tool with nothing to set, the select tool with nothing
+    /// selected and the crop tool, has none, and a click on it changes nothing. A click that ended
+    /// the typing of a text did that and no more.
     func pressTool(_ tool: EditorTool) {
         guard !isBusy, drag == nil else { return }
         let wasTyping = isEditingText
         let wasOn = tool == self.tool
         selectTool(tool)
         guard wasOn, !wasTyping else { return }
-        switch attributes {
-        case .controls, .cropHint: isAttributeLayerFolded.toggle()
-        case .hint: break
-        }
+        if case .controls = attributes { isAttributeLayerFolded.toggle() }
     }
 
     /// Whether the layer of the attributes is on the screen: there is something to show, and the
     /// user did not put it away.
     var isAttributeLayerShown: Bool {
-        switch attributes {
-        case .controls, .cropHint: !isAttributeLayerFolded
-        case .hint: false
-        }
+        if case .controls = attributes { return !isAttributeLayerFolded }
+        return false
     }
 
     /// The tool is `tool` now. What the crop tool had chosen does not outlive it.

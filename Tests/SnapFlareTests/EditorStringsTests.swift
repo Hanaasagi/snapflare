@@ -55,15 +55,7 @@ struct EditorStringsTests {
         Row(
             key: "editor.zoom.toggle.help", english: "Switch between fit and 100%",
             chinese: "在“适应窗口”与 100% 之间切换"),
-        Row(
-            key: "editor.tool.select.help", english: "Select: click an annotation to select it",
-            chinese: "选择：单击标注可选中它"),
         Row(key: "editor.layer.title", english: "Tool Options", chinese: "工具选项"),
-        Row(
-            key: "editor.attr.crop",
-            english:
-                "Drag on the picture to choose what to keep, then click ✓. Click ✕ to give up.",
-            chinese: "在图上拖出要保留的区域，满意点 ✓，不要点 ✕。"),
         Row(key: "editor.crop.apply", english: "Apply", chinese: "应用"),
         Row(key: "editor.crop.cancel", english: "Cancel", chinese: "取消"),
         Row(key: "editor.attr.color", english: "Color", chinese: "颜色"),
