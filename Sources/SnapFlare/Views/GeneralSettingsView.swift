@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The General tab of Settings: where screenshot files are saved, and how long the recent
-/// screenshots are kept (F-009).
+/// The General tab of Settings: where screenshot files are saved, how long the recent
+/// screenshots are kept, and whether a selection is edited in place (F-009, F-014).
 struct GeneralSettingsView: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
@@ -81,6 +81,11 @@ struct GeneralSettingsView: View {
                 .padding(.vertical, 4)
 
             RecentsSettingsView(settings: settings.recents)
+
+            Divider()
+                .padding(.vertical, 4)
+
+            QuickEditSettingsView(settings: settings.quickEdit)
         }
         .padding(20)
         .frame(width: SettingsView.width, alignment: .leading)
@@ -103,8 +108,10 @@ extension GeneralSettings {
     ///   - custom: The folder the user chose, written as a path.
     ///   - exists: Whether folders exist.
     ///   - recents: The section about the days the recent screenshots are kept.
+    ///   - quickEdit: The section about editing a selection in place.
     static func preview(
-        custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview()
+        custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview(),
+        quickEdit: QuickEditSettings = .preview()
     ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let state = PreviewFolder(custom: custom)
@@ -114,7 +121,7 @@ extension GeneralSettings {
                 desktop: { home.appendingPathComponent("Desktop", isDirectory: true) },
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
-            pickFolder: { nil }, reveal: { _ in }, recents: recents)
+            pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

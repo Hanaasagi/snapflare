@@ -29,10 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         },
         applied: { [unowned self] in Task { await recents.prune() } }
     )
-    /// The General page: the folder screenshots are saved in, and how long the recent screenshots
-    /// are kept.
+    /// Whether a selection is edited in place before it is delivered (F-014): the General page
+    /// has the switch, and the capture flow reads the same preference when a capture begins.
+    private lazy var quickEdit = QuickEditSettings.live(preferences: preferences)
+    /// The General page: the folder screenshots are saved in, how long the recent screenshots
+    /// are kept, and whether a selection is edited in place.
     lazy var general = GeneralSettings.live(
-        location: location, preferences: preferences, recents: retention)
+        location: location, preferences: preferences, recents: retention,
+        quickEdit: quickEdit)
     /// The shortcut page: the shortcuts of the four captures and of the drawer. The popover names
     /// the full-screen one too.
     lazy var shortcuts = ShortcutSettings(
@@ -115,7 +119,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Of the shortcut as Settings has it now, which is not always the default.
         triggerModifiers: { [unowned self] in
             shortcuts.bindings[HotKeyAction($0)]?.modifiers ?? []
-        }
+        },
+        // Whether a selection is edited in place before it is taken (F-014), as Settings has it
+        // now.
+        quickEdit: { [unowned self] in quickEdit.isOn ? .live() : nil }
     )
 
     /// Closes the popover, for the drawer that takes its place. The popover's own content

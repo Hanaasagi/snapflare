@@ -18,10 +18,34 @@ private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "
 @MainActor
 final class SelectionOverlayController: SelectionSurface {
     /// A panel that can be the key window, which the borderless style cannot be by itself, and
-    /// never the main one.
+    /// never the main one. While a selection is edited in place (F-014) it takes the shortcuts of
+    /// the editing, as the editor window takes its own: not from a menu, which the app has none
+    /// of, and whichever view has the keyboard.
     private final class OverlayPanel: NSPanel {
-        override var canBecomeKey: Bool { true }
+        /// Whether the panel may be the key window. The panels of the displays that the editing
+        /// is not on are not.
+        var takesKey = true
+        /// What the keys do. Set when the editing begins; until then every key is the choosing's,
+        /// and it does nothing with them.
+        var keyHandler: (@MainActor (EditorKeyEvent) -> Bool)?
+
+        override var canBecomeKey: Bool { takesKey }
         override var canBecomeMain: Bool { false }
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            if handle(event) { return true }
+            return super.performKeyEquivalent(with: event)
+        }
+
+        /// A key that nobody took is not passed on, because that beeps.
+        override func keyDown(with event: NSEvent) {
+            _ = handle(event)
+        }
+
+        private func handle(_ event: NSEvent) -> Bool {
+            guard event.type == .keyDown, let keyHandler else { return false }
+            return keyHandler(EditorKeyEvent(event))
+        }
     }
 
     private struct Piece {
@@ -33,6 +57,8 @@ final class SelectionOverlayController: SelectionSurface {
         /// when the session has no words for it. Whether it is shown is `isHintShown`.
         let hint: NSView?
         let events: SelectionEventView
+        /// The editing of the selection, once it has begun on this display (F-014).
+        var editing: QuickEditLayerView?
     }
 
     /// How often window mode asks for the mouse position, per second. Window mode is not sure to
@@ -129,12 +155,53 @@ final class SelectionOverlayController: SelectionSurface {
         }
     }
 
+    func beginEditing(_ editing: QuickEditController) {
+        // There is a piece for every display of the session, and the editing is on one of them. If
+        // it were not, nothing has changed yet, and Esc still ends the editing.
+        guard let index = pieces.firstIndex(where: { $0.id == editing.display.id }) else { return }
+        // What chose the selection is over: nothing of it takes the mouse any more, on any
+        // display, and the displays that the editing is not on take no keyboard either.
+        for piece in pieces {
+            piece.events.releaseCursor()
+            piece.events.isHidden = true
+            piece.hint?.isHidden = true
+            piece.panel.takesKey = piece.id == editing.display.id
+        }
+        let piece = pieces[index]
+        let layer = QuickEditLayerView(controller: editing, locale: locale)
+        let picture = piece.picture
+        let height = piece.frame.height
+        layer.onLayout = { [weak picture] layout in
+            picture?.scene = Self.scene(of: layout.region, height: height)
+        }
+        piece.panel.contentView?.addSubview(layer)
+        pieces[index].editing = layer
+
+        editing.isComposing = { [weak panel = piece.panel] in
+            (panel?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
+        }
+        piece.panel.keyHandler = { [weak editing] event in editing?.handle(event) ?? false }
+        picture.scene = Self.scene(of: editing.layout.region, height: height)
+        piece.panel.makeKey()
+        piece.panel.makeFirstResponder(layer)
+    }
+
+    /// What the picture shows for a selection that is edited: it is lit, with its outline and its
+    /// size, as it was while it was dragged.
+    private static func scene(of region: CGRect, height: CGFloat) -> SelectionScene {
+        SelectionScene(
+            highlight: .init(
+                kind: .region, rect: QuickEditGeometry.flipped(region, in: height),
+                label: .size(region.size)))
+    }
+
     func dismiss() {
         poller?.invalidate()
         poller = nil
         lastPolled = nil
         for piece in pieces {
             piece.events.releaseCursor()
+            piece.editing?.releaseCursor()
             piece.panel.orderOut(nil)
         }
         for piece in pieces {

@@ -36,6 +36,12 @@ enum SelectionOutcome: Equatable, Sendable {
     /// A rectangle was dragged out on `display`, for a scrolling capture: the same rectangle as
     /// `region` has, for the other purpose.
     case scrollRegion(display: DisplayInfo, rect: CGRect)
+    /// A rectangle was chosen on `display` for a screenshot, and then edited in place (M10.5,
+    /// F-014): `rect` is the selection as it ended, in global points on the pixels of the display,
+    /// as for `region`, and `annotations` are what the user drew on the picture of the display,
+    /// in its points counted from its top left, where they are on the picture. There is at least
+    /// one: a selection that was not drawn on is a `region`.
+    case edited(display: DisplayInfo, rect: CGRect, annotations: [Annotation])
     /// A window was clicked.
     case window(WindowCandidate)
     /// The user gave up, or something took the screen away from the session.

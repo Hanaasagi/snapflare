@@ -83,6 +83,7 @@ private struct SelectionRequest {
     let candidates: [WindowCandidate]
     let purpose: SelectionPurpose
     let switching: PurposeSwitching?
+    let quickEdit: QuickEditPlan?
 }
 
 /// A coordinator wired to stand-ins. Every collaborator writes into `log`; no file is written.
@@ -123,6 +124,9 @@ private final class Harness {
             SelectionOutcome = { _, _, _ in .cancelled }
     /// The sessions the coordinator started, in order.
     private(set) var selections: [SelectionRequest] = []
+    /// What the setting for editing a selection in place gives the coordinator: nothing when it
+    /// is off, which is how it starts, and a plan when it is on (F-014).
+    var quickEditPlan: QuickEditPlan?
     /// The modifier keys of the shortcut of each capture, as Settings has them. The shortcuts of
     /// the region and the scrolling capture differ, so that a session that was given the
     /// modifiers of the wrong shortcut shows.
@@ -299,12 +303,12 @@ private final class Harness {
             mouseLocation: { [unowned self] in self.mouse },
             now: { [unowned self] in self.now },
             selection: SelectionRunner {
-                [unowned self] mode, displays, candidates, purpose, switching in
+                [unowned self] mode, displays, candidates, purpose, switching, quickEdit in
                 log.add("selection(\(mode))")
                 self.selections.append(
                     SelectionRequest(
                         mode: mode, displays: displays, candidates: candidates, purpose: purpose,
-                        switching: switching))
+                        switching: switching, quickEdit: quickEdit))
                 return await self.selection(mode, displays, candidates)
             },
             keptWindows: { [unowned self] in self.keptWindows },
@@ -321,7 +325,8 @@ private final class Harness {
                 self.scrolls.append(request)
                 return await self.scrolling(request)
             },
-            triggerModifiers: { [unowned self] in self.triggerModifiers[$0] ?? [] }
+            triggerModifiers: { [unowned self] in self.triggerModifiers[$0] ?? [] },
+            quickEdit: { [unowned self] in self.quickEditPlan }
         )
         self.coordinator = coordinator
         return coordinator
@@ -2385,5 +2390,307 @@ struct ScrollCaptureTests {
             harness.selections.map(\.switching) == [
                 PurposeSwitching(modifiers: [.command, .option]), nil, nil,
             ])
+    }
+}
+
+/// Editing a selection in place, as far as the coordinator is concerned: what it asks the session
+/// for, and what it makes of what comes back (M10.5, F-014).
+@MainActor
+@Suite("CaptureCoordinator, editing in place")
+struct QuickEditCaptureTests {
+    /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
+    /// red on the left half and blue on the right half.
+    private static let smallDisplay = DisplayInfo(
+        id: 1, frame: CGRect(x: 0, y: 0, width: 4, height: 2))
+    private static let secondSmallDisplay = DisplayInfo(
+        id: 2, frame: CGRect(x: -4, y: 0, width: 4, height: 2))
+
+    private static func plan() -> QuickEditPlan {
+        QuickEditPlan(memory: nil, visibleFrame: { _ in nil })
+    }
+
+    /// A harness on the small display, with the setting for editing in place on.
+    private func makeHarness(on: Bool = true) -> Harness {
+        let harness = Harness()
+        harness.displays = [Self.smallDisplay]
+        harness.mouse = CGPoint(x: 1, y: 1)
+        if on { harness.quickEditPlan = Self.plan() }
+        return harness
+    }
+
+    /// A filled green rectangle between two corners, in the points of the picture of the display.
+    private static func fill(from start: CGPoint, to end: CGPoint) -> Annotation {
+        Annotation(
+            id: 1, kind: .rectangle, start: start, end: end,
+            style: AnnotationStyle(color: .green, isFilled: true))
+    }
+
+    // MARK: What the session is asked for
+
+    @Test("with the setting off, no session is given a plan, which is how it always was")
+    func settingOff() async {
+        let harness = makeHarness(on: false)
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+        await coordinator.captureScroll()
+        await coordinator.captureWindow()
+
+        #expect(harness.selections.count == 3)
+        #expect(harness.selections.allSatisfy { $0.quickEdit == nil })
+    }
+
+    @Test("with it on, a region session is given the plan, and the plan is not for one display")
+    func regionIsGivenThePlan() async throws {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureRegion()
+
+        let request = try #require(harness.selections.first)
+        let plan = try #require(request.quickEdit)
+        #expect(plan.startsOn == nil)
+        #expect(request.purpose == .screenshot)
+    }
+
+    @Test("a session for scrolling has the plan too: it may be switched to a screenshot")
+    func scrollSessionIsGivenThePlan() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.selections.map { $0.quickEdit != nil } == [true])
+        #expect(harness.selections.map(\.purpose) == [.scrollingCapture])
+    }
+
+    @Test("a window session is never given one")
+    func windowIsNeverGivenThePlan() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureWindow()
+
+        #expect(harness.selections.map { $0.quickEdit == nil } == [true])
+    }
+
+    @Test("the setting is read when each capture starts")
+    func readAtTheStartOfEachCapture() async {
+        let harness = makeHarness(on: false)
+        let coordinator = harness.makeCoordinator()
+
+        await coordinator.captureRegion()
+        harness.quickEditPlan = Self.plan()
+        await coordinator.captureRegion()
+        harness.quickEditPlan = nil
+        await coordinator.captureRegion()
+
+        #expect(harness.selections.map { $0.quickEdit != nil } == [false, true, false])
+    }
+
+    @Test("a plan that is given for a screenshot is not given again after Reselect")
+    func reselectGoesOnWithoutThePlan() async {
+        let harness = makeHarness()
+        harness.selection = { _, displays, _ in
+            .scrollRegion(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        var answers: [ScrollOutcome] = [
+            .reselect,
+            .finished(
+                ScrollCapture(
+                    shot: Shot(image: TestImages.redBlue(width: 4, height: 40), scale: 2),
+                    isIncomplete: false, reachedLimit: false)),
+        ]
+        harness.scrolling = { _ in answers.removeFirst() }
+
+        await harness.makeCoordinator().captureRegion()
+
+        #expect(harness.selections.map { $0.quickEdit != nil } == [true, false])
+        #expect(harness.selections.map(\.purpose) == [.screenshot, .scrollingCapture])
+    }
+
+    // MARK: A full screen
+
+    @Test("a full screen with it off is taken at once, as it always was, with no session")
+    func fullScreenOff() async {
+        let harness = makeHarness(on: false)
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.selections.isEmpty)
+        #expect(harness.log.all == ["capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save"])
+    }
+
+    @Test(
+        "a full screen with it on is a session for a screenshot that starts on the mouse's display")
+    func fullScreenIsASession() async throws {
+        let harness = makeHarness()
+        harness.displays = [Self.smallDisplay, Self.secondSmallDisplay]
+        harness.mouse = CGPoint(x: -2, y: 1)
+
+        await harness.makeCoordinator().captureFullScreen()
+
+        let request = try #require(harness.selections.first)
+        #expect(harness.selections.count == 1)
+        #expect(request.mode == .region)
+        #expect(request.purpose == .screenshot)
+        // Nothing to switch to, and no window to point at: the whole display is the selection.
+        #expect(request.switching == nil)
+        #expect(request.candidates.isEmpty)
+        #expect(request.displays.map(\.id) == [1, 2])
+        #expect(request.quickEdit?.startsOn == 2)
+        // The windows are not listed for it.
+        #expect(!harness.log.all.contains("windows"))
+    }
+
+    @Test("without the permission a full screen asks for nothing, with the setting on too")
+    func fullScreenWithoutPermission() async {
+        let harness = Harness(granted: false)
+        harness.displays = [Self.smallDisplay]
+        harness.mouse = CGPoint(x: 1, y: 1)
+        harness.quickEditPlan = Self.plan()
+
+        await harness.makeCoordinator().captureFullScreen()
+
+        #expect(harness.selections.isEmpty)
+        #expect(harness.copiedShots.isEmpty)
+    }
+
+    @Test("what is taken from a full screen is shown as a region is, with no flash")
+    func fullScreenIsDeliveredWithoutAFlash() async throws {
+        let harness = makeHarness()
+        harness.selection = { _, displays, _ in
+            .region(display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 4, height: 2))
+        }
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            steps == ["dismissThumbnail", "selection(region)", "clipboard", "thumbnail(1)", "save"])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 8)
+        #expect(copied.image.height == 4)
+        #expect(copied.scale == 2)
+    }
+
+    @Test("giving up a full screen leaves everything as it was, and the pins come back")
+    func fullScreenCancelled() async {
+        let harness = makeHarness()
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+        #expect(harness.logWithPins.all.suffix(2) == ["selection(region)", "restorePins"])
+    }
+
+    // MARK: What the user edited
+
+    @Test("an edited selection is the cut of the picture with the annotations on it")
+    func editedIsRendered() async throws {
+        let harness = makeHarness()
+        // A display of 40 × 20 points at one pixel to the point, red on the left half and blue
+        // on the right half.
+        harness.displays = [DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 40, height: 20))]
+        harness.capture = { _ in Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1) }
+        // The selection is the right half. The annotation is on the right half of that, in the
+        // points of the display, not of the selection.
+        harness.selection = { _, displays, _ in
+            .edited(
+                display: displays[0].info, rect: CGRect(x: 20, y: 0, width: 20, height: 20),
+                annotations: [Self.fill(from: CGPoint(x: 30, y: 6), to: CGPoint(x: 40, y: 14))])
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 20)
+        #expect(copied.image.height == 20)
+        #expect(copied.scale == 1)
+        let pixels = RenderedImage(copied.image)
+        // Where nothing is drawn the picture is as it was.
+        let left = pixels.pixel(column: 1, row: 10)
+        #expect(left.blue == 255)
+        #expect(left.green < 50)
+        let above = pixels.pixel(column: 15, row: 1)
+        #expect(above.blue == 255)
+        #expect(above.green < 50)
+        // Where the rectangle is, it is green.
+        let drawn = pixels.pixel(column: 15, row: 10)
+        #expect(drawn.green > 150)
+        #expect(drawn.blue < 150)
+    }
+
+    @Test("an edited selection is in the global points of its display, which is not at the origin")
+    func editedAwayFromTheOrigin() async throws {
+        let harness = makeHarness()
+        // A display of 40 × 20 points, 40 to the left of the main display and 10 up from its
+        // bottom, so that its points are not the global ones.
+        harness.displays = [DisplayInfo(id: 1, frame: CGRect(x: -40, y: 10, width: 40, height: 20))]
+        harness.capture = { _ in Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1) }
+        // The upper half of the display, which from the bottom of the space is y 20 to 30. The
+        // annotation is in the upper half too, 2 to 6 points from the top of the display.
+        harness.selection = { _, displays, _ in
+            .edited(
+                display: displays[0].info, rect: CGRect(x: -40, y: 20, width: 40, height: 10),
+                annotations: [Self.fill(from: CGPoint(x: 10, y: 2), to: CGPoint(x: 20, y: 6))])
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 40)
+        #expect(copied.image.height == 10)
+        let pixels = RenderedImage(copied.image)
+        let drawn = pixels.pixel(column: 15, row: 4)
+        #expect(drawn.green > 150)
+        let beside = pixels.pixel(column: 30, row: 4)
+        #expect(beside.blue == 255)
+    }
+
+    @Test("an edited selection is copied, shown and saved like a region, and does not flash")
+    func editedIsDelivered() async throws {
+        let harness = makeHarness()
+        harness.selection = { _, displays, _ in
+            .edited(
+                display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2),
+                annotations: [Self.fill(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 1, y: 1))])
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            steps == [
+                "windows", "dismissThumbnail", "selection(region)", "clipboard", "thumbnail(1)",
+                "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        let request = try #require(harness.thumbnails.first)
+        #expect(request.shot.image === copied.image)
+        #expect(harness.recorded.first?.shot.image === copied.image)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("an edited selection on a display that was not frozen is reported and copies nothing")
+    func editedOnUnknownDisplay() async {
+        let harness = makeHarness()
+        harness.selection = { _, _, _ in
+            .edited(
+                display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
+                rect: CGRect(x: 0, y: 0, width: 2, height: 2), annotations: [])
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(harness.log.all.contains("alert.failure(displayNotFound)"))
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
     }
 }

@@ -90,6 +90,9 @@ final class CaptureCoordinator {
     private let settleWindows: @MainActor () async -> Void
     private let scrolling: ScrollRunner
     private let triggerModifiers: TriggerModifiers
+    /// What it takes to edit a selection in place, read at the start of every capture, or nil
+    /// when the user has not turned that on (F-014).
+    private let quickEdit: @MainActor () -> QuickEditPlan?
 
     /// True from the start of a capture until it is completely done, including any alert. Presses
     /// in that time are ignored instead of starting a second capture.
@@ -141,6 +144,11 @@ final class CaptureCoordinator {
     ///   - triggerModifiers: The modifier keys of the shortcut of a capture, as Settings has them
     ///     now. A session that the user can switch also takes its switch key with them, for a
     ///     user who has not let go of them yet.
+    ///   - quickEdit: The plan for editing a selection in place, when the user has that turned on,
+    ///     and nil when not, which is what the capture does by default. It is asked once for
+    ///     each capture, at its start: a change of the setting in the middle of one is for the
+    ///     next. A region and a full screen are edited when it is on; a window, and the area of
+    ///     a scrolling capture, never are.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
@@ -163,7 +171,8 @@ final class CaptureCoordinator {
             try? await Task.sleep(for: CaptureCoordinator.settleTime)
         },
         scrolling: ScrollRunner? = nil,
-        triggerModifiers: @escaping TriggerModifiers = { _ in [] }
+        triggerModifiers: @escaping TriggerModifiers = { _ in [] },
+        quickEdit: @escaping @MainActor () -> QuickEditPlan? = { nil }
     ) {
         self.permission = permission
         self.engine = engine
@@ -182,6 +191,7 @@ final class CaptureCoordinator {
         // A default of its own cannot name the engine, which is another parameter.
         self.scrolling = scrolling ?? .live(engine: engine)
         self.triggerModifiers = triggerModifiers
+        self.quickEdit = quickEdit
     }
 
     /// Starts the capture that `kind` is the shortcut of.
@@ -194,7 +204,9 @@ final class CaptureCoordinator {
         }
     }
 
-    /// Captures the display under the mouse into the clipboard.
+    /// Captures the display under the mouse into the clipboard. With the editing of a selection
+    /// in place turned on (F-014) it is a selection session that starts with the whole display
+    /// selected, which the user can change and draw on before ✓ takes it.
     func captureFullScreen() async {
         guard !isBusy else { return }
         isBusy = true
@@ -210,6 +222,15 @@ final class CaptureCoordinator {
             let display = CaptureGeometry.display(containing: mouseLocation(), in: displays())
         else {
             presenter.showFailure(CaptureEngine.Failure.displayNotFound)
+            return
+        }
+
+        if let plan = quickEdit() {
+            isSelecting = true
+            await captureChosen(
+                by: .region, purpose: .screenshot, trigger: nil,
+                quickEdit: plan.starting(on: display.id))
+            showDeferredAlerts()
             return
         }
 
@@ -269,7 +290,10 @@ final class CaptureCoordinator {
         defer { isBusy = false }
 
         isSelecting = true
-        await captureChosen(by: mode, purpose: purpose, trigger: trigger)
+        // Only a session that has a region can have it edited; a window is a window.
+        await captureChosen(
+            by: mode, purpose: purpose, trigger: trigger,
+            quickEdit: mode == .region ? quickEdit() : nil)
         showDeferredAlerts()
     }
 
@@ -279,8 +303,12 @@ final class CaptureCoordinator {
     ///   - trigger: The capture whose shortcut started the session. Its modifier keys are the
     ///     ones the switch key is also taken with. Nil for a session that cannot be switched, a
     ///     window session.
+    ///   - quickEdit: The plan to edit a selection for a screenshot in place, or nil. A plan that
+    ///     starts on a display is the full-screen capture: there is nothing to choose from, so no
+    ///     window is listed.
     private func captureChosen(
-        by mode: SelectionModel.Mode, purpose: SelectionPurpose, trigger: ScreenshotCaptureKind?
+        by mode: SelectionModel.Mode, purpose: SelectionPurpose, trigger: ScreenshotCaptureKind?,
+        quickEdit plan: QuickEditPlan?
     ) async {
         let clock = ContinuousClock()
         let start = clock.now
@@ -295,7 +323,7 @@ final class CaptureCoordinator {
         // every session that has a region, the session decides whether it has a use for it.
         let kept = keptWindows()
         let listedFrom = clock.now
-        let candidates = windowList(kept)
+        let candidates = plan?.startsOn == nil ? windowList(kept) : []
         let listed = clock.now
         // The thumbnail of the last screenshot is on top of everything the overlay could show.
         presenter.dismissThumbnail()
@@ -318,6 +346,7 @@ final class CaptureCoordinator {
 
         var purpose = purpose
         var switching = trigger.map { PurposeSwitching(modifiers: triggerModifiers($0)) }
+        var plan = plan
 
         while true {
             let frozenFrom = clock.now
@@ -341,7 +370,7 @@ final class CaptureCoordinator {
                     """)
             #endif
 
-            let outcome = await selection.run(mode, frozen, candidates, purpose, switching)
+            let outcome = await selection.run(mode, frozen, candidates, purpose, switching, plan)
             guard case .scrollRegion(let display, let rect) = outcome else {
                 // What follows the session, the cut and the capture of a window, does not need
                 // the pins out of the way: the cut is from the frozen picture, and a window is
@@ -357,6 +386,7 @@ final class CaptureCoordinator {
                 // now, and nothing else: there is no screenshot to switch to from here.
                 purpose = .scrollingCapture
                 switching = nil
+                plan = nil
             case .cancelled:
                 presenter.restorePins()
                 return
@@ -390,6 +420,24 @@ final class CaptureCoordinator {
                     let cut = Self.crop(source, to: rect)
                 else { throw CaptureEngine.Failure.displayNotFound }
                 shot = cut
+            case .edited(let display, let rect, let annotations):
+                // The selection with what was drawn on it (F-014): the whole picture of the
+                // display with the annotations where they are, cut to the selection. A selection
+                // that is not drawn on never comes here, so a region is the same pixels as ever.
+                guard let source = frozen.first(where: { $0.id == display.id }) else {
+                    throw CaptureEngine.Failure.displayNotFound
+                }
+                let part = SelectionGeometry.imageRect(of: rect, in: display.frame)
+                let picture = source.shot
+                guard
+                    let rendered = await Task.detached(
+                        priority: .userInitiated,
+                        operation: {
+                            Renderer.render(picture, annotations: annotations, crop: part)
+                        }
+                    ).value
+                else { throw CaptureEngine.Failure.displayNotFound }
+                shot = rendered
             case .window(let candidate):
                 // The system captures one window at a time, so a window joined with its title
                 // strip is cut from the frozen picture instead, which shows what the highlight

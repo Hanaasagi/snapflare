@@ -23,6 +23,11 @@ protocol SelectionSurface: AnyObject {
     /// Tells the overlays what the choice is for now. The scenes do not change with it; what the
     /// overlays say before the user begins to choose does.
     func show(purpose: SelectionPurpose)
+    /// Hands the mouse and the keyboard to the editing of a selection in place (F-014): the
+    /// overlay of the display that `editing` is on shows the tools over the selection and takes
+    /// what the user does with them, to `editing`. The other overlays stay as they are, and take
+    /// nothing. From now on `onInput` has nothing more to say.
+    func beginEditing(_ editing: QuickEditController)
     /// Takes all the overlays off the screen at once.
     func dismiss()
 }
@@ -71,6 +76,7 @@ struct HoverTimer {
 final class SelectionSession {
     private var model: SelectionModel
     private let mode: SelectionModel.Mode
+    private let displays: [FrozenDisplay]
     private let surface: any SelectionSurface
     private let escape: EscapeKey
     /// Nil when the session cannot be switched: a window session, or a session that is already
@@ -80,8 +86,14 @@ final class SelectionSession {
     private let triggers: SelectionTriggers
     private let hoverTimer: HoverTimer
     private let mouseLocation: @MainActor () -> CGPoint
+    /// What it takes to edit a selection in place, or nil for a session that ends with the
+    /// selection (F-014).
+    private let quickEdit: QuickEditPlan?
 
     private var onFinish: (@MainActor (SelectionOutcome) -> Void)?
+    /// The editing of the selection, from the moment a selection for a screenshot is made until
+    /// the user ends it with ✓ or ✕.
+    private var editing: QuickEditController?
     /// What the surface shows now, so that an input that changes nothing draws nothing.
     private var drawn: [CGDirectDisplayID: SelectionScene] = [:]
     /// The wait that the hover timer is running for, or nil when it is not running.
@@ -108,14 +120,22 @@ final class SelectionSession {
     ///   - mouseLocation: Where the mouse is now. The window under it is highlighted from the
     ///     first picture on in a window session. A region session counts the mouse's rest from
     ///     there, and waits for nothing until the mouse has moved.
+    ///   - quickEdit: Present when the user has turned on the editing of a selection in place
+    ///     (F-014): a region that is chosen for a screenshot is not the end of the session, but
+    ///     the start of the editing, which ends with ✓ or ✕. The selection of a scrolling capture
+    ///     and a window that is picked are not edited. When the plan names a display, the session
+    ///     starts with the whole of it selected, for a full-screen capture.
     init(
         mode: SelectionModel.Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
         surface: any SelectionSurface, escape: EscapeKey, focus: SelectionFocus,
         triggers: SelectionTriggers, hoverTimer: HoverTimer,
         purpose: SelectionPurpose = .screenshot, switchKey: SwitchKey? = nil,
-        mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }
+        mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
+        quickEdit: QuickEditPlan? = nil
     ) {
         self.mode = mode
+        self.displays = displays
+        self.quickEdit = mode == .region ? quickEdit : nil
         model = SelectionModel(
             mode: mode, displays: displays, candidates: candidates, purpose: purpose)
         self.surface = surface
@@ -140,9 +160,17 @@ final class SelectionSession {
         }
         model.begin(at: mouseLocation())
         surface.present { [weak self] input in self?.handle(input) }
-        sync()
+        if let plan = quickEdit, let id = plan.startsOn,
+            let display = displays.first(where: { $0.id == id })
+        {
+            // A full-screen capture, edited in place: the selection is all of the display from
+            // the start, and nothing is chosen.
+            beginEditing(on: display, selecting: display.frame, plan: plan)
+        } else {
+            sync()
+        }
         if mode == .region { focus.activateSelf() }
-        if !escape.start({ [weak self] in self?.cancel() }) {
+        if !escape.start({ [weak self] in self?.escapePressed() }) {
             // Right click still cancels. Only the key is missing.
             log.error("the Esc hot key could not be registered: the session goes on without it")
         }
@@ -169,7 +197,9 @@ final class SelectionSession {
     // MARK: - Input
 
     private func handle(_ input: SelectionInput) {
-        guard !isFinished else { return }
+        // Once the selection is edited, the mouse is the editing's, and what the choosing was
+        // told is no longer anything.
+        guard !isFinished, editing == nil else { return }
         switch input {
         case .rightMouseDown:
             finish(.cancelled)
@@ -184,10 +214,70 @@ final class SelectionSession {
             sync()
         case .mouseUp(let point):
             if let outcome = model.mouseUp(at: point) {
-                finish(outcome)
+                if case .region(let display, let rect) = outcome, let plan = quickEdit,
+                    let frozen = displays.first(where: { $0.id == display.id })
+                {
+                    // The selection is made, and that is not the end of it: the user edits it.
+                    redraw()
+                    beginEditing(on: frozen, selecting: rect, plan: plan)
+                } else {
+                    finish(outcome)
+                }
             } else {
                 sync()
             }
+        }
+    }
+
+    // MARK: - Editing
+
+    /// Hands the selection `rect`, in global points, on `display`, to the editing in place. The
+    /// switch key stops, since the purpose of the selection is chosen. No window waits to be
+    /// highlighted by then: the press that began the selection ended the wait, and a full-screen
+    /// capture has no windows to wait for.
+    private func beginEditing(
+        on display: FrozenDisplay, selecting rect: CGRect, plan: QuickEditPlan
+    ) {
+        switchKey?.stop()
+        let size = display.frame.size
+        let visible =
+            plan.visibleFrame(display.id).map {
+                SelectionGeometry.imageRect(of: $0, in: display.frame)
+            }
+            ?? CGRect(origin: .zero, size: size)
+        let controller = QuickEditController(
+            display: display.info, shot: display.shot,
+            region: SelectionGeometry.imageRect(of: rect, in: display.frame), visibleFrame: visible,
+            memory: plan.memory)
+        controller.onFinish = { [weak self] result in
+            self?.editingFinished(result, on: display.info)
+        }
+        editing = controller
+        surface.beginEditing(controller)
+    }
+
+    /// Esc, which is a hot key for the length of the session: it is the editing's while there is
+    /// one, which ends a text, or puts a drag back, or else gives the screenshot up.
+    private func escapePressed() {
+        if let editing {
+            editing.escape()
+        } else {
+            cancel()
+        }
+    }
+
+    /// The user ended the editing. A selection that nothing was drawn on is a region, as it was
+    /// before there was an editing at all.
+    private func editingFinished(_ result: QuickEditResult, on display: DisplayInfo) {
+        editing = nil
+        switch result {
+        case .cancelled:
+            finish(.cancelled)
+        case .confirmed(let rect, let annotations):
+            finish(
+                annotations.isEmpty
+                    ? .region(display: display, rect: rect)
+                    : .edited(display: display, rect: rect, annotations: annotations))
         }
     }
 
@@ -222,7 +312,7 @@ final class SelectionSession {
     /// `wait` is over. A wait that comes late, for a window or a place that the mouse has moved
     /// on from, or after the session ended, does nothing.
     private func hoverDelayPassed(for wait: HoverWait) {
-        guard !isFinished, timedWait == wait else { return }
+        guard !isFinished, editing == nil, timedWait == wait else { return }
         timedWait = nil
         model.hoverDelayPassed()
         // Dev builds only (ADR-011): a window that is highlighted when the user did not mean it is
@@ -241,7 +331,7 @@ final class SelectionSession {
     /// The switch key was pressed. Nothing happens while the mouse is down, and nothing after the
     /// end: the key can be held by the system for a moment longer than the session.
     private func switchPurpose() {
-        guard !isFinished, model.switchPurpose() else { return }
+        guard !isFinished, editing == nil, model.switchPurpose() else { return }
         surface.show(purpose: model.purpose)
         // The highlight of a window is for a screenshot only.
         sync()
@@ -252,6 +342,9 @@ final class SelectionSession {
     private func finish(_ outcome: SelectionOutcome) {
         guard isStarted, !isFinished else { return }
         isFinished = true
+        // An editing that is cut off, by the shortcut or the screen, has nothing to say any more.
+        editing?.onFinish = nil
+        editing = nil
         if timedWait != nil {
             timedWait = nil
             hoverTimer.cancel()

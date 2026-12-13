@@ -39,6 +39,14 @@ private final class FakeSurface: SelectionSurface {
         log.add("dismiss")
     }
 
+    /// The editings of a selection that were begun, in order (F-014).
+    private(set) var editings: [QuickEditController] = []
+
+    func beginEditing(_ editing: QuickEditController) {
+        log.add("beginEditing")
+        editings.append(editing)
+    }
+
     /// What the mouse does on the overlay.
     func send(_ input: SelectionInput) {
         onInput?(input)
@@ -52,6 +60,10 @@ private final class Harness {
     static let main = FrozenDisplay(
         info: DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956)),
         shot: Shot(image: TestImages.redBlue(width: 2, height: 2), scale: 2))
+    /// The same display with a picture that is as large as it is, which the editing of a selection
+    /// works on (F-014): its state is the size of the picture.
+    static let whole = FrozenDisplay(
+        info: main.info, shot: Shot(image: TestImages.redBlue(width: 2940, height: 1912), scale: 2))
 
     let log = Log()
     let surface: FakeSurface
@@ -79,7 +91,8 @@ private final class Harness {
         mode: SelectionModel.Mode, candidates: [WindowCandidate] = [], frontmost: pid_t? = 500,
         escapeAccepted: Bool = true, mouse: CGPoint = CGPoint(x: 200, y: 200),
         purpose: SelectionPurpose = .screenshot, canSwitch: Bool = false,
-        switchAccepted: Bool = true
+        switchAccepted: Bool = true, display: FrozenDisplay = Harness.main,
+        quickEdit: QuickEditPlan? = nil, otherDisplays: [FrozenDisplay] = []
     ) {
         let log = log
         let surface = FakeSurface(log: log)
@@ -88,7 +101,8 @@ private final class Harness {
         // The stand-ins need the harness, which does not exist yet: reach it through a box.
         let box = Box()
         session = SelectionSession(
-            mode: mode, displays: [Self.main], candidates: candidates, surface: surface,
+            mode: mode, displays: [display] + otherDisplays, candidates: candidates,
+            surface: surface,
             escape: EscapeKey(
                 start: { handler in
                     log.add("escape.start")
@@ -136,7 +150,7 @@ private final class Harness {
                     },
                     stop: { log.add("switch.stop") })
                 : nil,
-            mouseLocation: { mouse })
+            mouseLocation: { mouse }, quickEdit: quickEdit)
         box.harness = self
     }
 
@@ -1069,5 +1083,347 @@ struct SelectionSessionTests {
         harness.surface.send(.rightMouseDown)
 
         #expect(await task.value == .cancelled)
+    }
+}
+
+// MARK: - Editing in place
+
+/// A session that lets the user edit the selection before it is taken (M10.5, F-014).
+@MainActor
+@Suite("SelectionSession, editing in place")
+struct SelectionSessionEditingTests {
+    private let selected = CGRect(x: 100, y: 100, width: 200, height: 150)
+
+    private func plan(startsOn display: CGDirectDisplayID? = nil) -> QuickEditPlan {
+        QuickEditPlan(memory: nil, visibleFrame: { _ in nil }, startsOn: display)
+    }
+
+    private func harness(
+        mode: SelectionModel.Mode = .region, purpose: SelectionPurpose = .screenshot,
+        canSwitch: Bool = false, plan: QuickEditPlan? = nil
+    ) -> Harness {
+        Harness(
+            mode: mode, purpose: purpose, canSwitch: canSwitch, display: Harness.whole,
+            quickEdit: plan ?? self.plan())
+    }
+
+    /// The selection is made: a drag, and the release.
+    private func choose(_ harness: Harness) {
+        harness.dragRegion()
+        harness.surface.send(.mouseUp(CGPoint(x: 300, y: 250)))
+    }
+
+    @Test("a selection for a screenshot is not the end of the session: it is edited")
+    func selectionIsEdited() throws {
+        let harness = harness()
+        harness.start()
+
+        choose(harness)
+
+        #expect(harness.outcomes.isEmpty)
+        #expect(harness.surface.editings.count == 1)
+        #expect(!harness.log.entries.contains("dismiss"))
+        let editing = try #require(harness.surface.editings.first)
+        // The selection is counted from the top of the display, as the picture is: it was 100
+        // from the bottom and 150 high, on a display of 956.
+        #expect(editing.region == CGRect(x: 100, y: 706, width: 200, height: 150))
+        #expect(editing.display == Harness.whole.info)
+    }
+
+    @Test("without a plan the selection ends the session, as it always did")
+    func withoutAPlan() {
+        let harness = Harness(mode: .region, display: Harness.whole)
+        harness.start()
+
+        choose(harness)
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.outcomes.count == 1)
+    }
+
+    @Test("what only the choosing needs stops: the switch key, and the mouse")
+    func choosingStops() throws {
+        let harness = harness(canSwitch: true)
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        let updates = harness.surface.updates.count
+
+        #expect(harness.log.entries.contains("switch.stop"))
+        // A press, a drag and a release that the overlay reports now are nobody's.
+        harness.surface.send(.mouseDown(CGPoint(x: 500, y: 500)))
+        harness.surface.send(.mouseDragged(CGPoint(x: 600, y: 600)))
+        harness.surface.send(.mouseUp(CGPoint(x: 600, y: 600)))
+        harness.surface.send(.mouseMoved(CGPoint(x: 10, y: 10)))
+        harness.pressSwitch()
+
+        #expect(harness.surface.updates.count == updates)
+        #expect(harness.surface.shown.isEmpty)
+        #expect(harness.outcomes.isEmpty)
+        #expect(editing.region == CGRect(x: 100, y: 706, width: 200, height: 150))
+    }
+
+    @Test("the session goes on listening to Esc and the shortcut while the selection is edited")
+    func stillListening() {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+
+        #expect(!harness.log.entries.contains("escape.stop"))
+        #expect(!harness.log.entries.contains("triggers.stop"))
+    }
+
+    @Test("✓ with nothing drawn ends the session with the region, as ever")
+    func confirmedAsARegion() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        let before = harness.log.entries.count
+
+        editing.confirm()
+
+        #expect(harness.outcomes == [.region(display: Harness.whole.info, rect: selected)])
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "dismiss", "frontmost", "activate(500)", "finish",
+            ])
+    }
+
+    @Test("✓ with something drawn ends it with the annotations")
+    func confirmedAsEdited() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        // An arrow inside the selection, which is 100 to 300 across and 706 to 856 down.
+        editing.pointerDown(at: CGPoint(x: 120, y: 730))
+        editing.pointerDragged(to: CGPoint(x: 250, y: 820))
+        editing.pointerUp(at: CGPoint(x: 250, y: 820))
+
+        editing.confirm()
+
+        guard case .edited(let display, let rect, let annotations)? = harness.outcomes.first else {
+            Issue.record("not an edited outcome: \(harness.outcomes)")
+            return
+        }
+        #expect(display == Harness.whole.info)
+        #expect(rect == selected)
+        #expect(annotations.count == 1)
+        #expect(annotations[0].kind == .arrow)
+    }
+
+    @Test("✕ gives the screenshot up")
+    func cancelledByTheButton() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.cancel()
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+    }
+
+    @Test("Esc is the editing's: it puts a drag back before it gives anything up")
+    func escapeGoesToTheEditing() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        let original = editing.region
+        editing.pointerDown(at: CGPoint(x: 300, y: 706))
+        editing.pointerDragged(to: CGPoint(x: 400, y: 806))
+
+        harness.pressEscape()
+
+        #expect(harness.outcomes.isEmpty)
+        #expect(editing.region == original)
+        harness.pressEscape()
+        #expect(harness.outcomes == [.cancelled])
+    }
+
+    @Test("the shortcut and a right click cancel, and the editing has nothing to say after")
+    func cancelledFromOutside() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        harness.fireTrigger()
+        editing.confirm()
+        harness.pressEscape()
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+    }
+
+    @Test("the area of a scrolling capture is not edited")
+    func scrollRegionIsNotEdited() {
+        let harness = harness(purpose: .scrollingCapture)
+        harness.start()
+
+        choose(harness)
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(
+            harness.outcomes == [.scrollRegion(display: Harness.whole.info, rect: selected)])
+    }
+
+    @Test("a region session that is switched to a screenshot edits what it chooses")
+    func switchedToAScreenshot() {
+        let harness = harness(purpose: .scrollingCapture, canSwitch: true)
+        harness.start()
+        harness.pressSwitch()
+
+        choose(harness)
+
+        #expect(harness.surface.editings.count == 1)
+    }
+
+    @Test("a window that is clicked is not edited, in a window session or with a plan about")
+    func windowIsNotEdited() {
+        let window = WindowCandidate(
+            windowID: 1, ownerPID: 500, appName: "Finder",
+            frame: CGRect(x: 100, y: 100, width: 400, height: 300))
+        let harness = Harness(
+            mode: .window, candidates: [window], display: Harness.whole, quickEdit: plan())
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.outcomes == [.window(window)])
+    }
+
+    @Test(
+        "a plan that names a display starts with the whole display selected, and shows no choosing")
+    func startsOnADisplay() throws {
+        let harness = harness(plan: plan(startsOn: 1))
+
+        harness.start()
+
+        let editing = try #require(harness.surface.editings.first)
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 1470, height: 956))
+        #expect(harness.outcomes.isEmpty)
+        // Present, then the editing at once: not a picture of everything dimmed in between.
+        #expect(
+            harness.log.entries == [
+                "frontmost", "present", "beginEditing", "activateSelf", "escape.start",
+                "triggers.start",
+            ])
+    }
+
+    @Test("a selection made on the second display is edited on that display")
+    func editedOnTheDisplayOfTheSelection() throws {
+        // A display of 1000 × 700 points to the right of the main one.
+        let second = FrozenDisplay(
+            info: DisplayInfo(id: 2, frame: CGRect(x: 1470, y: 0, width: 1000, height: 700)),
+            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2))
+        let harness = Harness(
+            mode: .region, display: Harness.whole, quickEdit: plan(), otherDisplays: [second])
+        harness.start()
+
+        harness.surface.send(.mouseDown(CGPoint(x: 1600, y: 100)))
+        harness.surface.send(.mouseDragged(CGPoint(x: 1900, y: 250)))
+        harness.surface.send(.mouseUp(CGPoint(x: 1900, y: 250)))
+
+        let editing = try #require(harness.surface.editings.first)
+        #expect(editing.display.id == 2)
+        #expect(editing.region.size == CGSize(width: 300, height: 150))
+        #expect(editing.state.imageSize == CGSize(width: 1000, height: 700))
+    }
+
+    @Test("a plan that does not say what part of the display is usable has all of it usable")
+    func wholeDisplayIsUsableWhenThePlanDoesNotSay() throws {
+        let harness = harness(plan: plan(startsOn: 1))
+        harness.start()
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.setBarSize(CGSize(width: 480, height: 40))
+
+        // The whole display is selected, so the bar is inside it, 8 above its foot: 956 − 8 − 40.
+        let expected: CGFloat = 908
+        #expect(editing.layout.bar?.minY == expected)
+    }
+
+    @Test("the editing starts with the tool that the editor remembers, which the plan carries")
+    func editingHasTheMemoryOfThePlan() throws {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        memory.setLastTool(.spotlight)
+        let harness = harness(
+            plan: QuickEditPlan(memory: memory, visibleFrame: { _ in nil }, startsOn: 1))
+
+        harness.start()
+
+        let editing = try #require(harness.surface.editings.first)
+        #expect(editing.state.tool == .spotlight)
+    }
+
+    @Test("a window session is not started on a display, whatever the plan names")
+    func windowSessionIsNotStartedOnADisplay() {
+        let window = WindowCandidate(
+            windowID: 1, ownerPID: 500, appName: "Finder",
+            frame: CGRect(x: 100, y: 100, width: 400, height: 300))
+        let harness = Harness(
+            mode: .window, candidates: [window], display: Harness.whole,
+            quickEdit: plan(startsOn: 1))
+
+        harness.start()
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.outcomes.isEmpty)
+    }
+
+    @Test("a plan that names a display that is not there is a choosing like any other")
+    func startsOnAMissingDisplay() {
+        let harness = harness(plan: plan(startsOn: 99))
+
+        harness.start()
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.surface.updates.count == 1)
+    }
+
+    @Test("the whole display, confirmed with nothing drawn, is the region of the whole display")
+    func wholeDisplayConfirmed() throws {
+        let harness = harness(plan: plan(startsOn: 1))
+        harness.start()
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.confirm()
+
+        #expect(
+            harness.outcomes == [
+                .region(display: Harness.whole.info, rect: Harness.whole.info.frame)
+            ])
+    }
+
+    @Test("the usable part of the display comes from the plan: a Dock keeps the bar above it")
+    func visibleFrameIsAsked() throws {
+        var asked: [CGDirectDisplayID] = []
+        // A menu bar of 33 points at the top and a Dock of 80 at the bottom, as the screen says it,
+        // counted from the bottom.
+        let plan = QuickEditPlan(
+            memory: nil,
+            visibleFrame: { id in
+                asked.append(id)
+                return CGRect(x: 0, y: 80, width: 1470, height: 843)
+            }, startsOn: 1)
+        let harness = harness(plan: plan)
+        harness.start()
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.setBarSize(CGSize(width: 480, height: 40))
+
+        #expect(asked == [1])
+        // The whole display is selected, so the bar is inside it, 8 above the Dock: the visible
+        // part ends 876 down the display, which is 956 − 80.
+        let expected: CGFloat = 876 - 8 - 40
+        #expect(editing.layout.bar?.minY == expected)
     }
 }

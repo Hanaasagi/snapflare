@@ -10,12 +10,14 @@ struct SelectionRunner {
     /// Shows the overlays over `displays` and returns when the user has chosen or given up, or
     /// when something took the screen away. `purpose` is what the choice is for at the start;
     /// `switching` says how the user may switch it while the overlays are up, and is nil for a
-    /// session that cannot be switched.
+    /// session that cannot be switched. `quickEdit` is present when a selection for a screenshot
+    /// is to be edited in place before it is taken (F-014), and nil when it is the end of the
+    /// session, as it always was.
     var run:
         @MainActor (
             _ mode: SelectionModel.Mode, _ displays: [FrozenDisplay],
             _ candidates: [WindowCandidate], _ purpose: SelectionPurpose,
-            _ switching: PurposeSwitching?
+            _ switching: PurposeSwitching?, _ quickEdit: QuickEditPlan?
         ) async -> SelectionOutcome
 }
 
@@ -23,7 +25,7 @@ extension SelectionRunner {
     /// The real overlays, the real Esc key and switch key, the real front app and the system's
     /// notifications.
     static var live: SelectionRunner {
-        SelectionRunner { mode, displays, candidates, purpose, switching in
+        SelectionRunner { mode, displays, candidates, purpose, switching, quickEdit in
             let session = SelectionSession(
                 mode: mode, displays: displays, candidates: candidates,
                 // A region session carries the words of a scrolling capture, for it can be
@@ -33,7 +35,8 @@ extension SelectionRunner {
                     hint: mode == .region ? SelectionText.scrollHint(locale: .current) : nil,
                     purpose: purpose),
                 escape: .live, focus: .live, triggers: .live, hoverTimer: .live,
-                purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) })
+                purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) },
+                quickEdit: quickEdit)
             // Only a region session asks for the front; if the system does not grant it, the
             // session goes on, but the cursor may not be a crosshair, which is worth a line in
             // the log.
@@ -63,6 +66,17 @@ extension SelectionRunner {
         log.error(
             "the app was not made the one in front for the region overlay: the cursor may not be a crosshair"
         )
+    }
+}
+
+extension QuickEditPlan {
+    /// The editor's memory of tools and styles, and the usable part of the screens as the system
+    /// says it is now.
+    @MainActor
+    static func live(memory: EditorStyleMemory = .shared) -> QuickEditPlan {
+        QuickEditPlan(
+            memory: memory,
+            visibleFrame: { id in NSScreen.screens.first { $0.displayID == id }?.visibleFrame })
     }
 }
 

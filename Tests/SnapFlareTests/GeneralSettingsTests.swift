@@ -20,7 +20,9 @@ private final class Fake: @unchecked Sendable {
     static let desktop = URL(fileURLWithPath: "/Users/tester/Desktop", isDirectory: true)
 
     @MainActor
-    func makeSettings(recents: RecentsSettings = .preview()) -> GeneralSettings {
+    func makeSettings(
+        recents: RecentsSettings = .preview(), quickEdit: QuickEditSettings = .preview()
+    ) -> GeneralSettings {
         GeneralSettings(
             location: ScreenshotLocation(
                 preference: { [self] in system },
@@ -33,7 +35,7 @@ private final class Fake: @unchecked Sendable {
             },
             pickFolder: { [self] in picked },
             reveal: { [self] in revealed.append($0) },
-            recents: recents)
+            recents: recents, quickEdit: quickEdit)
     }
 }
 
@@ -190,5 +192,15 @@ struct GeneralSettingsTests {
 
         #expect(settings.recents === recents)
         #expect(settings.recents.days == 30)
+    }
+
+    @Test("the page holds the switch of the editing in place after a selection")
+    func holdsTheQuickEditSetting() {
+        let quickEdit = QuickEditSettings.preview(isOn: true)
+
+        let settings = Fake().makeSettings(quickEdit: quickEdit)
+
+        #expect(settings.quickEdit === quickEdit)
+        #expect(settings.quickEdit.isOn)
     }
 }
