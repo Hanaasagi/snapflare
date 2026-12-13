@@ -56,8 +56,9 @@ struct EditorStringsTests {
             key: "editor.zoom.toggle.help", english: "Switch between fit and 100%",
             chinese: "在“适应窗口”与 100% 之间切换"),
         Row(
-            key: "editor.attr.hint", english: "Click an annotation to select it",
-            chinese: "单击标注可选中它"),
+            key: "editor.tool.select.help", english: "Select: click an annotation to select it",
+            chinese: "选择：单击标注可选中它"),
+        Row(key: "editor.layer.title", english: "Tool Options", chinese: "工具选项"),
         Row(
             key: "editor.attr.crop",
             english:

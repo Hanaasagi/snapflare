@@ -7,7 +7,8 @@ import Testing
 struct EditorGeometryTests {
     /// The display of the probe in F-005: 1470 × 956 with a menu bar, so 1470 × 923 is visible.
     private let visible = CGRect(x: 0, y: 0, width: 1470, height: 923)
-    private let titleBar: CGFloat = 28
+    /// What the system gave the window on the machine of the probe in F-005 (M10.4).
+    private let chrome = EditorChrome.standard
 
     private struct Row: Sendable, CustomTestStringConvertible {
         let image: CGSize
@@ -20,46 +21,44 @@ struct EditorGeometryTests {
     /// The table "尺寸（开窗规则的数据）" of F-005, row by row.
     private static let table: [Row] = [
         Row(
-            image: CGSize(width: 160, height: 100), content: CGSize(width: 736, height: 360),
+            image: CGSize(width: 160, height: 100), content: CGSize(width: 814, height: 360),
             scale: 1),
         Row(
-            image: CGSize(width: 480, height: 300), content: CGSize(width: 736, height: 428),
+            image: CGSize(width: 480, height: 300), content: CGSize(width: 814, height: 400),
             scale: 1),
         Row(
-            image: CGSize(width: 800, height: 500), content: CGSize(width: 848, height: 628),
+            image: CGSize(width: 800, height: 500), content: CGSize(width: 848, height: 600),
             scale: 1),
         Row(
-            image: CGSize(width: 1200, height: 750), content: CGSize(width: 1248, height: 802),
-            scale: 0.9047),
+            image: CGSize(width: 1200, height: 750), content: CGSize(width: 1248, height: 830),
+            scale: 0.9749),
         Row(
-            image: CGSize(width: 1512, height: 982), content: CGSize(width: 1323, height: 802),
-            scale: 0.7009),
+            image: CGSize(width: 1512, height: 982), content: CGSize(width: 1323, height: 830),
+            scale: 0.7553),
         Row(
-            image: CGSize(width: 2560, height: 1440), content: CGSize(width: 1323, height: 802),
-            scale: 0.4852),
+            image: CGSize(width: 2560, height: 1440), content: CGSize(width: 1323, height: 830),
+            scale: 0.5072),
         Row(
-            image: CGSize(width: 3008, height: 1692), content: CGSize(width: 1323, height: 802),
-            scale: 0.4149),
+            image: CGSize(width: 3008, height: 1692), content: CGSize(width: 1323, height: 830),
+            scale: 0.4329),
         Row(
-            image: CGSize(width: 600, height: 6000), content: CGSize(width: 736, height: 802),
-            scale: 0.1193),
+            image: CGSize(width: 600, height: 6000), content: CGSize(width: 814, height: 830),
+            scale: 0.1286),
         Row(
-            image: CGSize(width: 6000, height: 400), content: CGSize(width: 1323, height: 528),
+            image: CGSize(width: 6000, height: 400), content: CGSize(width: 1323, height: 500),
             scale: 0.2187),
         Row(
-            image: CGSize(width: 1920, height: 1080), content: CGSize(width: 1323, height: 802),
-            scale: 0.64),
+            image: CGSize(width: 1920, height: 1080), content: CGSize(width: 1323, height: 830),
+            scale: 0.6722),
     ]
 
     @Test("the window opens as large as the table in the specification says", arguments: table)
     private func openingSize(row: Row) {
-        let content = EditorGeometry.contentSize(
-            forImage: row.image, in: visible, titleBarHeight: titleBar)
+        let content = EditorGeometry.contentSize(forImage: row.image, in: visible, chrome: chrome)
         #expect(content == row.content)
 
-        // The canvas is what is left of the content under the two bars.
-        let viewport = CGSize(
-            width: content.width, height: content.height - EditorGeometry.barsHeight)
+        // The canvas is what is left of the content under the bar.
+        let viewport = CGSize(width: content.width, height: content.height - chrome.barHeight)
         let scale = EditorGeometry.fitScale(imageSize: row.image, viewport: viewport)
         #expect(scale == row.scale)
 
@@ -69,9 +68,20 @@ struct EditorGeometryTests {
         #expect(scale * (row.image.height + 48) <= viewport.height)
     }
 
-    @Test("the narrowest window is 736 points wide, which the main bar needs")
+    @Test("the narrowest window is 814 points wide: the bar, and the room for the lights")
     func narrowestWindow() {
-        #expect(EditorGeometry.minimumContentSize == CGSize(width: 736, height: 360))
+        #expect(EditorGeometry.minimumContentSize == CGSize(width: 814, height: 360))
+    }
+
+    @Test("the narrowest window is wider by what the lights take, whatever the system gives")
+    func narrowestWindowFollowsTheChrome() {
+        let wide = EditorChrome(barHeight: 60, leadingInset: 100)
+        #expect(
+            EditorGeometry.minimumContent(for: wide)
+                == CGSize(width: EditorGeometry.barContentWidth + 100, height: 360))
+        #expect(
+            EditorGeometry.minimumContent(for: .standard)
+                == CGSize(width: EditorGeometry.barContentWidth + 85, height: 360))
     }
 
     @Test("the panel of the decoration is 264 points wide")
@@ -79,29 +89,74 @@ struct EditorGeometryTests {
         #expect(EditorGeometry.decorationPanelWidth == 264)
     }
 
-    @Test("the bars are 44 and 36 points, 80 together")
-    func bars() {
-        #expect(EditorGeometry.mainBarHeight == 44)
-        #expect(EditorGeometry.attributeBarHeight == 36)
-        #expect(EditorGeometry.barsHeight == 80)
+    @Test("a higher bar takes the room from the canvas: the window is as high as the picture needs")
+    func higherBar() {
+        let high = EditorChrome(barHeight: 60, leadingInset: 85)
+        let content = EditorGeometry.contentSize(
+            forImage: CGSize(width: 800, height: 500), in: visible, chrome: high)
+        #expect(content == CGSize(width: 848, height: 608))
     }
 
     @Test("a display too small for the least content gets the least content")
     func smallDisplay() {
         let tiny = CGRect(x: 0, y: 0, width: 400, height: 300)
         let content = EditorGeometry.contentSize(
-            forImage: CGSize(width: 2000, height: 1000), in: tiny, titleBarHeight: titleBar)
+            forImage: CGSize(width: 2000, height: 1000), in: tiny, chrome: chrome)
         #expect(content == EditorGeometry.minimumContentSize)
-        #expect(content == CGSize(width: 736, height: 360))
+        #expect(content == CGSize(width: 814, height: 360))
     }
 
     @Test("90% of a visible area that is not whole points is rounded down")
     func fractionalVisibleArea() {
-        // 1001 × 0.9 = 900.9 and 801.5 × 0.9 − 28 = 693.35.
+        // 1001 × 0.9 = 900.9, and a height of 801.5 gives 721.35 as 90% and 713.5 with the
+        // clearance above and below left out: the smaller of the two, rounded down, is 713.
         let area = CGRect(x: 0, y: 0, width: 1001, height: 801.5)
         let content = EditorGeometry.contentSize(
-            forImage: CGSize(width: 5000, height: 4000), in: area, titleBarHeight: titleBar)
-        #expect(content == CGSize(width: 900, height: 693))
+            forImage: CGSize(width: 5000, height: 4000), in: area, chrome: chrome)
+        #expect(content == CGSize(width: 900, height: 713))
+    }
+
+    @Test("on a display that is not high the window leaves 44 points above and below it")
+    func clearanceOnALowDisplay() {
+        // 90% of 600 is 540; 600 less 44 above and 44 below is 512, which is less.
+        let low = CGRect(x: 0, y: 0, width: 1280, height: 600)
+        let content = EditorGeometry.contentSize(
+            forImage: CGSize(width: 3000, height: 3000), in: low, chrome: chrome)
+        #expect(content.height == 512)
+        let frame = EditorGeometry.windowFrame(contentSize: content, in: low)
+        #expect(low.maxY - frame.maxY == 44)
+        #expect(frame.minY - low.minY == 44)
+    }
+
+    @Test(
+        "a window that opens has room above its bar for the layer of the attributes, whichever display",
+        arguments: [600.0, 700, 800, 923, 1080, 1440])
+    func layerFitsAboveAWindowThatOpens(height: CGFloat) {
+        let area = CGRect(x: 0, y: 25, width: 1512, height: height)
+        let content = EditorGeometry.contentSize(
+            forImage: CGSize(width: 4000, height: 4000), in: area, chrome: chrome)
+        let frame = EditorGeometry.windowFrame(contentSize: content, in: area)
+        #expect(area.maxY - frame.maxY >= EditorGeometry.layerClearance)
+        #expect(frame.minY - area.minY >= EditorGeometry.layerClearance)
+
+        // A button in the bar, as the system's bar has them: 24 points high in the middle of it.
+        let button = CGRect(
+            x: frame.minX + 300, y: frame.maxY - chrome.barHeight / 2 - 12, width: 28, height: 24)
+        let layer = AttributeLayerGeometry.place(
+            anchor: button, window: frame, visible: area,
+            size: CGSize(width: 512, height: AttributeLayerGeometry.layerHeight))
+        #expect(layer.edge == .above)
+    }
+
+    @Test("the clearance a window opens with holds the layer above it, with room to spare")
+    func clearanceHoldsTheLayer() {
+        // The bar is 52 points high and the buttons 24, so a button is 14 from the top of the
+        // window; the tip of the caret is 3 above it; the layer is 47 high.
+        let reach =
+            AttributeLayerGeometry.layerHeight + AttributeLayerGeometry.tipGap
+            - (chrome.barHeight - 24) / 2
+        #expect(reach == 36)
+        #expect(reach + AttributeLayerGeometry.screenMargin <= EditorGeometry.layerClearance)
     }
 
     @Test("an image of a fraction of a point gets whole points around it, rounded up")
@@ -109,24 +164,24 @@ struct EditorGeometryTests {
         // A quarter would be rounded down to the nearest whole point; it is rounded up, so that
         // the image still fits when it is shown at 100%.
         let quarter = EditorGeometry.contentSize(
-            forImage: CGSize(width: 800.25, height: 500.25), in: visible, titleBarHeight: titleBar)
-        #expect(quarter == CGSize(width: 849, height: 629))
+            forImage: CGSize(width: 800.25, height: 500.25), in: visible, chrome: chrome)
+        #expect(quarter == CGSize(width: 849, height: 601))
 
         let half = EditorGeometry.contentSize(
-            forImage: CGSize(width: 800.5, height: 500.5), in: visible, titleBarHeight: titleBar)
-        #expect(half == CGSize(width: 849, height: 629))
+            forImage: CGSize(width: 800.5, height: 500.5), in: visible, chrome: chrome)
+        #expect(half == CGSize(width: 849, height: 601))
     }
 
     @Test("the window is in the middle of the visible area, on whole points")
     func windowFrame() {
         let area = CGRect(x: 100, y: 50, width: 1000, height: 800)
         let frame = EditorGeometry.windowFrame(
-            contentSize: CGSize(width: 600, height: 360), titleBarHeight: titleBar, in: area)
-        #expect(frame == CGRect(x: 300, y: 256, width: 600, height: 388))
+            contentSize: CGSize(width: 600, height: 360), in: area)
+        #expect(frame == CGRect(x: 300, y: 270, width: 600, height: 360))
 
         // 73.5 and 46.5 would be between two pixels; the window goes to the next whole point.
         let odd = EditorGeometry.windowFrame(
-            contentSize: CGSize(width: 1323, height: 802), titleBarHeight: titleBar, in: visible)
+            contentSize: CGSize(width: 1323, height: 830), in: visible)
         #expect(odd == CGRect(x: 74, y: 47, width: 1323, height: 830))
     }
 

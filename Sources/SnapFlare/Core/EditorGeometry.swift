@@ -9,19 +9,35 @@ enum EditorGeometry {
     /// The empty border around the image in the canvas. It keeps the handles of an annotation at
     /// the edge of the image in sight.
     static let canvasPadding: CGFloat = 24
-    /// The two bars above the canvas have a fixed height, so the canvas does not move when the
-    /// tool, the selection or the zoom text changes.
-    static let mainBarHeight: CGFloat = 44
-    static let attributeBarHeight: CGFloat = 36
-    static var barsHeight: CGFloat { mainBarHeight + attributeBarHeight }
+    /// What the bar needs of the width besides the room the traffic lights have at its left end
+    /// (`EditorChrome.leadingInset`): the zoom, ten tools, undo and redo, the automatic mosaic,
+    /// Save and Copy. In English that is 713 points in the tests, which is about 16 more than in
+    /// the application, and 16 points are added to it; Chinese is 10 points narrower. Every button
+    /// that is added to the bar takes 32 points.
+    static let barContentWidth: CGFloat = 729
+    /// The least height the content of the window gets.
+    static let minimumContentHeight: CGFloat = 360
 
-    /// The smallest the content of the window can get. The width is what the main bar needs: ten
-    /// tools, undo and redo, the automatic mosaic, the zoom, Save and Copy, in English and in
-    /// Chinese, with some to spare. Every button that is added to the bar takes 32 points.
-    static let minimumContentSize = CGSize(width: 736, height: 360)
+    /// The smallest the content of the window can get, with the bar that `chrome` says.
+    static func minimumContent(for chrome: EditorChrome) -> CGSize {
+        CGSize(
+            width: barContentWidth + chrome.leadingInset, height: minimumContentHeight)
+    }
+
+    /// The same for the chrome the system has been seen to give, which is what the tests and the
+    /// previews go by.
+    static let minimumContentSize = minimumContent(for: .standard)
+
+    /// How much of the visible area is kept free above the window, and below it, when the window
+    /// opens. The layer of the attributes (M10.4) is above the bar and goes out of the window: it
+    /// is 47 points high and its tip is 3 above the button, which is 14 below the top of the
+    /// window, so it reaches 36 points over the window, and stays 4 from the edge of the screen.
+    /// A window that opens with that much above it shows the layer there, and not under the bar
+    /// over the canvas; the rest of the 44 is to spare.
+    static let layerClearance: CGFloat = 44
 
     /// How wide the panel of the decoration is (M10.3). It slides out over the right edge of the
-    /// canvas, under the bars, which stay as wide as the window. The canvas does not give up any
+    /// canvas, under the bar, which stays as wide as the window. The canvas does not give up any
     /// of its room for it.
     static let decorationPanelWidth: CGFloat = 264
     /// The window never takes more than this part of the visible area of a display.
@@ -35,35 +51,37 @@ enum EditorGeometry {
     // MARK: Opening
 
     /// How large the content of the window is when it opens on `imageSize` (in image points): the
-    /// image with its border, and the two bars. The width and the height are cut to 90% of the
-    /// visible area of the display, and are never less than the smallest content; when the
-    /// display is too small for that, the smallest content wins.
+    /// image with its border, and the bar. The window has no title bar of its own, so the content
+    /// is the whole window. The width is cut to 90% of the visible area of the display and the
+    /// height to the same, and to what leaves `layerClearance` free above and below, whichever is
+    /// less; neither is less than the smallest content, which wins when the display is too small
+    /// for it.
     ///
-    /// - Parameter titleBarHeight: What the system adds above the content (28 on macOS 26).
+    /// - Parameter chrome: The bar of the window, as measured on it.
     static func contentSize(
-        forImage imageSize: CGSize, in visibleFrame: CGRect, titleBarHeight: CGFloat
+        forImage imageSize: CGSize, in visibleFrame: CGRect, chrome: EditorChrome
     ) -> CGSize {
         let largest = CGSize(
             width: (visibleFrame.width * largestShare).rounded(.down),
-            height: (visibleFrame.height * largestShare - titleBarHeight).rounded(.down))
+            height: min(
+                visibleFrame.height * largestShare, visibleFrame.height - 2 * layerClearance
+            ).rounded(.down))
         // Whole points, rounded up, so the image still fits when it is shown at 100%.
         let wanted = CGSize(
             width: (imageSize.width + 2 * canvasPadding).rounded(.up),
-            height: (imageSize.height + 2 * canvasPadding + barsHeight).rounded(.up))
+            height: (imageSize.height + 2 * canvasPadding + chrome.barHeight).rounded(.up))
+        let minimum = minimumContent(for: chrome)
         return CGSize(
-            width: max(min(wanted.width, largest.width), minimumContentSize.width),
-            height: max(min(wanted.height, largest.height), minimumContentSize.height))
+            width: max(min(wanted.width, largest.width), minimum.width),
+            height: max(min(wanted.height, largest.height), minimum.height))
     }
 
     /// The frame of a window with `contentSize`, in the middle of `visibleFrame`.
-    static func windowFrame(
-        contentSize: CGSize, titleBarHeight: CGFloat, in visibleFrame: CGRect
-    ) -> CGRect {
-        let size = CGSize(width: contentSize.width, height: contentSize.height + titleBarHeight)
-        return CGRect(
-            x: (visibleFrame.midX - size.width / 2).rounded(),
-            y: (visibleFrame.midY - size.height / 2).rounded(),
-            width: size.width, height: size.height)
+    static func windowFrame(contentSize: CGSize, in visibleFrame: CGRect) -> CGRect {
+        CGRect(
+            x: (visibleFrame.midX - contentSize.width / 2).rounded(),
+            y: (visibleFrame.midY - contentSize.height / 2).rounded(),
+            width: contentSize.width, height: contentSize.height)
     }
 
     /// How far each editor window after the first one is moved from where the rule puts it.

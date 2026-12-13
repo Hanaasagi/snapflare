@@ -4,14 +4,16 @@ import Testing
 
 @testable import SnapFlare
 
-/// The two bars of the editor window, measured without a window: the size a hosting view asks
-/// for is the narrowest the bar can be. How they look is for the Previews (L3), and the clicks on
-/// them for the L4 steps of F-005.
+/// The bar of the editor window and the card of its attributes, measured without a window: the
+/// size a hosting view asks for is the narrowest it can be. How they look is for the Previews
+/// (L3), and the clicks on them for the L4 steps of F-005.
 @MainActor
 @Suite("EditorBars")
 struct EditorBarsTests {
     /// The narrowest an editor window is.
     private static let smallestWidth = EditorGeometry.minimumContentSize.width
+    /// The widest a card may be: the layer keeps the margin of the window on each side of it.
+    private static let widestCard = smallestWidth - 2 * AttributeLayerGeometry.windowMargin
     private static let languages = ["en", "zh-Hans"]
 
     private func state(tool: EditorTool = .arrow) -> EditorState {
@@ -72,7 +74,7 @@ struct EditorBarsTests {
     }
 
     @Test(
-        "The main bar is 44 points high and fits the narrowest window, with each of the ten tools on"
+        "The main bar is as high as the bar the system gives and fits the narrowest window, with each of the ten tools on"
     )
     func mainBarSize() {
         // This process measures about 16 points more than the application does, so what fits
@@ -80,7 +82,7 @@ struct EditorBarsTests {
         for language in Self.languages {
             for tool in EditorTool.allCases {
                 let size = ideal(mainBar(state(tool: tool)), language: language)
-                #expect(size.height == EditorGeometry.mainBarHeight, "\(language) \(tool)")
+                #expect(size.height == EditorChrome.standard.barHeight, "\(language) \(tool)")
                 #expect(size.width <= Self.smallestWidth, "\(language) \(tool): \(size.width)")
             }
         }
@@ -111,10 +113,13 @@ struct EditorBarsTests {
         let detecting = try picture(cases[1])
         #expect(idle.width == detecting.width && idle.height == detecting.height)
 
-        // The right end of the bar is Save and then Copy, the left end the first of the tools.
-        // The two are dimmed one by one: a bar that dims only one of them changes in one place.
-        let right = CGRect(x: idle.width - 160, y: 0, width: 160, height: idle.height)
-        let left = CGRect(x: 0, y: 0, width: 100, height: idle.height)
+        // The right end of the bar is Save and then Copy (the button of the automatic mosaic is
+        // just before them, and shows what it is doing); the left end, after the room that is
+        // left for the traffic lights, the zoom and the first of the tools. The two are dimmed
+        // one by one: a bar that dims only one of them changes in one place.
+        let right = CGRect(x: idle.width - 130, y: 0, width: 130, height: idle.height)
+        let left = CGRect(
+            x: Int(EditorChrome.standard.leadingInset), y: 0, width: 300, height: idle.height)
         let dimmed = idle.changedRuns(from: detecting, in: right)
         #expect(dimmed.count == 2, "Save and Copy are not both dimmed: \(dimmed)")
         #expect(idle.differences(from: detecting, in: left) == 0, "the tools are not as they were")
@@ -129,6 +134,32 @@ struct EditorBarsTests {
             #expect(
                 detecting.differences(from: disabled, in: frame) == 0, "\(run): not dimmed")
             #expect(idle.differences(from: disabled, in: frame) > 10, "\(run): dimmed at rest")
+        }
+    }
+
+    @Test("The room left for the traffic lights is empty: nothing of the bar is drawn in it")
+    func roomForTheLights() throws {
+        let picture = try #require(RenderedImage(mainBar(state())))
+        let inset = Int(EditorChrome.standard.leadingInset)
+        // Not the last row: the line under the bar goes all the way across.
+        for row in 0..<(picture.height - 1) {
+            let drawn = picture.runs(inRow: row) { !$0.isEmpty }.filter { $0.lowerBound < inset }
+            #expect(drawn.isEmpty, "row \(row): \(drawn)")
+        }
+    }
+
+    @Test("The bar has a line under it all the way across: that is where the canvas begins")
+    func lineUnderTheBar() throws {
+        let picture = try #require(RenderedImage(mainBar(state())))
+        let last = picture.runs(inRow: picture.height - 1) { !$0.isEmpty }
+        #expect(last == [0..<picture.width], "\(last)")
+    }
+
+    @Test("Only the button of the select tool has a tooltip that is more than its name")
+    func selectButtonHasATooltip() {
+        #expect(EditorMainBar.help(for: .select) == "editor.tool.select.help")
+        for tool in EditorTool.allCases where tool != .select {
+            #expect(EditorMainBar.help(for: tool) == nil, "\(tool)")
         }
     }
 
@@ -149,12 +180,13 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The attribute bar is 36 points high in every state, and fits the narrowest window")
-    func attributeBarSize() {
+    @Test(
+        "The card of the attributes is 47 points high in every state, and fits the narrowest window"
+    )
+    func cardSize() {
         let arrow = state()
         let filledRectangle = state(tool: .rectangle)
         filledRectangle.setFilled(true)
-        let hint = state(tool: .select)
         let pen = state(tool: .pen)
         let pixels = state(tool: .mosaic)
         let blur = state(tool: .mosaic)
@@ -174,7 +206,7 @@ struct EditorBarsTests {
         strongSpotlight.setDim(.strong)
         let crop = state(tool: .crop)
         let states = [
-            ("arrow", arrow), ("rectangle", filledRectangle), ("hint", hint), ("pen", pen),
+            ("arrow", arrow), ("rectangle", filledRectangle), ("pen", pen),
             ("mosaic of pixels", pixels), ("mosaic of blur", blur), ("text", text),
             ("text, large, on a background", largeBackedText), ("text being typed", typed),
             ("line", line), ("spotlight, weak", weakSpotlight),
@@ -182,58 +214,67 @@ struct EditorBarsTests {
         ]
         for language in Self.languages {
             for (name, state) in states {
-                let size = ideal(EditorAttributeBar(state: state), language: language)
-                #expect(size.height == EditorGeometry.attributeBarHeight, "\(language) \(name)")
-                #expect(size.width <= Self.smallestWidth, "\(language) \(name): \(size.width)")
+                let size = ideal(AttributeLayerCard(state: state), language: language)
+                #expect(size.height == AttributeLayerGeometry.layerHeight, "\(language) \(name)")
+                #expect(size.width <= Self.widestCard, "\(language) \(name): \(size.width)")
             }
         }
     }
 
-    @Test("The attribute bar of the pen is the one of the arrow, and the mosaic has its own")
-    func strokeBars() {
+    @Test("The card has twelve points on each side of its row")
+    func cardSides() {
         for language in Self.languages {
-            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
-            let pen = ideal(EditorAttributeBar(state: state(tool: .pen)), language: language)
+            let row = ideal(EditorAttributeBar(state: state()), language: language).width
+            let card = ideal(AttributeLayerCard(state: state()), language: language).width
+            #expect(card == row + 24, "\(language): \(card) and \(row)")
+        }
+    }
+
+    @Test("The card of the pen is the one of the arrow, and the mosaic has its own")
+    func strokeCards() {
+        for language in Self.languages {
+            let arrow = ideal(AttributeLayerCard(state: state()), language: language)
+            let pen = ideal(AttributeLayerCard(state: state(tool: .pen)), language: language)
             #expect(pen == arrow, "\(language)")
 
-            let mosaic = ideal(EditorAttributeBar(state: state(tool: .mosaic)), language: language)
+            let mosaic = ideal(AttributeLayerCard(state: state(tool: .mosaic)), language: language)
             #expect(mosaic.width != arrow.width, "\(language)")
         }
     }
 
-    @Test("The attribute bar of the line is the arrow's: a color and a width, and no fill")
-    func lineBar() {
+    @Test("The card of the line is the arrow's: a color and a width, and no fill")
+    func lineCard() {
         for language in Self.languages {
-            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
-            let line = ideal(EditorAttributeBar(state: state(tool: .line)), language: language)
+            let arrow = ideal(AttributeLayerCard(state: state()), language: language)
+            let line = ideal(AttributeLayerCard(state: state(tool: .line)), language: language)
             #expect(line == arrow, "\(language)")
         }
     }
 
-    @Test(
-        "The attribute bar of the crop is a line of advice of its own, and there is nothing to set")
-    func cropBar() {
+    @Test("The card of the crop is a line of advice of its own, and there is nothing to set")
+    func cropCard() {
         for language in Self.languages {
-            let hint = ideal(EditorAttributeBar(state: state(tool: .select)), language: language)
-            let crop = ideal(EditorAttributeBar(state: state(tool: .crop)), language: language)
-            // A longer line than the advice of the select tool, and it fits the narrowest window.
-            #expect(crop.width > hint.width, "\(language): \(crop) \(hint)")
-            #expect(crop.width < Self.smallestWidth, "\(language): \(crop)")
-            #expect(crop.height == EditorGeometry.attributeBarHeight, "\(language)")
+            let arrow = ideal(AttributeLayerCard(state: state()), language: language)
+            let crop = ideal(AttributeLayerCard(state: state(tool: .crop)), language: language)
+            // Not the controls of a tool: a line of words, as wide as it needs, in the same
+            // card, and it fits the narrowest window.
+            #expect(crop.width != arrow.width, "\(language): \(crop) \(arrow)")
+            #expect(crop.width <= Self.widestCard, "\(language): \(crop)")
+            #expect(crop.height == AttributeLayerGeometry.layerHeight, "\(language)")
         }
     }
 
-    @Test("The attribute bar of the spotlight has the dim and no color, width or fill")
-    func spotlightBar() {
+    @Test("The card of the spotlight has the dim and no color, width or fill")
+    func spotlightCard() {
         for language in Self.languages {
-            let arrow = ideal(EditorAttributeBar(state: state()), language: language)
+            let arrow = ideal(AttributeLayerCard(state: state()), language: language)
             let weak = state(tool: .spotlight)
             weak.setDim(.weak)
             let strong = state(tool: .spotlight)
             strong.setDim(.strong)
-            let weakSize = ideal(EditorAttributeBar(state: weak), language: language)
-            let strongSize = ideal(EditorAttributeBar(state: strong), language: language)
-            // A name and three buttons, where the arrow's bar has eight colors and three widths:
+            let weakSize = ideal(AttributeLayerCard(state: weak), language: language)
+            let strongSize = ideal(AttributeLayerCard(state: strong), language: language)
+            // A name and three buttons, where the arrow's card has eight colors and three widths:
             // 248 points in English, and the arrow's bar 451.
             #expect(weakSize.width < 300, "\(language): \(weakSize) \(arrow)")
             #expect(weakSize.width < arrow.width, "\(language): \(weakSize) \(arrow)")
@@ -242,10 +283,10 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The dim that is set is the one that shows: the bar looks different with each dim")
+    @Test("The dim that is set is the one that shows: the card looks different with each dim")
     func dimIsShown() throws {
-        // The width of the bar says only that there is a control, not which button is on, and a
-        // bar that always showed the middle one would be as wide as this one.
+        // The width of the card says only that there is a control, not which button is on, and a
+        // card that always showed the middle one would be as wide as this one.
         for language in Self.languages {
             var pictures: [RenderedImage] = []
             for dim in SpotlightDim.allCases {
@@ -271,8 +312,8 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The attribute bar of a region of the automatic mosaic has no brush, a mosaic's has")
-    func regionBarHasNoWidth() {
+    @Test("The card of a region of the automatic mosaic has no brush, a mosaic's has")
+    func regionCardHasNoWidth() {
         let region = state()
         region.addAutoRegions([CGRect(x: 100, y: 100, width: 200, height: 100)])
         region.selectTool(.select)
@@ -280,10 +321,10 @@ struct EditorBarsTests {
         region.pointerUp(at: CGPoint(x: 200, y: 150), constrained: false)
         #expect(region.selectedAnnotation?.kind == .region)
         for language in Self.languages {
-            let regionBar = ideal(EditorAttributeBar(state: region), language: language)
+            let regionCard = ideal(AttributeLayerCard(state: region), language: language)
             let mosaic = ideal(
-                EditorAttributeBar(state: state(tool: .mosaic)), language: language)
-            #expect(regionBar.width < mosaic.width, "\(language): \(regionBar) \(mosaic)")
+                AttributeLayerCard(state: state(tool: .mosaic)), language: language)
+            #expect(regionCard.width < mosaic.width, "\(language): \(regionCard) \(mosaic)")
         }
     }
 
@@ -296,14 +337,13 @@ struct EditorBarsTests {
         return RenderedImage(try #require(rep.cgImage))
     }
 
-    /// The attribute bar as it draws itself.
+    /// The card as it draws itself.
     private func picture(of state: EditorState, language: String) throws -> RenderedImage {
         let host = NSHostingView(
-            rootView: EditorAttributeBar(state: state)
+            rootView: AttributeLayerCard(state: state)
                 .environment(\.locale, Locale(identifier: language)))
         host.appearance = NSAppearance(named: .aqua)
-        host.frame = CGRect(
-            x: 0, y: 0, width: Self.smallestWidth, height: EditorGeometry.attributeBarHeight)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
         return try drawn(host)
     }
 
@@ -321,7 +361,7 @@ struct EditorBarsTests {
             rootView: mainBar(editor, auto: auto)
                 .environment(\.locale, Locale(identifier: "en")))
         host.appearance = NSAppearance(named: .aqua)
-        host.frame = CGRect(x: 0, y: 0, width: 900, height: EditorGeometry.mainBarHeight)
+        host.frame = CGRect(x: 0, y: 0, width: 900, height: EditorChrome.standard.barHeight)
         let idle = try drawn(host)
 
         auto.buttonTapped()
@@ -334,7 +374,7 @@ struct EditorBarsTests {
         #expect(again.differences(from: idle, in: whole) == 0, "idle again")
     }
 
-    @Test("The size menu shows the size that is set: the bar looks different with each size")
+    @Test("The size menu shows the size that is set: the card looks different with each size")
     func sizeIsShown() throws {
         // A menu whose label the system flattens shows no number at all, and the bar then looks
         // the same with any size, which is what the first version of this menu did on screen.
@@ -363,8 +403,8 @@ struct EditorBarsTests {
     }
 
     @Test(
-        "The bar of a mosaic is as wide with any effect and strength: nothing moves under a click")
-    func mosaicBarDoesNotDependOnTheChoice() {
+        "The card of a mosaic is as wide with any effect and strength: nothing moves under a click")
+    func mosaicCardDoesNotDependOnTheChoice() {
         let pixels = state(tool: .mosaic)
         pixels.setEffect(.pixelate)
         pixels.setStrength(.weak)
@@ -373,41 +413,41 @@ struct EditorBarsTests {
         blur.setStrength(.strong)
         for language in Self.languages {
             #expect(
-                ideal(EditorAttributeBar(state: pixels), language: language)
-                    == ideal(EditorAttributeBar(state: blur), language: language), "\(language)")
+                ideal(AttributeLayerCard(state: pixels), language: language)
+                    == ideal(AttributeLayerCard(state: blur), language: language), "\(language)")
         }
     }
 
-    @Test("The bar of a text is as wide with any size, color and background: nothing moves")
-    func textBarDoesNotDependOnTheChoice() {
+    @Test("The card of a text is as wide with any size, color and background: nothing moves")
+    func textCardDoesNotDependOnTheChoice() {
         let largeBacked = state(tool: .text)
         largeBacked.setTextSize(.pt96)
         largeBacked.setFilled(true)
         largeBacked.setColor(.white)
         for language in Self.languages {
-            let first = ideal(EditorAttributeBar(state: state(tool: .text)), language: language)
+            let first = ideal(AttributeLayerCard(state: state(tool: .text)), language: language)
             // Each of the eight sizes: the number in the menu is two digits in all of them.
             for size in TextSize.allCases {
                 let sized = state(tool: .text)
                 sized.setTextSize(size)
-                let sizedBar = ideal(EditorAttributeBar(state: sized), language: language)
-                #expect(sizedBar == first, "\(language) \(size): \(sizedBar) vs \(first)")
+                let sizedCard = ideal(AttributeLayerCard(state: sized), language: language)
+                #expect(sizedCard == first, "\(language) \(size): \(sizedCard) vs \(first)")
             }
-            let backedSize = ideal(EditorAttributeBar(state: largeBacked), language: language)
+            let backedSize = ideal(AttributeLayerCard(state: largeBacked), language: language)
             #expect(first == backedSize, "\(language) look: \(first) vs \(backedSize)")
         }
     }
 
     @Test(
-        "The attribute bar of a shape has the fill switch, and the one of a text the background switch, that an arrow's, a pen's, does not"
+        "The card of a shape has the fill switch, and the one of a text the background switch, that an arrow's, a pen's, does not"
     )
     func fillSwitchIsForShapes() {
-        let arrow = ideal(EditorAttributeBar(state: state()), language: "en").width
-        let rectangle = ideal(EditorAttributeBar(state: state(tool: .rectangle)), language: "en")
+        let arrow = ideal(AttributeLayerCard(state: state()), language: "en").width
+        let rectangle = ideal(AttributeLayerCard(state: state(tool: .rectangle)), language: "en")
             .width
-        let ellipse = ideal(EditorAttributeBar(state: state(tool: .ellipse)), language: "en").width
-        let pen = ideal(EditorAttributeBar(state: state(tool: .pen)), language: "en").width
-        let text = ideal(EditorAttributeBar(state: state(tool: .text)), language: "en").width
+        let ellipse = ideal(AttributeLayerCard(state: state(tool: .ellipse)), language: "en").width
+        let pen = ideal(AttributeLayerCard(state: state(tool: .pen)), language: "en").width
+        let text = ideal(AttributeLayerCard(state: state(tool: .text)), language: "en").width
         #expect(rectangle > arrow)
         #expect(ellipse == rectangle)
         #expect(pen == arrow)

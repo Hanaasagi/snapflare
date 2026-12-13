@@ -9,7 +9,9 @@ private struct EveryTool: View {
             ForEach(EditorTool.allCases, id: \.self) { tool in
                 let state = PreviewEditor.state(strokes: PreviewEditor.sample, tool: tool)
                 EditorMainBar(
-                    state: state, auto: PreviewEditor.auto(for: state), onSave: {}, onCopy: {})
+                    state: state, auto: PreviewEditor.auto(for: state), onSave: {}, onCopy: {}
+                )
+                .inWindowBar()
             }
         }
         .frame(width: EditorGeometry.minimumContentSize.width)

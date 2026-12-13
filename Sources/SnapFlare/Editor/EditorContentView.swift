@@ -2,26 +2,33 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// What fills the content of the editor window (F-005): the main bar, the attribute bar, and the
-/// canvas in its scroll view, with the two buttons of the crop tool over the canvas (M10.2), what
-/// the automatic mosaic shows over it (F-103), and the panel of the decoration, which slides out
-/// of the right edge of the window over the canvas (M10.3).
+/// What fills the content of the editor window (F-005): the bar, and the canvas in its scroll view
+/// under it, with the two buttons of the crop tool over the canvas (M10.2), what the automatic
+/// mosaic shows over it (F-103), and the panel of the decoration, which slides out of the right
+/// edge of the window over the canvas (M10.3).
 ///
-/// The two bars are SwiftUI in a hosting view, as high as `EditorGeometry` says and no higher,
-/// whatever they show. That keeps the canvas where it is when the tool, the selection or the
-/// zoom text changes (ADR-018). The scroll view has all of the width and all of the room under
-/// the bars; the bars have the whole width.
+/// The content reaches up to the top of the window (M10.4, ADR-041): the bar is where the title
+/// bar would be, as high as the system made it (`EditorChrome`), with the traffic lights of the
+/// window in its left end. It is SwiftUI in a hosting view, as high as that and no higher,
+/// whatever it shows. That keeps the canvas where it is when the tool, the selection or the zoom
+/// text changes (ADR-018). The scroll view has all of the width and all of the room under the bar;
+/// the bar has the whole width. Behind the bar is the view that the window is taken hold of by.
 ///
-/// The panel is not part of the layout. It lies over the canvas, under the bars, and never moves
+/// The attributes are not here: they are in a layer above the bar, out of the window
+/// (`AttributeLayerController`), which asks this view where the button of a tool is.
+///
+/// The panel is not part of the layout. It lies over the canvas, under the bar, and never moves
 /// the canvas or its zoom. The handle that brings it out is a lens at the right edge of the
 /// window, which comes up when the pointer is there and not before (`EdgeReveal`), and goes down
 /// as the panel comes out: the panel is a rectangle, and has no handle at its side. It goes back
 /// when the pointer leaves it.
-final class EditorContentView: NSView, EdgeRevealTarget {
+final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring {
     let mainBar: NSHostingView<EditorMainBar>
-    let attributeBar: NSHostingView<EditorAttributeBar>
+    /// What is behind the bar: the window is moved and zoomed from the part of the bar that has
+    /// no button.
+    let barDrag: EditorBarDragView
     let scrollView: EditorScrollView
-    /// The panel of the decoration, at the right edge of the window and under the bars. It is out
+    /// The panel of the decoration, at the right edge of the window and under the bar. It is out
     /// while `EditorState.isDecorationPanelOpen`, and hidden, past the edge, while it is not.
     let decorationPanel: NSHostingView<DecorationPanel>
     /// The handle at the right edge of the window, under the panel. It is not there with the crop
@@ -38,6 +45,8 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     let overlay: AutoMosaicOverlayView
 
     private let state: EditorState
+    /// Where the buttons of the tools are in the bar, by tool, as the bar last told.
+    private let toolFrames: CurrentValueSubject<[EditorTool: CGRect], Never>
     /// Where the user picks the picture of a custom background.
     private let imagePicker: any CustomImagePicking
     // PARKED (custom color entry): where the user picked the color of a custom background. See
@@ -72,9 +81,10 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     private var trackingArea: NSTrackingArea?
 
     /// - Parameters:
-    ///   - auto: The automatic mosaic of the editor, whose button is on the main bar.
-    ///   - onSave: The Save button of the main bar.
-    ///   - onCopy: The Copy button of the main bar.
+    ///   - auto: The automatic mosaic of the editor, whose button is on the bar.
+    ///   - chrome: How high the bar is, and how much room the traffic lights have in it.
+    ///   - onSave: The Save button of the bar.
+    ///   - onCopy: The Copy button of the bar.
     ///   - imagePicker: Where the user picks the picture of a custom background: the open panel
     ///     of the system, or a stand-in in a test.
     ///   - scheduler: What the delays of the handle's and the panel's coming and going are told by.
@@ -82,8 +92,9 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     ///     answers by not sliding.
     @MainActor
     init(
-        shot: Shot, state: EditorState, auto: AutoMosaic, onSave: @escaping () -> Void,
-        onCopy: @escaping () -> Void, imagePicker: any CustomImagePicking = SystemImagePicker(),
+        shot: Shot, state: EditorState, auto: AutoMosaic, chrome: EditorChrome = .standard,
+        onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
+        imagePicker: any CustomImagePicking = SystemImagePicker(),
         scheduler: any Scheduler = MainScheduler(),
         reduceMotion: @escaping () -> Bool = {
             NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -96,9 +107,16 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         isPanelOut = state.isDecorationPanelOpen
         let reveal = EdgeReveal(scheduler: scheduler)
         self.reveal = reveal
+        let toolFrames = CurrentValueSubject<[EditorTool: CGRect], Never>([:])
+        self.toolFrames = toolFrames
         mainBar = NSHostingView(
-            rootView: EditorMainBar(state: state, auto: auto, onSave: onSave, onCopy: onCopy))
-        attributeBar = NSHostingView(rootView: EditorAttributeBar(state: state))
+            rootView: EditorMainBar(
+                state: state, auto: auto, chrome: chrome, onSave: onSave, onCopy: onCopy,
+                onToolFrames: { toolFrames.send($0) }))
+        // The bar is under the title bar of the window, which would make it a safe area that the
+        // bar keeps its buttons out of: the top of every button would not be one (probe).
+        mainBar.safeAreaRegions = []
+        barDrag = EditorBarDragView()
         // The panel has the size it is given, and does not ask the window for any.
         let panel = NSHostingView(rootView: DecorationPanel(state: state))
         // The open panel is a sheet of the window the panel is in, and starts in the folder that
@@ -150,7 +168,7 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         //
         // PARKED (handle beside the open panel): the handle was the last, over the panel, as it
         // stood at its side: `[…, overlay, panel, handle]`.
-        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay, handle, panel] {
+        for subview in [barDrag, mainBar, scrollView, cropOverlay, overlay, handle, panel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -158,17 +176,16 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             mainBar.topAnchor.constraint(equalTo: topAnchor),
             mainBar.leadingAnchor.constraint(equalTo: leadingAnchor),
             mainBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            mainBar.heightAnchor.constraint(equalToConstant: EditorGeometry.mainBarHeight),
-            attributeBar.topAnchor.constraint(equalTo: mainBar.bottomAnchor),
-            attributeBar.leadingAnchor.constraint(equalTo: leadingAnchor),
-            attributeBar.trailingAnchor.constraint(equalTo: trailingAnchor),
-            attributeBar.heightAnchor.constraint(
-                equalToConstant: EditorGeometry.attributeBarHeight),
-            scrollView.topAnchor.constraint(equalTo: attributeBar.bottomAnchor),
+            mainBar.heightAnchor.constraint(equalToConstant: chrome.barHeight),
+            barDrag.topAnchor.constraint(equalTo: mainBar.topAnchor),
+            barDrag.leadingAnchor.constraint(equalTo: mainBar.leadingAnchor),
+            barDrag.trailingAnchor.constraint(equalTo: mainBar.trailingAnchor),
+            barDrag.bottomAnchor.constraint(equalTo: mainBar.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: mainBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: trailingAnchor),
             scrollView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            panel.topAnchor.constraint(equalTo: attributeBar.bottomAnchor),
+            panel.topAnchor.constraint(equalTo: mainBar.bottomAnchor),
             panel.bottomAnchor.constraint(equalTo: bottomAnchor),
             panel.widthAnchor.constraint(equalToConstant: EditorGeometry.decorationPanelWidth),
             panelOffset,
@@ -234,6 +251,32 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    // MARK: The layer of the attributes
+
+    /// Where the button of `tool` is on the screen, nil before the bar has been laid out and when
+    /// the view is not in a window. The bar tells where the buttons are in its own space, with the
+    /// origin at the top left, whichever way its view is turned.
+    func frameOnScreen(of tool: EditorTool) -> CGRect? {
+        guard let window, let frame = toolFrames.value[tool] else { return nil }
+        let local = Self.local(
+            frame, barHeight: mainBar.bounds.height, isFlipped: mainBar.isFlipped)
+        return window.convertToScreen(mainBar.convert(local, to: nil))
+    }
+
+    /// A frame that the bar told of, with the origin at the top left of the bar, in the
+    /// coordinates of its view, whichever way that is turned.
+    static func local(_ frame: CGRect, barHeight: CGFloat, isFlipped: Bool) -> CGRect {
+        isFlipped
+            ? frame
+            : CGRect(
+                x: frame.minX, y: barHeight - frame.maxY, width: frame.width,
+                height: frame.height)
+    }
+
+    var toolFramesChanged: AnyPublisher<Void, Never> {
+        toolFrames.dropFirst().removeDuplicates().map { _ in }.eraseToAnyPublisher()
     }
 
     // MARK: The panel

@@ -874,7 +874,7 @@ private struct CropButtonsBesideTheBar: View {
             CropButtonsAtRest()
         }
         .padding(.horizontal, 12)
-        .frame(width: 300, height: EditorGeometry.mainBarHeight)
+        .frame(width: 300, height: EditorChrome.standard.barHeight)
         .background(.bar)
     }
 }

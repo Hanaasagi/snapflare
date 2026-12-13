@@ -20,6 +20,11 @@ struct EditorWindowControllerTests {
         #expect(mask.contains(.resizable))
     }
 
+    @Test("the window is made with the style of the window chrome: one bar, content under it")
+    func takesTheStyleMaskOfTheChrome() {
+        #expect(EditorWindowController.styleMask == EditorWindowChrome.styleMask)
+    }
+
     @Test("the green light takes the window full screen, which is what it does in other apps")
     func fullScreen() {
         let behavior = EditorWindowController.collectionBehavior

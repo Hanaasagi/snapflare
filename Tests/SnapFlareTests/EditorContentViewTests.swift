@@ -3,9 +3,9 @@ import Testing
 
 @testable import SnapFlare
 
-/// What fills the content of the editor window, in no window: where the two bars and the
-/// canvas go, and that the canvas follows the size of the window. How it looks is for the
-/// previews of the bars and of the canvas, and how the window itself behaves for the L4 steps.
+/// What fills the content of the editor window, in no window: where the bar and the canvas go,
+/// and that the canvas follows the size of the window. How it looks is for the previews of the
+/// bar and of the canvas, and how the window itself behaves for the L4 steps.
 @MainActor
 @Suite("EditorContentView")
 struct EditorContentViewTests {
@@ -24,7 +24,7 @@ struct EditorContentViewTests {
     ///     it goes at once; by default it is, so that a test does not wait for a slide.
     private func make(
         image: CGSize = CGSize(width: 800, height: 500),
-        content: CGSize = CGSize(width: 848, height: 628),
+        content: CGSize = CGSize(width: 848, height: 600),
         auto: (EditorState) -> AutoMosaic = { AutoMosaic(state: $0, detect: { [] }) },
         picture: ((Int, Int) -> CGImage)? = nil, panelOpen: Bool = false,
         picker: FakeImagePicker = FakeImagePicker(), memory: EditorStyleMemory? = nil,
@@ -33,7 +33,9 @@ struct EditorContentViewTests {
     ) -> (view: EditorContentView, state: EditorState) {
         let state = EditorState(
             imageSize: image,
-            viewport: CGSize(width: content.width, height: content.height - 80), memory: memory,
+            viewport: CGSize(
+                width: content.width, height: content.height - EditorChrome.standard.barHeight),
+            memory: memory,
             customImageLoad: customImageLoad)
         if panelOpen { state.setDecorationPanel(open: true) }
         let width = Int(image.width)
@@ -52,7 +54,7 @@ struct EditorContentViewTests {
     /// The same, in a window that is never shown, for what only a view in a window has: the
     /// responder that has the keyboard, the mouse in the coordinates of the window, the slide.
     private func makeWindowed(
-        content: CGSize = CGSize(width: 848, height: 628), panelOpen: Bool = false,
+        content: CGSize = CGSize(width: 848, height: 600), panelOpen: Bool = false,
         picker: FakeImagePicker = FakeImagePicker(), memory: EditorStyleMemory? = nil,
         customImageLoad: @escaping CustomImageLoad = { _ in nil },
         scheduler: any Scheduler = ManualScheduler(), reduceMotion: Bool = true
@@ -69,40 +71,61 @@ struct EditorContentViewTests {
         return (view, state, window)
     }
 
-    @Test("the main bar is on top, the attribute bar under it, and the canvas has the rest")
+    @Test("the bar is on top, as high as the system's bar, and the canvas has the rest")
     func layout() {
         let (view, _) = make()
 
         // The view is not flipped: the top of the window is its largest y.
-        #expect(view.mainBar.frame == CGRect(x: 0, y: 584, width: 848, height: 44))
-        #expect(view.attributeBar.frame == CGRect(x: 0, y: 548, width: 848, height: 36))
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 548, width: 848, height: 52))
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
     }
 
-    @Test("a larger window makes the bars wider and the canvas larger, never the bars higher")
+    @Test("the view that the window is taken hold of by is behind the bar, and is as large")
+    func dragViewIsBehindTheBar() {
+        let (view, _) = make()
+
+        #expect(view.barDrag.frame == view.mainBar.frame)
+        let order = view.subviews
+        #expect(order.firstIndex(of: view.barDrag)! < order.firstIndex(of: view.mainBar)!)
+    }
+
+    @Test("a higher bar takes the room from the canvas, not from the window")
+    func higherBar() {
+        let state = EditorState(
+            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 848, height: 548))
+        let view = EditorContentView(
+            shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
+            auto: AutoMosaic(state: state, detect: { [] }),
+            chrome: EditorChrome(barHeight: 60, leadingInset: 100), onSave: {}, onCopy: {})
+        view.frame = CGRect(x: 0, y: 0, width: 848, height: 600)
+        view.layoutSubtreeIfNeeded()
+
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 540, width: 848, height: 60))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 540))
+    }
+
+    @Test("a larger window makes the bar wider and the canvas larger, never the bar higher")
     func resizing() {
         let (view, _) = make()
 
         view.setFrameSize(CGSize(width: 1200, height: 900))
         view.layoutSubtreeIfNeeded()
 
-        #expect(view.mainBar.frame == CGRect(x: 0, y: 856, width: 1200, height: 44))
-        #expect(view.attributeBar.frame == CGRect(x: 0, y: 820, width: 1200, height: 36))
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 848, width: 1200, height: 52))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1200, height: 848))
     }
 
-    @Test("at the smallest window the bars still have their height")
+    @Test("at the smallest window the bar still has its height")
     func smallest() {
-        // The main bar asks for 720 points in this process with its ten tools, in English (the
-        // application needs 16 less): the narrowest window, 736, has the room for it.
+        // The bar asks for less than the narrowest window has in this process, with its ten
+        // tools, in English and in Chinese (`EditorBarsTests`).
         let size = EditorGeometry.minimumContentSize
         let (view, _) = make(content: size)
 
-        #expect(view.mainBar.frame.height == 44)
-        #expect(view.attributeBar.frame.height == 36)
+        #expect(view.mainBar.frame.height == 52)
         #expect(
             view.scrollView.frame
-                == CGRect(x: 0, y: 0, width: size.width, height: size.height - 80))
+                == CGRect(x: 0, y: 0, width: size.width, height: size.height - 52))
     }
 
     @Test("the canvas is in the scroll view, and the scroll view is the one of the editor")
@@ -113,7 +136,7 @@ struct EditorContentViewTests {
         #expect(view.scrollView.contentView is EditorClipView)
     }
 
-    @Test("the overlay of the automatic mosaic covers the canvas, over it, and not the bars")
+    @Test("the overlay of the automatic mosaic covers the canvas, over it, and not the bar")
     func overlayCoversTheCanvas() {
         let (view, _) = make()
 
@@ -121,13 +144,13 @@ struct EditorContentViewTests {
         let order = view.subviews
         #expect(order.firstIndex(of: view.overlay)! > order.firstIndex(of: view.cropOverlay)!)
         #expect(order.firstIndex(of: view.cropOverlay)! > order.firstIndex(of: view.scrollView)!)
-        #expect(view.overlay.frame.maxY == view.attributeBar.frame.minY)
+        #expect(view.overlay.frame.maxY == view.mainBar.frame.minY)
 
         view.setFrameSize(CGSize(width: 1200, height: 900))
         view.layoutSubtreeIfNeeded()
 
         #expect(view.overlay.frame == view.scrollView.frame)
-        #expect(view.overlay.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
+        #expect(view.overlay.frame == CGRect(x: 0, y: 0, width: 1200, height: 848))
     }
 
     @Test(
@@ -244,9 +267,103 @@ struct EditorContentViewTests {
         view.setFrameSize(CGSize(width: 600, height: 400))
         view.layoutSubtreeIfNeeded()
 
-        // The canvas has 600 × 320 now, and the height decides: 320 ÷ 548.
-        #expect(state.zoom.scale == 0.5839)
-        #expect(view.scrollView.magnification == 0.5839)
+        // The canvas has 600 × 348 now, and the height decides: 348 ÷ 548.
+        #expect(state.zoom.scale == 0.635)
+        #expect(view.scrollView.magnification == 0.635)
+    }
+
+    // MARK: Where the buttons of the tools are
+
+    @Test("the button of each tool has its place on the screen, in the order of the bar, inside it")
+    func toolFramesOnTheScreen() throws {
+        let (view, _, window) = makeWindowed()
+        defer { withExtendedLifetime(window) {} }
+        #expect(spin { view.frameOnScreen(of: .select) != nil })
+
+        let bar = window.convertToScreen(view.convert(view.mainBar.frame, to: nil))
+        var previous: CGRect?
+        for tool in EditorTool.allCases {
+            let frame = try #require(view.frameOnScreen(of: tool), "\(tool)")
+            #expect(frame.size == CGSize(width: 28, height: 24), "\(tool)")
+            #expect(bar.contains(frame), "\(tool)")
+            #expect(abs(frame.midY - bar.midY) < 0.5, "\(tool)")
+            if let previous { #expect(frame.minX > previous.maxX, "\(tool)") }
+            previous = frame
+        }
+        // The first of them is after the room that the traffic lights have, and the zoom.
+        let first = try #require(view.frameOnScreen(of: .select))
+        #expect(first.minX - bar.minX >= EditorChrome.standard.leadingInset)
+    }
+
+    @Test("the place of a button is worked out from the top left of the bar, flipped or not")
+    func localFrame() {
+        let frame = CGRect(x: 10, y: 4, width: 28, height: 24)
+        #expect(EditorContentView.local(frame, barHeight: 52, isFlipped: true) == frame)
+        #expect(
+            EditorContentView.local(frame, barHeight: 52, isFlipped: false)
+                == CGRect(x: 10, y: 24, width: 28, height: 24))
+    }
+
+    @Test("a view that has left its window has no place for the buttons any more")
+    func toolFramesAfterTheWindowIsGone() {
+        let (view, _, window) = makeWindowed()
+        defer { withExtendedLifetime(window) {} }
+        #expect(spin { view.frameOnScreen(of: .select) != nil })
+
+        window.contentView = NSView()
+
+        #expect(view.window == nil)
+        #expect(view.frameOnScreen(of: .select) == nil)
+    }
+
+    @Test("a view that is in no window has no place for the buttons")
+    func toolFramesWithoutAWindow() {
+        let (view, _) = make()
+        #expect(view.frameOnScreen(of: .arrow) == nil)
+    }
+
+    @Test("the buttons are told of when the bar is laid out, and again only when they move")
+    func toolFramesAreTold() {
+        _ = NSApplication.shared
+        let state = EditorState(
+            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 848, height: 548))
+        let view = EditorContentView(
+            shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
+            auto: AutoMosaic(state: state, detect: { [] }), onSave: {}, onCopy: {})
+        var told = 0
+        let subscription = view.toolFramesChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+        #expect(view.frameOnScreen(of: .arrow) == nil)
+
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 848, height: 600), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        #expect(spin { told > 0 })
+        #expect(view.frameOnScreen(of: .arrow) != nil)
+
+        // A wider window moves none of them: they are left of the middle.
+        let before = told
+        window.setContentSize(CGSize(width: 1000, height: 600))
+        view.layoutSubtreeIfNeeded()
+        _ = spin(for: 0.2) { false }
+        #expect(told == before)
+    }
+
+    @Test("a click on a button of the bar is for the bar, and not for the view behind it")
+    func buttonIsNotTheDragView() throws {
+        let (view, _, window) = makeWindowed()
+        defer { withExtendedLifetime(window) {} }
+        #expect(spin { view.frameOnScreen(of: .select) != nil })
+
+        let arrow = try #require(view.frameOnScreen(of: .arrow))
+        let middle = CGRect(origin: CGPoint(x: arrow.midX, y: arrow.midY), size: .zero)
+        let onTheButton = view.convert(window.convertFromScreen(middle).origin, from: nil)
+        let hit = try #require(view.hitTest(onTheButton))
+        #expect(hit !== view.barDrag)
+        #expect(hit.isDescendant(of: view.mainBar))
     }
 
     // MARK: The panel of the decoration and its handle
@@ -323,12 +440,12 @@ struct EditorContentViewTests {
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
     }
 
-    @Test("the handle is as high as the panel, from under the bars to the bottom of the window")
+    @Test("the handle is as high as the panel, from under the bar to the bottom of the window")
     func handleSpansTheEdge() {
         let (view, state) = make()
 
         #expect(view.edgeHandle.frame.minY == view.scrollView.frame.minY)
-        #expect(view.edgeHandle.frame.maxY == view.attributeBar.frame.minY)
+        #expect(view.edgeHandle.frame.maxY == view.mainBar.frame.minY)
         state.setDecorationPanel(open: true)
         view.layoutSubtreeIfNeeded()
         #expect(view.edgeHandle.frame.minY == view.decorationPanel.frame.minY)
@@ -357,9 +474,8 @@ struct EditorContentViewTests {
         #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 548))
         #expect(state.zoom.scale == 1)
         #expect(view.scrollView.magnification == 1)
-        // The bars have the whole width: the panel starts under them.
-        #expect(view.mainBar.frame == CGRect(x: 0, y: 584, width: 848, height: 44))
-        #expect(view.attributeBar.frame == CGRect(x: 0, y: 548, width: 848, height: 36))
+        // The bar has the whole width: the panel starts under it.
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 548, width: 848, height: 52))
         // What is over the canvas is over the canvas, and the panel is over all, the handle
         // included: a handle that is going down as the panel comes out is covered by it.
         #expect(view.overlay.frame == view.scrollView.frame)
@@ -409,15 +525,15 @@ struct EditorContentViewTests {
         view.setFrameSize(CGSize(width: 1200, height: 900))
         view.layoutSubtreeIfNeeded()
 
-        #expect(view.decorationPanel.frame == CGRect(x: 936, y: 0, width: 264, height: 820))
-        #expect(view.edgeHandle.frame == CGRect(x: 1174, y: 0, width: 26, height: 820))
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1200, height: 820))
+        #expect(view.decorationPanel.frame == CGRect(x: 936, y: 0, width: 264, height: 848))
+        #expect(view.edgeHandle.frame == CGRect(x: 1174, y: 0, width: 26, height: 848))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1200, height: 848))
         // PARKED (handle beside the open panel): it was on the left of the panel.
-        // #expect(view.edgeHandle.frame == CGRect(x: 910, y: 0, width: 26, height: 820))
+        // #expect(view.edgeHandle.frame == CGRect(x: 910, y: 0, width: 26, height: 848))
 
         state.setDecorationPanel(open: false)
         view.layoutSubtreeIfNeeded()
-        #expect(view.edgeHandle.frame == CGRect(x: 1174, y: 0, width: 26, height: 820))
+        #expect(view.edgeHandle.frame == CGRect(x: 1174, y: 0, width: 26, height: 848))
     }
 
     // MARK: The crop tool
@@ -478,7 +594,7 @@ struct EditorContentViewTests {
             shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
             auto: AutoMosaic(state: state, detect: { [] }), onSave: {}, onCopy: {},
             imagePicker: FakeImagePicker(), scheduler: ManualScheduler(), reduceMotion: { true })
-        view.frame = CGRect(x: 0, y: 0, width: 848, height: 628)
+        view.frame = CGRect(x: 0, y: 0, width: 848, height: 600)
         view.layoutSubtreeIfNeeded()
 
         #expect(view.edgeHandle.isHidden)
@@ -799,13 +915,13 @@ struct EditorContentViewTests {
         #expect(scheduler.pending == 0)
     }
 
-    @Test("a pointer that passes along the bars above the edge does not bring the handle")
-    func barsDoNotBringTheHandle() throws {
+    @Test("a pointer that passes along the bar above the edge does not bring the handle")
+    func barDoesNotBringTheHandle() throws {
         let scheduler = ManualScheduler()
         let (view, _, window) = makeWindowed(scheduler: scheduler)
         defer { withExtendedLifetime(window) {} }
 
-        for y in stride(from: 552.0, to: 628.0, by: 8) {
+        for y in stride(from: 552.0, to: 600.0, by: 8) {
             try view.mouseMoved(with: moved(view, to: CGPoint(x: 845, y: y)))
         }
         scheduler.advance(by: 60)
