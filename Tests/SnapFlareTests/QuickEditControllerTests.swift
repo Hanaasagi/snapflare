@@ -1,0 +1,876 @@
+import CoreGraphics
+import Testing
+
+@testable import SnapFlare
+
+/// The editing of a selection in place (M10.5, F-014): what a press, a drag and a key do to the
+/// selection, to the annotations and to how the bar is placed, on the real state of the editor and
+/// with no window.
+@MainActor
+@Suite("QuickEditController")
+struct QuickEditControllerTests {
+    /// A display of 1000 × 700 points, with the origin of its own: not that of the global space, so
+    /// that a rectangle that is turned into global points shows it.
+    private let display = DisplayInfo(
+        id: 7, frame: CGRect(x: -1000, y: 50, width: 1000, height: 700))
+    private let selection = CGRect(x: 300, y: 200, width: 400, height: 300)
+    private let bar = CGSize(width: 480, height: 40)
+
+    /// The picture of the display: two pixels to the point unless `scale` says otherwise.
+    private func shot(scale: CGFloat = 2) -> Shot {
+        Shot(
+            image: TestImages.redBlue(width: Int(1000 * scale), height: Int(700 * scale)),
+            scale: scale)
+    }
+
+    private func make(
+        region: CGRect? = nil, memory: EditorStyleMemory? = nil,
+        scheduler: any Scheduler = ManualScheduler(),
+        visible: CGRect = CGRect(x: 0, y: 33, width: 1000, height: 667), scale: CGFloat = 2
+    ) -> QuickEditController {
+        QuickEditController(
+            display: display, shot: shot(scale: scale), region: region ?? selection,
+            visibleFrame: visible, memory: memory, scheduler: scheduler)
+    }
+
+    private func result(of controller: QuickEditController) -> QuickEditResultBox {
+        let box = QuickEditResultBox()
+        controller.onFinish = { box.results.append($0) }
+        return box
+    }
+
+    private func key(
+        _ code: UInt16, _ characters: String = "", _ modifiers: EditorKeyEvent.Modifiers = []
+    ) -> EditorKeyEvent {
+        EditorKeyEvent(keyCode: code, characters: characters, modifiers: modifiers)
+    }
+
+    private let returnKey: UInt16 = 36
+    private let escapeKey: UInt16 = 53
+
+    /// A drag with a press at `from`, a move to `to`, and the release there.
+    private func drag(
+        _ controller: QuickEditController, from: CGPoint, to: CGPoint, option: Bool = false
+    ) {
+        controller.pointerDown(at: from, option: option)
+        controller.pointerDragged(to: to)
+        controller.pointerUp(at: to)
+    }
+
+    // MARK: The start
+
+    @Test("the picture is the whole display at 100%, and the selection is where it was made")
+    func start() {
+        let controller = make()
+
+        #expect(controller.region == selection)
+        #expect(controller.state.imageSize == CGSize(width: 1000, height: 700))
+        #expect(controller.state.zoom.scale == 1)
+        #expect(controller.state.annotations.isEmpty)
+        #expect(!controller.isFinished)
+    }
+
+    @Test("a selection that is not on the pixels is put on them, as it is made")
+    func startOnThePixels() {
+        let off = CGRect(x: 300.3, y: 200.2, width: 400.4, height: 300.1)
+
+        let controller = make(region: off)
+
+        // Two pixels to the point: every edge is on a multiple of a half, the nearest one.
+        #expect(controller.region == CGRect(x: 300.5, y: 200, width: 400, height: 300.5))
+    }
+
+    @Test("on a display of one pixel to the point, the selection is on whole points, pulled or not")
+    func wholePointsAtAScaleOfOne() {
+        let off = CGRect(x: 300.3, y: 200.2, width: 400.4, height: 300.1)
+
+        let controller = make(region: off, scale: 1)
+
+        // The nearest whole point for every edge: 300.3 and 700.7, 200.2 and 500.3.
+        #expect(controller.region == CGRect(x: 300, y: 200, width: 401, height: 300))
+
+        // A corner that is pulled to a place between two points ends on one of them too.
+        drag(controller, from: CGPoint(x: 701, y: 500), to: CGPoint(x: 650.4, y: 420.6))
+        #expect(controller.region == CGRect(x: 300, y: 200, width: 350, height: 221))
+    }
+
+    @Test("the tool that was used last is the one the editing starts with, arrow when none was")
+    func startingTool() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+
+        #expect(make(memory: memory).state.tool == .arrow)
+        memory.setLastTool(.spotlight)
+        #expect(make(memory: memory).state.tool == .spotlight)
+        #expect(make(memory: nil).state.tool == .arrow)
+    }
+
+    @Test("a tool that is chosen in the editing is the tool that the editor starts with next time")
+    func choosingIsRemembered() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        let controller = make(memory: memory)
+
+        controller.state.pressTool(.mosaic)
+
+        #expect(memory.lastTool() == .mosaic)
+    }
+
+    @Test("the bar has every tool of the editor but the crop")
+    func tools() {
+        #expect(QuickEditController.tools == EditorTool.allCases.filter { $0 != .crop })
+        #expect(!QuickEditController.tools.contains(.crop))
+        #expect(QuickEditController.tools.count == 9)
+    }
+
+    // MARK: The selection
+
+    @Test(
+        "a handle is pulled with any tool: the corner takes two edges, and the mouse keeps its hold"
+    )
+    func pullingACorner() {
+        let controller = make()
+        // 3 points off the corner at (700, 500), inside its reach.
+        controller.pointerDown(at: CGPoint(x: 703, y: 502))
+        #expect(controller.isAdjusting)
+        controller.pointerDragged(to: CGPoint(x: 803, y: 602))
+        controller.pointerUp(at: CGPoint(x: 803, y: 602))
+
+        // The corner went by the distance the mouse did, not to the mouse.
+        #expect(controller.region == CGRect(x: 300, y: 200, width: 500, height: 400))
+        #expect(!controller.isAdjusting)
+        #expect(controller.state.annotations.isEmpty)
+    }
+
+    @Test("an edge is pulled anywhere along it, and only on its own side")
+    func pullingAnEdge() {
+        let controller = make()
+
+        // On the left edge, a long way from its handle, and 3 points inside it.
+        drag(controller, from: CGPoint(x: 303, y: 230), to: CGPoint(x: 253, y: 400))
+
+        #expect(controller.region == CGRect(x: 250, y: 200, width: 450, height: 300))
+    }
+
+    @Test("the selection does not leave the display, and a side is never shorter than 8 points")
+    func limits() {
+        let controller = make()
+
+        drag(controller, from: CGPoint(x: 700, y: 500), to: CGPoint(x: 5000, y: 5000))
+        #expect(controller.region == CGRect(x: 300, y: 200, width: 700, height: 500))
+
+        let thin = make()
+        drag(thin, from: CGPoint(x: 700, y: 350), to: CGPoint(x: 301, y: 350))
+        #expect(thin.region.width >= 8)
+    }
+
+    @Test("every size of the selection is on the pixels")
+    func alwaysOnThePixels() {
+        let controller = make()
+
+        controller.pointerDown(at: CGPoint(x: 700, y: 500))
+        for step in 1...20 {
+            controller.pointerDragged(to: CGPoint(x: 700 + 7.37 * Double(step), y: 500 + 3.11))
+            let r = controller.region
+            for value in [r.minX, r.minY, r.maxX, r.maxY] {
+                #expect(value * 2 == (value * 2).rounded())
+            }
+        }
+        controller.pointerUp(at: CGPoint(x: 800, y: 503))
+    }
+
+    @Test("⌥ carries the selection with any tool, by the distance the mouse goes")
+    func carryingWithOption() {
+        let controller = make()
+
+        controller.pointerDown(at: CGPoint(x: 500, y: 350), option: true)
+        #expect(controller.isAdjusting)
+        controller.pointerDragged(to: CGPoint(x: 540, y: 380))
+        #expect(controller.region == CGRect(x: 340, y: 230, width: 400, height: 300))
+        controller.pointerUp(at: CGPoint(x: 540, y: 380))
+
+        #expect(!controller.isAdjusting)
+        #expect(controller.state.annotations.isEmpty)
+    }
+
+    @Test("a selection that is carried to the edge of the display stops there, whole")
+    func carriedToTheEdge() {
+        let controller = make()
+
+        drag(controller, from: CGPoint(x: 500, y: 350), to: CGPoint(x: 2500, y: 2500), option: true)
+
+        #expect(controller.region == CGRect(x: 600, y: 400, width: 400, height: 300))
+    }
+
+    @Test("the select tool carries the selection from a place that has nothing of the picture")
+    func carryingWithTheSelectTool() {
+        let controller = make()
+        controller.state.selectTool(.select)
+
+        drag(controller, from: CGPoint(x: 500, y: 350), to: CGPoint(x: 460, y: 330))
+
+        #expect(controller.region == CGRect(x: 260, y: 180, width: 400, height: 300))
+    }
+
+    @Test("the select tool takes hold of an annotation instead, and leaves the selection")
+    func selectToolOnAnAnnotation() {
+        let controller = make()
+        controller.state.selectTool(.rectangle)
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+        controller.state.selectTool(.select)
+
+        // On the left side of the rectangle, away from its handles.
+        drag(controller, from: CGPoint(x: 350, y: 290), to: CGPoint(x: 380, y: 310))
+
+        #expect(controller.region == selection)
+        #expect(controller.state.annotations[0].box.origin == CGPoint(x: 380, y: 270))
+    }
+
+    @Test(
+        "Esc during a drag of the selection puts it back, and the mouse that is still down does nothing"
+    )
+    func escapeDuringADrag() {
+        let controller = make()
+        let box = result(of: controller)
+
+        controller.pointerDown(at: CGPoint(x: 700, y: 500))
+        controller.pointerDragged(to: CGPoint(x: 800, y: 600))
+        controller.escape()
+
+        #expect(controller.region == selection)
+        #expect(!controller.isAdjusting)
+        #expect(box.results.isEmpty)
+
+        controller.pointerDragged(to: CGPoint(x: 900, y: 650))
+        controller.pointerUp(at: CGPoint(x: 900, y: 650))
+        #expect(controller.region == selection)
+    }
+
+    // MARK: The picture
+
+    @Test("a tool draws inside the selection, and a point outside it is held on its edge")
+    func drawingIsHeldInside() {
+        let controller = make()
+
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 900, y: 650))
+
+        #expect(controller.region == selection)
+        let arrow = controller.state.annotations[0]
+        #expect(arrow.kind == .arrow)
+        #expect(arrow.end == CGPoint(x: 700, y: 500))
+    }
+
+    @Test("a press inside the reach of an edge is the selection's, not the tool's")
+    func nearTheEdgeIsTheSelections() {
+        let controller = make()
+
+        drag(controller, from: CGPoint(x: 303, y: 400), to: CGPoint(x: 320, y: 400))
+
+        #expect(controller.state.annotations.isEmpty)
+        #expect(controller.region == CGRect(x: 317, y: 200, width: 383, height: 300))
+    }
+
+    @Test("a press outside the selection does nothing, but ends the text that is being typed")
+    func pressOutside() {
+        let controller = make()
+        controller.state.selectTool(.text)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerUp(at: CGPoint(x: 350, y: 250))
+        #expect(controller.state.isEditingText)
+
+        controller.pointerDown(at: CGPoint(x: 100, y: 100))
+        controller.pointerDragged(to: CGPoint(x: 150, y: 150))
+        controller.pointerUp(at: CGPoint(x: 150, y: 150))
+
+        #expect(!controller.state.isEditingText)
+        #expect(controller.region == selection)
+        #expect(!controller.isAdjusting)
+    }
+
+    @Test("Esc ends a text that is being typed, and does not give the screenshot up")
+    func escapeEndsTheText() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.state.selectTool(.text)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerUp(at: CGPoint(x: 350, y: 250))
+        #expect(controller.state.isEditingText)
+
+        controller.escape()
+
+        #expect(!controller.state.isEditingText)
+        #expect(box.results.isEmpty)
+        controller.escape()
+        #expect(box.results == [.cancelled])
+    }
+
+    // MARK: Ending
+
+    @Test("✓ gives the selection in global points, and the annotations as they are")
+    func confirming() throws {
+        let controller = make()
+        let box = result(of: controller)
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+
+        controller.confirm()
+
+        // The display is 700 high at y 50: a selection that has its top 200 from the top of the
+        // display has its bottom at 50 + 700 − 200 − 300 = 250 in global points.
+        let expected = CGRect(x: -700, y: 250, width: 400, height: 300)
+        guard case .confirmed(let rect, let annotations)? = box.results.first else {
+            Issue.record("no confirmation: \(box.results)")
+            return
+        }
+        #expect(rect == expected)
+        #expect(annotations.count == 1)
+        #expect(controller.isFinished)
+    }
+
+    @Test("✓ keeps a text that is being typed")
+    func confirmingKeepsTheText() throws {
+        let controller = make()
+        let box = result(of: controller)
+        controller.state.selectTool(.text)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerUp(at: CGPoint(x: 350, y: 250))
+        controller.state.textChanged(to: "hello")
+
+        controller.confirm()
+
+        guard case .confirmed(_, let annotations)? = box.results.first else {
+            Issue.record("no confirmation: \(box.results)")
+            return
+        }
+        #expect(annotations.map(\.text) == ["hello"])
+    }
+
+    @Test("✓ with nothing drawn on it gives no annotations")
+    func confirmingNothingDrawn() {
+        let controller = make()
+        let box = result(of: controller)
+
+        controller.confirm()
+
+        guard case .confirmed(_, let annotations)? = box.results.first else {
+            Issue.record("no confirmation: \(box.results)")
+            return
+        }
+        #expect(annotations.isEmpty)
+    }
+
+    @Test("✕ gives the screenshot up, and an ending is told once")
+    func cancelling() {
+        let controller = make()
+        let box = result(of: controller)
+
+        controller.cancel()
+        controller.confirm()
+        controller.cancel()
+
+        #expect(box.results == [.cancelled])
+    }
+
+    @Test("✓ waits for the mouse to be let go")
+    func confirmingInTheMiddleOfADrag() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+
+        controller.confirm()
+        #expect(box.results.isEmpty)
+
+        controller.pointerUp(at: CGPoint(x: 360, y: 260))
+        controller.confirm()
+        #expect(box.results.count == 1)
+    }
+
+    @Test("✓ is taken while the bar is held: nothing of that is unfinished, and it must not wait")
+    func confirmingWhileTheBarIsHeld() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.setBarSize(bar)
+        controller.barDragged(by: CGSize(width: -50, height: 20))
+        #expect(controller.isDraggingBar)
+
+        controller.confirm()
+        #expect(box.results.count == 1)
+
+        // The mouse that is let go afterwards has nothing to say to anybody.
+        controller.barDragEnded()
+        #expect(box.results.count == 1)
+    }
+
+    @Test("an ending that came after the end is not told, and the mouse does nothing then")
+    func afterTheEnd() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.cancel()
+
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerDragged(to: CGPoint(x: 400, y: 300))
+        controller.pointerUp(at: CGPoint(x: 400, y: 300))
+
+        #expect(box.results == [.cancelled])
+        #expect(controller.state.annotations.isEmpty)
+    }
+
+    // MARK: The keyboard
+
+    @Test("↩ and Enter give ✓, except in a text, where they are a new line")
+    func returnKeys() {
+        let first = make()
+        let firstBox = result(of: first)
+        #expect(first.handle(key(returnKey, "\r")))
+        #expect(firstBox.results.count == 1)
+
+        let enter = make()
+        let enterBox = result(of: enter)
+        #expect(enter.handle(key(76, "\r")))
+        #expect(enterBox.results.count == 1)
+
+        let typing = make()
+        let typingBox = result(of: typing)
+        typing.state.selectTool(.text)
+        typing.pointerDown(at: CGPoint(x: 350, y: 250))
+        typing.pointerUp(at: CGPoint(x: 350, y: 250))
+        #expect(!typing.handle(key(returnKey, "\r")))
+        #expect(typingBox.results.isEmpty)
+    }
+
+    @Test("↩ is left to an input method that is composing")
+    func returnWhileComposing() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.isComposing = { true }
+
+        #expect(!controller.handle(key(returnKey, "\r")))
+        #expect(box.results.isEmpty)
+    }
+
+    @Test("↩ with a modifier is not ✓")
+    func returnWithAModifier() {
+        let controller = make()
+        let box = result(of: controller)
+
+        #expect(!controller.handle(key(returnKey, "\r", [.shift])))
+        #expect(box.results.isEmpty)
+    }
+
+    @Test("Esc as a key is the same as Esc as the hot key")
+    func escapeKeyPress() {
+        let controller = make()
+        let box = result(of: controller)
+
+        #expect(controller.handle(key(escapeKey)))
+
+        #expect(box.results == [.cancelled])
+    }
+
+    @Test("⌘C is ✓ with nothing selected, and copies the annotation when there is one")
+    func copyKey() {
+        let plain = make()
+        let plainBox = result(of: plain)
+        #expect(plain.handle(key(8, "c", [.command])))
+        #expect(plainBox.results.count == 1)
+
+        let selected = make()
+        let selectedBox = result(of: selected)
+        selected.state.selectTool(.rectangle)
+        drag(selected, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+        #expect(selected.state.selectedAnnotation != nil)
+        #expect(selected.handle(key(8, "c", [.command])))
+        #expect(selectedBox.results.isEmpty)
+    }
+
+    @Test("⌘S is ✓, and ⌘W is ✕")
+    func saveAndCloseKeys() {
+        let save = make()
+        let saveBox = result(of: save)
+        #expect(save.handle(key(1, "s", [.command])))
+        #expect(saveBox.results.count == 1)
+        if case .confirmed? = saveBox.results.first {} else { Issue.record("not a confirmation") }
+
+        let close = make()
+        let closeBox = result(of: close)
+        #expect(close.handle(key(13, "w", [.command])))
+        #expect(closeBox.results == [.cancelled])
+    }
+
+    @Test("⌘Z takes back a drawing, and the keys of the zoom do nothing")
+    func undoAndZoomKeys() {
+        let controller = make()
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+        #expect(controller.state.annotations.count == 1)
+
+        #expect(controller.handle(key(6, "z", [.command])))
+        #expect(controller.state.annotations.isEmpty)
+
+        for zoom in [key(24, "=", [.command]), key(27, "-", [.command]), key(29, "0", [.command])] {
+            #expect(controller.handle(zoom))
+            #expect(controller.state.zoom.scale == 1)
+        }
+    }
+
+    @Test("a key of nobody's is not taken")
+    func otherKeys() {
+        let controller = make()
+
+        #expect(!controller.handle(key(0, "a")))
+        #expect(!controller.handle(key(0, "a", [.command, .option])))
+    }
+
+    // MARK: The bar and the card
+
+    @Test("there is no bar until the views have said how large it is")
+    func noBarBeforeItIsMeasured() {
+        let controller = make()
+
+        #expect(controller.layout.bar == nil)
+        controller.setBarSize(bar)
+        #expect(controller.layout.bar != nil)
+    }
+
+    @Test("the bar is under the selection, with its right edge on the selection's")
+    func barUnderTheSelection() {
+        let controller = make()
+        controller.setBarSize(bar)
+
+        let layout = controller.layout
+
+        #expect(layout.region == selection)
+        #expect(layout.bar == CGRect(x: 220, y: 508, width: 480, height: 40))
+        #expect(!layout.isAdjusting)
+    }
+
+    @Test("the bar and the card go while the selection is changed, and come back after")
+    func barGoesWhileAdjusting() {
+        let controller = make()
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setToolFrames([.arrow: CGRect(x: 40, y: 8, width: 28, height: 24)])
+        #expect(controller.layout.card != nil)
+
+        controller.pointerDown(at: CGPoint(x: 700, y: 500))
+        controller.pointerDragged(to: CGPoint(x: 720, y: 520))
+        #expect(controller.layout.bar == nil)
+        #expect(controller.layout.card == nil)
+        #expect(controller.layout.isAdjusting)
+        controller.pointerUp(at: CGPoint(x: 720, y: 520))
+
+        let after = controller.layout
+        #expect(after.bar == CGRect(x: 240, y: 528, width: 480, height: 40))
+        #expect(after.card != nil)
+        #expect(!after.isAdjusting)
+    }
+
+    @Test(
+        "a bar that is carried stays where it is put, held in the display, while the selection changes"
+    )
+    func carryingTheBar() {
+        let controller = make()
+        controller.setBarSize(bar)
+
+        controller.barDragged(by: CGSize(width: -100, height: -300))
+        let carried = controller.layout.bar
+        #expect(carried == CGRect(x: 120, y: 208, width: 480, height: 40))
+        #expect(controller.isDraggingBar)
+        #expect(controller.cursor(at: CGPoint(x: 10, y: 10)) == .closedHand)
+
+        // Past the edges of the display it stops at them, 8 points in.
+        controller.barDragged(by: CGSize(width: -5000, height: -5000))
+        #expect(controller.layout.bar?.origin == CGPoint(x: 8, y: 41))
+        controller.barDragEnded()
+        #expect(!controller.isDraggingBar)
+
+        // What the selection does now does not move it.
+        drag(controller, from: CGPoint(x: 700, y: 500), to: CGPoint(x: 800, y: 600))
+        #expect(controller.layout.bar?.origin == CGPoint(x: 8, y: 41))
+    }
+
+    @Test("the card is under the bar when the bar is under the selection, with its tool's button")
+    func cardUnderTheBar() throws {
+        let controller = make()
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        // The button of the rectangle, 100 points from the left of the bar.
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+
+        let card = try #require(controller.layout.card)
+
+        #expect(card.edge == .below)
+        // The button is 516 to 540 down the display, and the tip of the caret is 3 under it.
+        #expect(card.frame.minY == 543)
+        // The tip of the caret is under the middle of the button: 220 + 100 + 14.
+        #expect(card.frame.minX + card.caretX == 334)
+    }
+
+    @Test("the card is above the bar when the bar is above the selection")
+    func cardAboveTheBar() throws {
+        // A selection with no room under it: the bar goes above, above the label.
+        let controller = make(region: CGRect(x: 300, y: 300, width: 400, height: 380))
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+
+        let layout = controller.layout
+        let card = try #require(layout.card)
+        let bar = try #require(layout.bar)
+
+        #expect(card.edge == .above)
+        // The button is 8 points under the top of the bar, and the tip is 3 above it.
+        #expect(card.frame.maxY == bar.minY + 8 - 3)
+    }
+
+    @Test(
+        "there is no card for a tool that has no attributes, or after its button is pressed again")
+    func noCard() {
+        let controller = make()
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setToolFrames([
+            .select: CGRect(x: 40, y: 8, width: 28, height: 24),
+            .rectangle: CGRect(x: 100, y: 8, width: 28, height: 24),
+        ])
+
+        controller.state.pressTool(.select)
+        #expect(controller.layout.card == nil)
+
+        controller.state.pressTool(.rectangle)
+        #expect(controller.layout.card != nil)
+        // The button of the tool that is on folds the card.
+        controller.state.pressTool(.rectangle)
+        #expect(controller.layout.card == nil)
+    }
+
+    @Test("the card waits for its size and for the place of the button of its tool")
+    func cardNeedsMeasures() {
+        let controller = make()
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        #expect(controller.layout.card == nil)
+
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        #expect(controller.layout.card == nil)
+
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        #expect(controller.layout.card != nil)
+    }
+
+    @Test(
+        "the views are told of a change of the state once, in the next turn, and of nothing after the end"
+    )
+    func layoutChanges() {
+        let scheduler = ManualScheduler()
+        let controller = make(scheduler: scheduler)
+        var told = 0
+        let subscription = controller.layoutChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        controller.state.selectTool(.rectangle)
+        controller.state.selectTool(.ellipse)
+        controller.state.selectTool(.pen)
+        #expect(told == 0)
+        #expect(scheduler.pending == 1)
+        scheduler.advance(by: 0)
+        #expect(told == 1)
+
+        controller.state.selectTool(.text)
+        controller.cancel()
+        scheduler.advance(by: 0)
+        #expect(told == 1)
+        #expect(scheduler.pending == 0)
+    }
+
+    @Test("measuring again with the same size says nothing")
+    func measuringTwice() {
+        let controller = make()
+        var told = 0
+        let subscription = controller.layoutChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        controller.setBarSize(bar)
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setToolFrames([.arrow: CGRect(x: 1, y: 1, width: 1, height: 1)])
+        controller.setToolFrames([.arrow: CGRect(x: 1, y: 1, width: 1, height: 1)])
+
+        #expect(told == 3)
+    }
+
+    // MARK: More of the mouse, and of the bar
+
+    @Test("a press while a copy or a save is under way is not taken")
+    func pressWhileBusy() {
+        let controller = make()
+        controller.state.beginExport()
+
+        controller.pointerDown(at: CGPoint(x: 703, y: 502))
+        #expect(!controller.isAdjusting)
+        controller.pointerDown(at: CGPoint(x: 450, y: 350))
+        #expect(!controller.isDragging)
+
+        controller.state.endExport()
+        controller.pointerDown(at: CGPoint(x: 703, y: 502))
+        #expect(controller.isAdjusting)
+        controller.pointerUp(at: CGPoint(x: 703, y: 502))
+    }
+
+    @Test("a point that is dragged out of the selection is held on its edge while the drag goes on")
+    func draftIsHeldInside() {
+        let controller = make()
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+
+        controller.pointerDragged(to: CGPoint(x: 900, y: 650))
+
+        #expect(controller.state.draft?.end == CGPoint(x: 700, y: 500))
+        controller.pointerUp(at: CGPoint(x: 900, y: 650))
+    }
+
+    @Test("a drag that leaves the selection as it is does not say that it changed")
+    func unchangedSelectionIsNotTold() {
+        let controller = make()
+        var told = 0
+        let subscription = controller.layoutChanged.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        controller.pointerDown(at: CGPoint(x: 700, y: 500))
+        let afterThePress = told
+        controller.pointerDragged(to: CGPoint(x: 700, y: 500))
+        controller.pointerDragged(to: CGPoint(x: 700, y: 500))
+        #expect(told == afterThePress)
+
+        controller.pointerDragged(to: CGPoint(x: 720, y: 520))
+        #expect(told == afterThePress + 1)
+        controller.pointerDragged(to: CGPoint(x: 720, y: 520))
+        #expect(told == afterThePress + 1)
+        controller.pointerUp(at: CGPoint(x: 720, y: 520))
+    }
+
+    @Test(
+        "a drag is always from the selection as it was when it began, over the other edge and back")
+    func pulledOverAndBack() {
+        let controller = make()
+        let bounds = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        // The left edge, in the middle, which is where its handle is.
+        controller.pointerDown(at: CGPoint(x: 300, y: 350))
+
+        for x in [800.0, 850.0, 500.0, 300.0] {
+            controller.pointerDragged(to: CGPoint(x: x, y: 350))
+            let expected = CropGeometry.aligned(
+                CropGeometry.resized(selection, .left, to: CGPoint(x: x, y: 350), within: bounds),
+                scale: 2, within: bounds)
+            #expect(controller.region == expected, "x = \(x)")
+        }
+        controller.pointerUp(at: CGPoint(x: 300, y: 350))
+
+        #expect(controller.region == selection)
+    }
+
+    @Test(
+        "Esc in the middle of a drawing leaves it, and the mouse that is still down draws nothing")
+    func escapeInADrawing() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerDragged(to: CGPoint(x: 500, y: 400))
+        #expect(controller.isDragging)
+
+        controller.escape()
+
+        #expect(!controller.isDragging)
+        #expect(box.results.isEmpty)
+        controller.pointerDragged(to: CGPoint(x: 600, y: 450))
+        controller.pointerUp(at: CGPoint(x: 600, y: 450))
+        #expect(controller.state.annotations.isEmpty)
+    }
+
+    @Test("a usable area that is not on the display is no area: the bar has the display")
+    func visibleAreaOutsideTheDisplay() throws {
+        let controller = make(visible: CGRect(x: 5_000, y: 5_000, width: 100, height: 100))
+        controller.setBarSize(bar)
+
+        let placed = try #require(controller.layout.bar)
+
+        // Where it goes under the selection when the usable area is the whole display.
+        #expect(placed == CGRect(x: 220, y: 508, width: 480, height: 40))
+    }
+
+    @Test("a bar that is let go beyond the display stays where the display let it be")
+    func barLetGoBeyondTheDisplay() throws {
+        let controller = make()
+        controller.setBarSize(bar)
+        controller.barDragged(by: CGSize(width: 5_000, height: 0))
+        controller.barDragEnded()
+        let shown = try #require(controller.layout.bar)
+
+        // A narrower bar does not follow the end of the display, which it never was at.
+        controller.setBarSize(CGSize(width: 400, height: 40))
+
+        let after = try #require(controller.layout.bar)
+        #expect(after.minX == shown.minX)
+    }
+
+    // MARK: The cursor
+
+    @Test("outside the selection the cursor is the arrow, and on a handle or an edge it pulls")
+    func cursorOnTheSelection() {
+        let controller = make()
+
+        #expect(controller.cursor(at: CGPoint(x: 100, y: 100)) == .arrow)
+        #expect(controller.cursor(at: CGPoint(x: 700, y: 500)) == .resizeTopLeftBottomRight)
+        #expect(controller.cursor(at: CGPoint(x: 700, y: 200)) == .resizeTopRightBottomLeft)
+        #expect(controller.cursor(at: CGPoint(x: 700, y: 350)) == .resizeHorizontal)
+        #expect(controller.cursor(at: CGPoint(x: 500, y: 200)) == .resizeVertical)
+    }
+
+    @Test(
+        "inside the selection it is the tool's, an open hand with ⌥, and with the select tool over nothing"
+    )
+    func cursorInside() {
+        let controller = make()
+        let inside = CGPoint(x: 450, y: 350)
+
+        #expect(controller.cursor(at: inside) == .crosshair)
+        #expect(controller.cursor(at: inside, option: true) == .openHand)
+
+        controller.state.selectTool(.select)
+        #expect(controller.cursor(at: inside) == .openHand)
+    }
+
+    @Test("the select tool over an annotation has the arrow, which is the editor's")
+    func cursorOverAnAnnotation() {
+        let controller = make()
+        controller.state.selectTool(.rectangle)
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+        controller.state.selectTool(.select)
+
+        #expect(controller.cursor(at: CGPoint(x: 350, y: 290)) == .arrow)
+    }
+
+    @Test(
+        "while the selection is carried the hand is shut, and while it is pulled the cursor stays the handle's"
+    )
+    func cursorDuringADrag() {
+        let carried = make()
+        carried.pointerDown(at: CGPoint(x: 450, y: 350), option: true)
+        #expect(carried.cursor(at: CGPoint(x: 900, y: 650)) == .closedHand)
+        carried.pointerUp(at: CGPoint(x: 450, y: 350))
+
+        let pulled = make()
+        pulled.pointerDown(at: CGPoint(x: 700, y: 500))
+        // Far from any handle now: it is still the corner's.
+        #expect(pulled.cursor(at: CGPoint(x: 900, y: 650)) == .resizeTopLeftBottomRight)
+        pulled.pointerUp(at: CGPoint(x: 700, y: 500))
+    }
+}
+
+/// What an editing said at its end, in order.
+@MainActor
+final class QuickEditResultBox {
+    var results: [QuickEditResult] = []
+}

@@ -9,6 +9,8 @@ enum EditorCursor: Equatable {
     case crosshair
     /// Inside the selection of the crop tool, where a drag carries it.
     case openHand
+    /// While the selection, or the bar of the editing in place, is carried (F-014).
+    case closedHand
     /// A ring of `diameter` points of the screen: what the pen or the mosaic covers.
     case brush(diameter: Int)
     /// The text tool, and the text that is being typed.
@@ -67,6 +69,7 @@ enum EditorCursor: Equatable {
         case .arrow: .arrow
         case .crosshair: .crosshair
         case .openHand: .openHand
+        case .closedHand: .closedHand
         case .brush(let diameter): BrushCursor.cursor(diameter: diameter)
         case .iBeam: .iBeam
         case .resizeHorizontal: .resizeLeftRight
@@ -88,12 +91,14 @@ enum EditorCursor: Equatable {
         switch self {
         case .resizeTopLeftBottomRight: .topLeft
         case .resizeTopRightBottomLeft: .topRight
-        case .arrow, .crosshair, .openHand, .brush, .iBeam, .resizeHorizontal, .resizeVertical:
+        case .arrow, .crosshair, .openHand, .closedHand, .brush, .iBeam, .resizeHorizontal,
+            .resizeVertical:
             nil
         }
     }
 
-    private static func cursor(for handle: AnnotationHandle) -> EditorCursor {
+    /// The cursor that pulls the way `handle` does.
+    static func cursor(for handle: AnnotationHandle) -> EditorCursor {
         switch handle {
         case .left, .right: .resizeHorizontal
         case .top, .bottom: .resizeVertical
