@@ -33,11 +33,12 @@ enum EditorTool: String, Sendable, CaseIterable {
     }
 }
 
-/// What the attribute bar shows.
+/// What the layer of the attributes shows (M10.4), above the bar and out of the editor window.
 enum EditorAttributes: Equatable, Sendable {
-    /// Nothing to set: the selection tool with nothing selected. The bar shows a line of help.
+    /// Nothing to set: the selection tool with nothing selected. The layer is not there; the
+    /// tooltip of the tool says what it is for.
     case hint
-    /// Nothing to set either: the crop tool. The bar shows a line that says how it is used.
+    /// Nothing to set either: the crop tool. The layer is a line that says how it is used.
     case cropHint
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
@@ -46,8 +47,9 @@ enum EditorAttributes: Equatable, Sendable {
 }
 
 /// Everything that changes while an image is edited (F-005): the annotations, the crop, the tool,
-/// the selection, the history, the zoom. The canvas and the bars only show it and report what the
-/// user did; the rules are here, where they can be tested without a window.
+/// the selection, the history, the zoom. The canvas, the bar and the layer of the attributes
+/// only show it and report what the user did; the rules are here, where they can be tested
+/// without a window.
 ///
 /// Coordinates are image points (see `Annotation`), whatever the crop is: a crop does not move
 /// the annotations, it only chooses which part of the screenshot is the picture.
@@ -64,15 +66,24 @@ final class EditorState: ObservableObject {
     /// Pixels to a point of the screenshot: 2 on a Retina display. A crop goes to whole pixels.
     let pixelScale: CGFloat
 
-    @Published private(set) var tool: EditorTool = .arrow
+    @Published private(set) var tool: EditorTool = .arrow {
+        didSet {
+            // Another tool brings its own layer of attributes out, whether or not the one of the
+            // tool before it was put away.
+            if tool != oldValue { isAttributeLayerFolded = false }
+        }
+    }
+    /// Whether the user put the layer of the attributes away, by clicking the tool that is on
+    /// (`pressTool`). It does not outlive the tool, nor the window.
+    @Published private(set) var isAttributeLayerFolded = false
     /// The annotations from the bottom to the top.
     @Published private(set) var annotations: [Annotation] = []
     /// What the drag in progress would make, drawn while the mouse is still down. While a text is
     /// typed it is the box behind its words, which the text view in the canvas does not draw.
     ///
     /// It changes with every move of the mouse, and only the canvas shows it, so it does not wake
-    /// everything that looks at the state, the bars among it: the canvas hears of it from
-    /// `draftChanges`, with what it was and what it is.
+    /// everything that looks at the state, the bar and the layer among them: the canvas hears of
+    /// it from `draftChanges`, with what it was and what it is.
     private(set) var draft: Annotation? {
         didSet {
             if oldValue != nil || draft != nil {
@@ -105,8 +116,8 @@ final class EditorState: ObservableObject {
     }
 
     /// The text being typed, or nil. It changes with every key and only the canvas shows it, so,
-    /// like `draft`, it does not wake the bars: the canvas hears of it from `textEditingChanges`,
-    /// after it has.
+    /// like `draft`, it does not wake the bar and the layer: the canvas hears of it from
+    /// `textEditingChanges`, after it has.
     private(set) var textEditing: TextEditing? {
         didSet { textEditingChanges.send() }
     }
@@ -121,8 +132,8 @@ final class EditorState: ObservableObject {
     /// The rectangle that is being chosen with the crop tool, or nil. It is not a step of the
     /// history and not in it, and it is gone with the tool, with a crop, and with an undo or a
     /// redo. It changes with every move of the mouse and only the canvas and the two buttons of
-    /// the crop show it, so, like `draft`, it does not wake the bars: they hear of it from
-    /// `cropSelectionChanges`, with what it was and what it is.
+    /// the crop show it, so, like `draft`, it does not wake the bar and the layer: they hear of
+    /// it from `cropSelectionChanges`, with what it was and what it is.
     private(set) var cropSelection: CGRect? {
         didSet {
             if oldValue != cropSelection {
@@ -625,6 +636,31 @@ final class EditorState: ObservableObject {
         if tool == .crop { toolBeforeCrop = self.tool }
         switchTool(to: tool)
         selection = nil
+    }
+
+    /// A click on the button of `tool` in the bar. It does what `selectTool` does, and when the
+    /// tool was on already puts away the layer of the attributes, or brings it back, as long as
+    /// there is a layer to put away: a tool with nothing to set has none, and a click on it
+    /// changes nothing. A click that ended the typing of a text did that and no more.
+    func pressTool(_ tool: EditorTool) {
+        guard !isBusy, drag == nil else { return }
+        let wasTyping = isEditingText
+        let wasOn = tool == self.tool
+        selectTool(tool)
+        guard wasOn, !wasTyping else { return }
+        switch attributes {
+        case .controls, .cropHint: isAttributeLayerFolded.toggle()
+        case .hint: break
+        }
+    }
+
+    /// Whether the layer of the attributes is on the screen: there is something to show, and the
+    /// user did not put it away.
+    var isAttributeLayerShown: Bool {
+        switch attributes {
+        case .controls, .cropHint: !isAttributeLayerFolded
+        case .hint: false
+        }
     }
 
     /// The tool is `tool` now. What the crop tool had chosen does not outlive it.
