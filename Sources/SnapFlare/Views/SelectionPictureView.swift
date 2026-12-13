@@ -248,7 +248,7 @@ final class SelectionPictureView: NSView {
 
 /// A made-up desktop for the previews: a menu bar and two windows over a gradient, in a light and
 /// a dark version. Nothing here comes from the screen.
-private enum PreviewDesktop {
+enum PreviewDesktop {
     static func image(size: CGSize, scale: CGFloat, dark: Bool) -> CGImage {
         let context = CGContext(
             data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
