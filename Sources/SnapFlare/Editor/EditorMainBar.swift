@@ -32,7 +32,7 @@ struct EditorMainBar: View {
     @Environment(\.locale) private var locale
 
     /// The name of the coordinate space that the frames of the buttons are in.
-    fileprivate static let space = "editor.bar"
+    static let space = "editor.bar"
 
     init(
         state: EditorState, auto: AutoMosaic, chrome: EditorChrome = .standard,
@@ -120,8 +120,9 @@ struct EditorMainBar: View {
     }
 }
 
-/// Where the buttons of the tools are, by tool, in the coordinate space of the bar.
-private struct ToolFramesKey: PreferenceKey {
+/// Where the buttons of the tools are, by tool, in the coordinate space of the bar. The bar of
+/// the editing of a selection (F-014) reports its buttons the same way.
+struct ToolFramesKey: PreferenceKey {
     static let defaultValue: [EditorTool: CGRect] = [:]
 
     static func reduce(value: inout [EditorTool: CGRect], nextValue: () -> [EditorTool: CGRect]) {
@@ -129,15 +130,16 @@ private struct ToolFramesKey: PreferenceKey {
     }
 }
 
-/// Reports where the view it is the background of is, in the coordinate space of the bar.
-private struct ToolFrameReporter: View {
+/// Reports where the view it is the background of is, in the coordinate space `space` of the
+/// bar: the one of the editor's bar, unless it is told another.
+struct ToolFrameReporter: View {
     let tool: EditorTool
+    var space = EditorMainBar.space
 
     var body: some View {
         GeometryReader { proxy in
             Color.clear.preference(
-                key: ToolFramesKey.self,
-                value: [tool: proxy.frame(in: .named(EditorMainBar.space))])
+                key: ToolFramesKey.self, value: [tool: proxy.frame(in: .named(space))])
         }
     }
 }

@@ -39,9 +39,13 @@ final class EditorCanvasView: NSView {
     ///   - isCovered: Whether something over the canvas has the pointer at a point of the
     ///     window, so that the pointer there is the arrow and not the tool's (F-103: the capsule
     ///     of the automatic mosaic). By default nothing does.
+    ///   - handlesPointer: Whether the canvas takes the mouse itself, with the layer on top of
+    ///     it. A canvas that something else takes the mouse for, as the editing of a selection
+    ///     does (F-014), only draws, and holds the text view.
     init(
         shot: Shot, state: EditorState, mosaics: MosaicEffects? = nil,
-        isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false }
+        isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false },
+        handlesPointer: Bool = true
     ) {
         self.shot = shot
         self.state = state
@@ -50,10 +54,12 @@ final class EditorCanvasView: NSView {
             frame: CGRect(
                 origin: .zero, size: EditorCanvasGeometry.canvasSize(forPicture: state.frame)))
 
-        let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
-        layer.frame = bounds
-        layer.autoresizingMask = [.width, .height]
-        addSubview(layer)
+        if handlesPointer {
+            let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
+            layer.frame = bounds
+            layer.autoresizingMask = [.width, .height]
+            addSubview(layer)
+        }
 
         // Something of the editor is about to change: a tool, an annotation, the selection, the
         // zoom. The picture follows it all.
