@@ -22,21 +22,19 @@ protocol CustomImagePicking: AnyObject {
 
 /// What the open panel is asked for, as plain data that a test can look at without a panel: only
 /// pictures, one file and no folder, starting where the last picture was chosen from, with the
-/// words of the language of the user.
+/// name of its button in the language of the user. There is no line of words over the files: the
+/// user who is in the panel knows what they are choosing for.
 struct CustomImagePanelRequest: Equatable {
     /// Where the panel starts; nil for where the system puts it.
     let folder: URL?
     /// What can be chosen: anything that is a picture to the system.
     let contentTypes: [UTType]
-    /// The line the panel shows over the files.
-    let message: String
     /// The name of the button that chooses the file.
     let prompt: String
 
     init(folder: URL?, locale: Locale = .current) {
         self.folder = folder
         contentTypes = [.image]
-        message = RecentsText.string("editor.decorate.customImage.panel.message", locale: locale)
         prompt = RecentsText.string("editor.decorate.customImage.panel.prompt", locale: locale)
     }
 
@@ -48,7 +46,6 @@ struct CustomImagePanelRequest: Equatable {
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = true
-        panel.message = message
         panel.prompt = prompt
         if let folder { panel.directoryURL = folder }
     }

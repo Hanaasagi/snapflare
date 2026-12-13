@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 
 /// What the open panel is asked for when the user chooses the picture of a custom background
 /// (F-005, M10.3, third round): only pictures, one file, starting in the folder of the last one,
-/// in the words of the language of the user. The panel itself needs a screen, and is for the L4
-/// steps of F-005; these tests look at what it is asked for.
+/// with the name of its button in the language of the user, and no line of words over the files:
+/// the user who is in the panel knows what they are choosing for. The panel itself needs a
+/// screen, and is for the L4 steps of F-005; these tests look at what it is asked for.
 @Suite("CustomImagePicker")
 struct CustomImagePickerTests {
     private let english = Locale(identifier: "en")
@@ -38,7 +39,7 @@ struct CustomImagePickerTests {
     }
 
     @Test(
-        "the panel is set up for one picture, a file and no folder, with the words and the folder")
+        "the panel is set up for one picture, a file and no folder, with the button and the folder")
     @MainActor
     func setUp() {
         // A panel that is made and never shown: nothing is on the screen, and no folder is looked
@@ -55,8 +56,9 @@ struct CustomImagePickerTests {
         #expect(!panel.canChooseDirectories)
         #expect(!panel.allowsMultipleSelection)
         #expect(panel.resolvesAliases)
-        #expect(panel.message == request.message)
         #expect(panel.prompt == request.prompt)
+        // No line of words over the files.
+        #expect(panel.message.isEmpty)
         #expect(panel.directoryURL == folder)
     }
 
@@ -72,14 +74,12 @@ struct CustomImagePickerTests {
         #expect(panel.directoryURL == before)
     }
 
-    @Test("the line over the files and the button are in the language of the user")
+    @Test("the button is in the language of the user, and the panel has no line of words")
     func words() {
         let inEnglish = CustomImagePanelRequest(folder: nil, locale: english)
-        #expect(inEnglish.message == "Choose a picture for the background of the decoration.")
         #expect(inEnglish.prompt == "Choose")
 
         let inChinese = CustomImagePanelRequest(folder: nil, locale: chinese)
-        #expect(inChinese.message == "选一张图片，作为装饰的背景。")
         #expect(inChinese.prompt == "选择")
     }
 

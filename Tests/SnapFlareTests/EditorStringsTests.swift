@@ -125,8 +125,7 @@ struct EditorStringsTests {
         Row(key: "editor.action.decorate", english: "Decorate", chinese: "装饰"),
         Row(
             key: "editor.action.decorate.help",
-            english: "Decorate: background, padding, corners, shadow. Click to open the panel.",
-            chinese: "装饰：背景、边距、圆角、阴影。点击展开面板。"),
+            english: "Click to open the panel", chinese: "点击展开面板"),
         Row(
             key: "editor.action.decorate.hide.help",
             english: "Close the decoration panel.", chinese: "收起装饰面板。"),
@@ -161,10 +160,6 @@ struct EditorStringsTests {
             english:
                 "That file could not be read as a picture (it may not be one, or it may be damaged).",
             chinese: "没能把这个文件当作图片读取（可能不是图片，或者文件已损坏）。"),
-        Row(
-            key: "editor.decorate.customImage.panel.message",
-            english: "Choose a picture for the background of the decoration.",
-            chinese: "选一张图片，作为装饰的背景。"),
         Row(
             key: "editor.decorate.customImage.panel.prompt", english: "Choose", chinese: "选择"),
         Row(key: "editor.decorate.wallpaper", english: "Current wallpaper", chinese: "当前壁纸"),

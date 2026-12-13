@@ -13,9 +13,10 @@ import SwiftUI
 /// the bars; the bars have the whole width.
 ///
 /// The panel is not part of the layout. It lies over the canvas, under the bars, and never moves
-/// the canvas or its zoom. The handle that brings it out is a curve on its left edge: at the
-/// right edge of the window while the panel is away, where it comes up when the pointer is there
-/// and not before (`EdgeReveal`), and it goes with the panel as it comes out.
+/// the canvas or its zoom. The handle that brings it out is a lens at the right edge of the
+/// window, which comes up when the pointer is there and not before (`EdgeReveal`), and goes down
+/// as the panel comes out: the panel is a rectangle, and has no handle at its side. It goes back
+/// when the pointer leaves it.
 final class EditorContentView: NSView, EdgeRevealTarget {
     let mainBar: NSHostingView<EditorMainBar>
     let attributeBar: NSHostingView<EditorAttributeBar>
@@ -23,7 +24,8 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     /// The panel of the decoration, at the right edge of the window and under the bars. It is out
     /// while `EditorState.isDecorationPanelOpen`, and hidden, past the edge, while it is not.
     let decorationPanel: NSHostingView<DecorationPanel>
-    /// The handle on the left edge of the panel. It is not there with the crop tool on.
+    /// The handle at the right edge of the window, under the panel. It is not there with the crop
+    /// tool on.
     let edgeHandle: EdgeHandleView
     /// When the handle comes up, and when the panel comes out and goes back.
     let reveal: EdgeReveal
@@ -47,11 +49,17 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     /// is out. This is what slides.
     private lazy var panelOffset = decorationPanel.trailingAnchor.constraint(
         equalTo: trailingAnchor)
-    /// The right side of the handle is the left edge of the panel: with the panel out, that is
-    /// where it stands; with the panel away, it is moved in by the width of the scroller that is
-    /// at the edge, so that the handle is never over the thumb of it. This slides with the panel.
+    /// The right side of the handle is the right edge of the window, moved in by the width of the
+    /// scroller that is at the edge while that scroller has a column of its own, so that the
+    /// handle is never over the thumb of it: `scrollerInset`, which is none for a scroller that
+    /// floats over the canvas.
     private lazy var handleTrailing = edgeHandle.trailingAnchor.constraint(
-        equalTo: decorationPanel.leadingAnchor)
+        equalTo: trailingAnchor)
+    // PARKED (handle beside the open panel): the right side of the handle was the left edge of the
+    // panel, moved in by the scroller's width while the panel was away, and it slid with the panel.
+    //
+    // private lazy var handleTrailing = edgeHandle.trailingAnchor.constraint(
+    //     equalTo: decorationPanel.leadingAnchor)
     private let scheduler: any Scheduler
     /// Whether the panel is out, as of the last time it was told to come or go. The state tells
     /// before it changes, so this is what is true while the panel slides.
@@ -125,8 +133,8 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         let cropOverlay = EditorCropOverlayView(state: state)
         self.cropOverlay = cropOverlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
-        // the buttons of the crop and the panel with its handle, so it asks them where they are:
-        // there the pointer is the arrow.
+        // the buttons of the crop, the panel and the handle, so it asks them where they are: there
+        // the pointer is the arrow.
         scrollView = EditorScrollView(
             canvas: EditorCanvasView(
                 shot: shot, state: state,
@@ -137,8 +145,12 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             state: state)
         super.init(frame: .zero)
 
-        // The panel and its handle are over everything else.
-        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay, panel, handle] {
+        // The handle and the panel are over everything else, and the panel over the handle: a
+        // handle that is going down as the panel comes out is covered by it.
+        //
+        // PARKED (handle beside the open panel): the handle was the last, over the panel, as it
+        // stood at its side: `[…, overlay, panel, handle]`.
+        for subview in [mainBar, attributeBar, scrollView, cropOverlay, overlay, handle, panel] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -191,7 +203,12 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             self?.toolChanged(to: tool)
         }
         .store(in: &subscriptions)
-        // A scroller that comes or goes at the right edge moves the handle out of its way.
+        // A scroller that comes or goes at the right edge, or turns from one kind to the other,
+        // moves the handle out of its way or back. The scroll view takes the new kind from the
+        // same notification that is told here, and not before it, so the clip view is watched as
+        // well: its frame is what changes when the scroller takes room or gives it back. The
+        // first value of the scroller comes with its subscription, and puts the handle where it
+        // belongs for the window that is made.
         if let scroller = scrollView.verticalScroller {
             scroller.publisher(for: \.isHidden).removeDuplicates().sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.scrollerChanged() }
@@ -200,6 +217,13 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         }
         NotificationCenter.default.publisher(
             for: NSScroller.preferredScrollerStyleDidChangeNotification
+        )
+        .sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrollerChanged() }
+        }
+        .store(in: &subscriptions)
+        NotificationCenter.default.publisher(
+            for: NSView.frameDidChangeNotification, object: scrollView.contentView
         )
         .sink { [weak self] _ in
             MainActor.assumeIsolated { self?.scrollerChanged() }
@@ -222,22 +246,27 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     /// Puts the panel where it is out or away, with no sliding.
     private func place(panelOut: Bool) {
         panelOffset.constant = panelOut ? 0 : EditorGeometry.decorationPanelWidth
-        handleTrailing.constant = handleOffset(panelOut: panelOut)
         decorationPanel.isHidden = !panelOut
+        // PARKED (handle beside the open panel): the handle was placed with the panel, at its
+        // side while it was out: `handleTrailing.constant = handleOffset(panelOut: panelOut)`,
+        // where `handleOffset(panelOut:)` was `panelOut ? 0 : -scrollerInset`.
     }
 
-    /// How far the right side of the handle is from the left edge of the panel: none with the
-    /// panel out, and, with the panel away, the width of the scroller, to the left.
-    private func handleOffset(panelOut: Bool) -> CGFloat {
-        panelOut ? 0 : -scrollerInset
+    /// Puts the handle at the right edge of the window, in from it by the room of the scroller.
+    private func placeHandle() {
+        let constant = -scrollerInset
+        guard handleTrailing.constant != constant else { return }
+        handleTrailing.constant = constant
+        needsLayout = true
     }
 
     /// How long the panel takes to come out of the edge, and to go back into it.
     static let slideOutDuration: TimeInterval = 0.22
     static let slideBackDuration: TimeInterval = 0.18
 
-    /// Slides the panel out of the edge, or back into it, and the handle with it; with no window
-    /// to show it, or when the system is asked for less motion, they are there or gone at once.
+    /// Slides the panel out of the edge, or back into it; with no window to show it, or when the
+    /// system is asked for less motion, it is there or gone at once. The handle does not go with
+    /// it: it is down while the panel is out, and stays at the edge, under it.
     private func slide(open: Bool) {
         // A panel that was on its way back and is called out again is not to be hidden.
         hiding?.cancel()
@@ -265,7 +294,8 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             context.timingFunction = CAMediaTimingFunction(name: open ? .easeOut : .easeIn)
             context.allowsImplicitAnimation = true
             panelOffset.animator().constant = open ? 0 : EditorGeometry.decorationPanelWidth
-            handleTrailing.animator().constant = handleOffset(panelOut: open)
+            // PARKED (handle beside the open panel): the handle slid with the panel:
+            // `handleTrailing.animator().constant = handleOffset(panelOut: open)`.
         }
         guard !open else { return }
         // The panel is hidden when it is all the way back, so that it is not in the way of the
@@ -277,10 +307,13 @@ final class EditorContentView: NSView, EdgeRevealTarget {
         }
     }
 
-    /// The handle is up while the pointer has brought it up, and while the panel is out.
+    /// The handle is up while the pointer has brought it up, and is down while the panel is out:
+    /// it has done what it is for, and the panel is a rectangle with no handle at its side.
     private func syncHandle() {
-        edgeHandle.isShown = reveal.isHandleRaised || isPanelOut
+        edgeHandle.isShown = reveal.isHandleRaised && !isPanelOut
         if !edgeHandle.isShown { edgeHandle.isHovered = false }
+        // PARKED (handle beside the open panel): the handle stayed up on the left of the panel
+        // while it was out, turned round: `edgeHandle.isShown = reveal.isHandleRaised || isPanelOut`.
     }
 
     /// The crop tool shows the picture and not its decoration, and has no panel and no handle.
@@ -291,21 +324,24 @@ final class EditorContentView: NSView, EdgeRevealTarget {
 
     // MARK: The scroller
 
-    /// How wide the vertical scroller of the canvas is while there is one: the canvas is larger
-    /// than the window, and has something to scroll. It is at the right edge, where the handle is.
+    /// How much room the vertical scroller of the canvas takes at the right edge, where the
+    /// handle is: its width while there is one, because the canvas is larger than the window and
+    /// has something to scroll, and it is a legacy scroller, which has a column of its own that
+    /// the canvas does not reach. A scroller that floats over the canvas, which is what the
+    /// system has when there is a trackpad, takes no room at all: the canvas goes to the edge of
+    /// the window, and so does the handle.
     var scrollerInset: CGFloat {
-        guard scrollView.hasVerticalScroller, let scroller = scrollView.verticalScroller,
-            !scroller.isHidden
+        guard scrollView.hasVerticalScroller, scrollView.scrollerStyle == .legacy,
+            let scroller = scrollView.verticalScroller, !scroller.isHidden
         else { return 0 }
-        return NSScroller.scrollerWidth(
-            for: scroller.controlSize, scrollerStyle: scrollView.scrollerStyle)
+        return NSScroller.scrollerWidth(for: scroller.controlSize, scrollerStyle: .legacy)
     }
 
-    /// A scroller came or went, or changed its width: a handle at the edge steps aside or back.
+    /// A scroller came or went, or turned from one kind into the other, and the room it takes is
+    /// another: the handle steps aside or back. Also with the panel out, so that the handle is
+    /// where it should be when the panel goes back.
     private func scrollerChanged() {
-        guard !isPanelOut else { return }
-        handleTrailing.constant = handleOffset(panelOut: false)
-        needsLayout = true
+        placeHandle()
     }
 
     // MARK: EdgeRevealTarget
@@ -346,22 +382,24 @@ final class EditorContentView: NSView, EdgeRevealTarget {
             width: EditorGeometry.decorationPanelWidth, height: edgeRegion.height)
     }
 
-    /// The lens of the handle where it rests: on the left of the panel while the panel is out, and
-    /// at the right edge, left of the scroller, while it is away. The lens that is drawn while the
-    /// panel slides is somewhere between, and it is not what the pointer is measured by: that way
-    /// a pointer that is still does not come on and off the handle as it goes by.
-    private func restingHandle(panelOut: Bool) -> EdgeHandleGeometry {
-        let right =
-            panelOut
-            ? bounds.maxX - EditorGeometry.decorationPanelWidth : bounds.maxX - scrollerInset
-        return EdgeHandleGeometry(
+    /// The lens of the handle where it rests: at the right edge of the window, left of the
+    /// scroller when that has a column of its own. The lens that is drawn while the handle comes
+    /// up is not what the pointer is measured by: that way a pointer that is still does not come
+    /// on and off the handle as it grows.
+    ///
+    /// PARKED (handle beside the open panel): with the panel out the lens was on the left of the
+    /// panel, `right = bounds.maxX - EditorGeometry.decorationPanelWidth`, and this was
+    /// `restingHandle(panelOut:)`.
+    private var restingHandle: EdgeHandleGeometry {
+        EdgeHandleGeometry(
             frame: CGRect(
-                x: right - EdgeHandleGeometry.depth, y: edgeRegion.minY,
+                x: bounds.maxX - scrollerInset - EdgeHandleGeometry.depth, y: edgeRegion.minY,
                 width: EdgeHandleGeometry.depth, height: edgeRegion.height))
     }
 
-    /// The strip along the right edge, left of the scroller, where the pointer brings the handle
-    /// up. It reaches a point past the edge, so that the edge itself is in it.
+    /// The strip along the right edge, left of the scroller when that has a column of its own,
+    /// where the pointer brings the handle up. It reaches a point past the edge, so that the edge
+    /// itself is in it.
     private var triggerStrip: CGRect {
         CGRect(
             x: bounds.maxX - scrollerInset - EdgeHandleGeometry.triggerWidth, y: edgeRegion.minY,
@@ -372,12 +410,15 @@ final class EditorContentView: NSView, EdgeRevealTarget {
     func zone(at point: CGPoint) -> EdgeReveal.Zone {
         guard reveal.isAvailable else { return .away }
         if isPanelOut {
-            if restingPanelFrame.contains(point) { return .panel }
-            return restingHandle(panelOut: true).contains(point) ? .handle : .away
+            // The panel is a rectangle, and the handle is down under it: what is not the panel
+            // is away.
+            //
+            // PARKED (handle beside the open panel): the lens on the left of the panel was the
+            // handle's, whatever was brought up: `restingHandle(panelOut: true).contains(point)
+            // ? .handle : .away`.
+            return restingPanelFrame.contains(point) ? .panel : .away
         }
-        if reveal.isHandleRaised, restingHandle(panelOut: false).contains(point) {
-            return .handle
-        }
+        if reveal.isHandleRaised, restingHandle.contains(point) { return .handle }
         return triggerStrip.contains(point) ? .edge : .away
     }
 

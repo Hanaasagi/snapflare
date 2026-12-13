@@ -1,10 +1,20 @@
 import AppKit
 import SwiftUI
 
-/// What the handle looks like (F-005, M10.3): the lens of `EdgeHandleGeometry` in the material of
-/// the bars and of the panel, a hairline along its curve, and a chevron in the middle that points
-/// into the window while the panel is away, and at the edge while it is out. It only draws; the
-/// mouse is `EdgeHandleView`'s.
+/// What the handle looks like (F-005, M10.3): the lens of `EdgeHandleGeometry` in the accent
+/// color, a light rim along its curve, and a white chevron in the middle that points into the
+/// window. It only draws; the mouse is `EdgeHandleView`'s.
+///
+/// PARKED (handle beside the open panel): the handle was up on the left of the panel while the
+/// panel was out, and the chevron turned round to point at the edge. The editor does not show the
+/// handle then, so that turn is not seen; the drawing keeps it (`isPanelOut`) for the day that the
+/// handle is there again.
+///
+/// The lens is the accent color and nothing translucent, as the buttons that are made to be seen
+/// over a picture are (Copy, and the two of the crop): a material takes the color of what is
+/// behind it, which is the gray of the canvas or a picture of the user's, and a handle in that
+/// color is one that nobody sees. The accent color is the system's, in the light appearance and
+/// in the dark, and the white of the chevron and of the rim is on it in both.
 ///
 /// A handle that is down is not drawn. It comes up out of the edge: the lens grows from its
 /// straight side while it fades in, and goes back the same way. The numbers that decide what is
@@ -24,18 +34,24 @@ struct EdgeHandleArt: View {
     static let growDuration: TimeInterval = 0.16
     /// How long the chevron takes to turn round: about as long as the panel takes to come out.
     static let turnDuration: TimeInterval = 0.2
+    /// How much white the pointer lays over the lens.
+    static let hoverVeil: Double = 0.18
+    /// How much of white the rim along the curve is.
+    static let rimOpacity: Double = 0.6
 
     var body: some View {
         ZStack {
-            Lens().fill(.bar)
-            // The tint of the accent color that says the pointer is on it, over the material.
-            Lens().fill(Color.accentColor.opacity(isHovered ? 0.16 : 0))
-            // The hairline is on the curve alone: its straight side is where the window, or the
-            // panel, which has no line of its own here, begins.
-            Curve().stroke(.separator, lineWidth: 1)
+            Lens().fill(Color.accentColor)
+            // The pointer on it: a veil of white that lightens the lens, which says that it is
+            // pressable and not that the color is another one.
+            Lens().fill(Color.white.opacity(isHovered ? Self.hoverVeil : 0))
+            // The rim is on the curve alone: its straight side is where the window begins. It is
+            // what keeps the lens apart from a picture that is of its color, and from a canvas
+            // that is dark.
+            Curve().stroke(Color.white.opacity(Self.rimOpacity), lineWidth: 1)
             Image(systemName: "chevron.left")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(isHovered ? Color.primary : Color.secondary)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Color.white)
                 .rotationEffect(.degrees(isPanelOut ? 180 : 0))
                 .animation(
                     reduceMotion ? nil : .easeInOut(duration: Self.turnDuration),
@@ -65,9 +81,13 @@ struct EdgeHandleArt: View {
     }
 }
 
-/// The handle at the right edge of the window, or on the left of the panel while it is out
-/// (F-005, M10.3): the view that takes the mouse, VoiceOver and the tooltip for it, and holds the
-/// drawing of `EdgeHandleArt`.
+/// The handle at the right edge of the window (F-005, M10.3): the view that takes the mouse,
+/// VoiceOver and the tooltip for it, and holds the drawing of `EdgeHandleArt`.
+///
+/// While the panel is out the handle is down, and only VoiceOver has it: the panel is a rectangle
+/// that is put away by the pointer leaving it, and a lens on its left would be a second edge. The
+/// view still knows that the panel is out, for what VoiceOver says of it and for a press, which
+/// then puts the panel away.
 ///
 /// Only the lens is the handle's. A point of the view that is outside it is nobody's, and falls
 /// through to the canvas under it, so that the handle takes nothing that it does not show. A
@@ -86,6 +106,7 @@ final class EdgeHandleView: NSView, NSViewToolTipOwner {
     }
 
     /// Whether the panel is out: the chevron points at the edge, and a press puts the panel away.
+    /// A handle that is down is not drawn, so what this changes is what VoiceOver says of it.
     var isPanelOut = false {
         didSet { if isPanelOut != oldValue { redraw() } }
     }

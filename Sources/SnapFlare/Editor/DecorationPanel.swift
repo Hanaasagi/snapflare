@@ -41,8 +41,11 @@ struct DecorationPanel: View {
             .frame(width: EditorGeometry.decorationPanelWidth, alignment: .topLeading)
         }
         .frame(width: EditorGeometry.decorationPanelWidth)
-        // The edge on the left of the panel is the curve of the handle, which has its line.
         .background(.bar)
+        // The panel is a rectangle over the canvas, and its left edge has the line that the bars
+        // have under them: 1 point, in the color of separators, in the light appearance and the
+        // dark. It is not dimmed with the controls.
+        .overlay(alignment: .leading) { Rectangle().fill(.separator).frame(width: 1) }
         .disabled(state.isBusy)
     }
 

@@ -24,10 +24,12 @@ protocol EdgeRevealTarget: AnyObject {
 ///
 /// The pointer at the edge brings the handle up after `showDelay`, so that a pointer that only
 /// crosses the edge on its way somewhere else does not. The pointer does not bring the panel out:
-/// a click on the handle does, and a click on it again puts the panel away. A panel that is out,
-/// with its handle, goes back `hideDelay` after the pointer has left both, so that a pointer that
-/// strays out for a moment finds them still there, and a handle that was brought up and not
-/// clicked goes down in the same time after the pointer has left the edge.
+/// a click on the handle does, and the handle goes down as the panel comes out, because the panel
+/// is a rectangle with no handle at its side. A panel that is out goes back `hideDelay` after the
+/// pointer has left it, so that a pointer that strays out for a moment finds it still there, and
+/// a handle that was brought up and not clicked goes down in the same time after the pointer has
+/// left the edge. A click on the handle of a panel that is out, which only VoiceOver and the
+/// keyboard can make, puts the panel away.
 ///
 /// The time comes from a `Scheduler`, so a test moves a clock by hand; what the pointer does and
 /// what the handle and the panel are come in as calls and go out as calls on the `target`.
@@ -39,7 +41,11 @@ final class EdgeReveal {
         case away
         /// In the strip along the right edge of the window, where the handle comes up from.
         case edge
-        /// On the handle: on the lens that is up, at the edge or on the left of the panel.
+        /// On the handle: on the lens that is up, at the right edge of the window.
+        ///
+        /// PARKED (handle beside the open panel): the lens on the left of the panel that is out was
+        /// this zone too. The editor does not say so any more, for there is no lens there; this
+        /// model still takes it, and keeps the panel while the pointer is on it.
         case handle
         /// On the panel that is out.
         case panel
@@ -52,8 +58,8 @@ final class EdgeReveal {
 
     weak var target: (any EdgeRevealTarget)?
 
-    /// Whether the pointer has brought the handle up: it is not the same as the handle being
-    /// there to see, which it also is while the panel is out.
+    /// Whether the pointer, or a click, has brought the handle up. It stays so while the panel is
+    /// out, which has the handle under it and down, and goes with the panel.
     private(set) var isHandleRaised = false
 
     /// Whether there is a panel at all. It is not there with the crop tool on: the handle goes
@@ -102,8 +108,9 @@ final class EdgeReveal {
         }
     }
 
-    /// A click on the handle: the panel comes out, or, when it is out, goes back. This is also
-    /// what a key or VoiceOver does, with no pointer at the edge at all.
+    /// A click on the handle: the panel comes out, or, when it is out, goes back, which is for
+    /// VoiceOver and the keyboard, the handle being under the panel for the pointer. A key or
+    /// VoiceOver does this with no pointer at the edge at all.
     func handleClicked() {
         cancelRaising()
         cancelLowering()

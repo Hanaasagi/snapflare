@@ -27,14 +27,14 @@ struct DecorationPanelTests {
             customImageStatus: customImageStatus)
     }
 
-    private func host(_ state: EditorState, language: String = "en")
+    private func host(_ state: EditorState, language: String = "en", dark: Bool = false)
         -> NSHostingView<some View>
     {
         _ = NSApplication.shared
         let host = NSHostingView(
             rootView: DecorationPanel(state: state)
                 .environment(\.locale, Locale(identifier: language)))
-        host.appearance = NSAppearance(named: .aqua)
+        host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         return host
     }
 
@@ -45,8 +45,10 @@ struct DecorationPanelTests {
 
     /// The panel drawn in a column as high as the window, 264 × 720 points, at a pixel to the
     /// point whatever the screen of the machine is.
-    private func drawn(_ state: EditorState, language: String = "en") throws -> RenderedImage {
-        let view = host(state, language: language)
+    private func drawn(_ state: EditorState, language: String = "en", dark: Bool = false) throws
+        -> RenderedImage
+    {
+        let view = host(state, language: language, dark: dark)
         view.frame = CGRect(x: 0, y: 0, width: Self.width, height: 720)
         view.layoutSubtreeIfNeeded()
         let rep = try #require(
@@ -169,6 +171,43 @@ struct DecorationPanelTests {
                 on.differences(from: off, in: bodyArea) > 1_000,
                 "\(language): the controls are not dimmed")
         }
+    }
+
+    @Test(
+        "the panel is a rectangle with a line along its left edge, which is where it begins over the canvas, in both appearances"
+    )
+    func lineAlongTheLeftEdge() throws {
+        for dark in [false, true] {
+            let image = try drawn(state(), dark: dark)
+            // Down the whole of the edge, and not only where the controls are not: the line is
+            // the edge's, and the next column is the panel's own color.
+            var different = 0
+            var rows = 0
+            for row in stride(from: 4, to: 716, by: 4) {
+                let line = image.pixel(column: 0, row: row)
+                let inside = image.pixel(column: 3, row: row)
+                rows += 1
+                if abs(Int(line.red) - Int(inside.red)) >= 8
+                    || abs(Int(line.green) - Int(inside.green)) >= 8
+                    || abs(Int(line.blue) - Int(inside.blue)) >= 8
+                {
+                    different += 1
+                }
+            }
+            #expect(different == rows, "dark \(dark): \(different) of \(rows) rows have the line")
+            // And only that column: the second one is already what the panel is made of.
+            let second = image.pixel(column: 1, row: 360)
+            let inside = image.pixel(column: 3, row: 360)
+            #expect(abs(Int(second.red) - Int(inside.red)) <= 2, "dark \(dark)")
+        }
+    }
+
+    @Test("the panel has no line of that kind on its right, where the window is")
+    func noLineOnTheRight() throws {
+        let image = try drawn(state())
+        let last = image.pixel(column: Int(Self.width) - 1, row: 360)
+        let inside = image.pixel(column: Int(Self.width) - 4, row: 360)
+        #expect(abs(Int(last.red) - Int(inside.red)) <= 2)
     }
 
     @Test("while Copy or Save is going on the whole panel is dimmed, and the title is not")
