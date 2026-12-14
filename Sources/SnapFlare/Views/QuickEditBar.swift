@@ -7,8 +7,10 @@ import SwiftUI
 ///
 /// It is the editor's bar in little: the same buttons and the same pictures, and a click on the
 /// tool that is on folds and unfolds the card of its attributes, which is a view of its own over
-/// the picture (`QuickEditLayerView`). There is no crop among the tools, since the selection is
-/// what is cut, and no zoom: the picture is the screen, at 100%.
+/// the picture (`QuickEditLayerView`). The ✕ and the ✓ are buttons like the tools, of the same
+/// size with the same picture and room above and below; only the ✓ has its picture in the accent
+/// color, and neither has a fill or a frame. There is no crop among the tools, since the
+/// selection is what is cut, and no zoom: the picture is the screen, at 100%.
 ///
 /// The handle at the left end is a picture only. What takes hold of the bar is a view that lies
 /// over it (`QuickEditGripView`), which is told where the handle is: `gripFrame`.
@@ -78,14 +80,12 @@ struct QuickEditBar: View {
                 state.redo()
             }
             divider
-            HStack(spacing: 6) {
-                EndButton(
-                    role: .cancel, name: "quickEdit.cancel", help: "quickEdit.cancel.help",
-                    action: onCancel)
-                EndButton(
-                    role: .apply, name: "quickEdit.confirm", help: "quickEdit.confirm.help",
-                    action: onConfirm)
-            }
+            BarButton(
+                icon: .cancel, title: "quickEdit.cancel", help: "quickEdit.cancel.help",
+                action: onCancel)
+            BarButton(
+                icon: .confirm, title: "quickEdit.confirm", help: "quickEdit.confirm.help",
+                isProminent: true, action: onConfirm)
         }
         .padding(.horizontal, Self.padding)
         .frame(height: Self.height)
@@ -119,35 +119,6 @@ struct QuickEditBar: View {
             VStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { _ in Circle().frame(width: 3, height: 3) }
             }
-        }
-    }
-
-    /// The ✕ or the ✓: the button of the crop of the editor, with the words of this bar.
-    private struct EndButton: NSViewRepresentable {
-        let role: EditorCropButton.Role
-        /// The keys of the name, which VoiceOver says, and of the tooltip.
-        let name: String
-        let help: String
-        let action: () -> Void
-
-        @Environment(\.locale) private var locale
-
-        func makeNSView(context: Context) -> EditorCropButton {
-            let button = EditorCropButton(role: role, locale: locale, onClick: action)
-            describe(button)
-            return button
-        }
-
-        func updateNSView(_ button: EditorCropButton, context: Context) {
-            describe(button)
-        }
-
-        private func describe(_ button: EditorCropButton) {
-            let bundle = Bundle.snapflare(matching: locale)
-            button.toolTip = String(
-                localized: String.LocalizationValue(help), bundle: bundle, locale: locale)
-            button.setAccessibilityLabel(
-                String(localized: String.LocalizationValue(name), bundle: bundle, locale: locale))
         }
     }
 }

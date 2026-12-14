@@ -140,6 +140,21 @@ struct QuickEditLayerViewTests {
         #expect(rig.grip.frame == QuickEditBar.gripFrame.offsetBy(dx: frame.minX, dy: frame.minY))
     }
 
+    /// Every view under `view`, at any depth.
+    private func descendants(of view: NSView) -> [NSView] {
+        view.subviews + view.subviews.flatMap { descendants(of: $0) }
+    }
+
+    @Test("the ✕ and the ✓ are buttons of the bar like the tools are, not the squares of the crop")
+    func endsOfTheBarAreBarButtons() {
+        let rig = make()
+        rig.bar.layoutSubtreeIfNeeded()
+
+        let squares = descendants(of: rig.bar).filter { $0 is EditorCropButton }
+
+        #expect(squares.isEmpty)
+    }
+
     @Test("the handles are on the selection, and go with it")
     func handlesFollowTheSelection() {
         let rig = make()

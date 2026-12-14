@@ -12,11 +12,11 @@ import Testing
 @Suite("BarButton")
 struct BarButtonTests {
     private func button(
-        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true
+        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true, prominent: Bool = false
     ) -> BarButton {
         BarButton(
-            icon: icon, title: "editor.action.undo", isSelected: selected, isEnabled: enabled,
-            action: {})
+            icon: icon, title: "editor.action.undo", isSelected: selected, isProminent: prominent,
+            isEnabled: enabled, action: {})
     }
 
     /// What the view asks for when nothing limits it.
@@ -25,12 +25,13 @@ struct BarButtonTests {
     }
 
     private func rendered(
-        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true,
+        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true, prominent: Bool = false,
         colorScheme: ColorScheme = .light
     ) throws -> RenderedImage {
         try #require(
             RenderedImage(
-                button(icon, selected: selected, enabled: enabled), colorScheme: colorScheme))
+                button(icon, selected: selected, enabled: enabled, prominent: prominent),
+                colorScheme: colorScheme))
     }
 
     /// The pixels of `image` that are drawn with at least `alpha` of 255, from the top left.
@@ -111,6 +112,42 @@ struct BarButtonTests {
             // Left of the picture, inside the rounded corner of the button.
             #expect(rest.pixel(column: 2, row: 12).isEmpty, "\(icon) at rest")
             #expect(!on.pixel(column: 2, row: 12).isEmpty, "\(icon) on")
+        }
+    }
+
+    @Test(
+        "a prominent button is as big as the others, and has its picture in another color, with no tint"
+    )
+    func prominent() throws {
+        let frame = CGRect(x: 0, y: 0, width: 28, height: 24)
+        for icon in [EditorIcon.confirm, .cancel] {
+            #expect(
+                ideal(button(icon, prominent: true)) == CGSize(width: 28, height: 24), "\(icon)")
+
+            for scheme in [ColorScheme.light, .dark] {
+                let rest = try rendered(icon, colorScheme: scheme)
+                let prominent = try rendered(icon, prominent: true, colorScheme: scheme)
+
+                // The same picture in the same place, drawn in another color: the soft edge of a
+                // line is not as strong in a color that is less opaque, so the extent is what is
+                // compared, give or take a pixel.
+                let extent = { (image: RenderedImage) -> [Int] in
+                    let pixels = drawn(image, alpha: 64)
+                    return [
+                        pixels.map(\.column).min() ?? -1, pixels.map(\.column).max() ?? -1,
+                        pixels.map(\.row).min() ?? -1, pixels.map(\.row).max() ?? -1,
+                    ]
+                }
+                #expect(
+                    zip(extent(prominent), extent(rest)).allSatisfy { abs($0 - $1) <= 1 },
+                    "\(icon), \(scheme): \(extent(prominent)) and \(extent(rest))")
+                #expect(
+                    rest.differences(from: prominent, in: frame, tolerance: 10) > 0,
+                    "\(icon), \(scheme)")
+                // Nothing behind it: where a button that is on has its tint, left of the picture
+                // and inside the rounded corner, there is nothing.
+                #expect(prominent.pixel(column: 2, row: 12).isEmpty, "\(icon), \(scheme)")
+            }
         }
     }
 
