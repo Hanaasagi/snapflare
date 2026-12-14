@@ -2462,13 +2462,18 @@ struct QuickEditCaptureTests {
         #expect(harness.selections.map(\.purpose) == [.scrollingCapture])
     }
 
-    @Test("a window session is never given one")
-    func windowIsNeverGivenThePlan() async {
+    @Test("a window session is given the plan too: a window is edited like a region")
+    func windowIsGivenThePlan() async throws {
         let harness = makeHarness()
 
         await harness.makeCoordinator().captureWindow()
 
-        #expect(harness.selections.map { $0.quickEdit == nil } == [true])
+        let request = try #require(harness.selections.first)
+        #expect(harness.selections.count == 1)
+        #expect(request.mode == .window)
+        let plan = try #require(request.quickEdit)
+        // Not for one display: that is the full screen.
+        #expect(plan.startsOn == nil)
     }
 
     @Test("the setting is read when each capture starts")
@@ -2584,6 +2589,88 @@ struct QuickEditCaptureTests {
         #expect(harness.thumbnails.isEmpty)
         #expect(harness.recorded.isEmpty)
         #expect(harness.logWithPins.all.suffix(2) == ["selection(region)", "restorePins"])
+    }
+
+    // MARK: A window
+
+    private let finder = WindowCandidate(
+        windowID: 77, ownerPID: 500, appName: "Finder",
+        frame: CGRect(x: 0, y: 0, width: 2, height: 1))
+
+    @Test("a window that came out of the editing untouched waits for the other apps first")
+    func windowAfterTheEditingWaits() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        // The session gave the front back as it ended, so the window is captured when the windows
+        // of the other apps look as they did.
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            steps == [
+                "windows", "dismissThumbnail", "selection(window)", "settle", "captureWindow(77)",
+                "clipboard", "thumbnail(1)", "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image === harness.shot.image)
+    }
+
+    @Test("with the setting off a window is captured at once, as it always was")
+    func windowWithTheSettingOffDoesNotWait() async {
+        let harness = makeHarness(on: false)
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(!harness.log.all.contains("settle"))
+        #expect(harness.log.all.contains("captureWindow(77)"))
+    }
+
+    @Test("a window that was drawn on is cut from the picture like any selection, with no wait")
+    func editedWindowIsRendered() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        harness.selection = { _, displays, _ in
+            .edited(
+                display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2),
+                annotations: [Self.fill(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 1, y: 1))])
+        }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(!harness.log.all.contains("settle"))
+        #expect(!harness.log.all.contains("captureWindow(77)"))
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 4)
+        #expect(copied.image.height == 4)
+    }
+
+    @Test("a window that is gone by the time it is confirmed is reported, after the wait")
+    func windowGoneAfterTheEditing() async {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.captureWindow = { _ in throw CaptureEngine.Failure.windowNotFound }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            steps == [
+                "windows", "dismissThumbnail", "selection(window)", "settle",
+                "alert.failure(windowNotFound)",
+            ])
+        #expect(harness.copiedShots.isEmpty)
     }
 
     // MARK: What the user edited

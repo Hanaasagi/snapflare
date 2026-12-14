@@ -139,16 +139,17 @@ final class CaptureCoordinator {
     ///   - openEditor: Opens a screenshot in the editor. It is what a click on the thumbnail of
     ///     that screenshot does. Has no default, so that a test cannot open a window.
     ///   - settleWindows: Waits until the windows of the other apps look as they do when this app
-    ///     is not the one in front, which is what a window picked in a region session needs
-    ///     before it is captured. Tests pass one that does not wait.
+    ///     is not the one in front, which is what a window needs that is captured after a
+    ///     session that took the front: a region session, or a window that was edited in place.
+    ///     Tests pass one that does not wait.
     ///   - triggerModifiers: The modifier keys of the shortcut of a capture, as Settings has them
     ///     now. A session that the user can switch also takes its switch key with them, for a
     ///     user who has not let go of them yet.
     ///   - quickEdit: The plan for editing a selection in place, when the user has that turned on,
     ///     and nil when not, which is what the capture does by default. It is asked once for
     ///     each capture, at its start: a change of the setting in the middle of one is for the
-    ///     next. A region and a full screen are edited when it is on; a window, and the area of
-    ///     a scrolling capture, never are.
+    ///     next. A region, a full screen and a window are edited when it is on; the area of a
+    ///     scrolling capture never is.
     init(
         permission: PermissionState,
         engine: CaptureEngine = .live,
@@ -290,10 +291,10 @@ final class CaptureCoordinator {
         defer { isBusy = false }
 
         isSelecting = true
-        // Only a session that has a region can have it edited; a window is a window.
+        // A region and a window are edited when the setting says so; the session knows which of
+        // its outcomes have something to edit.
         await captureChosen(
-            by: mode, purpose: purpose, trigger: trigger,
-            quickEdit: mode == .region ? quickEdit() : nil)
+            by: mode, purpose: purpose, trigger: trigger, quickEdit: quickEdit())
         showDeferredAlerts()
     }
 
@@ -376,7 +377,9 @@ final class CaptureCoordinator {
                 // the pins out of the way: the cut is from the frozen picture, and a window is
                 // captured alone.
                 presenter.restorePins()
-                await deliverChosen(outcome, from: frozen, mode: mode, selectedAt: clock.now)
+                await deliverChosen(
+                    outcome, from: frozen, mode: mode,
+                    tookTheFront: mode == .region || plan != nil, selectedAt: clock.now)
                 return
             }
 
@@ -404,9 +407,12 @@ final class CaptureCoordinator {
 
     /// Cuts what the session chose from the frozen pictures, or captures the window, and
     /// delivers it.
+    ///
+    /// `tookTheFront` is whether the session made this app the one in front and gave the front
+    /// back as it ended: a region session did, a window session did when it was given a plan.
     private func deliverChosen(
         _ outcome: SelectionOutcome, from frozen: [FrozenDisplay], mode: SelectionModel.Mode,
-        selectedAt selected: ContinuousClock.Instant
+        tookTheFront: Bool, selectedAt selected: ContinuousClock.Instant
     ) async {
         let clock = ContinuousClock()
         do {
@@ -445,11 +451,12 @@ final class CaptureCoordinator {
                 if candidate.isJoined, let cut = Self.crop(window: candidate.frame, from: frozen) {
                     shot = cut
                 } else {
-                    // A region session made this app the one in front and gave the front back as
-                    // it ended. The windows of the other apps drew themselves as inactive ones
+                    // A session that made this app the one in front gave the front back as it
+                    // ended. The windows of the other apps drew themselves as inactive ones
                     // meanwhile, and a window captured now would show that: the capture waits
-                    // for them to be as they were. A window session never took the front.
-                    if mode == .region { await settleWindows() }
+                    // for them to be as they were. A window session that is not edited in place
+                    // never took the front.
+                    if tookTheFront { await settleWindows() }
                     shot = try await engine.captureWindow(candidate.windowID)
                 }
             }

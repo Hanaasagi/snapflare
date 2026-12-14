@@ -4095,13 +4095,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After you select an area or capture the full screen, adjust the area and add annotations in place; the screenshot is copied and saved when you click ✓. Scrolling capture and window capture are not affected."
+            "value" : "After you select an area, capture the full screen or pick a window, adjust and annotate it in place; the screenshot is copied and saved when you click ✓. Scrolling capture is not affected."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选好区域或全屏截图之后，先调整区域、添加标注，点 ✓ 才复制并保存。滚动截图与窗口截图不受影响。"
+            "value" : "选好区域、截取全屏或选好窗口之后，先调整、添加标注，点 ✓ 才复制并保存。滚动截图不受影响。"
           }
         }
       }
@@ -4129,13 +4129,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Edit in place after selecting an area"
+            "value" : "Edit in place before the screenshot is saved"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "选好区域后先在原处编辑"
+            "value" : "保存截图之前先在原处编辑"
           }
         }
       }
