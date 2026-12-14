@@ -117,6 +117,50 @@ enum SelectionGeometry {
             width: imageRect.width, height: imageRect.height)
     }
 
+    // MARK: - Editing a window
+
+    /// A display as `editingStart` reads it: its ID, where it is, and how many pixels it has to
+    /// the point.
+    typealias Screen = (id: CGDirectDisplayID, frame: CGRect, scale: CGFloat)
+
+    /// Where the editing in place of a window that was picked begins (F-014, M10.6): the display
+    /// that holds most of the window, and the part of the window that is on it, put on the
+    /// pixels of that display. A window that reaches beyond a display is cut at its edge. A
+    /// window that is on two displays is edited on the one with more of it, and on the first of
+    /// them when both have the same. Nil when no display has enough of the window to be a
+    /// selection.
+    static func editingStart(
+        of window: CGRect, on screens: [Screen]
+    ) -> (display: CGDirectDisplayID, rect: CGRect)? {
+        var best: (screen: Screen, part: CGRect)?
+        var bestArea: CGFloat = 0
+        for screen in screens {
+            let part = window.intersection(screen.frame)
+            guard !part.isNull else { continue }
+            let area = part.width * part.height
+            // Strictly more: of two displays that hold the same part, the first one stays.
+            if area > bestArea {
+                best = (screen, part)
+                bestArea = area
+            }
+        }
+        guard let best else { return nil }
+        let rect = region(
+            from: CGPoint(x: best.part.minX, y: best.part.minY),
+            to: CGPoint(x: best.part.maxX, y: best.part.maxY),
+            in: best.screen.frame, scale: best.screen.scale)
+        return isMistouch(rect) ? nil : (best.screen.id, rect)
+    }
+
+    /// Whether `a` and `b` are the same selection: no edge is further from the other's than the
+    /// rounding that putting a selection on the pixels and back can add. A selection that the user
+    /// moved away and put back is the same as before.
+    static func isSameSelection(_ a: CGRect, _ b: CGRect) -> Bool {
+        let tolerance: CGFloat = 0.01
+        return abs(a.minX - b.minX) < tolerance && abs(a.minY - b.minY) < tolerance
+            && abs(a.maxX - b.maxX) < tolerance && abs(a.maxY - b.maxY) < tolerance
+    }
+
     // MARK: - Dimming
 
     /// The rectangles that are dimmed: `bounds` without `hole`, as up to four strips that touch

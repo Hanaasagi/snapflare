@@ -477,4 +477,156 @@ struct SelectionGeometryTests {
 
         #expect(pixels == SelectionGeometry.cropRect(of: selection, in: main, scale: 2))
     }
+
+    // MARK: - Editing a window (M10.6, F-014)
+
+    /// A second display to the right of the main one.
+    private let right = CGRect(x: 1470, y: 0, width: 1000, height: 700)
+
+    /// The displays that the frames are of, with IDs 1, 2, … in the order given, all at 2×.
+    private func screens(_ frames: CGRect...) -> [SelectionGeometry.Screen] {
+        frames.enumerated().map { index, frame in
+            (id: CGDirectDisplayID(index + 1), frame: frame, scale: 2)
+        }
+    }
+
+    @Test("a window that is on one display starts the editing with its own frame")
+    func windowStartsWithItsFrame() throws {
+        let window = CGRect(x: 100, y: 200, width: 400, height: 300)
+
+        let start = try #require(SelectionGeometry.editingStart(of: window, on: screens(main)))
+
+        #expect(start.display == 1)
+        #expect(start.rect == window)
+    }
+
+    @Test("a window that reaches beyond its display is cut at the edge of the display")
+    func windowIsCutAtTheDisplay() throws {
+        // 100 points beyond the right edge and 50 below the foot.
+        let window = CGRect(x: 1370, y: -50, width: 400, height: 300)
+
+        let start = try #require(SelectionGeometry.editingStart(of: window, on: screens(main)))
+
+        #expect(start.rect == CGRect(x: 1370, y: 0, width: 100, height: 250))
+    }
+
+    @Test("a window on two displays starts on the display that has more of it")
+    func windowOnTwoDisplays() throws {
+        // 300 points of it are on the main display, 500 on the one to its right.
+        let window = CGRect(x: 1170, y: 100, width: 800, height: 200)
+
+        let start = try #require(
+            SelectionGeometry.editingStart(of: window, on: screens(main, right)))
+
+        #expect(start.display == 2)
+        #expect(start.rect == CGRect(x: 1470, y: 100, width: 500, height: 200))
+    }
+
+    @Test("the display with the larger part is the one, not the one with the wider part")
+    func windowOnTheDisplayWithMoreOfIt() throws {
+        // 380 points wide and 956 high on the main display; 420 wide but only 700 high on the
+        // display to its right, which is not as tall.
+        let window = CGRect(x: 1090, y: 0, width: 800, height: 956)
+
+        let start = try #require(
+            SelectionGeometry.editingStart(of: window, on: screens(main, right)))
+
+        #expect(start.display == 1)
+        #expect(start.rect == CGRect(x: 1090, y: 0, width: 380, height: 956))
+    }
+
+    @Test("a window that is as much on one display as on the other starts on the first one")
+    func windowHalfOnEach() throws {
+        // 200 points on each.
+        let window = CGRect(x: 1270, y: 100, width: 400, height: 200)
+
+        let first = try #require(
+            SelectionGeometry.editingStart(of: window, on: screens(main, right)))
+        let swapped = try #require(
+            SelectionGeometry.editingStart(of: window, on: screens(right, main)))
+
+        #expect(first.display == 1)
+        #expect(first.rect == CGRect(x: 1270, y: 100, width: 200, height: 200))
+        // The display that is listed first, whichever it is.
+        #expect(swapped.display == 1)
+        #expect(swapped.rect == CGRect(x: 1470, y: 100, width: 200, height: 200))
+    }
+
+    @Test("a display that the window only touches has no part of it")
+    func touchingIsNotOn() throws {
+        // The window ends where the second display begins.
+        let window = CGRect(x: 1070, y: 100, width: 400, height: 200)
+
+        let start = try #require(
+            SelectionGeometry.editingStart(of: window, on: screens(right, main)))
+
+        #expect(start.display == 2)
+        #expect(start.rect == window)
+    }
+
+    @Test("a window that no display holds has no start")
+    func windowNowhere() {
+        let far = CGRect(x: 5000, y: 0, width: 100, height: 100)
+
+        #expect(SelectionGeometry.editingStart(of: far, on: screens(main, right)) == nil)
+        #expect(SelectionGeometry.editingStart(of: far, on: []) == nil)
+    }
+
+    @Test("the part is put on the pixels of the display, 2×")
+    func windowOnThePixels() throws {
+        // As the system reports a window that is moving: between the pixels.
+        let window = CGRect(x: 100.3, y: 200.6, width: 400.2, height: 300.1)
+
+        let start = try #require(SelectionGeometry.editingStart(of: window, on: screens(main)))
+
+        #expect(start.rect == CGRect(x: 100.5, y: 200.5, width: 400, height: 300))
+    }
+
+    @Test("on a display that is not at the origin the pixels are counted from its corner")
+    func windowOnADisplayAwayFromTheOrigin() throws {
+        let left: SelectionGeometry.Screen = (
+            id: 7, frame: CGRect(x: -1920, y: 120, width: 1920, height: 1080), scale: 1
+        )
+        let window = CGRect(x: -1819.6, y: 200.4, width: 300, height: 100)
+
+        let start = try #require(SelectionGeometry.editingStart(of: window, on: [left]))
+
+        #expect(start.display == 7)
+        #expect(start.rect == CGRect(x: -1820, y: 200, width: 300, height: 100))
+    }
+
+    @Test("a window that is too small to be a selection has no start")
+    func windowTooSmall() {
+        let thin = CGRect(x: 100, y: 100, width: 1, height: 300)
+        // Reaches one point into the display.
+        let sliver = CGRect(x: 1469, y: 100, width: 400, height: 300)
+
+        #expect(SelectionGeometry.editingStart(of: thin, on: screens(main)) == nil)
+        #expect(SelectionGeometry.editingStart(of: sliver, on: screens(main)) == nil)
+    }
+
+    @Test("two selections are the same one unless an edge is somewhere else")
+    func sameSelection() {
+        let selection = CGRect(x: 100.5, y: 200.5, width: 400, height: 300)
+
+        #expect(SelectionGeometry.isSameSelection(selection, selection))
+        // What the arithmetic of the pixels adds.
+        #expect(
+            SelectionGeometry.isSameSelection(selection, selection.offsetBy(dx: 0.001, dy: -0.002))
+        )
+        // One pixel of a display at 2×, on any one edge: each of the four alone.
+        #expect(!SelectionGeometry.isSameSelection(selection, selection.offsetBy(dx: 0.5, dy: 0)))
+        #expect(
+            !SelectionGeometry.isSameSelection(
+                selection, CGRect(x: 101, y: 200.5, width: 399.5, height: 300)))
+        #expect(
+            !SelectionGeometry.isSameSelection(
+                selection, CGRect(x: 100.5, y: 201, width: 400, height: 299.5)))
+        #expect(
+            !SelectionGeometry.isSameSelection(
+                selection, CGRect(x: 100.5, y: 200.5, width: 400.5, height: 300)))
+        #expect(
+            !SelectionGeometry.isSameSelection(
+                selection, CGRect(x: 100.5, y: 200.5, width: 400, height: 299.5)))
+    }
 }
