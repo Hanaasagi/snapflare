@@ -160,7 +160,11 @@ final class SelectionOverlayController: SelectionSurface {
         // it were not, nothing has changed yet, and Esc still ends the editing.
         guard let index = pieces.firstIndex(where: { $0.id == editing.display.id }) else { return }
         // What chose the selection is over: nothing of it takes the mouse any more, on any
-        // display, and the displays that the editing is not on take no keyboard either.
+        // display, and the displays that the editing is not on take no keyboard either. The
+        // position that window mode reads is nobody's either.
+        poller?.invalidate()
+        poller = nil
+        lastPolled = nil
         for piece in pieces {
             piece.events.releaseCursor()
             piece.events.isHidden = true

@@ -70,8 +70,8 @@ struct HoverTimer {
 /// It joins the parts: `SelectionModel` says what the mouse selects, the surface draws it, the
 /// Esc key and the triggers end it from outside, the switch key changes what the choice is for,
 /// the hover timer lets a region session highlight the window that the mouse rests on, and the
-/// focus is given back at the end of a region session. It ends exactly once, whatever comes
-/// first.
+/// focus is given back at the end of a session that took it. It ends exactly once, whatever
+/// comes first.
 @MainActor
 final class SelectionSession {
     private var model: SelectionModel
@@ -98,9 +98,17 @@ final class SelectionSession {
     private var drawn: [CGDirectDisplayID: SelectionScene] = [:]
     /// The wait that the hover timer is running for, or nil when it is not running.
     private var timedWait: HoverWait?
-    /// The app that was in front when a region session began and gets the front back. Nil when
-    /// nothing was in front, or when it was this app itself.
+    /// The app that was in front when a session began that may take the front, and gets it back.
+    /// Nil when nothing was in front, or when it was this app itself.
     private var previousApp: pid_t?
+    /// Whether this session made the app the one in front, which it gives back at the end. A
+    /// region session does at its start, for the crosshair. A window session never took the front
+    /// until a window that is picked is edited in place, which needs the keyboard (F-014, M10.6).
+    private var tookTheFront = false
+    /// The window that the editing began from, and the selection the editing began with, in
+    /// global points: what ✓ gives back when nothing has been done. Nil when the editing began
+    /// from a region.
+    private var pickedWindow: (candidate: WindowCandidate, start: CGRect)?
     private var isStarted = false
     private var isFinished = false
 
@@ -121,10 +129,10 @@ final class SelectionSession {
     ///     first picture on in a window session. A region session counts the mouse's rest from
     ///     there, and waits for nothing until the mouse has moved.
     ///   - quickEdit: Present when the user has turned on the editing of a selection in place
-    ///     (F-014): a region that is chosen for a screenshot is not the end of the session, but
-    ///     the start of the editing, which ends with ✓ or ✕. The selection of a scrolling capture
-    ///     and a window that is picked are not edited. When the plan names a display, the session
-    ///     starts with the whole of it selected, for a full-screen capture.
+    ///     (F-014): a region that is chosen for a screenshot, or a window that is picked, is not
+    ///     the end of the session, but the start of the editing, which ends with ✓ or ✕. The
+    ///     selection of a scrolling capture is not edited. When the plan names a display, a
+    ///     region session starts with the whole of it selected, for a full-screen capture.
     init(
         mode: SelectionModel.Mode, displays: [FrozenDisplay], candidates: [WindowCandidate],
         surface: any SelectionSurface, escape: EscapeKey, focus: SelectionFocus,
@@ -135,7 +143,7 @@ final class SelectionSession {
     ) {
         self.mode = mode
         self.displays = displays
-        self.quickEdit = mode == .region ? quickEdit : nil
+        self.quickEdit = quickEdit
         model = SelectionModel(
             mode: mode, displays: displays, candidates: candidates, purpose: purpose)
         self.surface = surface
@@ -155,12 +163,14 @@ final class SelectionSession {
         isStarted = true
         self.onFinish = onFinish
 
-        if mode == .region {
+        // A window session only takes the front when a window is edited; it notes who had it
+        // for that.
+        if mode == .region || quickEdit != nil {
             previousApp = focus.frontmostPID().flatMap { $0 == focus.ownPID ? nil : $0 }
         }
         model.begin(at: mouseLocation())
         surface.present { [weak self] input in self?.handle(input) }
-        if let plan = quickEdit, let id = plan.startsOn,
+        if mode == .region, let plan = quickEdit, let id = plan.startsOn,
             let display = displays.first(where: { $0.id == id })
         {
             // A full-screen capture, edited in place: the selection is all of the display from
@@ -169,7 +179,7 @@ final class SelectionSession {
         } else {
             sync()
         }
-        if mode == .region { focus.activateSelf() }
+        if mode == .region { takeTheFront() }
         if !escape.start({ [weak self] in self?.escapePressed() }) {
             // Right click still cancels. Only the key is missing.
             log.error("the Esc hot key could not be registered: the session goes on without it")
@@ -214,15 +224,9 @@ final class SelectionSession {
             sync()
         case .mouseUp(let point):
             if let outcome = model.mouseUp(at: point) {
-                if case .region(let display, let rect) = outcome, let plan = quickEdit,
-                    let frozen = displays.first(where: { $0.id == display.id })
-                {
-                    // The selection is made, and that is not the end of it: the user edits it.
-                    redraw()
-                    beginEditing(on: frozen, selecting: rect, plan: plan)
-                } else {
-                    finish(outcome)
-                }
+                // The selection is made, and that is not the end of it: the user edits it.
+                if let plan = quickEdit, beginEditing(after: outcome, plan: plan) { return }
+                finish(outcome)
             } else {
                 sync()
             }
@@ -231,12 +235,40 @@ final class SelectionSession {
 
     // MARK: - Editing
 
+    /// Begins the editing in place of what `outcome` chose, when it is something to edit: a
+    /// region, or a window that has a part on a display. Returns whether it began.
+    private func beginEditing(after outcome: SelectionOutcome, plan: QuickEditPlan) -> Bool {
+        switch outcome {
+        case .region(let display, let rect):
+            guard let frozen = displays.first(where: { $0.id == display.id }) else { return false }
+            redraw()
+            beginEditing(on: frozen, selecting: rect, plan: plan)
+            return true
+        case .window(let candidate):
+            let screens = displays.map { (id: $0.id, frame: $0.frame, scale: $0.scale) }
+            guard let start = SelectionGeometry.editingStart(of: candidate.frame, on: screens),
+                let frozen = displays.first(where: { $0.id == start.display })
+            else { return false }
+            // What the click chose was the highlight of the window, on every display it is on.
+            // The selection takes its place, on one display, and the others are dimmed.
+            drawn = [:]
+            surface.update(drawn)
+            takeTheFront()
+            beginEditing(on: frozen, selecting: start.rect, plan: plan, picking: candidate)
+            return true
+        case .edited, .scrollRegion, .cancelled:
+            return false
+        }
+    }
+
     /// Hands the selection `rect`, in global points, on `display`, to the editing in place. The
     /// switch key stops, since the purpose of the selection is chosen. No window waits to be
     /// highlighted by then: the press that began the selection ended the wait, and a full-screen
-    /// capture has no windows to wait for.
+    /// capture has no windows to wait for. `window` is the window that the selection is the
+    /// part of, when the editing began from one.
     private func beginEditing(
-        on display: FrozenDisplay, selecting rect: CGRect, plan: QuickEditPlan
+        on display: FrozenDisplay, selecting rect: CGRect, plan: QuickEditPlan,
+        picking window: WindowCandidate? = nil
     ) {
         switchKey?.stop()
         let size = display.frame.size
@@ -251,6 +283,11 @@ final class SelectionSession {
             memory: plan.memory)
         controller.onFinish = { [weak self] result in
             self?.editingFinished(result, on: display.info)
+        }
+        // The selection as the editing took it, on the pixels: ✓ gives it back as it is when the
+        // user has done nothing.
+        pickedWindow = window.map {
+            ($0, SelectionGeometry.globalRect(of: controller.region, in: display.frame))
         }
         editing = controller
         surface.beginEditing(controller)
@@ -267,17 +304,25 @@ final class SelectionSession {
     }
 
     /// The user ended the editing. A selection that nothing was drawn on is a region, as it was
-    /// before there was an editing at all.
+    /// before there was an editing at all. A window that nothing was done to, not drawn on and
+    /// not moved or resized, is the window that was picked, as it was before there was an editing
+    /// at all: the capture of that window alone.
     private func editingFinished(_ result: QuickEditResult, on display: DisplayInfo) {
         editing = nil
         switch result {
         case .cancelled:
             finish(.cancelled)
         case .confirmed(let rect, let annotations):
-            finish(
-                annotations.isEmpty
-                    ? .region(display: display, rect: rect)
-                    : .edited(display: display, rect: rect, annotations: annotations))
+            if annotations.isEmpty, let picked = pickedWindow,
+                SelectionGeometry.isSameSelection(rect, picked.start)
+            {
+                finish(.window(picked.candidate))
+            } else {
+                finish(
+                    annotations.isEmpty
+                        ? .region(display: display, rect: rect)
+                        : .edited(display: display, rect: rect, annotations: annotations))
+            }
         }
     }
 
@@ -353,15 +398,23 @@ final class SelectionSession {
         escape.stop()
         switchKey?.stop()
         surface.dismiss()
-        if mode == .region { giveTheFrontBack() }
+        if tookTheFront { giveTheFrontBack() }
         let deliver = onFinish
         onFinish = nil
         deliver?(outcome)
     }
 
-    /// A region session made this app the one in front. Whoever was in front before gets it
-    /// back, unless the user has moved on since: then this app is no longer in front, and the
-    /// front is not taken from the app the user chose.
+    /// Makes this app the one in front, once: a region session does it at its start, a window
+    /// session when a window is edited.
+    private func takeTheFront() {
+        guard !tookTheFront else { return }
+        tookTheFront = true
+        focus.activateSelf()
+    }
+
+    /// The session made this app the one in front. Whoever was in front before gets it back,
+    /// unless the user has moved on since: then this app is no longer in front, and the front is
+    /// not taken from the app the user chose.
     private func giveTheFrontBack() {
         guard let previousApp, focus.frontmostPID() == focus.ownPID else { return }
         focus.activate(previousApp)
