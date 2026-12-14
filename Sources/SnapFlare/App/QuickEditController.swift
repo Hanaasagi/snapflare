@@ -161,10 +161,9 @@ final class QuickEditController {
         guard !isAdjusting, barSize.width > 0, barSize.height > 0 else {
             return QuickEditLayout(region: region, bar: nil, card: nil, isAdjusting: isAdjusting)
         }
-        let placement = barPlacement(of: barSize)
+        let bar = barPlacement(of: barSize).frame
         return QuickEditLayout(
-            region: region, bar: placement.frame, card: card(forBar: placement),
-            isAdjusting: isAdjusting)
+            region: region, bar: bar, card: card(forBar: bar), isAdjusting: isAdjusting)
     }
 
     private func barPlacement(of size: CGSize) -> QuickEditGeometry.BarPlacement {
@@ -172,24 +171,29 @@ final class QuickEditController {
     }
 
     /// The card of the attributes under or over the button of the tool that is on, nil when the
-    /// state has nothing to show, or the button or the card have not been measured.
-    private func card(
-        forBar placement: QuickEditGeometry.BarPlacement
-    ) -> AttributeLayerGeometry.Placement? {
+    /// state has nothing to show, or the button or the card have not been measured. Under the
+    /// button when there is room and it does not cover the selection, as
+    /// `QuickEditGeometry.cardPlacement` says.
+    private func card(forBar bar: CGRect) -> AttributeLayerGeometry.Placement? {
         guard state.isAttributeLayerShown, cardSize.width > 0, cardSize.height > 0,
             let button = toolFrames[state.tool]
         else { return nil }
-        // The geometry of the card counts from the bottom of the display, as the screen does.
+        // The geometry of the card counts from the bottom of the display, as the screen does; the
+        // two places it can have are turned back to the points of the display.
         let height = bounds.height
         let anchor = QuickEditGeometry.flipped(
-            button.offsetBy(dx: placement.frame.minX, dy: placement.frame.minY), in: height)
-        let placed = AttributeLayerGeometry.place(
-            anchor: anchor, window: QuickEditGeometry.flipped(bounds, in: height),
-            visible: QuickEditGeometry.flipped(visible, in: height), size: cardSize,
-            prefers: QuickEditGeometry.preferredCardEdge(forBar: placement.side))
-        return AttributeLayerGeometry.Placement(
-            frame: QuickEditGeometry.flipped(placed.frame, in: height), caretX: placed.caretX,
-            edge: placed.edge)
+            button.offsetBy(dx: bar.minX, dy: bar.minY), in: height)
+        let window = QuickEditGeometry.flipped(bounds, in: height)
+        let area = QuickEditGeometry.flipped(visible, in: height)
+        func place(_ edge: AttributeLayerGeometry.Edge) -> AttributeLayerGeometry.Placement {
+            let placed = AttributeLayerGeometry.place(
+                anchor: anchor, window: window, visible: area, size: cardSize, prefers: edge)
+            return AttributeLayerGeometry.Placement(
+                frame: QuickEditGeometry.flipped(placed.frame, in: height), caretX: placed.caretX,
+                edge: placed.edge)
+        }
+        return QuickEditGeometry.cardPlacement(
+            below: place(.below), above: place(.above), selection: region)
     }
 
     /// The views tell how large the bar is when it is laid out, and where its buttons are, in

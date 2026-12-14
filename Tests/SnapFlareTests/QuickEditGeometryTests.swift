@@ -299,12 +299,92 @@ struct QuickEditGeometryTests {
         #expect(one == another)
     }
 
-    @Test("the card of the attributes goes under a bar that is under the selection, above the rest")
-    func cardEdge() {
-        #expect(QuickEditGeometry.preferredCardEdge(forBar: .below) == .below)
-        #expect(QuickEditGeometry.preferredCardEdge(forBar: .above) == .above)
-        #expect(QuickEditGeometry.preferredCardEdge(forBar: .inside) == .above)
-        #expect(QuickEditGeometry.preferredCardEdge(forBar: .moved) == .above)
+    // MARK: The card
+
+    /// A selection of 400 by 300 points, and cards of 260 by 47 to put by it. All the points
+    /// count the same way; which way does not matter to the rule.
+    private let chosen = CGRect(x: 100, y: 100, width: 400, height: 300)
+
+    private func card(
+        _ edge: AttributeLayerGeometry.Edge, x: CGFloat = 150, y: CGFloat
+    ) -> AttributeLayerGeometry.Placement {
+        AttributeLayerGeometry.Placement(
+            frame: CGRect(x: x, y: y, width: 260, height: 47), caretX: 20, edge: edge)
+    }
+
+    @Test("the card goes under the bar when it has room there and does not cover the selection")
+    func cardUnderTheBar() {
+        let under = card(.below, y: 450)
+        let overTheSelection = card(.above, y: 330)
+        let clear = card(.above, y: 20)
+
+        #expect(
+            QuickEditGeometry.cardPlacement(
+                below: under, above: overTheSelection, selection: chosen) == under)
+        // Nothing in the way on either side: under, where a card goes by what it belongs to.
+        #expect(
+            QuickEditGeometry.cardPlacement(below: under, above: clear, selection: chosen) == under)
+    }
+
+    @Test("it goes above the bar when under it would cover the selection and above would not")
+    func cardAboveToKeepTheSelectionInView() {
+        let over = card(.below, y: 380)
+        let clear = card(.above, y: 20)
+
+        #expect(
+            QuickEditGeometry.cardPlacement(below: over, above: clear, selection: chosen) == clear)
+    }
+
+    @Test("it is under the bar when the selection would be covered on either side")
+    func cardUnderWhenBothCover() {
+        let under = card(.below, y: 380)
+        let above = card(.above, y: 330)
+
+        #expect(
+            QuickEditGeometry.cardPlacement(below: under, above: above, selection: chosen) == under)
+    }
+
+    @Test("with room on one side only, the card is on that side, whatever it covers")
+    func cardOnTheOneSideThatHasRoom() {
+        let onlyAbove = card(.above, y: 330)
+        let onlyBelow = card(.below, y: 380)
+
+        // Asked for the side under, the geometry says above: the one that fits. The same for the
+        // other way round. In both the card covers the selection, and has nowhere else to go.
+        #expect(
+            QuickEditGeometry.cardPlacement(
+                below: onlyAbove, above: onlyAbove, selection: chosen) == onlyAbove)
+        #expect(
+            QuickEditGeometry.cardPlacement(
+                below: onlyBelow, above: onlyBelow, selection: chosen) == onlyBelow)
+    }
+
+    @Test("a card that only touches the selection does not cover it, one that is a point in does")
+    func touchingIsNotCovering() {
+        let touchingBelow = card(.below, y: chosen.maxY)
+        let touchingAbove = card(.above, y: chosen.minY - 47)
+        let aPointIn = card(.below, y: chosen.maxY - 1)
+
+        // The card under the bar touches the selection and is not in the way of it.
+        #expect(
+            QuickEditGeometry.cardPlacement(
+                below: touchingBelow, above: touchingAbove, selection: chosen) == touchingBelow)
+        // The same card a point further up is in the way, and the one above, that only touches
+        // it, is not.
+        #expect(
+            QuickEditGeometry.cardPlacement(
+                below: aPointIn, above: touchingAbove, selection: chosen) == touchingAbove)
+    }
+
+    @Test("a card that is beside the selection does not cover it, however near")
+    func besideIsNotCovering() {
+        // 100 + 400 = 500 is the right edge of the selection: a card from 500 on is beside it.
+        let beside = card(.below, x: 500, y: 200)
+        let above = card(.above, y: 20)
+
+        #expect(
+            QuickEditGeometry.cardPlacement(below: beside, above: above, selection: chosen)
+                == beside)
     }
 
     // MARK: Coordinates

@@ -176,6 +176,22 @@ private let drawn: [PreviewEditor.Stroke] = [
     OverlayPair(strokes: drawn, barMoved: CGSize(width: 60, height: -230))
 }
 
+#Preview("Quick edit: the bar carried down the screen, its card is still under it") {
+    OverlayPair(
+        region: CGRect(x: 150, y: 40, width: 360, height: 120),
+        barMoved: CGSize(width: -120, height: 90))
+}
+
+#Preview("Quick edit: the bar carried to the foot of the screen, its card is above it") {
+    OverlayPair(strokes: drawn, barMoved: CGSize(width: 0, height: 400))
+}
+
+#Preview("Quick edit: the bar just above the selection, its card is above it too") {
+    OverlayPair(
+        region: CGRect(x: 150, y: 150, width: 360, height: 140),
+        barMoved: CGSize(width: 0, height: -198))
+}
+
 #Preview("Quick edit: Simplified Chinese") {
     OverlayPair(strokes: drawn, locale: Locale(identifier: "zh-Hans"))
 }

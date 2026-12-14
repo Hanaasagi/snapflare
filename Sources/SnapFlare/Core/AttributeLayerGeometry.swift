@@ -54,8 +54,8 @@ enum AttributeLayerGeometry {
     /// not past it less the same. When it does not fit there it goes to the other side, and when
     /// it fits nowhere it is under the button, as far up as the visible area lets it be. The
     /// editor window has no reason to prefer the lower side and takes the default; the bar of the
-    /// editing in place prefers it when the bar is under the selection, so that the layer does
-    /// not cover what is selected (F-014).
+    /// editing in place asks for each side and chooses between the two places
+    /// (`QuickEditGeometry.cardPlacement`, F-014).
     ///
     /// Sideways its middle is the middle of the button, kept within the window less
     /// `windowMargin` on each side (at the left edge when the window is narrower than the layer),

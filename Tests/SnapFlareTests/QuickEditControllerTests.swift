@@ -625,6 +625,112 @@ struct QuickEditControllerTests {
         #expect(card.frame.maxY == bar.minY + 8 - 3)
     }
 
+    /// A controller with the rectangle tool on, and the bar, the card and the button measured:
+    /// the card is 300 by 47, and the button 100 points from the left of the bar and 8 from its top.
+    private func withCard() -> QuickEditController {
+        let controller = make()
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        return controller
+    }
+
+    @Test(
+        "a bar that is carried away from the selection has the card under it, where there is room")
+    func cardUnderACarriedBar() throws {
+        let controller = withCard()
+
+        // From 508 down to 608: its button is 616 to 640, and the card 643 to 690, which is
+        // inside the 696 that the display gives, and 143 under the selection.
+        controller.barDragged(by: CGSize(width: -100, height: 100))
+        let low = try #require(controller.layout.card)
+        #expect(low.edge == .below)
+        #expect(low.frame.minY == 643)
+        controller.barDragEnded()
+
+        // Up to the top of the display, held at 41: there is no room above the button for the
+        // card, and under it, 76 to 123, there is, and it is clear of the selection, which starts
+        // at 200.
+        controller.barDragged(by: CGSize(width: 0, height: -600))
+        let high = try #require(controller.layout.card)
+        #expect(controller.layout.bar?.minY == 41)
+        #expect(high.edge == .below)
+        // The button is 49 to 73, and the card is 3 under it.
+        #expect(high.frame.minY == 76)
+    }
+
+    @Test(
+        "a bar at the foot of the display has the card above it, and under it again when carried up"
+    )
+    func cardFollowsTheBarToTheFootAndBack() throws {
+        let controller = withCard()
+
+        // Held 8 points in: at 652. Under its button, at 684, there is no room for 47 and the
+        // caret: the display ends at 700 and keeps 4 of it. Above the button, at 660, there is.
+        controller.barDragged(by: CGSize(width: 0, height: 5_000))
+        let foot = try #require(controller.layout.card)
+        #expect(controller.layout.bar?.minY == 652)
+        #expect(foot.edge == .above)
+        // The tip of the caret is 3 above the button, which is 660 down.
+        #expect(foot.frame.maxY == 657)
+        controller.barDragEnded()
+
+        // Carried up 100, to 552: the card has room under it, and is under it again, with
+        // nothing kept of having been above.
+        controller.barDragged(by: CGSize(width: 0, height: -100))
+        let carriedUp = try #require(controller.layout.card)
+        #expect(controller.layout.bar?.minY == 552)
+        #expect(carriedUp.edge == .below)
+        // The button is 560 to 584, and the card is 3 under it.
+        #expect(carriedUp.frame.minY == 587)
+    }
+
+    @Test("a bar just above the selection has the card above it, so that it does not cover it")
+    func cardAboveABarThatIsAboveTheSelection() throws {
+        let controller = withCard()
+
+        // At 168: the button is 176 to 200, and under it the card would be 203 to 250, over the
+        // top of the selection, which starts at 200. Above it, 126 to 173, there is room.
+        controller.barDragged(by: CGSize(width: 0, height: -340))
+        let card = try #require(controller.layout.card)
+
+        #expect(controller.layout.bar?.minY == 168)
+        #expect(card.edge == .above)
+        // The button is 176 down, and the tip of the caret is 3 above it.
+        #expect(card.frame.maxY == 173)
+    }
+
+    @Test(
+        "a bar over the middle of the selection has the card under it: it is in the way either way")
+    func cardUnderABarOverTheSelection() throws {
+        let controller = withCard()
+
+        // At 358: under its button, 393 to 440, and above it, 316 to 363, both over the selection.
+        controller.barDragged(by: CGSize(width: 0, height: -150))
+        let card = try #require(controller.layout.card)
+
+        #expect(controller.layout.bar?.minY == 358)
+        #expect(card.edge == .below)
+    }
+
+    @Test(
+        "the card goes to the side that is free as the selection is changed, with the bar where it is"
+    )
+    func cardFollowsTheSelection() throws {
+        let controller = withCard()
+        // Held at 168, just above the selection that starts at 200: the card is above.
+        controller.barDragged(by: CGSize(width: 0, height: -340))
+        controller.barDragEnded()
+        #expect(try #require(controller.layout.card).edge == .above)
+
+        // The top of the selection is pulled down, to 300: the card under the button, 203 to 250,
+        // is not over it any more, and is under the bar again.
+        drag(controller, from: CGPoint(x: 500, y: 200), to: CGPoint(x: 500, y: 300))
+        #expect(controller.region.minY == 300)
+        #expect(try #require(controller.layout.card).edge == .below)
+    }
+
     @Test(
         "there is no card for a tool that has no attributes, or after its button is pressed again")
     func noCard() {

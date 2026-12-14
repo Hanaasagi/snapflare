@@ -155,13 +155,35 @@ enum QuickEditGeometry {
             side: .inside)
     }
 
-    /// Which side of the button of a tool the card of its attributes goes on, first: the side
-    /// that is away from the selection, so that the card does not cover it. A bar under the
-    /// selection has the card under the bar; every other bar has it above.
-    static func preferredCardEdge(
-        forBar side: BarSide
-    ) -> AttributeLayerGeometry.Edge {
-        side == .below ? .below : .above
+    // MARK: The card
+
+    /// Where the card of the attributes of the tool that is on goes: one of the two places that
+    /// `AttributeLayerGeometry.place` gives for the button of the tool, `below` when it is asked
+    /// for the side under the button and `above` when it is asked for the side above it. They are
+    /// the same place when only one side has room, or none. `selection` is in the same
+    /// coordinates as the two.
+    ///
+    /// The card is under the bar, as a card is under what it belongs to, as long as there is
+    /// room there. It goes above the bar when there is none, which is when the bar is near the
+    /// foot of the display, and when under the bar it would cover the selection and above it
+    /// would not, so that what is being edited stays in view wherever there is a choice. Nothing
+    /// is kept from before: where the bar is now is all that decides, so a bar that is carried
+    /// down to the foot of the display has the card above it, and has it under again as soon as
+    /// it is carried up.
+    static func cardPlacement(
+        below: AttributeLayerGeometry.Placement, above: AttributeLayerGeometry.Placement,
+        selection: CGRect
+    ) -> AttributeLayerGeometry.Placement {
+        // With room on one side only, both are the place on that side, and with room on neither
+        // both are the place under the button held on the display: the same place, so the card
+        // does not move whatever the selection is.
+        covers(below.frame, selection) && !covers(above.frame, selection) ? above : below
+    }
+
+    /// Whether `frame` is over some of the area of `selection`. Touching an edge of it is not:
+    /// what the two share then has no width or no height, which is empty.
+    private static func covers(_ frame: CGRect, _ selection: CGRect) -> Bool {
+        !frame.intersection(selection).isEmpty
     }
 
     // MARK: Coordinates
