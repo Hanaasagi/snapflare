@@ -71,6 +71,8 @@ enum QuickEditGeometry {
 
     // MARK: The bar
 
+    /// How high the bar is, in points: `QuickEditBar.height` is this.
+    static let barHeight: CGFloat = 40
     /// How far the bar is from the selection, in points.
     static let barGap: CGFloat = 8
     /// How near to the edge of the part of the display that can be used the bar may come.

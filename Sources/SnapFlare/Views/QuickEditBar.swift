@@ -27,7 +27,7 @@ struct QuickEditBar: View {
     /// The name of the coordinate space that the frames of the buttons are in.
     static let space = "quickEdit.bar"
     /// How high the bar is, in points.
-    static let height: CGFloat = 40
+    static let height: CGFloat = QuickEditGeometry.barHeight
     private static let padding: CGFloat = 8
     private static let cornerRadius: CGFloat = 10
     /// The width of the handle.
