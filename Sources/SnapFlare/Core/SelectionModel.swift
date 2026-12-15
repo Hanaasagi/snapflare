@@ -28,6 +28,29 @@ extension SelectionPurpose {
     }
 }
 
+/// A window that was picked and then edited in place (M10.6, F-014, ADR-044): the picture of the
+/// window, and what the user did to it. The picture is the whole window, taken by itself when the
+/// window was picked, so it has what another window was in front of and what was beyond the edge
+/// of the screen, and nothing of what was round it.
+struct WindowEdit: Equatable, Sendable {
+    let window: WindowCandidate
+    /// The picture of the window, as it was when the window was picked.
+    let shot: Shot
+    /// The selection: the part of the picture that is kept, in the points of the picture counted
+    /// from its top left, and on its pixels. It is never out of the picture.
+    let rect: CGRect
+    /// What the user drew on the picture, in its points. There may be none: the selection was
+    /// changed, and nothing else was done.
+    let annotations: [Annotation]
+
+    static func == (lhs: WindowEdit, rhs: WindowEdit) -> Bool {
+        // The same picture, not the same pixels: a test compares what it handed in.
+        lhs.window == rhs.window && lhs.shot.image === rhs.shot.image
+            && lhs.shot.scale == rhs.shot.scale && lhs.rect == rhs.rect
+            && lhs.annotations == rhs.annotations
+    }
+}
+
 /// How a selection session ended.
 enum SelectionOutcome: Equatable, Sendable {
     /// A rectangle was dragged out on `display`, for a screenshot. `rect` is in global points,
@@ -42,6 +65,10 @@ enum SelectionOutcome: Equatable, Sendable {
     /// in its points counted from its top left, where they are on the picture. There is at least
     /// one: a selection that was not drawn on is a `region`.
     case edited(display: DisplayInfo, rect: CGRect, annotations: [Annotation])
+    /// A window was picked for a screenshot and then edited in place (M10.6, F-014, ADR-044): not
+    /// the screen that was under it, but the picture of the window itself. A window that nothing
+    /// was done to is a `window`, which is captured when the session is over.
+    case editedWindow(WindowEdit)
     /// A window was clicked.
     case window(WindowCandidate)
     /// The user gave up, or something took the screen away from the session.

@@ -1097,8 +1097,16 @@ struct SelectionSessionEditingTests {
         windowID: 1, ownerPID: 500, appName: "Finder",
         frame: CGRect(x: 100, y: 100, width: 400, height: 300))
 
-    private func plan(startsOn display: CGDirectDisplayID? = nil) -> QuickEditPlan {
-        QuickEditPlan(memory: nil, visibleFrame: { _ in nil }, startsOn: display)
+    private func plan(
+        startsOn display: CGDirectDisplayID? = nil,
+        visibleFrame: @escaping @MainActor (CGDirectDisplayID) -> CGRect? = { _ in nil },
+        windowPicture: @escaping @MainActor (WindowCandidate) async -> Shot? = { _ in
+            SelectionSessionEditingTests.windowShot
+        }
+    ) -> QuickEditPlan {
+        QuickEditPlan(
+            memory: nil, visibleFrame: visibleFrame, startsOn: display,
+            windowPicture: windowPicture)
     }
 
     private func harness(
@@ -1287,35 +1295,114 @@ struct SelectionSessionEditingTests {
 
     // MARK: A window (M10.6)
 
+    /// The picture of the window as the editing gets it: 400 × 300 points, two pixels to the
+    /// point, the size of the window that the tests have.
+    static let windowShot = Shot(image: TestImages.redBlue(width: 800, height: 600), scale: 2)
+
+    /// A window that is wider than the display is, and of another size than the one above.
+    private let other = WindowCandidate(
+        windowID: 2, ownerPID: 500, appName: "Notes",
+        frame: CGRect(x: 700, y: 100, width: 200, height: 200))
+
     /// A window session over the whole display, with a plan, and the window under the mouse.
     private func windowHarness(
         candidates: [WindowCandidate]? = nil, mouse: CGPoint = CGPoint(x: 200, y: 200),
-        frontmost: pid_t? = 500, otherDisplays: [FrozenDisplay] = []
+        frontmost: pid_t? = 500, otherDisplays: [FrozenDisplay] = [], plan: QuickEditPlan? = nil
     ) -> Harness {
         Harness(
             mode: .window, candidates: candidates ?? [window], frontmost: frontmost, mouse: mouse,
-            display: Harness.whole, quickEdit: plan(), otherDisplays: otherDisplays)
+            display: Harness.whole, quickEdit: plan ?? self.plan(), otherDisplays: otherDisplays)
     }
 
-    /// The window under `point` is clicked.
-    private func click(_ harness: Harness, at point: CGPoint = CGPoint(x: 200, y: 200)) {
+    /// The window under `point` is clicked, and the picture of it is taken.
+    private func click(_ harness: Harness, at point: CGPoint = CGPoint(x: 200, y: 200)) async {
         harness.surface.send(.mouseDown(point))
         harness.surface.send(.mouseUp(point))
+        await harness.session.picking?.value
     }
 
-    @Test("a window that is clicked is edited, from its own frame, when there is a plan")
-    func windowIsEdited() throws {
+    /// A picture that is not taken until a test says so: a window that takes its time.
+    @MainActor
+    private final class Gate {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var isOpen = false
+        private(set) var asked: [WindowCandidate] = []
+        /// Whether the work that took the picture was told to stop by the time it was let go.
+        private(set) var wasToldToStop = false
+
+        func take(_ window: WindowCandidate) async -> Shot? {
+            asked.append(window)
+            // A picture that is asked for after the gate was opened is not waited for, so that a
+            // session that asks twice fails the test instead of waiting for ever.
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+            wasToldToStop = Task.isCancelled
+            return SelectionSessionEditingTests.windowShot
+        }
+
+        /// Waits until the session has asked for a picture.
+        func untilAsked() async {
+            for _ in 0..<1000 where waiting.isEmpty { await Task.yield() }
+        }
+
+        /// Lets every picture that is waited for go, and the ones that are asked for later.
+        func release() {
+            isOpen = true
+            let all = waiting
+            waiting = []
+            for continuation in all { continuation.resume() }
+        }
+    }
+
+    @Test("a window that is clicked is edited on its own picture, shown where the window is")
+    func windowIsEdited() async throws {
         let harness = windowHarness()
         harness.start()
 
-        click(harness)
+        await click(harness)
 
         #expect(harness.outcomes.isEmpty)
         let editing = try #require(harness.surface.editings.first)
-        // 100 from the foot of a display of 956 and 300 high: 956 − 100 − 300 = 556 down.
-        #expect(editing.region == CGRect(x: 100, y: 556, width: 400, height: 300))
+        #expect(editing.showsWindowPicture)
+        #expect(editing.shot.image === Self.windowShot.image)
+        // The whole picture is the selection, counted from its top left.
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 400, height: 300))
+        // The window is where it is, all of it on the display: 100 from the foot of a display of
+        // 956 and 300 high, which is 956 − 100 − 300 = 556 down.
+        #expect(editing.pictureFrame == CGRect(x: 100, y: 556, width: 400, height: 300))
+        #expect(editing.zoom == 1)
         #expect(editing.display == Harness.whole.info)
+        #expect(editing.displayScale == 2)
         #expect(!harness.log.entries.contains("dismiss"))
+    }
+
+    @Test("the picture is shown at its own size, which can differ from the frame of the window")
+    func pictureOfAnotherSizeThanTheWindow() async throws {
+        // 400.5 across, which the frame of the window, 400, does not say: the system rounds.
+        let shot = Shot(image: TestImages.redBlue(width: 801, height: 600), scale: 2)
+        let harness = windowHarness(plan: plan(windowPicture: { _ in shot }))
+        harness.start()
+
+        await click(harness)
+
+        let editing = try #require(harness.surface.editings.first)
+        #expect(editing.pictureFrame == CGRect(x: 100, y: 556, width: 400.5, height: 300))
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 400.5, height: 300))
+    }
+
+    @Test("the picture that is asked for is the one of the window that was clicked, once")
+    func theWindowThatWasClickedIsAskedFor() async {
+        var asked: [WindowCandidate] = []
+        let harness = windowHarness(
+            candidates: [window, other],
+            plan: plan(windowPicture: {
+                asked.append($0)
+                return Self.windowShot
+            }))
+        harness.start()
+
+        await click(harness, at: CGPoint(x: 800, y: 200))
+
+        #expect(asked == [other])
     }
 
     @Test("without a plan a window that is clicked ends the session, as it always did")
@@ -1324,8 +1411,10 @@ struct SelectionSessionEditingTests {
             mode: .window, candidates: [window], display: Harness.whole)
         harness.start()
 
-        click(harness)
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
 
+        #expect(harness.session.picking == nil)
         #expect(harness.surface.editings.isEmpty)
         #expect(harness.outcomes == [.window(window)])
         // The front is not asked about, in either direction.
@@ -1333,13 +1422,130 @@ struct SelectionSessionEditingTests {
         #expect(!harness.log.entries.contains("activateSelf"))
     }
 
+    @Test("a window whose picture cannot be taken is the window, and the capture says why")
+    func windowWithoutAPicture() async {
+        let harness = windowHarness(plan: plan(windowPicture: { _ in nil }))
+        harness.start()
+
+        await click(harness)
+
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.outcomes == [.window(window)])
+        // The front was never taken, so there is nothing to give back.
+        #expect(!harness.log.entries.contains("activateSelf"))
+        #expect(harness.log.entries.filter { $0.hasPrefix("activate(") }.isEmpty)
+        #expect(harness.log.entries.contains("dismiss"))
+    }
+
+    @Test(
+        "while the picture is being taken nothing is heard but giving up, and the front is not taken"
+    )
+    func inputWhileThePictureIsBeingTaken() async throws {
+        let gate = Gate()
+        let harness = windowHarness(
+            candidates: [window, other], plan: plan(windowPicture: { await gate.take($0) }))
+        harness.start()
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+        await gate.untilAsked()
+        let updates = harness.surface.updates.count
+
+        #expect(harness.session.picking != nil)
+        harness.surface.send(.mouseMoved(CGPoint(x: 800, y: 200)))
+        harness.surface.send(.mouseDown(CGPoint(x: 800, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 800, y: 200)))
+        harness.fireHover()
+
+        // The window that is clicked a second time is not picked, and nothing is drawn.
+        #expect(gate.asked == [window])
+        #expect(harness.surface.updates.count == updates)
+        #expect(harness.outcomes.isEmpty)
+        // This app is not in front until the window is taken: it is taken as it looks now.
+        #expect(!harness.log.entries.contains("activateSelf"))
+
+        let task = harness.session.picking
+        gate.release()
+        await task?.value
+
+        #expect(harness.surface.editings.count == 1)
+        #expect(harness.log.entries.filter { $0 == "activateSelf" }.count == 1)
+    }
+
+    @Test("a right click while the picture is being taken gives up, and the picture is not edited")
+    func rightClickWhileThePictureIsBeingTaken() async {
+        let gate = Gate()
+        let harness = windowHarness(plan: plan(windowPicture: { await gate.take($0) }))
+        harness.start()
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+        await gate.untilAsked()
+        let task = harness.session.picking
+
+        harness.surface.send(.rightMouseDown)
+        gate.release()
+        await task?.value
+
+        #expect(harness.outcomes == [.cancelled])
+        #expect(harness.surface.editings.isEmpty)
+        #expect(harness.session.picking == nil)
+        #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+        #expect(!harness.log.entries.contains("activateSelf"))
+        // The work that takes the picture is told that nobody waits for it any more.
+        #expect(gate.wasToldToStop)
+    }
+
+    @Test("a switch key that is pressed while the picture is being taken changes nothing")
+    func switchKeyWhileThePictureIsBeingTaken() async {
+        let gate = Gate()
+        let harness = Harness(
+            mode: .region, candidates: [window], mouse: CGPoint(x: 900, y: 800), canSwitch: true,
+            display: Harness.whole, quickEdit: plan(windowPicture: { await gate.take($0) }))
+        harness.start()
+        harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
+        harness.fireHover()
+        harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+        harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+        await gate.untilAsked()
+        let task = harness.session.picking
+
+        harness.pressSwitch()
+        gate.release()
+        await task?.value
+
+        // Nothing was told to the overlays about another purpose, and the window is still edited
+        // as a screenshot.
+        #expect(harness.surface.shown.isEmpty)
+        #expect(harness.surface.editings.count == 1)
+    }
+
+    @Test("Esc and the shortcut while the picture is being taken give up too")
+    func escapeWhileThePictureIsBeingTaken() async {
+        for how in ["escape", "trigger"] {
+            let gate = Gate()
+            let harness = windowHarness(plan: plan(windowPicture: { await gate.take($0) }))
+            harness.start()
+            harness.surface.send(.mouseDown(CGPoint(x: 200, y: 200)))
+            harness.surface.send(.mouseUp(CGPoint(x: 200, y: 200)))
+            await gate.untilAsked()
+            let task = harness.session.picking
+
+            if how == "escape" { harness.pressEscape() } else { harness.fireTrigger() }
+            gate.release()
+            await task?.value
+
+            #expect(harness.outcomes == [.cancelled])
+            #expect(harness.surface.editings.isEmpty)
+            #expect(harness.log.entries.filter { $0 == "dismiss" }.count == 1)
+        }
+    }
+
     @Test("once a window is edited its highlight gives way, on every display")
-    func windowHighlightGivesWay() {
+    func windowHighlightGivesWay() async {
         let harness = windowHarness()
         harness.start()
         let highlighted = harness.surface.updates.last
 
-        click(harness)
+        await click(harness)
 
         // The scene that the click left was the highlight of the window; now nothing is lit
         // by the session, and the editing lights the selection itself.
@@ -1353,7 +1559,7 @@ struct SelectionSessionEditingTests {
     }
 
     @Test("a window session takes the front when it edits a window, and gives it back at the end")
-    func windowSessionTakesTheFrontToEdit() throws {
+    func windowSessionTakesTheFrontToEdit() async throws {
         let harness = windowHarness()
         harness.start()
 
@@ -1363,7 +1569,7 @@ struct SelectionSessionEditingTests {
                 "frontmost", "present", "update", "escape.start", "triggers.start",
             ])
 
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
         let before = harness.log.entries.count
 
@@ -1380,10 +1586,10 @@ struct SelectionSessionEditingTests {
     }
 
     @Test("a window that nothing was done to is the window, as it was before the editing")
-    func untouchedWindowIsTheWindow() throws {
+    func untouchedWindowIsTheWindow() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
         let before = harness.log.entries.count
 
@@ -1398,20 +1604,21 @@ struct SelectionSessionEditingTests {
             ])
     }
 
-    @Test("a window whose selection was moved away and put back is still the window")
-    func putBackIsTheWindow() throws {
+    @Test("a window whose selection was made smaller and put back is still the window")
+    func putBackIsTheWindow() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
         let original = editing.region
 
-        // The bottom right corner of the window, out by 50 points and back.
+        // The bottom right corner of the picture, which is at (500, 856) on the display, taken
+        // in by 50 points and back.
         editing.pointerDown(at: CGPoint(x: 500, y: 856))
-        editing.pointerDragged(to: CGPoint(x: 550, y: 906))
-        editing.pointerUp(at: CGPoint(x: 550, y: 906))
+        editing.pointerDragged(to: CGPoint(x: 450, y: 806))
+        editing.pointerUp(at: CGPoint(x: 450, y: 806))
         #expect(editing.region != original)
-        editing.pointerDown(at: CGPoint(x: 550, y: 906))
+        editing.pointerDown(at: CGPoint(x: 450, y: 806))
         editing.pointerDragged(to: CGPoint(x: 500, y: 856))
         editing.pointerUp(at: CGPoint(x: 500, y: 856))
         editing.confirm()
@@ -1420,55 +1627,79 @@ struct SelectionSessionEditingTests {
         #expect(harness.outcomes == [.window(window)])
     }
 
-    @Test("a window whose selection was changed is the region that the selection is")
-    func changedWindowIsARegion() throws {
+    @Test("a selection that is pulled out of the window does not get out of it: still the window")
+    func pulledOutOfTheWindowIsTheWindow() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
+        let original = editing.region
 
+        // The bottom right corner of the picture, out by 50 points, over the screen that is
+        // under it and that is not the window.
         editing.pointerDown(at: CGPoint(x: 500, y: 856))
         editing.pointerDragged(to: CGPoint(x: 550, y: 906))
         editing.pointerUp(at: CGPoint(x: 550, y: 906))
         editing.confirm()
 
-        // 450 across and 350 high, from the left edge of the window, down to 50 from the foot.
+        #expect(editing.region == original)
+        #expect(harness.outcomes == [.window(window)])
+    }
+
+    @Test("a window whose selection was made smaller is the picture of it, cut to the selection")
+    func changedWindowIsAnEditedWindow() async throws {
+        let harness = windowHarness()
+        harness.start()
+        await click(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.pointerDown(at: CGPoint(x: 500, y: 856))
+        editing.pointerDragged(to: CGPoint(x: 450, y: 806))
+        editing.pointerUp(at: CGPoint(x: 450, y: 806))
+        editing.confirm()
+
+        // 350 across and 250 high, from the top left corner of the picture.
         #expect(
             harness.outcomes == [
-                .region(
-                    display: Harness.whole.info,
-                    rect: CGRect(x: 100, y: 50, width: 450, height: 350))
+                .editedWindow(
+                    WindowEdit(
+                        window: window, shot: Self.windowShot,
+                        rect: CGRect(x: 0, y: 0, width: 350, height: 250), annotations: []))
             ])
     }
 
-    @Test("a window that was drawn on is the selection with its annotations")
-    func drawnOnWindowIsEdited() throws {
+    @Test("a window that was drawn on is its picture with the annotations, in its points")
+    func drawnOnWindowIsEdited() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
 
-        // An arrow inside the window, which is 100 to 500 across and 556 to 856 down.
+        // An arrow inside the window, which is 100 to 500 across and 556 to 856 down the display.
         editing.pointerDown(at: CGPoint(x: 120, y: 600))
         editing.pointerDragged(to: CGPoint(x: 250, y: 700))
         editing.pointerUp(at: CGPoint(x: 250, y: 700))
         editing.confirm()
 
-        guard case .edited(let display, let rect, let annotations)? = harness.outcomes.first else {
-            Issue.record("not an edited outcome: \(harness.outcomes)")
+        guard case .editedWindow(let edit)? = harness.outcomes.first else {
+            Issue.record("not an edited window: \(harness.outcomes)")
             return
         }
-        #expect(display == Harness.whole.info)
-        #expect(rect == window.frame)
-        #expect(annotations.count == 1)
-        #expect(annotations[0].kind == .arrow)
+        #expect(edit.window == window)
+        #expect(edit.shot.image === Self.windowShot.image)
+        #expect(edit.rect == CGRect(x: 0, y: 0, width: 400, height: 300))
+        #expect(edit.annotations.count == 1)
+        #expect(edit.annotations[0].kind == .arrow)
+        // Counted from the top left of the picture, which is at (100, 556) of the display.
+        #expect(edit.annotations[0].start == CGPoint(x: 20, y: 44))
+        #expect(edit.annotations[0].end == CGPoint(x: 150, y: 144))
     }
 
     @Test("a drawing that was undone leaves the window as it was")
-    func undoneDrawingIsTheWindow() throws {
+    func undoneDrawingIsTheWindow() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
         editing.pointerDown(at: CGPoint(x: 120, y: 600))
         editing.pointerDragged(to: CGPoint(x: 250, y: 700))
@@ -1481,10 +1712,10 @@ struct SelectionSessionEditingTests {
     }
 
     @Test("Esc gives a window up, and the front goes back, as with a region")
-    func windowEscape() {
+    func windowEscape() async {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
 
         harness.pressEscape()
 
@@ -1493,10 +1724,10 @@ struct SelectionSessionEditingTests {
     }
 
     @Test("nothing is given back to the app that is in front already: this one")
-    func windowEditedWhileThisAppIsInFront() throws {
+    func windowEditedWhileThisAppIsInFront() async throws {
         let harness = windowHarness(frontmost: Harness.ownPID)
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
 
         editing.confirm()
@@ -1506,10 +1737,10 @@ struct SelectionSessionEditingTests {
     }
 
     @Test("an app that the user moved on to is not given the front back from")
-    func windowEditedWhileTheUserMovedOn() throws {
+    func windowEditedWhileTheUserMovedOn() async throws {
         let harness = windowHarness()
         harness.start()
-        click(harness)
+        await click(harness)
         let editing = try #require(harness.surface.editings.first)
         harness.frontmost = 700
 
@@ -1519,26 +1750,49 @@ struct SelectionSessionEditingTests {
         #expect(harness.log.entries.filter { $0.hasPrefix("activate(") }.isEmpty)
     }
 
-    @Test("a window on two displays is edited on the one that has more of it, the other is dark")
-    func windowOnTwoDisplays() throws {
-        // A display of 1000 × 700 points to the right of the main one, with 500 points of a
-        // window that is 800 wide on it, and 300 on the main one.
-        let second = FrozenDisplay(
-            info: DisplayInfo(id: 2, frame: CGRect(x: 1470, y: 0, width: 1000, height: 700)),
-            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2))
-        let wide = WindowCandidate(
-            windowID: 2, ownerPID: 500, appName: "Finder",
-            frame: CGRect(x: 1170, y: 100, width: 800, height: 200))
+    // MARK: Where the picture of a window is shown (M10.6)
+
+    /// A display of 1000 × 700 points to the right of the main one.
+    private let second = FrozenDisplay(
+        info: DisplayInfo(id: 2, frame: CGRect(x: 1470, y: 0, width: 1000, height: 700)),
+        shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2))
+
+    /// A window of 800 × 200 points with 300 of them on the main display and 500 on the second.
+    private let wide = WindowCandidate(
+        windowID: 2, ownerPID: 500, appName: "Finder",
+        frame: CGRect(x: 1170, y: 100, width: 800, height: 200))
+
+    @Test(
+        "a window on two displays is shown on the display where it was clicked, in the middle",
+        arguments: [
+            // The part on the main display, which is 1470 × 956, and the part on the second.
+            (
+                CGPoint(x: 1300, y: 150), CGDirectDisplayID(1),
+                CGRect(x: 335, y: 354, width: 800, height: 200)
+            ),
+            (
+                CGPoint(x: 1700, y: 150), CGDirectDisplayID(2),
+                CGRect(x: 100, y: 226, width: 800, height: 200)
+            ),
+        ])
+    func windowOnTwoDisplays(click point: CGPoint, display: CGDirectDisplayID, shown: CGRect)
+        async throws
+    {
+        let shot = Shot(image: TestImages.redBlue(width: 1600, height: 400), scale: 2)
         let harness = windowHarness(
-            candidates: [wide], mouse: CGPoint(x: 1300, y: 150), otherDisplays: [second])
+            candidates: [wide], mouse: point, otherDisplays: [second],
+            plan: plan(windowPicture: { _ in shot }))
         harness.start()
 
-        click(harness, at: CGPoint(x: 1300, y: 150))
+        await click(harness, at: point)
 
         let editing = try #require(harness.surface.editings.first)
-        #expect(editing.display.id == 2)
-        // 700 − 100 − 200 = 400 down, from the left edge of the second display.
-        #expect(editing.region == CGRect(x: 0, y: 400, width: 500, height: 200))
+        #expect(editing.display.id == display)
+        // The room is 8 in from the sides and the top, and 56 up from the foot, for the bar: the
+        // picture is in the middle of it. The frame is counted from the top left of the display.
+        #expect(editing.pictureFrame == shown)
+        #expect(editing.zoom == 1)
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 800, height: 200))
         #expect(harness.surface.updates.last?.isEmpty == true)
 
         editing.confirm()
@@ -1547,25 +1801,72 @@ struct SelectionSessionEditingTests {
         #expect(harness.outcomes == [.window(wide)])
     }
 
-    @Test("a window of which only a sliver is on a display is not edited: it is the window")
-    func sliverOfAWindowIsNotEdited() {
-        let sliver = WindowCandidate(
+    @Test("a window that is larger than the room is shown smaller, all of it, in the middle")
+    func windowLargerThanTheRoom() async throws {
+        // 1600 × 900 points at one pixel to the point, on a display of 1470 × 956 whose room is
+        // 1454 × 892.
+        let huge = WindowCandidate(
             windowID: 3, ownerPID: 500, appName: "Finder",
-            frame: CGRect(x: 1469, y: 100, width: 400, height: 300))
-        let harness = windowHarness(candidates: [sliver], mouse: CGPoint(x: 1469.5, y: 200))
+            frame: CGRect(x: 0, y: 0, width: 1600, height: 900))
+        let shot = Shot(image: TestImages.redBlue(width: 1600, height: 900), scale: 1)
+        let harness = windowHarness(
+            candidates: [huge], plan: plan(windowPicture: { _ in shot }))
         harness.start()
 
-        click(harness, at: CGPoint(x: 1469.5, y: 200))
+        await click(harness)
 
-        #expect(harness.surface.editings.isEmpty)
-        #expect(harness.outcomes == [.window(sliver)])
-        // The front was never taken, so there is nothing to give back.
-        #expect(!harness.log.entries.contains("activateSelf"))
-        #expect(harness.log.entries.filter { $0.hasPrefix("activate(") }.isEmpty)
+        let editing = try #require(harness.surface.editings.first)
+        // The label of the size is put on the pixels of the display, which has two to the point,
+        // and not of the picture, which has one.
+        #expect(editing.displayScale == 2)
+        #expect(abs(editing.zoom - 1454.0 / 1600) < 0.0001)
+        #expect(abs(editing.pictureFrame.width - 1454) < 0.5)
+        #expect(abs(editing.pictureFrame.midX - 735) < 0.5)
+        // The middle of the room is 502 up from the foot: 956 − 502 = 454 down.
+        #expect(abs(editing.pictureFrame.midY - 454) < 0.5)
+        // The selection is of the picture, whatever the picture is shown at.
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 1600, height: 900))
+    }
+
+    @Test("a window that is partly off the display is moved onto it as little as it takes")
+    func windowPartlyOffTheDisplay() async throws {
+        // 400 wide with 170 of it past the right edge of the display, and 100 above its foot.
+        let moved = WindowCandidate(
+            windowID: 4, ownerPID: 500, appName: "Finder",
+            frame: CGRect(x: 1240, y: 300, width: 400, height: 300))
+        let harness = windowHarness(candidates: [moved], mouse: CGPoint(x: 1300, y: 400))
+        harness.start()
+
+        await click(harness, at: CGPoint(x: 1300, y: 400))
+
+        let editing = try #require(harness.surface.editings.first)
+        // Its right edge is 8 in from that of the display: 1462 − 400 = 1062 across; it keeps
+        // its height: 956 − 300 − 300 = 356 down.
+        #expect(editing.pictureFrame == CGRect(x: 1062, y: 356, width: 400, height: 300))
+        #expect(editing.zoom == 1)
+    }
+
+    @Test("the room for the picture is the part of the display that the plan says is usable")
+    func roomIsWhatThePlanSays() async throws {
+        // A Dock of 80 points at the foot, and a menu bar of 33 points.
+        let plan = plan(visibleFrame: { _ in CGRect(x: 0, y: 80, width: 1470, height: 843) })
+        // 100 of it below the foot of the display: it goes up to 80 + 56 = 136 from the foot.
+        let low = WindowCandidate(
+            windowID: 5, ownerPID: 500, appName: "Finder",
+            frame: CGRect(x: 200, y: -100, width: 400, height: 300))
+        let harness = windowHarness(
+            candidates: [low], mouse: CGPoint(x: 300, y: 100), plan: plan)
+        harness.start()
+
+        await click(harness, at: CGPoint(x: 300, y: 100))
+
+        let editing = try #require(harness.surface.editings.first)
+        // 956 − 136 − 300 = 520 down.
+        #expect(editing.pictureFrame == CGRect(x: 200, y: 520, width: 400, height: 300))
     }
 
     @Test("a window that is highlighted in a region session and clicked is edited as well")
-    func regionSessionWindowIsEdited() throws {
+    func regionSessionWindowIsEdited() async throws {
         let harness = Harness(
             mode: .region, candidates: [window], mouse: CGPoint(x: 900, y: 800),
             display: Harness.whole, quickEdit: plan())
@@ -1573,10 +1874,12 @@ struct SelectionSessionEditingTests {
         harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
         harness.fireHover()
 
-        click(harness)
+        await click(harness)
 
         let editing = try #require(harness.surface.editings.first)
-        #expect(editing.region == CGRect(x: 100, y: 556, width: 400, height: 300))
+        #expect(editing.showsWindowPicture)
+        #expect(editing.region == CGRect(x: 0, y: 0, width: 400, height: 300))
+        #expect(editing.pictureFrame == CGRect(x: 100, y: 556, width: 400, height: 300))
         // This session took the front at its start, so it does not ask for it again.
         #expect(harness.log.entries.filter { $0 == "activateSelf" }.count == 1)
 
@@ -1584,6 +1887,24 @@ struct SelectionSessionEditingTests {
 
         #expect(harness.outcomes == [.window(window)])
         #expect(harness.log.entries.filter { $0 == "activate(500)" }.count == 1)
+    }
+
+    @Test("the picture of a window is asked for a window and for nothing else")
+    func regionAsksForNoWindowPicture() throws {
+        var asked = 0
+        let harness = harness(
+            plan: plan(windowPicture: { _ in
+                asked += 1
+                return Self.windowShot
+            }))
+        harness.start()
+
+        choose(harness)
+
+        #expect(asked == 0)
+        #expect(harness.session.picking == nil)
+        #expect(harness.surface.editings.count == 1)
+        #expect(harness.surface.editings.first?.showsWindowPicture == false)
     }
 
     @Test(

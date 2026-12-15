@@ -371,7 +371,9 @@ final class CaptureCoordinator {
                     """)
             #endif
 
-            let outcome = await selection.run(mode, frozen, candidates, purpose, switching, plan)
+            let outcome = await selection.run(
+                mode, frozen, candidates, purpose, switching,
+                plan.map { windowPictures(for: $0, from: frozen) })
             guard case .scrollRegion(let display, let rect) = outcome else {
                 // What follows the session, the cut and the capture of a window, does not need
                 // the pins out of the way: the cut is from the frozen picture, and a window is
@@ -403,6 +405,37 @@ final class CaptureCoordinator {
                 return
             }
         }
+    }
+
+    /// `plan` with the way to take the picture of a window that is picked, for the editing of it
+    /// (M10.6, ADR-044): the window by itself and whole, as the system gives it, which has what
+    /// another window is in front of and what is beyond the edge of the screen, and nothing that
+    /// is round it. A window that was joined with its title strip is not one window for the
+    /// system: it is cut from the frozen picture, which shows what the highlight showed, as the
+    /// capture of it is.
+    ///
+    /// Nil is the answer when the picture cannot be taken, and the session then gives the window
+    /// back as it was before there was an editing: the capture that follows says what is wrong.
+    private func windowPictures(for plan: QuickEditPlan, from frozen: [FrozenDisplay])
+        -> QuickEditPlan
+    {
+        var plan = plan
+        plan.windowPicture = { [engine, log] window in
+            if window.isJoined, let cut = Self.crop(window: window.frame, from: frozen) {
+                return cut
+            }
+            do {
+                return try await engine.captureWindow(window.windowID)
+            } catch {
+                log.error(
+                    """
+                    the picture of a window could not be taken for the editing: \
+                    \(String(describing: error), privacy: .public)
+                    """)
+                return nil
+            }
+        }
+        return plan
     }
 
     /// Cuts what the session chose from the frozen pictures, or captures the window, and
@@ -443,6 +476,23 @@ final class CaptureCoordinator {
                         }
                     ).value
                 else { throw CaptureEngine.Failure.displayNotFound }
+                shot = rendered
+            case .editedWindow(let edit):
+                // A window that was picked and edited in place (M10.6, ADR-044): its own picture,
+                // as it was taken when it was picked, with the annotations where they are, cut to
+                // the selection. Not the screen under it: what was in front of the window is not
+                // in it, and what was beyond the edge of the screen is.
+                let picture = edit.shot
+                let annotations = edit.annotations
+                let part = edit.rect
+                guard
+                    let rendered = await Task.detached(
+                        priority: .userInitiated,
+                        operation: {
+                            Renderer.render(picture, annotations: annotations, crop: part)
+                        }
+                    ).value
+                else { throw CaptureEngine.Failure.windowNotFound }
                 shot = rendered
             case .window(let candidate):
                 // The system captures one window at a time, so a window joined with its title

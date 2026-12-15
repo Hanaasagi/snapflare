@@ -105,10 +105,13 @@ final class SelectionSession {
     /// region session does at its start, for the crosshair. A window session never took the front
     /// until a window that is picked is edited in place, which needs the keyboard (F-014, M10.6).
     private var tookTheFront = false
-    /// The window that the editing began from, and the selection the editing began with, in
-    /// global points: what ✓ gives back when nothing has been done. Nil when the editing began
-    /// from a region.
-    private var pickedWindow: (candidate: WindowCandidate, start: CGRect)?
+    /// The window that the editing began from, the picture of it that the editing works on, and
+    /// the selection the editing began with, which is all of that picture: what ✓ gives back when
+    /// nothing has been done. Nil when the editing began from a region.
+    private var pickedWindow: (candidate: WindowCandidate, shot: Shot, start: CGRect)?
+    /// The picture of the window that was clicked, while it is being taken (F-014, M10.6). The
+    /// choosing is over by then and the editing has not begun: nothing but giving up is heard.
+    private(set) var picking: Task<Void, Never>?
     private var isStarted = false
     private var isFinished = false
 
@@ -208,8 +211,13 @@ final class SelectionSession {
 
     private func handle(_ input: SelectionInput) {
         // Once the selection is edited, the mouse is the editing's, and what the choosing was
-        // told is no longer anything.
+        // told is no longer anything. The same while the picture of a window is being taken:
+        // only the right button, which gives up, is still heard.
         guard !isFinished, editing == nil else { return }
+        guard picking == nil else {
+            if case .rightMouseDown = input { finish(.cancelled) }
+            return
+        }
         switch input {
         case .rightMouseDown:
             finish(.cancelled)
@@ -225,7 +233,9 @@ final class SelectionSession {
         case .mouseUp(let point):
             if let outcome = model.mouseUp(at: point) {
                 // The selection is made, and that is not the end of it: the user edits it.
-                if let plan = quickEdit, beginEditing(after: outcome, plan: plan) { return }
+                if let plan = quickEdit, beginEditing(after: outcome, at: point, plan: plan) {
+                    return
+                }
                 finish(outcome)
             } else {
                 sync()
@@ -236,8 +246,12 @@ final class SelectionSession {
     // MARK: - Editing
 
     /// Begins the editing in place of what `outcome` chose, when it is something to edit: a
-    /// region, or a window that has a part on a display. Returns whether it began.
-    private func beginEditing(after outcome: SelectionOutcome, plan: QuickEditPlan) -> Bool {
+    /// region, or a window. Returns whether it began, or, for a window, whether it has begun to:
+    /// the picture of the window is being taken, and the editing begins when it is here.
+    /// `click` is where the mouse was let go, in global points.
+    private func beginEditing(
+        after outcome: SelectionOutcome, at click: CGPoint, plan: QuickEditPlan
+    ) -> Bool {
         switch outcome {
         case .region(let display, let rect):
             guard let frozen = displays.first(where: { $0.id == display.id }) else { return false }
@@ -245,52 +259,102 @@ final class SelectionSession {
             beginEditing(on: frozen, selecting: rect, plan: plan)
             return true
         case .window(let candidate):
-            let screens = displays.map { (id: $0.id, frame: $0.frame, scale: $0.scale) }
-            guard let start = SelectionGeometry.editingStart(of: candidate.frame, on: screens),
-                let frozen = displays.first(where: { $0.id == start.display })
-            else { return false }
-            // What the click chose was the highlight of the window, on every display it is on.
-            // The selection takes its place, on one display, and the others are dimmed.
-            drawn = [:]
-            surface.update(drawn)
-            takeTheFront()
-            beginEditing(on: frozen, selecting: start.rect, plan: plan, picking: candidate)
+            pickWindow(candidate, at: click, plan: plan)
             return true
-        case .edited, .scrollRegion, .cancelled:
+        case .edited, .editedWindow, .scrollRegion, .cancelled:
             return false
         }
+    }
+
+    /// Takes the picture of `window`, which was clicked at `click`, and edits it when it is here.
+    /// This app is not the front one until it is: the window is taken as the user saw it, with
+    /// the look of a window of the app in front.
+    private func pickWindow(_ window: WindowCandidate, at click: CGPoint, plan: QuickEditPlan) {
+        picking = Task { [weak self] in
+            let shot = await plan.windowPicture(window)
+            self?.windowPictureTaken(shot, of: window, clickedAt: click, plan: plan)
+        }
+    }
+
+    /// The picture of `window` is taken, or could not be. Does nothing when the session ended
+    /// while it was being taken.
+    private func windowPictureTaken(
+        _ shot: Shot?, of window: WindowCandidate, clickedAt click: CGPoint, plan: QuickEditPlan
+    ) {
+        guard !isFinished else { return }
+        picking = nil
+        let screens = displays.map {
+            WindowPreviewGeometry.Screen(
+                id: $0.id, frame: $0.frame, usable: plan.visibleFrame($0.id) ?? $0.frame,
+                scale: $0.scale)
+        }
+        guard let shot,
+            let placed = WindowPreviewGeometry.place(
+                window: window.frame, pictureSize: shot.pointSize, clickedAt: click, on: screens),
+            let frozen = displays.first(where: { $0.id == placed.display })
+        else {
+            // No picture, or nowhere to show it: the window is what the session gives back, as it
+            // was before there was an editing, and the capture of it says what is wrong.
+            finish(.window(window))
+            return
+        }
+        // What the click chose was the highlight of the window, on every display it is on. The
+        // picture takes its place, on one display, and the others are dimmed.
+        drawn = [:]
+        surface.update(drawn)
+        takeTheFront()
+        beginEditing(
+            picture: shot, of: window, on: frozen,
+            shownAt: SelectionGeometry.imageRect(of: placed.frame, in: frozen.frame), plan: plan)
     }
 
     /// Hands the selection `rect`, in global points, on `display`, to the editing in place. The
     /// switch key stops, since the purpose of the selection is chosen. No window waits to be
     /// highlighted by then: the press that began the selection ended the wait, and a full-screen
-    /// capture has no windows to wait for. `window` is the window that the selection is the
-    /// part of, when the editing began from one.
+    /// capture has no windows to wait for.
     private func beginEditing(
-        on display: FrozenDisplay, selecting rect: CGRect, plan: QuickEditPlan,
-        picking window: WindowCandidate? = nil
+        on display: FrozenDisplay, selecting rect: CGRect, plan: QuickEditPlan
     ) {
         switchKey?.stop()
-        let size = display.frame.size
-        let visible =
-            plan.visibleFrame(display.id).map {
-                SelectionGeometry.imageRect(of: $0, in: display.frame)
-            }
-            ?? CGRect(origin: .zero, size: size)
         let controller = QuickEditController(
             display: display.info, shot: display.shot,
-            region: SelectionGeometry.imageRect(of: rect, in: display.frame), visibleFrame: visible,
-            memory: plan.memory)
+            region: SelectionGeometry.imageRect(of: rect, in: display.frame),
+            visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory)
         controller.onFinish = { [weak self] result in
             self?.editingFinished(result, on: display.info)
         }
-        // The selection as the editing took it, on the pixels: ✓ gives it back as it is when the
-        // user has done nothing.
-        pickedWindow = window.map {
-            ($0, SelectionGeometry.globalRect(of: controller.region, in: display.frame))
-        }
         editing = controller
         surface.beginEditing(controller)
+    }
+
+    /// Hands the picture of `window`, shown at `frame` on `display`, in the points of the display
+    /// with the origin at its top left, to the editing in place. The selection is all of the
+    /// picture to begin with, on its pixels: ✓ gives the window back as it is when the user has
+    /// done nothing.
+    private func beginEditing(
+        picture shot: Shot, of window: WindowCandidate, on display: FrozenDisplay,
+        shownAt frame: CGRect,
+        plan: QuickEditPlan
+    ) {
+        switchKey?.stop()
+        let controller = QuickEditController(
+            display: display.info, shot: shot, region: CGRect(origin: .zero, size: shot.pointSize),
+            visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory,
+            pictureFrame: frame, displayScale: display.scale)
+        controller.onFinish = { [weak self] result in
+            self?.editingFinished(result, on: display.info)
+        }
+        pickedWindow = (window, shot, controller.region)
+        editing = controller
+        surface.beginEditing(controller)
+    }
+
+    /// The part of `display` that is free of the menu bar and the Dock, in the points of the
+    /// display with the origin at its top left; all of it when the plan does not say.
+    private func visibleFrame(of display: FrozenDisplay, plan: QuickEditPlan) -> CGRect {
+        plan.visibleFrame(display.id).map {
+            SelectionGeometry.imageRect(of: $0, in: display.frame)
+        } ?? CGRect(origin: .zero, size: display.frame.size)
     }
 
     /// Esc, which is a hot key for the length of the session: it is the editing's while there is
@@ -305,26 +369,33 @@ final class SelectionSession {
 
     /// The user ended the editing. A selection that nothing was drawn on is a region, as it was
     /// before there was an editing at all. A window that nothing was done to, not drawn on and
-    /// not moved or resized, is the window that was picked, as it was before there was an editing
-    /// at all: the capture of that window alone.
+    /// not made smaller, is the window that was picked, as it was before there was an editing at
+    /// all: the capture of that window alone. A window that was done something to is the picture
+    /// of it that was edited, with the selection and the annotations.
     private func editingFinished(_ result: QuickEditResult, on display: DisplayInfo) {
         editing = nil
         switch result {
         case .cancelled:
             finish(.cancelled)
         case .confirmed(let rect, let annotations):
+            if let picked = pickedWindow {
+                if annotations.isEmpty, SelectionGeometry.isSameSelection(rect, picked.start) {
+                    finish(.window(picked.candidate))
+                } else {
+                    finish(
+                        .editedWindow(
+                            WindowEdit(
+                                window: picked.candidate, shot: picked.shot, rect: rect,
+                                annotations: annotations)))
+                }
+                return
+            }
             // The picture that was edited is the display's: its points are those of the display.
             let selected = SelectionGeometry.globalRect(of: rect, in: display.frame)
-            if annotations.isEmpty, let picked = pickedWindow,
-                SelectionGeometry.isSameSelection(selected, picked.start)
-            {
-                finish(.window(picked.candidate))
-            } else {
-                finish(
-                    annotations.isEmpty
-                        ? .region(display: display, rect: selected)
-                        : .edited(display: display, rect: selected, annotations: annotations))
-            }
+            finish(
+                annotations.isEmpty
+                    ? .region(display: display, rect: selected)
+                    : .edited(display: display, rect: selected, annotations: annotations))
         }
     }
 
@@ -378,7 +449,7 @@ final class SelectionSession {
     /// The switch key was pressed. Nothing happens while the mouse is down, and nothing after the
     /// end: the key can be held by the system for a moment longer than the session.
     private func switchPurpose() {
-        guard !isFinished, editing == nil, model.switchPurpose() else { return }
+        guard !isFinished, editing == nil, picking == nil, model.switchPurpose() else { return }
         surface.show(purpose: model.purpose)
         // The highlight of a window is for a screenshot only.
         sync()
@@ -390,8 +461,11 @@ final class SelectionSession {
         guard isStarted, !isFinished else { return }
         isFinished = true
         // An editing that is cut off, by the shortcut or the screen, has nothing to say any more.
+        // Nor has a picture of a window that is still being taken.
         editing?.onFinish = nil
         editing = nil
+        picking?.cancel()
+        picking = nil
         if timedWait != nil {
             timedWait = nil
             hoverTimer.cancel()

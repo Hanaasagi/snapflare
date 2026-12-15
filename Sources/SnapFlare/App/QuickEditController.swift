@@ -43,6 +43,12 @@ struct QuickEditPlan {
     var visibleFrame: @MainActor (_ id: CGDirectDisplayID) -> CGRect?
     /// For a full-screen capture: the display whose whole picture is the selection at once.
     var startsOn: CGDirectDisplayID?
+    /// For a window that is picked (M10.6, ADR-044): the picture of that window by itself, the
+    /// whole of it, taken now. The window is edited on it, and not on the screen it is on, which
+    /// has the windows in front of it and ends where the display does. Nil when it cannot be
+    /// taken: the window is then what the session gives back, as it was before there was an
+    /// editing, and the capture that follows says what is wrong. The default takes none.
+    var windowPicture: @MainActor (_ window: WindowCandidate) async -> Shot? = { _ in nil }
 
     /// The plan with `startsOn`.
     func starting(on id: CGDirectDisplayID) -> QuickEditPlan {

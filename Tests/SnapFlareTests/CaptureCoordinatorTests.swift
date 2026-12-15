@@ -2633,24 +2633,204 @@ struct QuickEditCaptureTests {
         #expect(harness.log.all.contains("captureWindow(77)"))
     }
 
-    @Test("a window that was drawn on is cut from the picture like any selection, with no wait")
+    /// The picture of a window of 40 × 20 points at one pixel to the point: blue, with the corner
+    /// at the bottom left cut off by the rounding of the window, which is transparent.
+    private static func windowPicture() -> Shot {
+        Shot(
+            image: TestImages.solid(
+                width: 40, height: 20, red: 0, green: 0, blue: 1,
+                clear: CGRect(x: 0, y: 0, width: 4, height: 4)),
+            scale: 1)
+    }
+
+    @Test("a window that was edited is its own picture, cut and drawn on, not the screen under it")
     func editedWindowIsRendered() async throws {
         let harness = makeHarness()
         harness.windows = [finder]
-        harness.selection = { _, displays, _ in
-            .edited(
-                display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2),
-                annotations: [Self.fill(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 1, y: 1))])
+        let candidate = finder
+        let picture = Self.windowPicture()
+        // The right three quarters of the window, with a rectangle in the points of the window,
+        // not of the selection.
+        harness.selection = { _, _, _ in
+            .editedWindow(
+                WindowEdit(
+                    window: candidate, shot: picture,
+                    rect: CGRect(x: 10, y: 0, width: 30, height: 20),
+                    annotations: [Self.fill(from: CGPoint(x: 20, y: 6), to: CGPoint(x: 30, y: 14))])
+            )
         }
 
         await harness.makeCoordinator().captureWindow()
         await harness.settle()
 
+        // The window is not captured again, and the other apps are not waited for: what the user
+        // edited is the picture that was taken when the window was picked.
         #expect(!harness.log.all.contains("settle"))
         #expect(!harness.log.all.contains("captureWindow(77)"))
         let copied = try #require(harness.copiedShots.first)
-        #expect(copied.image.width == 4)
-        #expect(copied.image.height == 4)
+        #expect(copied.image.width == 30)
+        #expect(copied.image.height == 20)
+        #expect(copied.scale == 1)
+        let pixels = RenderedImage(copied.image)
+        // Where nothing is drawn the picture is the window's, which is blue; the screen under it
+        // is red on its left half.
+        let plain = pixels.pixel(column: 2, row: 2)
+        #expect(plain.blue == 255)
+        #expect(plain.red < 50)
+        // Where the rectangle is, it is green: 20 across the window is 10 across the selection.
+        let drawn = pixels.pixel(column: 15, row: 10)
+        #expect(drawn.green > 150)
+        #expect(drawn.blue < 150)
+    }
+
+    @Test("what is cut from a window keeps its density and the transparency of its corners")
+    func editedWindowKeepsItsDensityAndCorners() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let candidate = finder
+        // 40 × 20 points at two pixels to the point, with the bottom left corner of 4 × 4 pixels
+        // cut off.
+        let picture = Shot(
+            image: TestImages.solid(
+                width: 80, height: 40, red: 0, green: 0, blue: 1,
+                clear: CGRect(x: 0, y: 0, width: 4, height: 4)),
+            scale: 2)
+        harness.selection = { _, _, _ in
+            .editedWindow(
+                WindowEdit(
+                    window: candidate, shot: picture,
+                    rect: CGRect(x: 0, y: 0, width: 20, height: 20),
+                    annotations: [Self.fill(from: CGPoint(x: 5, y: 5), to: CGPoint(x: 10, y: 10))]))
+        }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 40)
+        #expect(copied.image.height == 40)
+        #expect(copied.scale == 2)
+        let pixels = RenderedImage(copied.image)
+        #expect(pixels.pixel(column: 1, row: 38).isEmpty)
+        #expect(pixels.pixel(column: 30, row: 5).blue == 255)
+    }
+
+    @Test("a window that was edited is copied, shown and saved like a region, and does not flash")
+    func editedWindowIsDelivered() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let candidate = finder
+        let picture = Self.windowPicture()
+        harness.selection = { _, _, _ in
+            .editedWindow(
+                WindowEdit(
+                    window: candidate, shot: picture,
+                    rect: CGRect(x: 0, y: 0, width: 20, height: 20), annotations: []))
+        }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            steps == [
+                "windows", "dismissThumbnail", "selection(window)", "clipboard", "thumbnail(1)",
+                "save",
+            ])
+        let copied = try #require(harness.copiedShots.first)
+        #expect(copied.image.width == 20)
+        let request = try #require(harness.thumbnails.first)
+        #expect(request.shot.image === copied.image)
+        #expect(harness.recorded.first?.shot.image === copied.image)
+        #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("a window that was edited and is not in its picture is reported, and nothing is copied")
+    func editedWindowOutsideItsPicture() async {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let candidate = finder
+        let picture = Self.windowPicture()
+        harness.selection = { _, _, _ in
+            .editedWindow(
+                WindowEdit(
+                    window: candidate, shot: picture,
+                    rect: CGRect(x: 100, y: 100, width: 10, height: 10), annotations: []))
+        }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        #expect(harness.log.all.contains("alert.failure(windowNotFound)"))
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+    }
+
+    // MARK: The picture of a window that is picked
+
+    /// The plan that the session was given, for the closure that takes the picture of a window.
+    private func windowPictureStep(of harness: Harness) async throws
+        -> @MainActor (WindowCandidate) async -> Shot?
+    {
+        await harness.makeCoordinator().captureWindow()
+        return try #require(harness.selections.last?.quickEdit).windowPicture
+    }
+
+    @Test("the picture of a window that is picked is the one the system gives, of the window alone")
+    func windowPictureIsTakenByTheSystem() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let step = try await windowPictureStep(of: harness)
+
+        let picture = await step(finder)
+
+        #expect(picture?.image === harness.shot.image)
+        #expect(harness.log.all.contains("captureWindow(77)"))
+    }
+
+    @Test("a window whose picture the system does not give has no picture, and the session knows")
+    func windowPictureCannotBeTaken() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        harness.captureWindow = { _ in throw CaptureEngine.Failure.windowNotFound }
+        let step = try await windowPictureStep(of: harness)
+
+        let picture = await step(finder)
+
+        #expect(picture == nil)
+    }
+
+    @Test("the picture of a joined window is cut from the frozen picture, which the system lacks")
+    func joinedWindowPictureIsCut() async throws {
+        let harness = makeHarness()
+        let joined = WindowCandidate(
+            windowID: 77, ownerPID: 500, appName: "Safari",
+            frame: CGRect(x: 0, y: 0, width: 2, height: 2), companionIDs: [78])
+        let step = try await windowPictureStep(of: harness)
+
+        let picture = try #require(await step(joined))
+
+        // The left half of the picture, which is red, as the window and its strip.
+        #expect(picture.image.width == 4)
+        #expect(picture.image.height == 4)
+        #expect(picture.scale == 2)
+        #expect(RenderedImage(picture.image).pixel(column: 0, row: 0).red == 255)
+        #expect(!harness.log.all.contains("captureWindow(77)"))
+    }
+
+    @Test("the picture of a joined window that no single display holds is the system's")
+    func joinedWindowPictureOnTwoDisplays() async throws {
+        let harness = makeHarness()
+        harness.displays = [Self.smallDisplay, Self.secondSmallDisplay]
+        let joined = WindowCandidate(
+            windowID: 77, ownerPID: 500, appName: "Safari",
+            frame: CGRect(x: -2, y: 0, width: 4, height: 2), companionIDs: [78])
+        let step = try await windowPictureStep(of: harness)
+
+        let picture = await step(joined)
+
+        #expect(picture?.image === harness.shot.image)
+        #expect(harness.log.all.contains("captureWindow(77)"))
     }
 
     @Test("a window that is gone by the time it is confirmed is reported, after the wait")
