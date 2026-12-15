@@ -8,6 +8,9 @@ import SwiftUI
 /// SwiftUI cost 7–8 ms for each change in the probe, against 0.15 ms here, which drops frames in
 /// a fast drag (ADR-017).
 ///
+/// A window that is edited in place has its own picture, which is shown over the frozen screen,
+/// under the dimming (`showInset`): the screen is as it was, the window is whole on top of it.
+///
 /// It is the picture and nothing else: the mouse is the business of `SelectionEventView`, laid
 /// over it. It is drawn on top of a picture of the screen, so it does not follow the appearance of
 /// the system: the same dimming and the same dark label over a light and a dark desktop.
@@ -41,6 +44,9 @@ final class SelectionPictureView: NSView {
     private(set) var labelText: String?
     /// Where the label is, in the coordinates of the display, or nil when there is none.
     private(set) var labelFrame: CGRect?
+    /// Where the picture of a window is shown, in the coordinates of the display, or nil when
+    /// none is.
+    private(set) var insetFrame: CGRect?
 
     private let size: CGSize
     private let scale: CGFloat
@@ -48,6 +54,8 @@ final class SelectionPictureView: NSView {
 
     private let root = CALayer()
     private let pictureLayer = CALayer()
+    /// The picture of a window that is edited in place, over the frozen screen.
+    private let insetLayer = CALayer()
     /// Up to four strips round the highlight, or one for the whole display.
     private let dimLayers = (0..<4).map { _ in CALayer() }
     /// The four corners of a highlighted window, which the strips leave lit because they are
@@ -94,6 +102,11 @@ final class SelectionPictureView: NSView {
         pictureLayer.frame = root.bounds
         root.addSublayer(pictureLayer)
 
+        insetLayer.contentsScale = scale
+        insetLayer.contentsGravity = .resize
+        insetLayer.minificationFilter = .trilinear
+        root.addSublayer(insetLayer)
+
         let dimColor = NSColor.black.withAlphaComponent(Self.dimOpacity).cgColor
         for dim in dimLayers {
             dim.backgroundColor = dimColor
@@ -117,6 +130,22 @@ final class SelectionPictureView: NSView {
         labelLayer.truncationMode = .none
         labelBox.addSublayer(labelLayer)
         root.addSublayer(labelBox)
+    }
+
+    // MARK: - The picture of a window
+
+    /// Shows `picture`, the picture of a window that is edited in place, over the frozen screen at
+    /// `frame`, in the coordinates of the display; or takes it away when `picture` is nil. It is
+    /// as large on the screen as `frame` is, however many pixels it has. The dimming is over it,
+    /// so the part of it that is not selected is dimmed as what is round it is.
+    func showInset(_ picture: CGImage?, in frame: CGRect) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        // A layer with no picture draws nothing, so taking the picture away is all it takes.
+        insetLayer.contents = picture
+        insetLayer.frame = frame
+        insetFrame = picture == nil ? nil : frame
     }
 
     // MARK: - Update

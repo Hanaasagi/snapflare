@@ -19,6 +19,12 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     /// How far the bar was carried from where it goes by itself.
     var barMoved: CGSize?
     var locale = Locale(identifier: "en_US")
+    /// For the editing of a window (M10.6): where its picture is shown on the display, in the
+    /// points of the display with the origin at its top left, at its own size or smaller. Nil for
+    /// the picture of the display, which `region` is a part of.
+    var windowFrame: CGRect?
+    /// How large the picture of the window is, in points, when there is one.
+    var windowSize = CGSize(width: 360, height: 230)
 
     func makeNSView(context: Context) -> NSView {
         makeView()
@@ -29,15 +35,19 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     func makeView() -> NSView {
         let size = Self.size
         let picture = PreviewDesktop.image(size: size, scale: 2, dark: dark)
+        let windowPicture = windowFrame.map { _ in
+            PreviewWindow.image(size: windowSize, scale: 2, dark: dark)
+        }
+        let editedSize = windowPicture == nil ? size : windowSize
         let state = PreviewEditor.state(
-            imageSize: size, viewport: size, strokes: strokes, tool: tool, select: select,
-            pixelScale: 2)
+            imageSize: editedSize, viewport: editedSize, strokes: strokes, tool: tool,
+            select: select, pixelScale: 2)
         let controller = QuickEditController(
             display: DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size)),
-            shot: Shot(image: picture, scale: 2), region: region,
+            shot: Shot(image: windowPicture ?? picture, scale: 2), region: region,
             // The menu bar is 24 points high; there is no Dock.
             visibleFrame: CGRect(x: 0, y: 24, width: size.width, height: size.height - 24),
-            memory: nil, state: state)
+            memory: nil, pictureFrame: windowFrame, state: state)
 
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -45,15 +55,19 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
         let layer = QuickEditLayerView(controller: controller, locale: locale)
         let height = size.height
         layer.onLayout = { [weak lit] layout in
-            lit?.scene = Self.scene(of: layout.region, height: height)
+            lit?.scene = Self.scene(of: layout, height: height)
         }
         container.addSubview(lit)
         container.addSubview(layer)
-        lit.scene = Self.scene(of: controller.layout.region, height: height)
+        if let windowPicture, let windowFrame {
+            lit.showInset(windowPicture, in: QuickEditGeometry.flipped(windowFrame, in: height))
+        }
+        lit.scene = Self.scene(of: controller.layout, height: height)
 
         if let barMoved { controller.barDragged(by: barMoved) }
         if adjusting {
-            let handle = CGPoint(x: controller.region.maxX, y: controller.region.midY)
+            let shown = controller.layout.region
+            let handle = CGPoint(x: shown.maxX, y: shown.midY)
             controller.pointerDown(at: handle)
             controller.pointerDragged(to: CGPoint(x: handle.x + 24, y: handle.y))
         }
@@ -63,11 +77,50 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 
     /// What the picture shows for a selection that is edited, as the overlay shows it.
-    private static func scene(of region: CGRect, height: CGFloat) -> SelectionScene {
+    private static func scene(of layout: QuickEditLayout, height: CGFloat) -> SelectionScene {
         SelectionScene(
             highlight: .init(
-                kind: .region, rect: QuickEditGeometry.flipped(region, in: height),
-                label: .size(region.size)))
+                kind: .region, rect: QuickEditGeometry.flipped(layout.region, in: height),
+                label: .size(layout.pictureRegion.size)))
+    }
+}
+
+/// A made-up window for the previews of the editing of a window: rounded corners that are
+/// transparent, a title bar with the three lights, and some lines of text. The picture of a
+/// window is what a window is by itself, with nothing round it.
+enum PreviewWindow {
+    static func image(size: CGSize, scale: CGFloat, dark: Bool) -> CGImage {
+        let context = CGContext(
+            data: nil, width: Int(size.width * scale), height: Int(size.height * scale),
+            bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.scaleBy(x: scale, y: scale)
+        let frame = CGRect(origin: .zero, size: size)
+        context.addPath(
+            CGPath(roundedRect: frame, cornerWidth: 10, cornerHeight: 10, transform: nil))
+        context.clip()
+        context.setFillColor(dark ? CGColor(gray: 0.17, alpha: 1) : CGColor(gray: 0.98, alpha: 1))
+        context.fill(frame)
+        context.setFillColor(dark ? CGColor(gray: 0.24, alpha: 1) : CGColor(gray: 0.88, alpha: 1))
+        context.fill(CGRect(x: 0, y: size.height - 28, width: size.width, height: 28))
+        let lights: [CGColor] = [
+            CGColor(red: 1, green: 0.37, blue: 0.34, alpha: 1),
+            CGColor(red: 1, green: 0.74, blue: 0.18, alpha: 1),
+            CGColor(red: 0.16, green: 0.79, blue: 0.25, alpha: 1),
+        ]
+        for (index, color) in lights.enumerated() {
+            context.setFillColor(color)
+            context.fillEllipse(
+                in: CGRect(x: 12 + CGFloat(index) * 20, y: size.height - 21, width: 12, height: 12))
+        }
+        context.setFillColor(dark ? CGColor(gray: 0.5, alpha: 1) : CGColor(gray: 0.65, alpha: 1))
+        for line in 0..<10 {
+            context.fill(
+                CGRect(
+                    x: 16, y: size.height - 52 - CGFloat(line) * 18,
+                    width: size.width * (line.isMultiple(of: 2) ? 0.7 : 0.45), height: 7))
+        }
+        return context.makeImage()!
     }
 }
 
@@ -80,13 +133,16 @@ private struct OverlayPair: View {
     var adjusting = false
     var barMoved: CGSize?
     var locale = Locale(identifier: "en_US")
+    var windowFrame: CGRect?
+    var windowSize = CGSize(width: 360, height: 230)
 
     var body: some View {
         HStack(spacing: 12) {
             ForEach([false, true], id: \.self) { dark in
                 QuickEditOverlayPreview(
                     dark: dark, region: region, tool: tool, strokes: strokes, select: select,
-                    adjusting: adjusting, barMoved: barMoved, locale: locale
+                    adjusting: adjusting, barMoved: barMoved, locale: locale,
+                    windowFrame: windowFrame, windowSize: windowSize
                 )
                 .frame(
                     width: QuickEditOverlayPreview.size.width,
@@ -194,4 +250,62 @@ private let drawn: [PreviewEditor.Stroke] = [
 
 #Preview("Quick edit: Simplified Chinese") {
     OverlayPair(strokes: drawn, locale: Locale(identifier: "zh-Hans"))
+}
+
+// MARK: The picture of a window
+
+/// What is drawn on the picture of a window, in its points: an arrow and a box.
+private let drawnOnWindow: [PreviewEditor.Stroke] = [
+    PreviewEditor.Stroke(
+        tool: .arrow, from: CGPoint(x: 60, y: 190), to: CGPoint(x: 170, y: 100),
+        style: AnnotationStyle(color: .red, width: .medium)),
+    PreviewEditor.Stroke(
+        tool: .rectangle, from: CGPoint(x: 200, y: 80), to: CGPoint(x: 320, y: 160),
+        style: AnnotationStyle(color: .blue, width: .thick)),
+]
+
+private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
+
+#Preview("Quick edit, a window: shown where it is, whole, over the window in front of it") {
+    // The made-up desktop has a window in front of this one, on its right.
+    OverlayPair(
+        region: wholeWindow, strokes: drawnOnWindow,
+        windowFrame: CGRect(x: 40, y: 76, width: 360, height: 230))
+}
+
+#Preview("Quick edit, a window: a part of it selected, the rest dimmed and still whole") {
+    OverlayPair(
+        region: CGRect(x: 40, y: 60, width: 250, height: 130), strokes: drawnOnWindow,
+        windowFrame: CGRect(x: 40, y: 76, width: 360, height: 230))
+}
+
+#Preview("Quick edit, a window: moved onto the display from beyond its right edge") {
+    OverlayPair(
+        region: wholeWindow, strokes: drawnOnWindow,
+        windowFrame: CGRect(x: 272, y: 70, width: 360, height: 230))
+}
+
+#Preview("Quick edit, a window: larger than the room, made smaller and put in the middle") {
+    OverlayPair(
+        region: CGRect(x: 0, y: 0, width: 720, height: 440),
+        strokes: drawnOnWindow.map { stroke in
+            PreviewEditor.Stroke(
+                tool: stroke.tool,
+                from: CGPoint(x: stroke.from.x * 2, y: stroke.from.y * 2),
+                to: CGPoint(x: stroke.to.x * 2, y: stroke.to.y * 2), style: stroke.style)
+        },
+        windowFrame: CGRect(x: 120, y: 30, width: 400, height: 244.4),
+        windowSize: CGSize(width: 720, height: 440))
+}
+
+#Preview("Quick edit, a window: a handle is dragged, the bar and the card are away") {
+    OverlayPair(
+        region: CGRect(x: 40, y: 60, width: 250, height: 130), strokes: drawnOnWindow,
+        adjusting: true, windowFrame: CGRect(x: 40, y: 76, width: 360, height: 230))
+}
+
+#Preview("Quick edit, a window: Simplified Chinese") {
+    OverlayPair(
+        region: wholeWindow, strokes: drawnOnWindow, locale: Locale(identifier: "zh-Hans"),
+        windowFrame: CGRect(x: 40, y: 76, width: 360, height: 230))
 }

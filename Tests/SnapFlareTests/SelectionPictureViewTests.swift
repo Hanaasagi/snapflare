@@ -59,6 +59,95 @@ struct SelectionPictureViewTests {
         #expect(isColor(image.pixel(x: 200, y: 150), 0, 0, dimmedFull))
     }
 
+    // MARK: The picture of a window
+
+    /// A window of 100 × 60 points that is green, with its top left quarter taken away, shown at
+    /// (50, 50) of a display of 400 × 300.
+    private func showWindow(on view: SelectionPictureView, scale: CGFloat = 1) {
+        let width = Int(100 * scale)
+        let height = Int(60 * scale)
+        view.showInset(
+            TestImages.solid(
+                width: width, height: height, red: 0, green: 1, blue: 0,
+                clear: CGRect(x: 0, y: height / 2, width: width / 2, height: height / 2)),
+            in: CGRect(x: 50, y: 50, width: 100, height: 60))
+    }
+
+    @Test("the picture of a window is over the screen, and the dimming is over it")
+    func windowIsUnderTheDimming() {
+        let view = makeView()
+        showWindow(on: view)
+        view.scene = region(CGRect(x: 60, y: 60, width: 40, height: 30))
+        let image = render(view)
+
+        // The window outside the selection is dimmed as the screen is, inside it is not.
+        #expect(isColor(image.pixel(at: CGPoint(x: 120, y: 70)), 0, dimmedFull, 0))
+        #expect(isColor(image.pixel(at: CGPoint(x: 80, y: 75)), 0, 255, 0))
+        // The screen beside it is the screen, dimmed.
+        #expect(isColor(image.pixel(at: CGPoint(x: 30, y: 75)), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(at: CGPoint(x: 170, y: 75)), dimmedFull, 0, 0))
+        #expect(view.insetFrame == CGRect(x: 50, y: 50, width: 100, height: 60))
+    }
+
+    @Test("what is transparent in the picture of a window shows the screen, dimmed")
+    func windowCornersShowTheScreen() {
+        let view = makeView()
+        showWindow(on: view)
+        view.scene = region(CGRect(x: 110, y: 52, width: 30, height: 20))
+        let image = render(view)
+
+        // The top left quarter of the window, at 50 to 100 across and 80 to 110 up, is clear.
+        #expect(isColor(image.pixel(at: CGPoint(x: 70, y: 100)), dimmedFull, 0, 0))
+        // The rest of the top row of the window is not.
+        #expect(isColor(image.pixel(at: CGPoint(x: 120, y: 100)), 0, dimmedFull, 0))
+    }
+
+    @Test("the picture of a window is as large on the screen as it is shown, at any density")
+    func windowIsShownAtItsFrame() {
+        let view = makeView(scale: 2)
+        // 200 × 120 pixels, shown over 100 × 60 points.
+        showWindow(on: view, scale: 2)
+        view.scene = region(CGRect(x: 60, y: 52, width: 20, height: 20))
+        let image = render(view, scale: 2)
+
+        // The window is from 100 to 300 across, in pixels: 299 is the last of it and 301 is
+        // beside it. The row is 400 from the top: 100 points up from the foot of the display.
+        #expect(isColor(image.pixel(column: 299, row: 400), 0, dimmedFull, 0))
+        #expect(isColor(image.pixel(column: 301, row: 400), dimmedFull, 0, 0))
+    }
+
+    @Test("a picture of a window that has more pixels than its frame is stretched to the frame")
+    func windowIsStretchedToItsFrame() {
+        let view = makeView()
+        // 200 × 120 pixels over 100 × 60 points, on a view of one pixel to the point, so that
+        // the picture is larger than where it is shown; its top left quarter is clear.
+        view.showInset(
+            TestImages.solid(
+                width: 200, height: 120, red: 0, green: 1, blue: 0,
+                clear: CGRect(x: 0, y: 60, width: 100, height: 60)),
+            in: CGRect(x: 50, y: 50, width: 100, height: 60))
+        view.scene = region(CGRect(x: 50, y: 50, width: 100, height: 60))
+        let image = render(view)
+
+        // The top left quarter of the frame shows the screen, which is lit there; the bottom
+        // right quarter is the green of the picture, which is all of it, not the part of it that
+        // is at the same size.
+        #expect(isColor(image.pixel(at: CGPoint(x: 70, y: 100)), 255, 0, 0))
+        #expect(isColor(image.pixel(at: CGPoint(x: 130, y: 70)), 0, 255, 0))
+    }
+
+    @Test("a picture of a window that is taken away leaves the screen as it was")
+    func windowTakenAway() {
+        let view = makeView()
+        showWindow(on: view)
+        view.showInset(nil, in: .zero)
+        view.scene = region(CGRect(x: 60, y: 60, width: 40, height: 30))
+        let image = render(view)
+
+        #expect(view.insetFrame == nil)
+        #expect(isColor(image.pixel(at: CGPoint(x: 120, y: 70)), dimmedFull, 0, 0))
+    }
+
     /// What the user sees outside a highlight must not depend on the highlight: a window that
     /// the mouse comes to rest on lights up, and the rest of the screen stays as dim as it was
     /// (F-012). Every pixel at least two points clear of the highlight, whose outline and white

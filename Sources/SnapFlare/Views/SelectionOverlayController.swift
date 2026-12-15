@@ -176,7 +176,7 @@ final class SelectionOverlayController: SelectionSurface {
         let picture = piece.picture
         let height = piece.frame.height
         layer.onLayout = { [weak picture] layout in
-            picture?.scene = Self.scene(of: layout.region, height: height)
+            picture?.scene = Self.scene(of: layout, height: height)
         }
         piece.panel.contentView?.addSubview(layer)
         pieces[index].editing = layer
@@ -185,18 +185,25 @@ final class SelectionOverlayController: SelectionSurface {
             (panel?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
         }
         piece.panel.keyHandler = { [weak editing] event in editing?.handle(event) ?? false }
-        picture.scene = Self.scene(of: editing.layout.region, height: height)
+        if editing.showsWindowPicture {
+            // The window is whole on top of the screen, which is where it is not: the screen is
+            // under it, dimmed, and what was in front of it is no more than that.
+            picture.showInset(
+                editing.shot.image, in: QuickEditGeometry.flipped(editing.pictureFrame, in: height))
+        }
+        picture.scene = Self.scene(of: editing.layout, height: height)
         piece.panel.makeKey()
         piece.panel.makeFirstResponder(layer)
     }
 
     /// What the picture shows for a selection that is edited: it is lit, with its outline and its
-    /// size, as it was while it was dragged.
-    private static func scene(of region: CGRect, height: CGFloat) -> SelectionScene {
+    /// size, as it was while it was dragged. The size is that of the picture that is saved, which
+    /// is more than what is on the screen when the picture of a window is shown smaller.
+    private static func scene(of layout: QuickEditLayout, height: CGFloat) -> SelectionScene {
         SelectionScene(
             highlight: .init(
-                kind: .region, rect: QuickEditGeometry.flipped(region, in: height),
-                label: .size(region.size)))
+                kind: .region, rect: QuickEditGeometry.flipped(layout.region, in: height),
+                label: .size(layout.pictureRegion.size)))
     }
 
     func dismiss() {

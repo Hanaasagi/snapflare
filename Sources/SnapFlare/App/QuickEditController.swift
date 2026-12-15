@@ -3,8 +3,10 @@ import CoreGraphics
 
 /// How the editing of a selection in place ended (F-014).
 enum QuickEditResult: Equatable, Sendable {
-    /// ✓: the selection, in AppKit's global coordinates and on the pixels of the display, and the
-    /// annotations that the user made on the picture of the display.
+    /// ✓: the selection, in the points of the picture that was edited, counted from its top left
+    /// and on its pixels, and the annotations that the user made on that picture, in the same
+    /// points. The picture is the display's or a window's: the one that asked for the editing
+    /// knows which, and what the points are on the screen.
     case confirmed(rect: CGRect, annotations: [Annotation])
     /// ✕, Esc, or the right button.
     case cancelled
@@ -13,7 +15,11 @@ enum QuickEditResult: Equatable, Sendable {
 /// Where the views of the editing of a selection put things, in the points of the display with
 /// the origin at its top left (`QuickEditGeometry`).
 struct QuickEditLayout: Equatable {
+    /// The selection, where it is on the display.
     var region: CGRect
+    /// The same selection in the points of the picture, which are what its size is counted in: as
+    /// large as `region`, or larger when the picture is shown smaller than it is.
+    var pictureRegion: CGRect
     /// The bar of tools; nil while it is not to be seen: the selection is being changed, or the
     /// bar has not been measured yet.
     var bar: CGRect?
@@ -25,8 +31,9 @@ struct QuickEditLayout: Equatable {
 }
 
 /// What a selection session needs to let the user edit the selection in place (F-014): the
-/// memory of the tools, the part of a display that is free of the menu bar and the Dock, and, for
-/// a full-screen capture, the display whose whole picture is the selection from the start.
+/// memory of the tools, the part of a display that is free of the menu bar and the Dock, for a
+/// full-screen capture the display whose whole picture is the selection from the start, and for a
+/// window that is picked the picture of the window.
 struct QuickEditPlan {
     /// The tools and styles the editor remembers. The editing starts with the tool that was used
     /// last, and what the user chooses in it is remembered for the editor too.
@@ -48,20 +55,42 @@ struct QuickEditPlan {
 /// The editing of a selection in place (M10.5, F-014, ADR-042): the selection that can be taken
 /// hold of and changed, the annotations that are made on it, and where the bar and the card go.
 ///
-/// The selection is a rectangle in the points of the display, on the pixels of its picture. It is
-/// held here and not in the `EditorState`: the editor's crop is a step of the history and changes
-/// the size of the canvas, and this selection is dragged all the time. The state has the picture
-/// of the whole display at 100%, the tool and the annotations, and does everything about them: the
-/// controller only sorts out what a press is for, a handle or an edge of the selection or the
-/// picture, and keeps the points of the annotations inside the selection.
+/// The selection is a rectangle in the points of the picture, on its pixels, and never out of it.
+/// It is held here and not in the `EditorState`: the editor's crop is a step of the history and
+/// changes the size of the canvas, and this selection is dragged all the time. The state has the
+/// picture, the tool and the annotations, and does everything about them: the controller only
+/// sorts out what a press is for, a handle or an edge of the selection or the picture, and keeps
+/// the points of the annotations inside the selection.
 ///
-/// It knows nothing of windows: the views send what the mouse and the keyboard do, in the points
-/// of the display, and draw what `layout` says when `layoutChanged` sends.
+/// The picture is the frozen picture of a display, which is shown where it was, at 100%; or the
+/// picture of a window, which is shown where `pictureFrame` is, at 100% or smaller (M10.6,
+/// ADR-044). The selection and the annotations are in the points of the picture. What the
+/// views send, the mouse and the cursor, and what they draw, the bar and the card, are in the
+/// points of the display, which is what the user sees; the controller turns the one into the
+/// other.
+///
+/// The views send what the mouse and the keyboard do, and draw what `layout` says when
+/// `layoutChanged` sends.
 @MainActor
 final class QuickEditController {
     let display: DisplayInfo
+    /// The picture that is edited: the frozen picture of the whole display, or the picture of a
+    /// window, the whole of it.
     let shot: Shot
     let state: EditorState
+
+    /// Where the picture is on the display, in its points with the origin at its top left: all of
+    /// the display for its own picture, and for the picture of a window the place it is shown at.
+    let pictureFrame: CGRect
+    /// How large the picture is shown compared to what it is: one, or less when the picture of a
+    /// window is larger than the room that the display has for it.
+    let zoom: CGFloat
+    /// Whether the picture is one of a window, shown over the screen, and not the picture of the
+    /// display that is the screen.
+    let showsWindowPicture: Bool
+    /// The pixels to the point of the display, which what is drawn on it, as the size label, is
+    /// put on. The picture's own are `shot.scale`.
+    let displayScale: CGFloat
 
     /// Sends when anything the views draw may have changed. The views read `layout`.
     let layoutChanged = PassthroughSubject<Void, Never>()
@@ -71,7 +100,7 @@ final class QuickEditController {
     /// Whether an input method is composing in the text view, which then has every key.
     var isComposing: () -> Bool = { false }
 
-    /// The selection, in the points of the display, y down, on the pixels of the picture.
+    /// The selection, in the points of the picture, y down, on the pixels of the picture.
     private(set) var region: CGRect
     /// Whether the mouse is changing the selection.
     private(set) var isAdjusting = false
@@ -79,7 +108,10 @@ final class QuickEditController {
     private(set) var isDraggingBar = false
     private(set) var isFinished = false
 
+    /// The display, in its own points.
     private let bounds: CGRect
+    /// The picture, in its own points: where the selection is kept.
+    private let pictureBounds: CGRect
     private let visible: CGRect
     private let scheduler: any Scheduler
     private var barSize: CGSize = .zero
@@ -95,8 +127,10 @@ final class QuickEditController {
     private struct RegionDrag {
         enum Kind {
             /// By a handle or an edge. `offset` is how far the mouse was from the handle when it
-            /// went down, so that the edge does not jump to the mouse.
+            /// went down, so that the edge does not jump to the mouse, in the points of the
+            /// display.
             case resizing(AnnotationHandle, offset: CGSize)
+            /// The whole of it, from the place of the picture where the mouse went down.
             case carrying(from: CGPoint)
         }
 
@@ -115,39 +149,53 @@ final class QuickEditController {
 
     /// - Parameters:
     ///   - display: The display the selection is on.
-    ///   - shot: The frozen picture of the whole display.
-    ///   - region: The selection to start with, in the points of the display with the origin at
+    ///   - shot: The picture that is edited: the frozen picture of the whole display, or, with
+    ///     `pictureFrame`, the picture of a window.
+    ///   - region: The selection to start with, in the points of the picture with the origin at
     ///     its top left. It is put on the pixels of the picture.
     ///   - visibleFrame: The part of the display that is free of the menu bar and the Dock, in
-    ///     the same points; the bar stays inside it.
+    ///     the points of the display; the bar stays inside it.
     ///   - memory: The tools and styles that the editor remembers.
+    ///   - pictureFrame: Where the picture of a window is shown, in the points of the display
+    ///     with the origin at its top left, as large as it is or smaller, in proportion. Nil for
+    ///     the picture of the display, which is shown where it was, as large as it was.
+    ///   - displayScale: The pixels to the point of the display; the pixels of the picture
+    ///     when nil.
     ///   - state: The state of the editor on the picture; made here by default, a test or a
     ///     preview puts in one that has things on it.
     ///   - scheduler: Gives the turn of the main loop that follows a change of the state.
     init(
         display: DisplayInfo, shot: Shot, region: CGRect, visibleFrame: CGRect,
-        memory: EditorStyleMemory?, state: EditorState? = nil,
-        scheduler: any Scheduler = MainScheduler()
+        memory: EditorStyleMemory?, pictureFrame: CGRect? = nil, displayScale: CGFloat? = nil,
+        state: EditorState? = nil, scheduler: any Scheduler = MainScheduler()
     ) {
         self.display = display
         self.shot = shot
         bounds = CGRect(origin: .zero, size: display.frame.size)
+        // The picture of the display is the display, whatever its pixels make of it.
+        let pictureSize = pictureFrame == nil ? display.frame.size : shot.pointSize
+        pictureBounds = CGRect(origin: .zero, size: pictureSize)
+        self.pictureFrame = pictureFrame ?? bounds
+        zoom = pictureSize.width > 0 ? self.pictureFrame.width / pictureSize.width : 1
+        showsWindowPicture = pictureFrame != nil
+        self.displayScale = displayScale ?? shot.scale
         // Part of the display, or all of it when what was given does not meet it: a bar that is held
         // inside an area that is not there would have no place at all.
         let clipped = visibleFrame.intersection(bounds)
         visible = clipped.isEmpty ? bounds : clipped
         self.scheduler = scheduler
-        self.region = CropGeometry.aligned(
-            region, scale: shot.scale, within: CGRect(origin: .zero, size: display.frame.size))
+        self.region = CropGeometry.aligned(region, scale: shot.scale, within: pictureBounds)
         let state =
             state
             ?? EditorState(
                 imageSize: shot.pointSize, viewport: shot.pointSize, pixelScale: shot.scale,
                 memory: memory)
         self.state = state
-        // One point of the screen is one point of the picture: the picture is what is on the
-        // display, where it was.
+        // One point of the picture is one point of the screen: the picture of the display is
+        // what is on it, where it was. The picture of a window that is shown smaller is edited at
+        // the scale it is shown at, so that what is marks on the screen has the size it should.
         state.actualSize()
+        if zoom != 1 { state.userZoomed(to: zoom) }
         state.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.stateWillChange() }
         }
@@ -158,16 +206,37 @@ final class QuickEditController {
 
     /// Where things are, now.
     var layout: QuickEditLayout {
+        let shown = onDisplay(region)
         guard !isAdjusting, barSize.width > 0, barSize.height > 0 else {
-            return QuickEditLayout(region: region, bar: nil, card: nil, isAdjusting: isAdjusting)
+            return QuickEditLayout(
+                region: shown, pictureRegion: region, bar: nil, card: nil,
+                isAdjusting: isAdjusting)
         }
         let bar = barPlacement(of: barSize).frame
         return QuickEditLayout(
-            region: region, bar: bar, card: card(forBar: bar), isAdjusting: isAdjusting)
+            region: shown, pictureRegion: region, bar: bar, card: card(forBar: bar),
+            isAdjusting: isAdjusting)
     }
 
     private func barPlacement(of size: CGSize) -> QuickEditGeometry.BarPlacement {
-        QuickEditGeometry.placeBar(size: size, for: region, within: visible, moved: movedBar)
+        QuickEditGeometry.placeBar(
+            size: size, for: onDisplay(region), within: visible, moved: movedBar)
+    }
+
+    // MARK: Points of the picture and points of the display
+
+    /// A point of the display, where the mouse is, as the point of the picture that is under it.
+    /// The same point for the picture of the display, which is shown where it was.
+    private func inPicture(_ point: CGPoint) -> CGPoint {
+        CGPoint(
+            x: (point.x - pictureFrame.minX) / zoom, y: (point.y - pictureFrame.minY) / zoom)
+    }
+
+    /// A rectangle of the picture as it is on the display.
+    private func onDisplay(_ rect: CGRect) -> CGRect {
+        CGRect(
+            x: pictureFrame.minX + rect.minX * zoom, y: pictureFrame.minY + rect.minY * zoom,
+            width: rect.width * zoom, height: rect.height * zoom)
     }
 
     /// The card of the attributes under or over the button of the tool that is on, nil when the
@@ -193,7 +262,7 @@ final class QuickEditController {
                 edge: placed.edge)
         }
         return QuickEditGeometry.cardPlacement(
-            below: place(.below), above: place(.above), selection: region)
+            below: place(.below), above: place(.above), selection: onDisplay(region))
     }
 
     /// The views tell how large the bar is when it is laid out, and where its buttons are, in
@@ -232,9 +301,10 @@ final class QuickEditController {
 
     // MARK: The selection
 
-    /// Puts the selection where `proposed` is, on the pixels, when that is somewhere else.
+    /// Puts the selection where `proposed` is, on the pixels, when that is somewhere else. Never
+    /// out of the picture.
     private func move(to proposed: CGRect) {
-        let aligned = CropGeometry.aligned(proposed, scale: shot.scale, within: bounds)
+        let aligned = CropGeometry.aligned(proposed, scale: shot.scale, within: pictureBounds)
         guard aligned != region else { return }
         region = aligned
         layoutChanged.send()
@@ -252,14 +322,17 @@ final class QuickEditController {
         layoutChanged.send()
     }
 
+    /// The mouse is at `point`, in the points of the display, in the middle of a drag.
     private func adjust(_ drag: RegionDrag, to point: CGPoint) {
         switch drag.kind {
         case .resizing(let handle, let offset):
-            let mouse = CGPoint(x: point.x - offset.width, y: point.y - offset.height)
-            move(to: CropGeometry.resized(drag.original, handle, to: mouse, within: bounds))
+            let mouse = inPicture(CGPoint(x: point.x - offset.width, y: point.y - offset.height))
+            move(
+                to: CropGeometry.resized(drag.original, handle, to: mouse, within: pictureBounds))
         case .carrying(let start):
-            let delta = CGSize(width: point.x - start.x, height: point.y - start.y)
-            move(to: CropGeometry.moved(drag.original, by: delta, within: bounds))
+            let now = inPicture(point)
+            let delta = CGSize(width: now.x - start.x, height: now.y - start.y)
+            move(to: CropGeometry.moved(drag.original, by: delta, within: pictureBounds))
         }
     }
 
@@ -270,15 +343,18 @@ final class QuickEditController {
     /// tool does when it takes hold of nothing of the picture, and every other press is the
     /// tool's. Outside it nothing happens, but a text that is being typed is ended: a press
     /// anywhere is a press outside the text.
+    ///
+    /// What is on the selection is told in the points of the display, as the user sees it: a
+    /// handle is taken from as far as it reaches on the screen, whatever the picture is shown at.
     func pointerDown(at point: CGPoint, clickCount: Int = 1, option: Bool = false) {
         guard !isFinished, !isAdjusting, !isDrawing, !state.isBusy else { return }
         state.endTextEditing()
-        switch QuickEditGeometry.target(
-            at: point, of: region, handleReach: EditorState.handleReach)
+        let shown = onDisplay(region)
+        switch QuickEditGeometry.target(at: point, of: shown, handleReach: EditorState.handleReach)
         {
         case .handle(let handle):
             let place =
-                CropGeometry.handlePositions(of: region).first { $0.handle == handle }?.position
+                CropGeometry.handlePositions(of: shown).first { $0.handle == handle }?.position
                 ?? point
             beginAdjusting(
                 RegionDrag(
@@ -289,21 +365,22 @@ final class QuickEditController {
         case .outside:
             break
         case .inside:
+            let spot = inPicture(point)
             if option {
-                beginAdjusting(RegionDrag(original: region, kind: .carrying(from: point)))
+                beginAdjusting(RegionDrag(original: region, kind: .carrying(from: spot)))
                 return
             }
-            state.pointerDown(at: point, clickCount: clickCount)
+            state.pointerDown(at: spot, clickCount: clickCount)
             if state.tool == .select, state.selectedAnnotation == nil, !state.isEditingText {
                 // The select tool took hold of nothing: the selection is what is carried.
-                beginAdjusting(RegionDrag(original: region, kind: .carrying(from: point)))
+                beginAdjusting(RegionDrag(original: region, kind: .carrying(from: spot)))
             } else {
                 isDrawing = true
             }
         }
     }
 
-    /// The mouse is down and moved to `point`. `constrained` is ⇧.
+    /// The mouse is down and moved to `point`, in the points of the display. `constrained` is ⇧.
     func pointerDragged(to point: CGPoint, constrained: Bool = false) {
         if let regionDrag {
             adjust(regionDrag, to: point)
@@ -311,7 +388,7 @@ final class QuickEditController {
         }
         guard isDrawing else { return }
         state.pointerDragged(
-            to: QuickEditGeometry.clamped(point, to: region), constrained: constrained)
+            to: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained)
     }
 
     func pointerUp(at point: CGPoint, constrained: Bool = false) {
@@ -322,13 +399,15 @@ final class QuickEditController {
         }
         guard isDrawing else { return }
         isDrawing = false
-        state.pointerUp(at: QuickEditGeometry.clamped(point, to: region), constrained: constrained)
+        state.pointerUp(
+            at: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained)
     }
 
     /// Whether the mouse that is down is changing the selection or drawing.
     var isDragging: Bool { isAdjusting || isDrawing }
 
-    /// What the cursor shows at `point`. `option` is whether ⌥ is down.
+    /// What the cursor shows at `point`, in the points of the display. `option` is whether ⌥ is
+    /// down.
     func cursor(at point: CGPoint, option: Bool = false) -> EditorCursor {
         if isDraggingBar { return .closedHand }
         if let regionDrag {
@@ -338,7 +417,7 @@ final class QuickEditController {
             }
         }
         switch QuickEditGeometry.target(
-            at: point, of: region, handleReach: EditorState.handleReach)
+            at: point, of: onDisplay(region), handleReach: EditorState.handleReach)
         {
         case .handle(let handle):
             return EditorCursor.cursor(for: handle)
@@ -346,9 +425,10 @@ final class QuickEditController {
             return .arrow
         case .inside:
             if option { return .openHand }
-            let editor = EditorCursor.at(point, in: state)
+            let spot = inPicture(point)
+            let editor = EditorCursor.at(spot, in: state)
             // The select tool over nothing of the picture carries the selection.
-            if state.tool == .select, editor == .arrow, !isOnAnAnnotation(point) {
+            if state.tool == .select, editor == .arrow, !isOnAnAnnotation(spot) {
                 return .openHand
             }
             return editor
@@ -453,10 +533,7 @@ final class QuickEditController {
     func confirm() {
         guard !isFinished, !isDragging else { return }
         state.endTextEditing()
-        finish(
-            .confirmed(
-                rect: SelectionGeometry.globalRect(of: region, in: display.frame),
-                annotations: state.annotations))
+        finish(.confirmed(rect: region, annotations: state.annotations))
     }
 
     /// ✕.

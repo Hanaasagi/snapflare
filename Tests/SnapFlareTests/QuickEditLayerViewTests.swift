@@ -44,14 +44,33 @@ struct QuickEditLayerViewTests {
         }
     }
 
-    private func make(tool: EditorTool = .arrow, region: CGRect? = nil) -> Rig {
+    /// The picture of a window, when it is the window that is edited: its size in points, two
+    /// pixels or `scale` to the point, and where it is shown on the display.
+    private struct WindowPicture {
+        let size: CGSize
+        let shown: CGRect
+        var scale: CGFloat = 2
+        /// The pixels to the point of the display, when they are not those of the picture.
+        var displayScale: CGFloat?
+    }
+
+    private func make(
+        tool: EditorTool = .arrow, region: CGRect? = nil, window: WindowPicture? = nil
+    ) -> Rig {
         let scheduler = ManualScheduler()
+        let shot =
+            window.map {
+                Shot(
+                    image: TestImages.redBlue(
+                        width: Int($0.size.width * $0.scale), height: Int($0.size.height * $0.scale)
+                    ), scale: $0.scale)
+            } ?? Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2)
         let controller = QuickEditController(
-            display: display,
-            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2),
-            region: region ?? selection,
+            display: display, shot: shot,
+            region: region ?? window.map { CGRect(origin: .zero, size: $0.size) } ?? selection,
             visibleFrame: CGRect(x: 0, y: 33, width: 1000, height: 667),
-            memory: nil, scheduler: scheduler)
+            memory: nil, pictureFrame: window?.shown, displayScale: window?.displayScale,
+            scheduler: scheduler)
         controller.state.selectTool(tool)
         let applied = AppliedCursors()
         let timer = FakeRepeater()
@@ -113,6 +132,108 @@ struct QuickEditLayerViewTests {
         // The clip is a window on what is under it: its own origin is where it is.
         #expect(rig.clip.bounds == CGRect(origin: selection.origin, size: selection.size))
         #expect(rig.canvas.frame.origin == CGPoint(x: -24, y: -24))
+    }
+
+    @Test("the picture of a window is where it is shown, and the clip is a window on it")
+    func theClipOfAWindowPicture() {
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 600, height: 400),
+                shown: CGRect(x: 100, y: 120, width: 600, height: 400)))
+
+        #expect(rig.clip.frame == CGRect(x: 100, y: 120, width: 600, height: 400))
+        #expect(rig.clip.bounds == CGRect(x: 0, y: 0, width: 600, height: 400))
+        #expect(rig.canvas.frame.origin == CGPoint(x: -24, y: -24))
+    }
+
+    @Test("a picture that is shown smaller is a clip that is smaller than what it holds")
+    func theClipOfASmallerPicture() {
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 600, height: 400),
+                shown: CGRect(x: 100, y: 120, width: 300, height: 200)))
+
+        #expect(rig.clip.frame == CGRect(x: 100, y: 120, width: 300, height: 200))
+        #expect(rig.clip.bounds == CGRect(x: 0, y: 0, width: 600, height: 400))
+
+        // The right edge of the selection, in the middle of the screen: 20 points are 40 of the
+        // picture. The frame is on the display, the bounds are the picture's.
+        drag(rig, from: CGPoint(x: 100, y: 220), to: CGPoint(x: 120, y: 220))
+        #expect(rig.controller.region == CGRect(x: 40, y: 0, width: 560, height: 400))
+        #expect(rig.clip.frame == CGRect(x: 120, y: 120, width: 280, height: 200))
+        #expect(rig.clip.bounds == CGRect(x: 40, y: 0, width: 560, height: 400))
+    }
+
+    @Test("what the clip shows of a smaller picture is the picture, smaller, where it is shown")
+    func aSmallerPictureIsDrawnSmaller() throws {
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 600, height: 400),
+                shown: CGRect(x: 100, y: 120, width: 300, height: 200)))
+        let rep = try #require(
+            NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 1000, pixelsHigh: 700, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        rep.size = rig.view.bounds.size
+
+        rig.view.cacheDisplay(in: rig.view.bounds, to: rep)
+
+        let image = RenderedImage(try #require(rep.cgImage))
+        // The left half of the picture is red, and the right half is blue: on the screen the
+        // picture is from 100 to 400 across, and the middle is at 250.
+        let left = image.pixel(column: 150, row: 220)
+        let right = image.pixel(column: 350, row: 220)
+        #expect(left.red >= 252 && left.green <= 3 && left.blue <= 3)
+        #expect(right.red <= 3 && right.green <= 3 && right.blue >= 252)
+        // Nothing of it is beyond the place it is shown at: at its own size it would reach 700
+        // across and 520 down. (The bar and its card are under the picture, to 500 or so, and
+        // are not the picture's.)
+        #expect(image.pixel(column: 500, row: 220).isEmpty)
+        #expect(image.pixel(column: 350, row: 600).isEmpty)
+        #expect(image.pixel(column: 350, row: 100).isEmpty)
+    }
+
+    @Test("the size that is said is the size of the picture that is saved, not of what is shown")
+    func sizeOfASmallerPicture() {
+        // 1000 × 1000 points shown at 700 × 700 over a display that is 700 high: no room for the
+        // label outside, so it is drawn here.
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 1000, height: 1000),
+                shown: CGRect(x: 0, y: 0, width: 700, height: 700), scale: 1))
+
+        #expect(!rig.sizeLabel.isHidden)
+        #expect(rig.sizeLabel.string == "1000 × 1000")
+    }
+
+    @Test("the size label is on the pixels of the display, whatever the picture has")
+    func sizeLabelIsOnThePixelsOfTheDisplay() {
+        // A picture of one pixel to the point, shown at a fraction of a point on a display of two
+        // pixels to the point: the label is on a half point, not on a whole one.
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 1000, height: 1000),
+                shown: CGRect(x: 0.3, y: 0, width: 700, height: 700), scale: 1, displayScale: 2))
+
+        #expect(!rig.sizeLabel.isHidden)
+        let across = rig.sizeLabel.frame.minX
+        #expect(across * 2 == (across * 2).rounded())
+        #expect(across != across.rounded())
+    }
+
+    @Test("a drawing on a window picture that is shown smaller is where the mouse was on it")
+    func drawingOnASmallerPicture() throws {
+        let rig = make(
+            window: WindowPicture(
+                size: CGSize(width: 600, height: 400),
+                shown: CGRect(x: 100, y: 120, width: 300, height: 200)))
+
+        drag(rig, from: CGPoint(x: 150, y: 170), to: CGPoint(x: 250, y: 220))
+
+        let arrow = try #require(rig.controller.state.annotations.first)
+        #expect(arrow.start == CGPoint(x: 100, y: 100))
+        #expect(arrow.end == CGPoint(x: 300, y: 200))
     }
 
     @Test("the selection is changed by moving the clip: the canvas is not touched, nor drawn again")
@@ -470,18 +591,13 @@ struct QuickEditLayerViewTests {
 
     // MARK: The keyboard
 
-    @Test("Return gives the selection, with the annotations, as the global rectangle")
+    @Test("Return gives the selection, with the annotations, in the points of the picture")
     func returnConfirms() {
         let rig = make()
 
         rig.view.keyDown(with: key("\r", code: 36))
 
-        // 200 down and 300 high on a display 700 high that begins at 50 is 250 up from the
-        // bottom of the global space, on a display that begins at −1000.
-        #expect(
-            rig.results.results == [
-                .confirmed(rect: CGRect(x: -700, y: 250, width: 400, height: 300), annotations: [])
-            ])
+        #expect(rig.results.results == [.confirmed(rect: selection, annotations: [])])
     }
 
     @Test("a key that nothing is for is taken here and does nothing")

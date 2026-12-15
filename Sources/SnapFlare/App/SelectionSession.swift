@@ -313,15 +313,17 @@ final class SelectionSession {
         case .cancelled:
             finish(.cancelled)
         case .confirmed(let rect, let annotations):
+            // The picture that was edited is the display's: its points are those of the display.
+            let selected = SelectionGeometry.globalRect(of: rect, in: display.frame)
             if annotations.isEmpty, let picked = pickedWindow,
-                SelectionGeometry.isSameSelection(rect, picked.start)
+                SelectionGeometry.isSameSelection(selected, picked.start)
             {
                 finish(.window(picked.candidate))
             } else {
                 finish(
                     annotations.isEmpty
-                        ? .region(display: display, rect: rect)
-                        : .edited(display: display, rect: rect, annotations: annotations))
+                        ? .region(display: display, rect: selected)
+                        : .edited(display: display, rect: selected, annotations: annotations))
             }
         }
     }

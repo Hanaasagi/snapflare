@@ -308,7 +308,7 @@ struct QuickEditControllerTests {
 
     // MARK: Ending
 
-    @Test("✓ gives the selection in global points, and the annotations as they are")
+    @Test("✓ gives the selection in the points of the picture, and the annotations as they are")
     func confirming() throws {
         let controller = make()
         let box = result(of: controller)
@@ -316,14 +316,13 @@ struct QuickEditControllerTests {
 
         controller.confirm()
 
-        // The display is 700 high at y 50: a selection that has its top 200 from the top of the
-        // display has its bottom at 50 + 700 − 200 − 300 = 250 in global points.
-        let expected = CGRect(x: -700, y: 250, width: 400, height: 300)
+        // Counted from the top left of the picture, which is the display: not the global points
+        // that the display is at, which whoever asked for the editing turns them into.
         guard case .confirmed(let rect, let annotations)? = box.results.first else {
             Issue.record("no confirmation: \(box.results)")
             return
         }
-        #expect(rect == expected)
+        #expect(rect == selection)
         #expect(annotations.count == 1)
         #expect(controller.isFinished)
     }

@@ -20,11 +20,15 @@ final class QuickEditHostingView<Content: View>: NSHostingView<Content> {
 
 /// The view that holds the part of the picture that is the selection, and cuts it off there.
 ///
-/// Its frame is the selection, and its own origin is where the selection is in its parent, so that
-/// what it holds does not move with it: the canvas of the picture of the whole display is put at
-/// its place in the parent once, and the selection that is dragged over it is a window on it. A
-/// canvas that is not drawn again when the selection changes is why the drag of a selection is
-/// as light as it was before there was anything on it.
+/// Its frame is the selection, and its own origin is where the selection is in the picture, so
+/// that what it holds does not move with it: the canvas of the whole picture is put at its place
+/// once, and the selection that is dragged over it is a window on it. A canvas that is not drawn
+/// again when the selection changes is why the drag of a selection is as light as it was before
+/// there was anything on it.
+///
+/// The picture of a window can be shown smaller than it is. The frame is then smaller than the
+/// bounds, in proportion, which makes everything that the view holds smaller by as much: the
+/// canvas and the text that is typed in it are the picture's own, in its own points.
 final class QuickEditClipView: NSView {
     override var isFlipped: Bool { true }
 
@@ -39,10 +43,11 @@ final class QuickEditClipView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Makes the view the window on `region`, in the points of the parent.
-    func show(region: CGRect) {
+    /// Makes the view the window on the selection: `region` is where it is in the parent, and
+    /// `pictureRegion` is what it is, in the points of the picture that the view holds.
+    func show(region: CGRect, of pictureRegion: CGRect) {
         frame = region
-        bounds = CGRect(origin: region.origin, size: region.size)
+        bounds = pictureRegion
     }
 }
 
@@ -216,8 +221,9 @@ final class QuickEditGripView: NSView {
 /// controller; it draws what the controller's layout says, when that changes.
 ///
 /// From the back to the front:
-/// - the clip, which is the selection, with the canvas of the editor in it: the picture of the
-///   whole display at 100%, with the annotations on it, drawn once and cut off by the clip;
+/// - the clip, which is the selection, with the canvas of the editor in it: the whole picture, the
+///   display's at 100% or a window's at the size it is shown at (M10.6, ADR-044), with the
+///   annotations on it, drawn once and cut off by the clip;
 /// - the size of the selection, for when the label of the picture under the layer, which is inside
 ///   the selection, is covered by the picture of the selection;
 /// - the handles of the selection;
@@ -366,8 +372,8 @@ final class QuickEditLayerView: NSView {
     /// Puts the views where the controller says.
     private func applyLayout() {
         let layout = controller.layout
-        clip.show(region: layout.region)
-        placeSizeLabel(for: layout.region)
+        clip.show(region: layout.region, of: layout.pictureRegion)
+        placeSizeLabel(for: layout)
         handles.region = layout.region
         if let frame = layout.bar {
             bar.isHidden = false
@@ -393,11 +399,14 @@ final class QuickEditLayerView: NSView {
     /// inside it, in the corner, when there is no room outside (`SelectionGeometry.labelFrame`).
     /// The picture of the selection covers that label, so the one that is inside is drawn here, in
     /// the same place.
-    private func placeSizeLabel(for region: CGRect) {
-        let words = SelectionText.sizeLabel(for: region.size, locale: locale)
+    private func placeSizeLabel(for layout: QuickEditLayout) {
+        let region = layout.region
+        // The size is the size of what is saved, not of what is on the screen: the picture of a
+        // window that is shown smaller has the size it has.
+        let words = SelectionText.sizeLabel(for: layout.pictureRegion.size, locale: locale)
         let box = QuickEditSizeLabelView.boxSize(for: words)
         let height = bounds.height
-        let scale = controller.shot.scale
+        let scale = controller.displayScale
         let placed = SelectionGeometry.labelFrame(
             for: QuickEditGeometry.flipped(region, in: height), labelSize: box,
             in: CGRect(origin: .zero, size: bounds.size))
