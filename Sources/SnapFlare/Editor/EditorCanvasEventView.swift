@@ -46,16 +46,27 @@ final class EditorCanvasEventView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        state.pointerDragged(to: imagePoint(of: event), constrained: isConstraining(event))
+        state.pointerDragged(
+            to: imagePoint(of: event), constrained: isConstraining(event),
+            centered: isCentering(event))
     }
 
     override func mouseUp(with event: NSEvent) {
-        state.pointerUp(at: imagePoint(of: event), constrained: isConstraining(event))
+        state.pointerUp(
+            at: imagePoint(of: event), constrained: isConstraining(event),
+            centered: isCentering(event))
     }
 
-    /// Shift keeps an arrow on a multiple of 45° and a shape square.
+    /// Shift keeps an arrow on a multiple of 45°, a shape square, and a handle that pulls a box
+    /// in the proportions it had.
     private func isConstraining(_ event: NSEvent) -> Bool {
         event.modifierFlags.contains(.shift)
+    }
+
+    /// Option makes a handle work from the middle of the shape: the other side moves the other
+    /// way.
+    private func isCentering(_ event: NSEvent) -> Bool {
+        event.modifierFlags.contains(.option)
     }
 
     /// Where the mouse is, in image points: the canvas has a border around the frame, and the
@@ -76,7 +87,18 @@ final class EditorCanvasEventView: NSView {
     }
 
     override func mouseMoved(with event: NSEvent) {
+        // The handle that the mouse is on is drawn larger; not one that is under what covers the
+        // canvas.
+        if isCovered(event.locationInWindow) {
+            state.pointerLeft()
+        } else {
+            state.pointerMoved(to: imagePoint(of: event))
+        }
         cursor(for: event).cursor.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        state.pointerLeft()
     }
 
     override func cursorUpdate(with event: NSEvent) {
@@ -87,8 +109,11 @@ final class EditorCanvasEventView: NSView {
         super.updateTrackingAreas()
         if let tracking { removeTrackingArea(tracking) }
         let area = NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInKeyWindow, .inVisibleRect],
-            owner: self)
+            rect: .zero,
+            options: [
+                .mouseMoved, .mouseEnteredAndExited, .cursorUpdate, .activeInKeyWindow,
+                .inVisibleRect,
+            ], owner: self)
         addTrackingArea(area)
         tracking = area
     }

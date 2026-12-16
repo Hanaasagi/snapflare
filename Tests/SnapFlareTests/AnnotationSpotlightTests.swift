@@ -141,19 +141,6 @@ struct AnnotationSpotlightTests {
         #expect(!filled.isHit(at: point(60, 35), tolerance: 6))
     }
 
-    @Test("it has the eight handles of a rectangle")
-    func handles() {
-        let box = spotlight()
-        #expect(
-            box.handlePositions.map(\.handle) == [
-                .topLeft, .topRight, .bottomRight, .bottomLeft, .top, .right, .bottom, .left,
-            ])
-        #expect(box.handle(at: point(12, 12), radius: 7) == .topLeft)
-        #expect(box.handle(at: point(60, 9), radius: 7) == .top)
-        #expect(box.handle(at: point(111, 35), radius: 7) == .right)
-        #expect(box.handle(at: point(60, 35), radius: 7) == nil)
-    }
-
     // MARK: Changing it
 
     @Test("it moves as a box does, and stops at the edge of the image")

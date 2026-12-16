@@ -176,7 +176,7 @@ final class SelectionOverlayController: SelectionSurface {
         let picture = piece.picture
         let height = piece.frame.height
         layer.onLayout = { [weak picture] layout in
-            picture?.scene = Self.scene(of: layout, height: height)
+            picture?.scene = layout.scene(height: height)
         }
         piece.panel.contentView?.addSubview(layer)
         pieces[index].editing = layer
@@ -191,19 +191,9 @@ final class SelectionOverlayController: SelectionSurface {
             picture.showInset(
                 editing.shot.image, in: QuickEditGeometry.flipped(editing.pictureFrame, in: height))
         }
-        picture.scene = Self.scene(of: editing.layout, height: height)
+        picture.scene = editing.layout.scene(height: height)
         piece.panel.makeKey()
         piece.panel.makeFirstResponder(layer)
-    }
-
-    /// What the picture shows for a selection that is edited: it is lit, with its outline and its
-    /// size, as it was while it was dragged. The size is that of the picture that is saved, which
-    /// is more than what is on the screen when the picture of a window is shown smaller.
-    private static func scene(of layout: QuickEditLayout, height: CGFloat) -> SelectionScene {
-        SelectionScene(
-            highlight: .init(
-                kind: .region, rect: QuickEditGeometry.flipped(layout.region, in: height),
-                label: .size(layout.pictureRegion.size)))
     }
 
     func dismiss() {

@@ -194,7 +194,9 @@ struct EditorStateTests {
         state.selectTool(.rectangle)
         drag(state, from: point(50, 50), to: point(150, 100))
         // The tool is still the rectangle, and the annotation is selected: its corner is a handle.
-        drag(state, from: point(151, 101), to: point(200, 160))
+        // The handle is on the corner of the frame, 6 points out from the corner of the
+        // rectangle, and pulling it 50 points across and 60 down moves the corner as far.
+        drag(state, from: point(156, 106), to: point(206, 166))
 
         #expect(state.annotations.count == 1)
         let resized = try #require(state.annotations.first)
@@ -228,20 +230,24 @@ struct EditorStateTests {
 
     @Test("a handle is as far from the corner, in the image, as the zoom makes it")
     func handleReachFollowsTheZoom() {
-        // Fit at 50%: the mouse reaches 14 points of the image, not 7.
+        // Fit at 50%: the mouse reaches 16 points of the image, not 8.
         let state = EditorState(
             imageSize: CGSize(width: 400, height: 300), viewport: CGSize(width: 224, height: 174))
         #expect(state.zoom.scale == 0.5)
         state.selectTool(.rectangle)
         drag(state, from: point(50, 50), to: point(150, 100))
-        // 10 points to the right of the corner (150, 100): too far for 7, near enough for 14.
-        drag(state, from: point(160, 100), to: point(200, 160))
+        // The frame is 4 points of the screen from the line, which is 8 of the image, and the
+        // line sticks out 2: its corner is at (160, 110). 12 points to the right of it is too
+        // far for 8, near enough for 16. The corner of the rectangle keeps its distance from the
+        // mouse: it is 22 across and 10 up from the press.
+        drag(state, from: point(172, 110), to: point(222, 170))
         #expect(state.annotations.count == 1)
         #expect(state.annotations.first?.end == point(200, 160))
 
-        // At 100% the mouse reaches 7 points, so the same distance draws a new rectangle.
+        // At 100% the mouse reaches 8 points, so the same distance draws a new rectangle: the
+        // handle is now at (206, 166), and 12 to the right of it is not in reach.
         state.actualSize()
-        drag(state, from: point(210, 160), to: point(260, 200))
+        drag(state, from: point(218, 166), to: point(260, 200))
         #expect(state.annotations.count == 2)
     }
 
@@ -261,19 +267,22 @@ struct EditorStateTests {
         #expect(state.selection == nil)
     }
 
-    @Test("the mouse reaches a handle from 7 points of the screen")
-    func handleReachIsSevenPoints() {
+    @Test("the mouse reaches a handle from 8 points of the screen")
+    func handleReachIsEightPoints() {
         let state = state()
         state.selectTool(.rectangle)
         drag(state, from: point(50, 50), to: point(150, 100))
 
-        // 6.5 points to the right of the corner (150, 100): the handle is taken hold of.
-        drag(state, from: point(156.5, 100), to: point(200, 160))
+        // The handle is on the corner of the frame, at (156, 106). 7.5 points to the right of it
+        // the handle is taken hold of, and the corner of the rectangle, which was 13.5 across and
+        // 6 up from the press, ends where that is from the mouse.
+        drag(state, from: point(163.5, 106), to: point(213.5, 166))
         #expect(state.annotations.count == 1)
         #expect(state.annotations.first?.end == point(200, 160))
 
-        // 7.5 points to the right of the corner (200, 160): not in reach, so this draws.
-        drag(state, from: point(207.5, 160), to: point(260, 200))
+        // The handle is at (206, 166) now. 8.5 points to the right of it: not in reach, so this
+        // draws.
+        drag(state, from: point(214.5, 166), to: point(260, 200))
         #expect(state.annotations.count == 2)
     }
 

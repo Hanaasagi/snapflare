@@ -130,24 +130,24 @@ struct EditorCropOverlayViewTests {
 
     // MARK: Where it goes
 
-    @Test("it is in the middle under the selection, 8 points below it")
+    @Test("it is in the middle under the selection, 12 points below it")
     func under() throws {
         let r = rig()
         choose(r, CGRect(x: 100, y: 100, width: 200, height: 150))
         let chosen = try selection(in: r)
         let bar = r.overlay.bar.frame
         #expect(close(bar.midX, chosen.midX), "\(bar) \(chosen)")
-        #expect(close(bar.minY, chosen.maxY + 8), "\(bar) \(chosen)")
+        #expect(close(bar.minY, chosen.maxY + CropGeometry.buttonGap), "\(bar) \(chosen)")
     }
 
-    @Test("with no room under the selection it is above it, 8 points away")
+    @Test("with no room under the selection it is above it, 12 points away")
     func above() throws {
         let r = rig()
         choose(r, CGRect(x: 100, y: 380, width: 200, height: 100))
         let chosen = try selection(in: r)
         let bar = r.overlay.bar.frame
         #expect(close(bar.midX, chosen.midX), "\(bar) \(chosen)")
-        #expect(close(bar.maxY, chosen.minY - 8), "\(bar) \(chosen)")
+        #expect(close(bar.maxY, chosen.minY - CropGeometry.buttonGap), "\(bar) \(chosen)")
     }
 
     @Test(
@@ -224,7 +224,7 @@ struct EditorCropOverlayViewTests {
 
         let chosen = try selection(in: r)
         #expect(close(r.overlay.bar.frame.midX, chosen.midX))
-        #expect(close(r.overlay.bar.frame.minY, chosen.maxY + 8))
+        #expect(close(r.overlay.bar.frame.minY, chosen.maxY + CropGeometry.buttonGap))
     }
 
     @Test("it goes with the picture when that is scrolled")
@@ -239,7 +239,7 @@ struct EditorCropOverlayViewTests {
         #expect(close(after.minY, before.minY - 40), "\(before) \(after)")
         #expect(close(after.minX, before.minX))
         let chosen = try selection(in: r)
-        #expect(close(after.minY, chosen.maxY + 8))
+        #expect(close(after.minY, chosen.maxY + CropGeometry.buttonGap))
     }
 
     @Test("it goes with the picture when that is zoomed, and is as large as ever")
@@ -254,7 +254,7 @@ struct EditorCropOverlayViewTests {
         let bar = r.overlay.bar.frame
         #expect(r.scroll.magnification < 1)
         #expect(close(bar.midX, chosen.midX), "\(bar) \(chosen)")
-        #expect(close(bar.minY, chosen.maxY + 8), "\(bar) \(chosen)")
+        #expect(close(bar.minY, chosen.maxY + CropGeometry.buttonGap), "\(bar) \(chosen)")
         #expect(bar.size == CGSize(width: 62, height: 28))
     }
 
@@ -273,7 +273,9 @@ struct EditorCropOverlayViewTests {
 
         // Now there is room under it.
         let chosen = try selection(in: r)
-        #expect(close(r.overlay.bar.frame.minY, chosen.maxY + 8), "\(r.overlay.bar.frame)")
+        #expect(
+            close(r.overlay.bar.frame.minY, chosen.maxY + CropGeometry.buttonGap),
+            "\(r.overlay.bar.frame)")
     }
 
     @Test("it goes with what can be seen when that is made smaller, and the overlay is as it was")
@@ -282,7 +284,9 @@ struct EditorCropOverlayViewTests {
         choose(r, CGRect(x: 100, y: 250, width: 200, height: 100))
         // There is room under it: what is seen goes down to 520, and the selection to 374.
         let chosen = try selection(in: r)
-        #expect(close(r.overlay.bar.frame.minY, chosen.maxY + 8), "\(r.overlay.bar.frame)")
+        #expect(
+            close(r.overlay.bar.frame.minY, chosen.maxY + CropGeometry.buttonGap),
+            "\(r.overlay.bar.frame)")
 
         // The scroll view is shorter by 120 at its bottom, and the picture stays at its top.
         r.scroll.frame = CGRect(x: 0, y: 120, width: 900, height: 400)
@@ -293,7 +297,9 @@ struct EditorCropOverlayViewTests {
         #expect(close(still.minY, chosen.minY), "\(still) \(chosen)")
 
         // Under it there is no room now, and it is above.
-        #expect(close(r.overlay.bar.frame.maxY, still.minY - 8), "\(r.overlay.bar.frame) \(still)")
+        #expect(
+            close(r.overlay.bar.frame.maxY, still.minY - CropGeometry.buttonGap),
+            "\(r.overlay.bar.frame) \(still)")
     }
 
     // MARK: Clicking

@@ -191,17 +191,19 @@ struct EditorCanvasEventViewTests {
         #expect(h.layer.cursor(for: mouse(.mouseMoved, at: point(50, 50), in: h)) == .crosshair)
 
         drag(h, from: point(100, 100), to: point(300, 200))
+        // The frame is 6 points out from the rectangle: 2 for its line and 4 of gap. The handles
+        // are on its corners, and the edges are in the strips between it and the rectangle.
         #expect(
-            h.layer.cursor(for: mouse(.mouseMoved, at: point(200, 100), in: h)) == .resizeVertical)
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(200, 94), in: h)) == .resizeVertical)
         #expect(
-            h.layer.cursor(for: mouse(.mouseMoved, at: point(100, 150), in: h))
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(94, 150), in: h))
                 == .resizeHorizontal)
         // The corners pull along a diagonal, each of the two ways.
         #expect(
-            h.layer.cursor(for: mouse(.mouseMoved, at: point(100, 100), in: h))
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(94, 94), in: h))
                 == .resizeTopLeftBottomRight)
         #expect(
-            h.layer.cursor(for: mouse(.mouseMoved, at: point(300, 100), in: h))
+            h.layer.cursor(for: mouse(.mouseMoved, at: point(306, 94), in: h))
                 == .resizeTopRightBottomLeft)
 
         h.state.selectTool(.select)

@@ -1768,11 +1768,11 @@ struct SelectionSessionEditingTests {
             // The part on the main display, which is 1470 × 956, and the part on the second.
             (
                 CGPoint(x: 1300, y: 150), CGDirectDisplayID(1),
-                CGRect(x: 335, y: 354, width: 800, height: 200)
+                CGRect(x: 335, y: 352, width: 800, height: 200)
             ),
             (
                 CGPoint(x: 1700, y: 150), CGDirectDisplayID(2),
-                CGRect(x: 100, y: 226, width: 800, height: 200)
+                CGRect(x: 100, y: 224, width: 800, height: 200)
             ),
         ])
     func windowOnTwoDisplays(click point: CGPoint, display: CGDirectDisplayID, shown: CGRect)
@@ -1788,7 +1788,7 @@ struct SelectionSessionEditingTests {
 
         let editing = try #require(harness.surface.editings.first)
         #expect(editing.display.id == display)
-        // The room is 8 in from the sides and the top, and 56 up from the foot, for the bar: the
+        // The room is 8 in from the sides and the top, and 60 up from the foot, for the bar: the
         // picture is in the middle of it. The frame is counted from the top left of the display.
         #expect(editing.pictureFrame == shown)
         #expect(editing.zoom == 1)
@@ -1804,7 +1804,7 @@ struct SelectionSessionEditingTests {
     @Test("a window that is larger than the room is shown smaller, all of it, in the middle")
     func windowLargerThanTheRoom() async throws {
         // 1600 × 900 points at one pixel to the point, on a display of 1470 × 956 whose room is
-        // 1454 × 892.
+        // 1454 × 888.
         let huge = WindowCandidate(
             windowID: 3, ownerPID: 500, appName: "Finder",
             frame: CGRect(x: 0, y: 0, width: 1600, height: 900))
@@ -1822,8 +1822,8 @@ struct SelectionSessionEditingTests {
         #expect(abs(editing.zoom - 1454.0 / 1600) < 0.0001)
         #expect(abs(editing.pictureFrame.width - 1454) < 0.5)
         #expect(abs(editing.pictureFrame.midX - 735) < 0.5)
-        // The middle of the room is 502 up from the foot: 956 − 502 = 454 down.
-        #expect(abs(editing.pictureFrame.midY - 454) < 0.5)
+        // The middle of the room is 504 up from the foot: 956 − 504 = 452 down.
+        #expect(abs(editing.pictureFrame.midY - 452) < 0.5)
         // The selection is of the picture, whatever the picture is shown at.
         #expect(editing.region == CGRect(x: 0, y: 0, width: 1600, height: 900))
     }
@@ -1850,7 +1850,7 @@ struct SelectionSessionEditingTests {
     func roomIsWhatThePlanSays() async throws {
         // A Dock of 80 points at the foot, and a menu bar of 33 points.
         let plan = plan(visibleFrame: { _ in CGRect(x: 0, y: 80, width: 1470, height: 843) })
-        // 100 of it below the foot of the display: it goes up to 80 + 56 = 136 from the foot.
+        // 100 of it below the foot of the display: it goes up to 80 + 60 = 140 from the foot.
         let low = WindowCandidate(
             windowID: 5, ownerPID: 500, appName: "Finder",
             frame: CGRect(x: 200, y: -100, width: 400, height: 300))
@@ -1861,8 +1861,8 @@ struct SelectionSessionEditingTests {
         await click(harness, at: CGPoint(x: 300, y: 100))
 
         let editing = try #require(harness.surface.editings.first)
-        // 956 − 136 − 300 = 520 down.
-        #expect(editing.pictureFrame == CGRect(x: 200, y: 520, width: 400, height: 300))
+        // 956 − 140 − 300 = 516 down.
+        #expect(editing.pictureFrame == CGRect(x: 200, y: 516, width: 400, height: 300))
     }
 
     @Test("a window that is highlighted in a region session and clicked is edited as well")
@@ -1953,8 +1953,8 @@ struct SelectionSessionEditingTests {
 
         editing.setBarSize(CGSize(width: 480, height: 40))
 
-        // The whole display is selected, so the bar is inside it, 8 above its foot: 956 − 8 − 40.
-        let expected: CGFloat = 908
+        // The whole display is selected, so the bar is inside it, 12 above its foot: 956 − 12 − 40.
+        let expected: CGFloat = 904
         #expect(editing.layout.bar?.minY == expected)
     }
 

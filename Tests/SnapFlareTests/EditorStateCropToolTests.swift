@@ -209,26 +209,28 @@ struct EditorStateCropToolTests {
     }
 
     @Test(
-        "a handle takes hold 7 points of the screen away, which is fewer points of the image zoomed in"
+        "an edge takes hold 10 points of the screen outside the selection, which is fewer points of the image zoomed in"
     )
     func reachFollowsTheZoom() {
-        // The right handle is at (300, 140), and the point 9 away is outside the selection.
+        // The right edge is at x = 300, and its band reaches 10 points out. A press in the band
+        // keeps its distance from the edge, which is 9 points here, so the edge does not jump to
+        // the mouse.
         let near = stateWithSelection()
-        drag(near, from: point(306, 140), to: point(350, 140))
-        #expect(near.cropSelection == rect(100, 80, 250, 120))
+        drag(near, from: point(309, 140), to: point(350, 140))
+        #expect(near.cropSelection == rect(100, 80, 241, 120))
         let far = stateWithSelection()
-        drag(far, from: point(309, 140), to: point(350, 180))
-        #expect(far.cropSelection == rect(309, 140, 41, 40))
+        drag(far, from: point(311, 140), to: point(350, 180))
+        #expect(far.cropSelection == rect(311, 140, 39, 40))
 
-        // At 200% the reach is 3.5 points of the image.
+        // At 200% the band reaches 5 points of the image out.
         let zoomed = stateWithSelection()
         zoomed.userZoomed(to: 2)
-        drag(zoomed, from: point(303, 140), to: point(350, 140))
-        #expect(zoomed.cropSelection == rect(100, 80, 250, 120))
+        drag(zoomed, from: point(304, 140), to: point(350, 140))
+        #expect(zoomed.cropSelection == rect(100, 80, 246, 120))
         let notZoomed = stateWithSelection()
         notZoomed.userZoomed(to: 2)
-        drag(notZoomed, from: point(305, 140), to: point(350, 180))
-        #expect(notZoomed.cropSelection == rect(305, 140, 45, 40))
+        drag(notZoomed, from: point(306, 140), to: point(350, 180))
+        #expect(notZoomed.cropSelection == rect(306, 140, 44, 40))
     }
 
     @Test("Esc in the middle of a drag puts the selection back as it was, and nothing more")

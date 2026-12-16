@@ -137,7 +137,7 @@ struct QuickEditWindowPictureTests {
     func handlesStopAtThePicture(handle: AnnotationHandle, to: CGPoint, expected: CGRect) {
         // The selection is (200, 100, 200, 150) of the picture, which is shown at (100, 120).
         let controller = make(region: CGRect(x: 200, y: 100, width: 200, height: 150))
-        let grip = CropGeometry.handlePositions(of: controller.layout.region)
+        let grip = AnnotationHandle.positions(ofBox: controller.layout.region)
             .first { $0.handle == handle }!.position
 
         drag(controller, from: grip, to: to)
@@ -235,14 +235,14 @@ struct QuickEditWindowPictureTests {
         let controller = make(
             shown: shownHalf, region: CGRect(x: 200, y: 100, width: 200, height: 150))
 
-        // 5 points of the screen from the handle in the middle of the right edge, which is 10 of
-        // the picture; the reach of a handle is 7 points of the screen.
-        controller.pointerDown(at: CGPoint(x: 295, y: 207.5))
+        // 9 points of the screen outside the middle of the right edge, which is 18 of the
+        // picture; the band of an edge reaches 10 points of the screen outside it.
+        controller.pointerDown(at: CGPoint(x: 309, y: 207.5))
         #expect(controller.isAdjusting)
         controller.escape()
 
-        // 9 is out of reach; it is inside the selection, where the tool is.
-        controller.pointerDown(at: CGPoint(x: 291, y: 207.5))
+        // 11 is out of reach; it is outside the selection, where nothing is.
+        controller.pointerDown(at: CGPoint(x: 311, y: 207.5))
         #expect(!controller.isAdjusting)
     }
 
@@ -314,12 +314,12 @@ struct QuickEditWindowPictureTests {
         let halved = make(shown: shownHalf)
         halved.setBarSize(CGSize(width: 480, height: 40))
 
-        // Under the picture, 8 away, with its right edge on that of the selection.
+        // Under the picture, 12 away, with its right edge on that of the selection.
         let sized = try #require(atSize.layout.bar)
-        #expect(sized == CGRect(x: 220, y: 528, width: 480, height: 40))
+        #expect(sized == CGRect(x: 220, y: 532, width: 480, height: 40))
         // The bar is wider than the selection is: it is held 8 inside the display.
         let small = try #require(halved.layout.bar)
-        #expect(small == CGRect(x: 8, y: 328, width: 480, height: 40))
+        #expect(small == CGRect(x: 8, y: 332, width: 480, height: 40))
     }
 
     @Test(
@@ -359,8 +359,9 @@ struct QuickEditWindowPictureTests {
         controller.state.selectTool(.select)
 
         // 10 points of the picture above its top edge, which is 5 on the screen: within the
-        // reach of a drawing there, 6 points of the screen, which are 12 of the picture.
-        #expect(controller.cursor(at: CGPoint(x: 175, y: 165)) == .arrow)
+        // reach of a drawing there, 6 points of the screen, which are 12 of the picture. The
+        // four arrows say that a press takes hold of the drawing, and not of the selection.
+        #expect(controller.cursor(at: CGPoint(x: 175, y: 165)) == .move)
         // 40 points above it, 20 on the screen: nothing of the picture, so it carries.
         #expect(controller.cursor(at: CGPoint(x: 175, y: 150)) == .openHand)
     }
@@ -380,7 +381,8 @@ struct QuickEditWindowPictureTests {
             scheduler: ManualScheduler())
         controller.state.selectTool(.rectangle)
         controller.setBarSize(CGSize(width: 480, height: 40))
-        controller.setCardSize(CGSize(width: 300, height: 47))
+        // A tall card: the label and the gaps leave the bar 84 points above the selection.
+        controller.setCardSize(CGSize(width: 300, height: 90))
         controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
 
         let layout = controller.layout

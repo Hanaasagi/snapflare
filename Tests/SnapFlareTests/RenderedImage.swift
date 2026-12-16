@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import SwiftUI
 
@@ -16,6 +17,27 @@ struct RenderedImage {
         var isDark: Bool { alpha > 150 && red < 110 && green < 110 && blue < 110 }
         var isWhite: Bool { alpha == 255 && red > 240 && green > 240 && blue > 240 }
         var isEmpty: Bool { alpha == 0 }
+
+        /// Whether this is the accent color of the system, as the light appearance has it: what
+        /// the selection of an annotation and the line of a crop are drawn in. It is whatever the
+        /// machine is set to, so the test is of the color and not of a value that is typed here.
+        @MainActor
+        func isAccent(within tolerance: Int = 40) -> Bool {
+            var accent = (red: 0, green: 122, blue: 255)
+            NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+                guard let color = NSColor.controlAccentColor.usingColorSpace(.deviceRGB) else {
+                    return
+                }
+                accent = (
+                    Int((color.redComponent * 255).rounded()),
+                    Int((color.greenComponent * 255).rounded()),
+                    Int((color.blueComponent * 255).rounded())
+                )
+            }
+            return alpha == 255 && abs(Int(red) - accent.red) <= tolerance
+                && abs(Int(green) - accent.green) <= tolerance
+                && abs(Int(blue) - accent.blue) <= tolerance
+        }
     }
 
     let width: Int

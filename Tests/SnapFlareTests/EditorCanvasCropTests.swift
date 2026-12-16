@@ -62,6 +62,12 @@ struct EditorCanvasCropTests {
         p.red <= 3 && p.green <= 3 && p.blue >= 252
     }
 
+    /// The blue of the picture with the dark line of the region over it: 255 less 42 percent is
+    /// about 148, and it is half dark besides, where the picture is dimmed.
+    private func isDark(_ p: RenderedImage.Pixel) -> Bool {
+        p.alpha == 255 && p.red <= 3 && p.green <= 3 && p.blue >= 40 && p.blue <= 110
+    }
+
     /// The palette's green, give or take a few levels of rounding.
     private func isGreen(_ p: RenderedImage.Pixel) -> Bool {
         abs(Int(p.red) - 52) <= 4 && abs(Int(p.green) - 199) <= 4 && abs(Int(p.blue) - 89) <= 4
@@ -203,7 +209,7 @@ struct EditorCanvasCropTests {
         #expect(image.pixel(column: 100, row: 14).alpha == 0)
     }
 
-    @Test("the handles of a selected annotation at the edge of the picture reach into the border")
+    @Test("the frame of a selected annotation at the edge of the picture reaches into the border")
     func handlesInTheBorder() throws {
         let state = makeState()
         draw(state, .rectangle, from: CGPoint(x: 300, y: 100), to: CGPoint(x: 400, y: 200))
@@ -212,10 +218,17 @@ struct EditorCanvasCropTests {
         #expect(state.selection != nil)
 
         let image = try render(view)
-        // The handle at the corner of the picture is 8 points wide, and half of it is outside.
-        #expect(image.pixel(column: 24, row: 24).isWhite)
-        #expect(image.pixel(column: 22, row: 22).isWhite)
-        #expect(image.pixel(column: 26, row: 26).isWhite)
+        // The rectangle is at the corner of the picture, its line sticks out 2 points, and the
+        // frame is 4 points further out: 6 points into the border, where the disc on the corner
+        // is, in the middle of the 24 points there.
+        #expect(image.pixel(column: 18, row: 18).isWhite)
+        #expect(image.pixel(column: 17, row: 17).isWhite)
+        #expect(image.pixel(column: 18, row: 17).isWhite)
+        #expect(image.pixel(column: 17, row: 18).isWhite)
+        // And its frame runs through the border, which has nothing else in it.
+        #expect(image.pixel(column: 18, row: 60).alpha > 0)
+        #expect(image.pixel(column: 60, row: 18).alpha > 0)
+        #expect(image.pixel(column: 5, row: 60).alpha == 0)
     }
 
     // MARK: What the crop tool has chosen
@@ -236,24 +249,55 @@ struct EditorCanvasCropTests {
         #expect(outside.green <= 2 && outside.blue <= 2)
         let beside = pixel(image, 700, 275, in: Self.whole)
         #expect(beside.alpha == 255 && beside.red <= 2 && abs(Int(beside.blue) - 128) <= 2)
-        // A white line along the edges, between the handles: the blue and the dark blue have no
-        // red of their own, and the line is half a point on each of them.
-        let right = max(
-            pixel(image, 599, 230, in: Self.whole).red, pixel(image, 600, 230, in: Self.whole).red)
-        #expect(right > 100)
-        let bottom = max(
-            pixel(image, 450, 349, in: Self.whole).red, pixel(image, 450, 350, in: Self.whole).red)
-        #expect(bottom > 100)
-        // A handle at each corner and in the middle of each edge, as for an annotation.
+        // A white line along the edges, between the marks, one point outside the choice: it is not
+        // over what the choice has. The picture is not as it was just inside it, and the line has
+        // a dark one outside it, which is darker than the picture is there.
+        for (x, y) in [(600, 230), (450, 350), (399, 230), (450, 199)] {
+            #expect(pixel(image, CGFloat(x), CGFloat(y), in: Self.whole).isWhite, "(\(x), \(y))")
+        }
+        #expect(isBlue(pixel(image, 599, 230, in: Self.whole)))
+        #expect(isDark(pixel(image, 601, 230, in: Self.whole)))
+        #expect(isDark(pixel(image, 450, 351, in: Self.whole)))
+        // A bracket on each corner and a bar on each edge, outside the choice, white, as those of
+        // a capture are: the corners of the brackets are 3 by 3 points, and the bars are 3 points
+        // thick and 22 long.
         for (x, y) in [
-            (400, 200), (600, 200), (600, 350), (400, 350), (500, 200), (600, 275), (500, 350),
-            (400, 275),
+            (398, 198), (601, 198), (601, 351), (398, 351), (500, 198), (601, 275), (500, 351),
+            (398, 275),
         ] {
             #expect(pixel(image, CGFloat(x), CGFloat(y), in: Self.whole).isWhite, "(\(x), \(y))")
         }
+        // The marks do not cover the picture: the corner of the choice is as it is.
+        #expect(isBlue(pixel(image, 401, 201, in: Self.whole)))
         // The border is no part of the picture: the dark does not reach it.
         #expect(image.pixel(column: 5, row: 5).alpha == 0)
         #expect(image.pixel(column: 23, row: 100).alpha == 0)
+    }
+
+    @Test("with Increase Contrast the white line of the choice is two points, and the dark one too")
+    func increasedContrast() throws {
+        let state = makeState()
+        let view = makeView(state)
+        view.chromeStyle = {
+            ChromePainter.Style(accent: NSColor.controlAccentColor.cgColor, increasesContrast: true)
+        }
+        choose(state, from: CGPoint(x: 400, y: 200), to: CGPoint(x: 600, y: 350))
+
+        let image = try render(view)
+        // The right side, between the marks: white at x = 600 and 601, then the dark line at
+        // 602 and 603, which is 80 percent black over the half dark picture, where the usual one
+        // is 42 percent: the blue of 128 is left with about 26.
+        for x in [600, 601] {
+            #expect(pixel(image, CGFloat(x), 230, in: Self.whole).isWhite, "x = \(x)")
+        }
+        for x in [602, 603] {
+            let line = pixel(image, CGFloat(x), 230, in: Self.whole)
+            #expect(line.alpha == 255 && line.red <= 3 && line.green <= 3, "x = \(x)")
+            #expect(line.blue >= 15 && line.blue <= 40, "x = \(x)")
+        }
+        // Beyond the dark line, the picture is as it is dimmed.
+        let beyond = pixel(image, 604, 230, in: Self.whole)
+        #expect(beyond.alpha == 255 && beyond.red <= 3 && abs(Int(beyond.blue) - 128) <= 2)
     }
 
     @Test("with the crop tool and nothing chosen, the picture is as it is")
@@ -290,8 +334,8 @@ struct EditorCanvasCropTests {
         #expect(isRed(pixel(image, 380, 200, in: Self.cut)))
         let outside = pixel(image, 320, 120, in: Self.cut)
         #expect(outside.alpha == 255 && abs(Int(outside.red) - 128) <= 2)
-        // The handles are where the choice is on the picture.
-        for (x, y) in [(350, 150), (500, 150), (500, 250), (350, 250), (425, 150), (500, 200)] {
+        // The marks are where the choice is on the picture.
+        for (x, y) in [(348, 148), (501, 148), (501, 251), (348, 251), (425, 148), (501, 200)] {
             #expect(pixel(image, CGFloat(x), CGFloat(y), in: Self.cut).isWhite, "(\(x), \(y))")
         }
         // And the border has nothing in it.
@@ -306,12 +350,13 @@ struct EditorCanvasCropTests {
     func dirtyRectOfTheEnds() throws {
         let choice = CGRect(x: 100, y: 100, width: 200, height: 100)
 
-        // The dark comes over all of the picture, and the handles of an edge reach out of it:
-        // 7 points of room at 100%, which is the half of a handle, its line, and a soft edge.
+        // The dark comes over all of the picture, and the marks of an edge reach out of it: 12
+        // points of room at 100%, which is a bracket that is thicker under the mouse, its dark
+        // line, the line of the choice, and a soft edge.
         let begins = try #require(
             EditorCanvasView.cropSelectionDirtyRect(
                 from: nil, to: choice, picture: Self.whole, magnification: 1))
-        #expect(begins == CGRect(x: 17, y: 17, width: 814, height: 514))
+        #expect(begins == CGRect(x: 12, y: 12, width: 824, height: 524))
 
         let ends = try #require(
             EditorCanvasView.cropSelectionDirtyRect(
@@ -322,7 +367,7 @@ struct EditorCanvasCropTests {
         let inTheCut = try #require(
             EditorCanvasView.cropSelectionDirtyRect(
                 from: nil, to: choice, picture: Self.cut, magnification: 1))
-        #expect(inTheCut == CGRect(x: 17, y: 17, width: 314, height: 214))
+        #expect(inTheCut == CGRect(x: 12, y: 12, width: 324, height: 224))
     }
 
     @Test("when the choice moves, the part that is drawn again is what the two of them reach")
@@ -333,8 +378,8 @@ struct EditorCanvasCropTests {
         let rect = try #require(
             EditorCanvasView.cropSelectionDirtyRect(
                 from: before, to: after, picture: Self.whole, magnification: 1))
-        // From (100, 90) to (320, 200) of the image, 24 in, and 7 round.
-        #expect(rect == CGRect(x: 117, y: 107, width: 234, height: 124))
+        // From (100, 90) to (320, 200) of the image, 24 in, and 12 round.
+        #expect(rect == CGRect(x: 112, y: 102, width: 244, height: 134))
     }
 
     @Test("the room round the choice is as large on the screen at every zoom")
@@ -348,8 +393,8 @@ struct EditorCanvasCropTests {
         let atHalf = try #require(
             EditorCanvasView.cropSelectionDirtyRect(
                 from: before, to: after, picture: Self.whole, magnification: 0.5))
-        #expect(atOne == CGRect(x: 117, y: 117, width: 234, height: 114))
-        #expect(atHalf == CGRect(x: 110, y: 110, width: 248, height: 128))
+        #expect(atOne == CGRect(x: 112, y: 112, width: 244, height: 124))
+        #expect(atHalf == CGRect(x: 100, y: 100, width: 268, height: 148))
     }
 
     @Test("a choice that does not change is nothing to draw again")

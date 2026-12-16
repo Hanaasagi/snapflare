@@ -68,18 +68,6 @@ struct AnnotationRegionTests {
         #expect(turned.box == region().box)
     }
 
-    @Test("a region has the eight handles of a rectangle, in the same order")
-    func handlesAreThoseOfARectangle() {
-        let rectangle = Annotation(
-            id: 2, kind: .rectangle, start: point(10, 10), end: point(110, 60),
-            style: AnnotationStyle())
-        let region = region().handlePositions
-        let expected = rectangle.handlePositions
-        #expect(region.count == 8)
-        #expect(region.map { $0.handle } == expected.map { $0.handle })
-        #expect(region.map { $0.position } == expected.map { $0.position })
-    }
-
     @Test("a region resizes as a rectangle does, from every handle")
     func resizesAsARectangle() {
         let rectangle = Annotation(
@@ -144,7 +132,9 @@ struct AnnotationRegionTests {
     @Test("a handle dragged to where it already is changes nothing, and takes nothing")
     func resizingNowhereTakesNothing() {
         for handle in handles {
-            let position = region().handlePositions.first { $0.handle == handle }?.position
+            let position = AnnotationHandle.positions(ofBox: region().box).first {
+                $0.handle == handle
+            }?.position
             let same = region().resized(handle, to: position ?? .zero, within: image)
             #expect(same == region(), "\(handle)")
         }

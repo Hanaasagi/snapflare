@@ -106,36 +106,89 @@ final class QuickEditSizeLabelView: NSView {
     }
 }
 
-/// The eight handles of the selection: white squares with a line in the accent color, as those of
-/// the crop of the editor. They are views of their own that are moved, and are not drawn: a
-/// selection that is dragged moves them at every step, over the whole display.
+/// The marks over the picture of the editing of a selection (M10.7): the brackets and the bars
+/// of the selection, white round it, and the frame, the round handles and the thin line of the
+/// annotation that is selected, which can be round the selection as well as in it. The look is
+/// that of `ChromePainter`, which draws the same on the canvas of the editor; the geometry is
+/// `FrameChrome` and `ObjectChrome`.
+///
+/// They are shape layers that are given new paths, and are not drawn: a selection that is
+/// dragged changes them at every step, over the whole display, and a view that was drawn again
+/// each time would have a picture as large as the display to keep and to fill (ADR-017).
+///
+/// What is in a layer is in the geometry of Core Animation, with the origin at the bottom left,
+/// whether the view that has it is flipped or not: a layer that is a part of a flipped view is
+/// placed by the flip, and what it holds is not turned over by it. The geometry of the display
+/// has the origin at the top left, so every path is flipped once here, by `toLayer`.
 final class QuickEditHandlesView: NSView {
-    /// The side of a handle on the screen, in points: the same as on the canvas.
-    static let side: CGFloat = 8
+    /// How long the marks of the selection take to come and to go, when an annotation takes
+    /// the place of the selection as the active box, or gives it back.
+    static let fadeDuration: CFTimeInterval = 0.1
 
-    private var dots: [(handle: AnnotationHandle, view: NSView)] = []
-
-    /// The selection the handles are on, in the points of the display, y down.
-    var region: CGRect = .zero {
-        didSet {
-            guard region != oldValue else { return }
-            place()
-        }
+    /// The selection that the marks are on, in the points of the display, y down.
+    private(set) var region: CGRect = .zero
+    /// The brackets and the bars that are shown; nil while there are none.
+    private(set) var marks: FrameChrome?
+    /// The frame, the handles and the thin line of the annotation that is selected, in the
+    /// points of the picture; nil while there are none.
+    private(set) var object: ObjectChrome?
+    /// What the colors and the widths are worked out from. The system's own, unless a test or a
+    /// preview says otherwise; what is shown is shown again in the new one.
+    var style: ChromePainter.Style? {
+        didSet { showAgain() }
     }
 
-    override var isFlipped: Bool { true }
+    /// The brackets and the bars: the dark line round them, which is cut where it would be over
+    /// the selection, the same where a mark is inside it, and the white.
+    private let markGroup = CALayer()
+    private let markKeyline = CAShapeLayer()
+    private let markKeylineCut = CAShapeLayer()
+    private let markKeylineInside = CAShapeLayer()
+    private let markFill = CAShapeLayer()
+    /// The annotation: a frame with its halo, the thin line, and up to four round handles.
+    private let objectGroup = CALayer()
+    private let halo = CAShapeLayer()
+    private let frameLine = CAShapeLayer()
+    private let hairline = CAShapeLayer()
+    private let discs = (0..<4).map { _ in CAShapeLayer() }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        for position in CropGeometry.handlePositions(of: .zero) {
-            let dot = NSView()
-            dot.wantsLayer = true
-            dot.layer?.borderWidth = 1.5
-            dot.layer?.cornerRadius = 1
-            addSubview(dot)
-            dots.append((position.handle, dot))
+        wantsLayer = true
+        guard let root = layer else { return }
+        root.masksToBounds = false
+
+        markKeyline.mask = markKeylineCut
+        markKeylineCut.fillRule = .evenOdd
+        markKeylineCut.fillColor = CGColor(gray: 0, alpha: 1)
+        for keyline in [markKeyline, markKeylineInside] {
+            keyline.fillColor = nil
+            keyline.lineJoin = .miter
+            keyline.lineWidth = 2
+            markGroup.addSublayer(keyline)
         }
-        recolor()
+        markFill.fillColor = CGColor(gray: 1, alpha: 1)
+        markGroup.addSublayer(markFill)
+        markGroup.opacity = 0
+        root.addSublayer(markGroup)
+
+        for shape in [halo, frameLine] {
+            shape.fillColor = nil
+            shape.lineJoin = .miter
+            objectGroup.addSublayer(shape)
+        }
+        hairline.lineCap = .round
+        hairline.lineJoin = .round
+        objectGroup.addSublayer(hairline)
+        for disc in discs {
+            disc.shadowColor = CGColor(gray: 0, alpha: 1)
+            disc.shadowOpacity = 0.3
+            disc.shadowRadius = 1
+            disc.shadowOffset = .zero
+            objectGroup.addSublayer(disc)
+        }
+        objectGroup.isHidden = true
+        root.addSublayer(objectGroup)
     }
 
     @available(*, unavailable)
@@ -143,34 +196,192 @@ final class QuickEditHandlesView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// The mouse is the business of the layer under which the handles are.
+    /// The mouse is the business of the layer under which the marks are.
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        recolor()
+        showAgain()
     }
 
-    private func place() {
-        let side = Self.side
-        let positions = CropGeometry.handlePositions(of: region)
-        for (handle, view) in dots {
-            guard let position = positions.first(where: { $0.handle == handle })?.position else {
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize != frame.size
+        super.setFrameSize(newSize)
+        if changed { showAgain() }
+    }
+
+    private func showAgain() {
+        guard let shown else { return }
+        show(shown.layout, pictureFrame: shown.pictureFrame, zoom: shown.zoom)
+    }
+
+    /// The points of the display, with the origin at its top left, as points of a layer.
+    private var flip: CGAffineTransform {
+        CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height)
+    }
+
+    /// What was shown last, to be shown again in another appearance.
+    private var shown: (layout: QuickEditLayout, pictureFrame: CGRect, zoom: CGFloat)?
+
+    /// Shows what `layout` says is on the selection and round it. `pictureFrame` is where the
+    /// picture is on the display, and `zoom` how much larger it is shown than it is: the
+    /// annotation is in the points of the picture.
+    func show(_ layout: QuickEditLayout, pictureFrame: CGRect, zoom: CGFloat) {
+        shown = (layout, pictureFrame, zoom)
+        region = layout.region
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            let style = self.style ?? ChromePainter.Style.system
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            showMarks(of: layout, style: style)
+            showObject(layout.object, pictureFrame: pictureFrame, zoom: zoom, style: style)
+            CATransaction.commit()
+        }
+        fade(markGroup, toVisible: marks != nil)
+    }
+
+    // MARK: The selection
+
+    private func showMarks(of layout: QuickEditLayout, style: ChromePainter.Style) {
+        guard layout.showsFrameMarks else {
+            marks = nil
+            return
+        }
+        let chrome = FrameChrome(
+            region: layout.region, unit: 1, limits: bounds, active: layout.activeMark,
+            boost: style.markBoost)
+        marks = chrome
+
+        let outside = CGMutablePath()
+        let inside = CGMutablePath()
+        let fill = CGMutablePath()
+        let flip = flip
+        func add(_ outline: [CGPoint]) {
+            fill.addLines(between: outline, transform: flip)
+            fill.closeSubpath()
+            let keyline = chrome.isOutside(outline) ? outside : inside
+            keyline.addLines(between: outline, transform: flip)
+            keyline.closeSubpath()
+        }
+        for bracket in chrome.brackets { add(bracket.outline) }
+        for bar in chrome.bars { add(bar.outline) }
+
+        let keyline = CGColor(gray: 0, alpha: style.increasesContrast ? 0.8 : 0.42)
+        let cut = CGMutablePath()
+        cut.addRect(bounds.insetBy(dx: -64, dy: -64), transform: flip)
+        cut.addRect(layout.region, transform: flip)
+        for (shape, path) in [
+            (markKeyline, outside), (markKeylineInside, inside), (markFill, fill),
+        ] {
+            shape.frame = bounds
+            shape.path = path
+        }
+        markKeyline.strokeColor = keyline
+        markKeylineInside.strokeColor = keyline
+        markKeylineCut.frame = markKeyline.bounds
+        markKeylineCut.path = cut
+        markGroup.frame = bounds
+    }
+
+    // MARK: The annotation
+
+    private func showObject(
+        _ shownObject: QuickEditObject?, pictureFrame: CGRect, zoom: CGFloat,
+        style: ChromePainter.Style
+    ) {
+        guard let shownObject else {
+            object = nil
+            objectGroup.isHidden = true
+            return
+        }
+        let unit = 1 / zoom
+        let chrome = ObjectChrome(of: shownObject.annotation, unit: unit)
+        object = chrome
+        objectGroup.isHidden = false
+        objectGroup.frame = bounds
+        // The points of the picture as points of a layer: where the picture is on the display,
+        // and then the flip.
+        var toLayer = CGAffineTransform(translationX: pictureFrame.minX, y: pictureFrame.minY)
+            .scaledBy(x: zoom, y: zoom).concatenating(flip)
+        func inLayer(_ point: CGPoint) -> CGPoint { point.applying(toLayer) }
+
+        for shape in [halo, frameLine, hairline] + discs { shape.frame = bounds }
+
+        if let frame = chrome.frame {
+            let path = CGPath(rect: frame, transform: &toLayer)
+            let line: CGFloat = style.increasesContrast ? 2 : 1
+            let edge: CGFloat = style.increasesContrast ? 1.5 : 1
+            halo.isHidden = false
+            frameLine.isHidden = false
+            halo.path = path
+            halo.strokeColor = CGColor(gray: 1, alpha: style.increasesContrast ? 1 : 0.85)
+            halo.lineWidth = line + 2 * edge
+            frameLine.path = path
+            frameLine.strokeColor = style.accent
+            frameLine.lineWidth = line
+        } else {
+            halo.isHidden = true
+            frameLine.isHidden = true
+        }
+
+        if chrome.path.isEmpty {
+            hairline.isHidden = true
+        } else {
+            hairline.isHidden = false
+            let width = style.hairlineWidth
+            let path = CGMutablePath()
+            if chrome.path.count == 1 {
+                let center = inLayer(chrome.path[0])
+                path.addEllipse(
+                    in: CGRect(
+                        x: center.x - width / 2, y: center.y - width / 2, width: width,
+                        height: width))
+                hairline.fillColor = style.accent
+                hairline.strokeColor = nil
+            } else {
+                path.addLines(between: chrome.path.map(inLayer))
+                hairline.fillColor = nil
+                hairline.strokeColor = style.accent
+                hairline.lineWidth = width
+            }
+            hairline.path = path
+        }
+
+        let ring: CGFloat = style.increasesContrast ? 2 : 1.5
+        for (index, disc) in discs.enumerated() {
+            guard index < chrome.handles.count else {
+                disc.isHidden = true
                 continue
             }
-            view.frame = CGRect(
-                x: position.x - side / 2, y: position.y - side / 2, width: side, height: side)
+            let handle = chrome.handles[index]
+            let isActive = handle.handle == shownObject.activeHandle
+            let isPressed = isActive && shownObject.isPressed
+            let diameter = (handle.diameter + (isActive ? 2 * unit : 0)) * zoom
+            let center = inLayer(handle.center)
+            let outer = CGRect(
+                x: center.x - diameter / 2, y: center.y - diameter / 2, width: diameter,
+                height: diameter)
+            disc.isHidden = false
+            disc.path = CGPath(ellipseIn: outer.insetBy(dx: ring / 2, dy: ring / 2), transform: nil)
+            disc.shadowPath = CGPath(ellipseIn: outer, transform: nil)
+            disc.fillColor = isPressed ? style.accent : CGColor(gray: 1, alpha: 1)
+            disc.strokeColor = isPressed ? CGColor(gray: 1, alpha: 1) : style.accent
+            disc.lineWidth = ring
         }
     }
 
-    /// The colors of a layer are fixed values: they are worked out in the appearance the view has.
-    private func recolor() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            for (_, view) in dots {
-                view.layer?.backgroundColor = CGColor(gray: 1, alpha: 1)
-                view.layer?.borderColor = NSColor.controlAccentColor.cgColor
-            }
-        }
+    // MARK: Fading
+
+    /// Takes `layer` to visible or invisible, in `fadeDuration` unless the user has asked for
+    /// less motion.
+    private func fade(_ layer: CALayer, toVisible visible: Bool) {
+        let target: Float = visible ? 1 : 0
+        guard layer.opacity != target else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        CATransaction.setAnimationDuration(Self.fadeDuration)
+        layer.opacity = target
+        CATransaction.commit()
     }
 }
 
@@ -239,6 +450,13 @@ final class QuickEditLayerView: NSView {
     /// where the selection is.
     var onLayout: ((QuickEditLayout) -> Void)?
 
+    /// The look of the marks and of the frame of the annotation: the system's own while it is
+    /// nil. A preview puts in its own, for Increase Contrast.
+    var chromeStyle: ChromePainter.Style? {
+        get { handles.style }
+        set { handles.style = newValue }
+    }
+
     private let controller: QuickEditController
     private let locale: Locale
     private let clip = QuickEditClipView(frame: .zero)
@@ -267,7 +485,8 @@ final class QuickEditLayerView: NSView {
         self.locale = locale
         self.cursorKeeper = cursorKeeper
         let state = controller.state
-        canvas = EditorCanvasView(shot: controller.shot, state: state, handlesPointer: false)
+        canvas = EditorCanvasView(
+            shot: controller.shot, state: state, handlesPointer: false, drawsSelection: false)
         bar = QuickEditHostingView(
             rootView: AnyView(
                 QuickEditBar(
@@ -291,6 +510,7 @@ final class QuickEditLayerView: NSView {
         clip.addSubview(canvas)
         addSubview(clip)
         addSubview(sizeLabel)
+        handles.frame = bounds
         addSubview(handles)
         addSubview(bar)
         addSubview(grip)
@@ -374,7 +594,7 @@ final class QuickEditLayerView: NSView {
         let layout = controller.layout
         clip.show(region: layout.region, of: layout.pictureRegion)
         placeSizeLabel(for: layout)
-        handles.region = layout.region
+        handles.show(layout, pictureFrame: controller.pictureFrame, zoom: controller.zoom)
         if let frame = layout.bar {
             bar.isHidden = false
             grip.isHidden = false
@@ -415,7 +635,9 @@ final class QuickEditLayerView: NSView {
             x: (placed.minX * scale).rounded() / scale, y: (placed.minY * scale).rounded() / scale,
             width: placed.width, height: placed.height)
         let frame = QuickEditGeometry.flipped(snapped, in: height)
-        if frame.intersects(region) {
+        // The label goes with the marks: an annotation that is the active box has the selection
+        // show nothing of its own.
+        if layout.showsFrameMarks, frame.intersects(region) {
             sizeLabel.show(words, in: frame)
         } else {
             sizeLabel.isHidden = true
@@ -481,8 +703,9 @@ final class QuickEditLayerView: NSView {
         // As the layer of the choosing has them: the moves in any state of the app, and the cursor
         // update in an area of its own, which does not go with `.activeAlways`.
         let moves = NSTrackingArea(
-            rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self,
-            userInfo: nil)
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil)
         let updates = NSTrackingArea(
             rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self,
             userInfo: nil)
@@ -493,7 +716,25 @@ final class QuickEditLayerView: NSView {
     // MARK: Events
 
     override func mouseMoved(with event: NSEvent) {
+        let spot = point(of: event)
+        // What is under the bar and the card is not what the mouse is on.
+        if isOverControls(spot) {
+            controller.pointerLeft()
+        } else {
+            controller.pointerMoved(to: spot)
+        }
         showCursor(for: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        controller.pointerLeft()
+    }
+
+    /// Whether `point` is on the bar, the handle of the bar or the card.
+    private func isOverControls(_ point: CGPoint) -> Bool {
+        (!grip.isHidden && grip.frame.contains(point))
+            || (!bar.isHidden && bar.frame.contains(point))
+            || (!card.isHidden && card.frame.contains(point))
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -510,13 +751,15 @@ final class QuickEditLayerView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         controller.pointerDragged(
-            to: point(of: event), constrained: event.modifierFlags.contains(.shift))
+            to: point(of: event), constrained: event.modifierFlags.contains(.shift),
+            centered: event.modifierFlags.contains(.option))
         showCursor(for: event)
     }
 
     override func mouseUp(with event: NSEvent) {
         controller.pointerUp(
-            at: point(of: event), constrained: event.modifierFlags.contains(.shift))
+            at: point(of: event), constrained: event.modifierFlags.contains(.shift),
+            centered: event.modifierFlags.contains(.option))
         showCursor(for: event)
     }
 

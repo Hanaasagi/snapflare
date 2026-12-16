@@ -286,6 +286,78 @@ struct EditorCommandsTests {
         #expect(fixture.window.closes == 0)
     }
 
+    // MARK: The arrow keys
+
+    @Test("an arrow key moves the selected annotation a point, and ⇧ moves it ten")
+    func arrowKeys() {
+        let fixture = Fixture()
+        fixture.draw()
+        #expect(fixture.state.annotations.first?.start == CGPoint(x: 50, y: 50))
+
+        #expect(fixture.commands.handle(key(124, "\u{F703}", [])))
+        #expect(fixture.state.annotations.first?.start == CGPoint(x: 51, y: 50))
+        #expect(fixture.commands.handle(key(125, "\u{F701}", [.shift])))
+        #expect(fixture.state.annotations.first?.start == CGPoint(x: 51, y: 60))
+        #expect(fixture.commands.handle(key(123, "\u{F702}", [])))
+        #expect(fixture.commands.handle(key(126, "\u{F700}", [.shift])))
+        #expect(fixture.state.annotations.first?.start == CGPoint(x: 50, y: 50))
+        #expect(fixture.state.annotations.first?.end == CGPoint(x: 150, y: 100))
+    }
+
+    @Test("an arrow key is left to the others when there is nothing for it to move")
+    func arrowKeysWithNothingToMove() {
+        let fixture = Fixture()
+        let right = key(124, "\u{F703}", [])
+        // Nothing is selected, and nothing is on the picture.
+        #expect(!fixture.commands.handle(right))
+        fixture.draw()
+        fixture.state.escape()
+        #expect(!fixture.commands.handle(right))
+        #expect(fixture.state.annotations.first?.start == CGPoint(x: 50, y: 50))
+
+        // With the arrow selected again but a copy going on, it is not ours either.
+        fixture.state.selectTool(.select)
+        fixture.state.pointerDown(at: CGPoint(x: 100, y: 75))
+        fixture.state.pointerUp(at: CGPoint(x: 100, y: 75), constrained: false)
+        #expect(fixture.state.selection != nil)
+        fixture.state.beginExport()
+        #expect(!fixture.commands.handle(right))
+        fixture.state.endExport()
+        #expect(fixture.commands.handle(right))
+    }
+
+    @Test("an arrow key is the text's while it is typed, and the field's while a number is")
+    func arrowKeysWhileTyping() {
+        let fixture = Fixture()
+        fixture.draw()
+        fixture.type("Hi")
+        let annotations = fixture.state.annotations
+        #expect(!fixture.commands.handle(key(124, "\u{F703}", [])))
+        #expect(!fixture.commands.handle(key(123, "\u{F702}", [.shift])))
+        #expect(fixture.state.annotations == annotations)
+        #expect(fixture.state.isEditingText)
+
+        fixture.state.endTextEditing()
+        fixture.window.isTypingInField = true
+        #expect(!fixture.commands.handle(key(124, "\u{F703}", [])))
+        fixture.window.isTypingInField = false
+        fixture.window.isComposing = true
+        #expect(!fixture.commands.handle(key(124, "\u{F703}", [])))
+    }
+
+    @Test("with the crop tool an arrow key moves the selection that was chosen")
+    func arrowKeysWithTheCropTool() {
+        let fixture = Fixture()
+        fixture.state.selectTool(.crop)
+        #expect(!fixture.commands.handle(key(124, "\u{F703}", [])))
+        fixture.state.pointerDown(at: CGPoint(x: 100, y: 100))
+        fixture.state.pointerDragged(to: CGPoint(x: 300, y: 200), constrained: false)
+        fixture.state.pointerUp(at: CGPoint(x: 300, y: 200), constrained: false)
+        #expect(fixture.commands.handle(key(124, "\u{F703}", [.shift])))
+        #expect(
+            fixture.state.cropSelection == CGRect(x: 110, y: 100, width: 200, height: 100))
+    }
+
     // MARK: While a text is typed
 
     @Test(

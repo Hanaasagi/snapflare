@@ -131,16 +131,6 @@ struct AnnotationLineTests {
         #expect(!slanted.isHit(at: point(110, 10), tolerance: 6))
     }
 
-    @Test("the handles are the two ends, the one it ends at before the one it starts at")
-    func handles() {
-        let flat = line()
-        #expect(flat.handlePositions.map(\.handle) == [.end, .start])
-        #expect(flat.handlePositions.map(\.position) == [point(110, 10), point(10, 10)])
-        #expect(flat.handle(at: point(112, 12), radius: 7) == .end)
-        #expect(flat.handle(at: point(8, 9), radius: 7) == .start)
-        #expect(flat.handle(at: point(60, 10), radius: 7) == nil)
-    }
-
     // MARK: Changing it
 
     @Test("moved, it keeps its length and stops at the edge of the image")

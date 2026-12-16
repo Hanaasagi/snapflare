@@ -26,8 +26,6 @@ final class EditorState: ObservableObject {
     /// How near the mouse has to be, in points of the screen, to hit an annotation. In points of
     /// the image it is less when zoomed in and more when zoomed out, so it feels the same.
     static let hitReach: CGFloat = 6
-    /// The same for taking hold of a handle.
-    static let handleReach: CGFloat = 7
 
     /// The size of the whole screenshot, in points.
     let imageSize: CGSize
@@ -132,7 +130,14 @@ final class EditorState: ObservableObject {
 
     let pictureChanges = PassthroughSubject<PictureChange, Never>()
 
-    @Published private(set) var selection: Annotation.ID?
+    @Published private(set) var selection: Annotation.ID? {
+        didSet {
+            // The handle that the mouse is on is a handle of what is selected. When the selection
+            // changes with no mouse to say so, by Esc, a delete, an undo or a paste, the handle
+            // is not under the mouse of anything any more.
+            if oldValue != selection { setActiveHandle(nil, pressed: false) }
+        }
+    }
     @Published private(set) var zoom: EditorZoom
     /// True from the start of Copy or Save until it is over: nothing can be changed meanwhile.
     @Published private(set) var isBusy = false
@@ -194,6 +199,20 @@ final class EditorState: ObservableObject {
     /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
     private var copied: Copied?
     private var drag: Drag?
+    /// The handle of what is selected, or of what the crop tool chose, that the mouse is on or
+    /// presses (M10.7): the canvas draws it larger. It changes with the mouse and only the canvas
+    /// shows it, so, like `draft`, it does not wake the bar: the canvas hears of it from
+    /// `activeHandleChanges`.
+    private(set) var activeHandle: AnnotationHandle?
+    /// Whether `activeHandle` is pressed: a drag that began on it is going on.
+    private(set) var isPressingHandle = false
+    let activeHandleChanges = PassthroughSubject<Void, Never>()
+    /// The annotation that the arrow keys moved last, and when: another press of an arrow key
+    /// soon after is one step of the history with the first.
+    private var nudging: (id: Annotation.ID, at: Date)?
+    /// How long after one press of an arrow key another one still belongs to the same step of the
+    /// history, in seconds.
+    static let nudgeMergeInterval: TimeInterval = 1
     /// The tool that was on when the crop tool was chosen: the one that is back when the crop
     /// ends, with ✓ or with ✕.
     private var toolBeforeCrop: EditorTool = .select
@@ -211,13 +230,19 @@ final class EditorState: ObservableObject {
         /// A pen or a mosaic: the points of the stroke so far.
         case stroking(kind: AnnotationKind, style: AnnotationStyle, points: [CGPoint])
         case moving(original: Annotation, from: CGPoint)
-        case resizing(original: Annotation, handle: AnnotationHandle)
+        /// A handle or an edge of the selected annotation, with how far the part of the annotation
+        /// that it moves is from the press: the part follows the mouse at that distance, so that it
+        /// does not jump to it when the drag begins (the handles stand outside the shape).
+        case resizing(original: Annotation, handle: AnnotationHandle, grab: CGSize)
+        /// The handle of a text, which gives its words another size.
+        case sizing(original: Annotation, grab: CGSize)
         /// The crop tool: a new selection, with one corner where the press was.
         case choosing(start: CGPoint)
         /// The crop tool: the selection is taken by its inside and carried.
         case carrying(original: CGRect, from: CGPoint)
-        /// The crop tool: the selection is taken by a handle and changed.
-        case reshaping(original: CGRect, handle: AnnotationHandle)
+        /// The crop tool: the selection is taken by a handle and changed; `grab` is as for
+        /// `resizing`.
+        case reshaping(original: CGRect, handle: AnnotationHandle, grab: CGSize)
     }
 
     /// - Parameter viewport: The room for the canvas in the window, which the zoom that fits the
@@ -655,18 +680,15 @@ final class EditorState: ObservableObject {
         // A press on the canvas ends the typing of a text, and then does what it does.
         endTextEditing()
         beforeDrag = annotations
-        let scale = zoom.scale
 
         if tool == .crop {
             beginChoosing(at: point)
             return
         }
 
-        // The handles of what is selected come first, with whatever tool.
-        if let selected = selectedAnnotation,
-            let handle = selected.handle(at: point, radius: Self.handleReach / scale)
-        {
-            drag = .resizing(original: selected, handle: handle)
+        // The handles and the edges of what is selected come first, with whatever tool.
+        if let selected = selectedAnnotation, let grab = chromeGrab(at: point) {
+            beginResizing(selected, grab: grab, at: point)
             return
         }
 
@@ -689,9 +711,7 @@ final class EditorState: ObservableObject {
             } else {
                 drag = .drawing(kind: kind, start: point, style: style)
             }
-        } else if let hit = annotations.last(where: {
-            isShown($0) && $0.isHit(at: point, tolerance: Self.hitReach / scale)
-        }) {
+        } else if let hit = annotationBody(at: point) {
             if clickCount == 2, hit.kind == .text {
                 beginEditing(hit)
             } else {
@@ -703,13 +723,75 @@ final class EditorState: ObservableObject {
         }
     }
 
-    /// - Parameter constrained: ⇧ is down: a square, a circle, or an arrow in a multiple of 45°. A
-    ///   pen or a mosaic does not change with it.
-    func pointerDragged(to point: CGPoint, constrained: Bool) {
-        continueDrag(to: point, constrained: constrained, isLast: false)
+    /// The annotation that a press with the select tool takes hold of at `point`: the topmost one
+    /// within reach of the mouse. The cursor over it says so (M10.7), and nothing is drawn.
+    func annotationBody(at point: CGPoint) -> Annotation? {
+        annotations.last {
+            isShown($0) && $0.isHit(at: point, tolerance: Self.hitReach / zoom.scale)
+        }
     }
 
-    private func continueDrag(to point: CGPoint, constrained: Bool, isLast: Bool) {
+    /// What a press at `point` takes of the selected annotation, with whatever tool: a handle, or
+    /// an edge of a shape. Nil with nothing selected, and anywhere else. The handles and the
+    /// strips of the edges stand outside the shape, and so can be outside the region that the
+    /// quick edit shows, which asks for this before it decides what a press is for.
+    func chromeGrab(at point: CGPoint) -> ObjectChrome.Grab? {
+        guard let selected = selectedAnnotation else { return nil }
+        return ObjectChrome(of: selected, unit: 1 / zoom.scale).grab(at: point)
+    }
+
+    private func beginResizing(
+        _ selected: Annotation, grab: ObjectChrome.Grab, at point: CGPoint
+    ) {
+        switch grab {
+        case .handle(.textSize):
+            drag = .sizing(
+                original: selected, grab: Self.offset(from: point, to: .textSize, of: selected))
+            setActiveHandle(.textSize, pressed: true)
+        case .handle(let handle):
+            drag = .resizing(
+                original: selected, handle: handle,
+                grab: Self.offset(from: point, to: handle, of: selected))
+            setActiveHandle(handle, pressed: true)
+        case .edge(let handle):
+            // An edge is drawn with nothing: only the cursor says so.
+            drag = .resizing(
+                original: selected, handle: handle,
+                grab: Self.offset(from: point, to: handle, of: selected))
+            setActiveHandle(nil, pressed: false)
+        }
+    }
+
+    /// How far the part of `annotation` that `handle` stands for is from `point`.
+    private static func offset(
+        from point: CGPoint, to handle: AnnotationHandle, of annotation: Annotation
+    ) -> CGSize {
+        let place: CGPoint
+        switch handle {
+        case .start: place = annotation.start
+        case .end: place = annotation.end
+        case .textSize: place = CGPoint(x: annotation.box.maxX, y: annotation.box.maxY)
+        default: place = position(of: handle, in: annotation.box) ?? point
+        }
+        return CGSize(width: place.x - point.x, height: place.y - point.y)
+    }
+
+    private static func position(of handle: AnnotationHandle, in box: CGRect) -> CGPoint? {
+        AnnotationHandle.positions(ofBox: box).first { $0.handle == handle }?.position
+    }
+
+    /// - Parameters:
+    ///   - constrained: ⇧ is down: a square, a circle, or an arrow in a multiple of 45°; a handle
+    ///     keeps the proportions, or puts the end of a line on a multiple of 45°. A pen or a
+    ///     mosaic does not change with it.
+    ///   - centered: ⌥ is down: a handle works from the middle. Only a handle takes it.
+    func pointerDragged(to point: CGPoint, constrained: Bool, centered: Bool = false) {
+        continueDrag(to: point, constrained: constrained, centered: centered, isLast: false)
+    }
+
+    private func continueDrag(
+        to point: CGPoint, constrained: Bool, centered: Bool, isLast: Bool
+    ) {
         guard let drag else { return }
         switch drag {
         case .drawing(let kind, let start, let style):
@@ -725,8 +807,13 @@ final class EditorState: ObservableObject {
                 original.moved(
                     by: CGSize(width: point.x - from.x, height: point.y - from.y),
                     within: picture))
-        case .resizing(let original, let handle):
-            replace(original.resized(handle, to: point, within: picture))
+        case .resizing(let original, let handle, let grab):
+            replace(
+                original.resized(
+                    handle, to: point.shifted(by: grab), within: picture, proportional: constrained,
+                    fromCenter: centered))
+        case .sizing(let original, let grab):
+            replace(Self.resized(text: original, to: point.shifted(by: grab)))
         case .choosing(let start):
             // Less than a click's worth of drag makes no selection, and leaves the one there.
             if let chosen = CropGeometry.selection(from: start, to: point, within: picture) {
@@ -736,9 +823,20 @@ final class EditorState: ObservableObject {
             cropSelection = CropGeometry.moved(
                 original, by: CGSize(width: point.x - from.x, height: point.y - from.y),
                 within: picture)
-        case .reshaping(let original, let handle):
-            cropSelection = CropGeometry.resized(original, handle, to: point, within: picture)
+        case .reshaping(let original, let handle, let grab):
+            cropSelection = CropGeometry.resized(
+                original, handle, to: point.shifted(by: grab), within: picture,
+                proportional: constrained, fromCenter: centered)
         }
+    }
+
+    /// `text` in the size that the mouse at `point` asks for, with the box measured again.
+    private static func resized(text original: Annotation, to point: CGPoint) -> Annotation {
+        let size = TextSizeDrag.size(at: point, of: original.box, from: original.style.textSize)
+        guard size != original.style.textSize else { return original }
+        var changed = original
+        changed.style.textSize = size
+        return measured(changed)
     }
 
     /// A press with the crop tool on: a handle of the selection changes it, its inside carries
@@ -746,9 +844,13 @@ final class EditorState: ObservableObject {
     private func beginChoosing(at point: CGPoint) {
         selectionBeforeDrag = cropSelection
         if let selected = cropSelection {
-            let reach = Self.handleReach / zoom.scale
-            if let handle = CropGeometry.handle(at: point, of: selected, radius: reach) {
-                drag = .reshaping(original: selected, handle: handle)
+            let marks = FrameChrome(region: selected, unit: 1 / zoom.scale)
+            if let handle = marks.grab(at: point) {
+                let place = Self.position(of: handle, in: selected) ?? point
+                drag = .reshaping(
+                    original: selected, handle: handle,
+                    grab: CGSize(width: place.x - point.x, height: place.y - point.y))
+                setActiveHandle(handle, pressed: true)
                 return
             }
             if selected.contains(point) {
@@ -759,9 +861,11 @@ final class EditorState: ObservableObject {
         drag = .choosing(start: point)
     }
 
-    func pointerUp(at point: CGPoint, constrained: Bool) {
+    func pointerUp(at point: CGPoint, constrained: Bool, centered: Bool = false) {
         guard drag != nil else { return }
-        continueDrag(to: point, constrained: constrained, isLast: true)
+        continueDrag(to: point, constrained: constrained, centered: centered, isLast: true)
+        var sized = false
+        if case .sizing = drag { sized = true }
         if let made = draft {
             annotations.append(made)
             // A shape stays selected, to be adjusted at once. A stroke is not: there is nothing
@@ -772,9 +876,17 @@ final class EditorState: ObservableObject {
             record(beforeDrag)
         } else if annotations != beforeDrag {
             record(beforeDrag)
+            // What the handle of a text chose is also what the next text starts with, as with the
+            // size set on the bar.
+            if sized, let size = selectedAnnotation?.style.textSize {
+                toolStyles[.text, default: AnnotationStyle()].textSize = size
+            }
         }
         draft = nil
         drag = nil
+        // The mouse is still where it is: on the handle it let go of, or not.
+        setActiveHandle(nil, pressed: false)
+        updateHover(at: point)
         settle()
     }
 
@@ -800,6 +912,41 @@ final class EditorState: ObservableObject {
         annotations = beforeDrag
         draft = nil
         drag = nil
+        setActiveHandle(nil, pressed: false)
+    }
+
+    // MARK: The handle under the mouse
+
+    /// The mouse moved with no button down: the handle that it is on, if there is one, is drawn
+    /// larger. It does nothing while a drag is going on, or the state is busy.
+    func pointerMoved(to point: CGPoint) {
+        guard drag == nil, !isBusy else { return }
+        updateHover(at: point)
+    }
+
+    /// The mouse left the canvas.
+    func pointerLeft() {
+        guard drag == nil else { return }
+        setActiveHandle(nil, pressed: false)
+    }
+
+    private func updateHover(at point: CGPoint) {
+        var handle: AnnotationHandle?
+        if tool == .crop {
+            if let chosen = cropSelection {
+                handle = FrameChrome(region: chosen, unit: 1 / zoom.scale).grab(at: point)
+            }
+        } else if case .handle(let found)? = chromeGrab(at: point) {
+            handle = found
+        }
+        setActiveHandle(handle, pressed: false)
+    }
+
+    private func setActiveHandle(_ handle: AnnotationHandle?, pressed: Bool) {
+        guard handle != activeHandle || pressed != isPressingHandle else { return }
+        activeHandle = handle
+        isPressingHandle = pressed
+        activeHandleChanges.send()
     }
 
     private func replace(_ annotation: Annotation) {
@@ -906,6 +1053,7 @@ final class EditorState: ObservableObject {
         guard !isBusy, drag == nil else { return }
         defer { settle() }
         finishTextEditing()
+        nudging = nil
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(snapshot)
         restore(previous)
@@ -916,6 +1064,7 @@ final class EditorState: ObservableObject {
         guard !isBusy, drag == nil else { return }
         defer { settle() }
         finishTextEditing()
+        nudging = nil
         guard let next = redoStack.popLast() else { return }
         undoStack.append(snapshot)
         restore(next)
@@ -938,6 +1087,7 @@ final class EditorState: ObservableObject {
     private func record(_ before: [Annotation]) {
         undoStack.append(Snapshot(annotations: before, crop: crop))
         redoStack.removeAll()
+        nudging = nil
     }
 
     /// What is selected, and not in the picture any more, is not selected.
@@ -953,6 +1103,55 @@ final class EditorState: ObservableObject {
         record(annotations)
         annotations.removeAll { $0.id == selected.id }
         selection = nil
+    }
+
+    // MARK: The arrow keys
+
+    /// An arrow key moves what is selected by `delta` image points: the selected annotation, and
+    /// with none selected the selection that the crop tool has chosen. It does nothing while a
+    /// text is typed, which keeps the arrow keys for itself, and does not push anything out of
+    /// the picture.
+    ///
+    /// The steps of one annotation that follow each other soon (`nudgeMergeInterval`) are one
+    /// step of the history, so that one undo takes back a row of presses. A press that moves
+    /// nothing, at the edge of the picture, is not a step.
+    ///
+    /// - Returns: Whether something moved; for a key that did nothing, the window can let
+    ///   another view have it.
+    @discardableResult
+    func nudge(by delta: CGSize) -> Bool {
+        guard !isBusy, drag == nil, textEditing == nil else { return false }
+        if tool == .crop {
+            guard let chosen = cropSelection else { return false }
+            let moved = CropGeometry.moved(chosen, by: delta, within: picture)
+            guard moved != chosen else { return false }
+            cropSelection = moved
+            return true
+        }
+        guard let selected = selectedAnnotation,
+            let index = annotations.firstIndex(where: { $0.id == selected.id })
+        else { return false }
+        let moved = selected.moved(by: delta, within: picture)
+        guard moved != selected else { return false }
+        let time = now()
+        if let last = nudging, last.id == selected.id,
+            time.timeIntervalSince(last.at) <= Self.nudgeMergeInterval
+        {
+            annotations[index] = moved
+        } else {
+            record(annotations)
+            annotations[index] = moved
+        }
+        nudging = (selected.id, time)
+        return true
+    }
+
+    /// Whether an arrow key would do something now: an annotation is selected, or the crop tool
+    /// has chosen a selection, and no text is typed. The window gives the key to what it is
+    /// for otherwise.
+    var canNudge: Bool {
+        guard !isBusy, drag == nil, textEditing == nil else { return false }
+        return tool == .crop ? cropSelection != nil : selectedAnnotation != nil
     }
 
     // MARK: Copy and paste of annotations

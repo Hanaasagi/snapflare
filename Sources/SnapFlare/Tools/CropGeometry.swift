@@ -10,8 +10,10 @@ import CoreGraphics
 enum CropGeometry {
     /// No side of a selection is shorter than this, in image points.
     static let minimumSide: CGFloat = 8
-    /// How far the buttons are from the selection, below it or above it, in points of the screen.
-    static let buttonGap: CGFloat = 8
+    /// How far the buttons are from the selection, below it or above it, in points of the screen:
+    /// clear of the brackets and the bars on the selection, which reach 6.5 points out of it at
+    /// most (M10.7).
+    static let buttonGap: CGFloat = 12
     /// How far the buttons are from the edge of what can be seen, in points of the screen.
     static let buttonMargin: CGFloat = 8
     /// How far above the bottom edge of the selection the buttons are, when they have to be
@@ -62,33 +64,17 @@ enum CropGeometry {
     /// `selection` with the edges that `handle` stands for taken to `mouse`, inside `picture`: a
     /// corner moves two edges and a middle moves one, and the others stay. Taken past the
     /// opposite edge it turns over. A side is not shorter than `minimumSide`.
+    ///
+    /// - Parameters:
+    ///   - proportional: ⇧ is held: the selection keeps the proportions it had.
+    ///   - fromCenter: ⌥ is held: the middle of the selection stays where it is.
     static func resized(
         _ selection: CGRect, _ handle: AnnotationHandle, to mouse: CGPoint,
-        within picture: CGRect
+        within picture: CGRect, proportional: Bool = false, fromCenter: Bool = false
     ) -> CGRect {
-        let corners = AnnotationSpan.resized(
-            selection, by: handle, to: mouse, within: picture, minimum: minimumSide)
-        return CGRect(
-            x: corners.topLeft.x, y: corners.topLeft.y,
-            width: corners.bottomRight.x - corners.topLeft.x,
-            height: corners.bottomRight.y - corners.topLeft.y)
-    }
-
-    // MARK: Handles
-
-    /// The eight handles of `selection` and where they are, the corners first.
-    static func handlePositions(of selection: CGRect)
-        -> [(handle: AnnotationHandle, position: CGPoint)]
-    {
-        AnnotationHandle.positions(ofBox: selection)
-    }
-
-    /// The handle within `radius` of `point`, the nearest one when there are several.
-    static func handle(at point: CGPoint, of selection: CGRect, radius: CGFloat)
-        -> AnnotationHandle?
-    {
-        AnnotationHandle.nearest(
-            to: point, in: handlePositions(of: selection), radius: radius)
+        BoxResizing.resized(
+            selection, by: handle, to: mouse, within: picture, proportional: proportional,
+            fromCenter: fromCenter, minimum: minimumSide)
     }
 
     // MARK: Pixels

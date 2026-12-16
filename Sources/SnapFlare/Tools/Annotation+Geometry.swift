@@ -104,28 +104,6 @@ extension Annotation {
         let half = lineWidth / 2
         return style.isFilled ? max(0, signed - half) : max(0, abs(signed) - half)
     }
-
-    // MARK: Handles
-
-    /// The handles of the annotation and where they are. When two are at the same distance from
-    /// the mouse the first wins: the corners before the middles of the edges, and the tip before
-    /// the start of an arrow. A line has the two ends. A stroke has none, and a text has none; a
-    /// region and a spotlight have the eight of a rectangle.
-    var handlePositions: [(handle: AnnotationHandle, position: CGPoint)] {
-        switch kind {
-        case .arrow, .line:
-            return [(.end, end), (.start, start)]
-        case .rectangle, .ellipse, .region, .spotlight:
-            return AnnotationHandle.positions(ofBox: box)
-        case .pen, .mosaic, .text:
-            return []
-        }
-    }
-
-    /// The handle within `radius` of `point`, the nearest one when there are several.
-    func handle(at point: CGPoint, radius: CGFloat) -> AnnotationHandle? {
-        AnnotationHandle.nearest(to: point, in: handlePositions, radius: radius)
-    }
 }
 
 /// Distances in the plane. A negative distance is inside.

@@ -70,14 +70,6 @@ struct AnnotationTextGeometryTests {
         #expect(!text.isHit(at: point(76.5, 25), tolerance: 6))
     }
 
-    @Test("a text has no handles")
-    func noHandles() {
-        let text = note()
-        #expect(text.handlePositions.isEmpty)
-        #expect(text.handle(at: point(10, 10), radius: 1000) == nil)
-        #expect(text.handle(at: point(70, 40), radius: 1000) == nil)
-    }
-
     // MARK: Moving and resizing
 
     @Test("a text moves by what the mouse moved, the words and the look with it")

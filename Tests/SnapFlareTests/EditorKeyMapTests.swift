@@ -44,6 +44,26 @@ struct EditorKeyMapTests {
         row("⌦", 117, "\u{F728}", is: .deleteSelection),
         row("Esc", 53, "\u{1B}", is: .escape),
 
+        // The arrow keys (M10.7): a point, and ten with ⇧. Up is less, as the image goes down.
+        row("←", 123, "\u{F702}", is: .nudge(dx: -1, dy: 0)),
+        row("→", 124, "\u{F703}", is: .nudge(dx: 1, dy: 0)),
+        row("↓", 125, "\u{F701}", is: .nudge(dx: 0, dy: 1)),
+        row("↑", 126, "\u{F700}", is: .nudge(dx: 0, dy: -1)),
+        row("⇧←", 123, "\u{F702}", [.shift], is: .nudge(dx: -10, dy: 0)),
+        row("⇧→", 124, "\u{F703}", [.shift], is: .nudge(dx: 10, dy: 0)),
+        row("⇧↓", 125, "\u{F701}", [.shift], is: .nudge(dx: 0, dy: 10)),
+        row("⇧↑", 126, "\u{F700}", [.shift], is: .nudge(dx: 0, dy: -10)),
+        // With another modifier an arrow is not ours: ⌘← and ⌥← are the text's, and ⌃← the
+        // system's.
+        row("⌘←", 123, "\u{F702}", [.command], is: nil),
+        row("⌥←", 123, "\u{F702}", [.option], is: nil),
+        row("⌃←", 123, "\u{F702}", [.control], is: nil),
+        row("⇧⌥→", 124, "\u{F703}", [.shift, .option], is: nil),
+        row("⇧⌘↑", 126, "\u{F700}", [.shift, .command], is: nil),
+        // And ⇧ alone is nothing else of the table.
+        row("⇧A", 0, "a", [.shift], is: nil),
+        row("⇧Return", 36, "\r", [.shift], is: nil),
+
         // A modifier that is not in the table.
         row("⌥⌘Z", 6, "z", [.command, .option], is: nil),
         row("⌃⌘Z", 6, "z", [.command, .control], is: nil),
@@ -79,7 +99,6 @@ struct EditorKeyMapTests {
         row("⌘A", 0, "a", [.command], is: nil),
         row("⌘X", 7, "x", [.command], is: nil),
         row("⌘Q", 12, "q", [.command], is: nil),
-        row("left arrow", 123, "\u{F702}", is: nil),
         row("return", 36, "\r", is: nil),
         row("space", 49, " ", is: nil),
     ]

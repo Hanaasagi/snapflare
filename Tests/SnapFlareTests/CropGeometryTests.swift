@@ -177,46 +177,6 @@ struct CropGeometryTests {
         #expect(resized(box, .end, to: point(10, 10)) == box)
     }
 
-    // MARK: Handles
-
-    @Test("the eight handles are the corners and the middles of the edges")
-    func handlePositions() {
-        let box = rect(10, 20, 100, 60)
-        let spots = Dictionary(
-            uniqueKeysWithValues: CropGeometry.handlePositions(of: box).map {
-                ($0.handle, $0.position)
-            })
-        #expect(spots.count == 8)
-        #expect(spots[.topLeft] == point(10, 20))
-        #expect(spots[.topRight] == point(110, 20))
-        #expect(spots[.bottomRight] == point(110, 80))
-        #expect(spots[.bottomLeft] == point(10, 80))
-        #expect(spots[.top] == point(60, 20))
-        #expect(spots[.right] == point(110, 50))
-        #expect(spots[.bottom] == point(60, 80))
-        #expect(spots[.left] == point(10, 50))
-    }
-
-    @Test("the handle within the reach is taken, and it is the nearest one")
-    func handleHit() {
-        let box = rect(10, 20, 100, 60)
-        #expect(CropGeometry.handle(at: point(12, 22), of: box, radius: 7) == .topLeft)
-        #expect(CropGeometry.handle(at: point(60, 25), of: box, radius: 7) == .top)
-        #expect(CropGeometry.handle(at: point(105, 50), of: box, radius: 7) == .right)
-        #expect(CropGeometry.handle(at: point(110, 87), of: box, radius: 7) == .bottomRight)
-        // Just outside the reach, and in the middle of the selection.
-        #expect(CropGeometry.handle(at: point(60, 28.1), of: box, radius: 7) == nil)
-        #expect(CropGeometry.handle(at: point(60, 50), of: box, radius: 7) == nil)
-    }
-
-    @Test("on a very small selection, the corner wins over the middle when both are as near")
-    func handlesCloseTogether() {
-        let tiny = rect(0, 0, 8, 8)
-        #expect(CropGeometry.handle(at: point(2, 0), of: tiny, radius: 7) == .topLeft)
-        #expect(CropGeometry.handle(at: point(6, 0), of: tiny, radius: 7) == .topRight)
-        #expect(CropGeometry.handle(at: point(3, 0), of: tiny, radius: 7) == .top)
-    }
-
     // MARK: Pixels
 
     @Test("the edges go to the nearest pixel line")
@@ -278,18 +238,20 @@ struct CropGeometryTests {
         CropGeometry.buttonFrame(under: box, size: buttons, within: area ?? visible)
     }
 
-    @Test("the buttons are under the selection, in the middle, 8 points away")
+    @Test("the buttons are under the selection, in the middle, 12 points away")
     func below() {
-        #expect(place(rect(200, 100, 200, 100)) == rect(269, 208, 62, 28))
+        // The brackets and the bars on the selection reach 6.5 points out of it at most: 12 leaves
+        // 5.5 clear.
+        #expect(place(rect(200, 100, 200, 100)) == rect(269, 212, 62, 28))
     }
 
     @Test("with no room under the selection they go above it")
     func above() {
         // Under it there would be 600 − 8 − 28 = 564 at most for the top of the buttons.
-        #expect(place(rect(200, 480, 200, 100)) == rect(269, 444, 62, 28))
+        #expect(place(rect(200, 480, 200, 100)) == rect(269, 440, 62, 28))
         // Exactly enough room under it is still under.
-        #expect(place(rect(200, 300, 200, 256)) == rect(269, 564, 62, 28))
-        #expect(place(rect(200, 300, 200, 257)).minY < 300)
+        #expect(place(rect(200, 300, 200, 252)) == rect(269, 564, 62, 28))
+        #expect(place(rect(200, 300, 200, 253)).minY < 300)
     }
 
     @Test("with no room above or under they are inside, near the bottom")
@@ -308,7 +270,7 @@ struct CropGeometryTests {
     @Test("a visible area that is not at the origin moves the buttons with it")
     func visibleAreaOffset() {
         let area = CGRect(x: 100, y: 50, width: 400, height: 300)
-        #expect(place(rect(150, 80, 100, 60), in: area) == rect(169, 148, 62, 28))
+        #expect(place(rect(150, 80, 100, 60), in: area) == rect(169, 152, 62, 28))
         #expect(place(rect(100, 80, 20, 60), in: area).minX == 108)
     }
 

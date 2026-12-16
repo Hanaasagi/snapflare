@@ -12,6 +12,17 @@ enum QuickEditResult: Equatable, Sendable {
     case cancelled
 }
 
+/// The annotation that is the active box of the editing, with what the mouse does to its
+/// handles: what the layer draws round it (M10.7).
+struct QuickEditObject: Equatable {
+    /// The annotation that is selected, in the points of the picture.
+    var annotation: Annotation
+    /// The handle that the mouse is on, or presses.
+    var activeHandle: AnnotationHandle?
+    /// Whether the mouse presses `activeHandle`.
+    var isPressed: Bool
+}
+
 /// Where the views of the editing of a selection put things, in the points of the display with
 /// the origin at its top left (`QuickEditGeometry`).
 struct QuickEditLayout: Equatable {
@@ -28,6 +39,31 @@ struct QuickEditLayout: Equatable {
     var card: AttributeLayerGeometry.Placement?
     /// Whether the selection is being changed with the mouse.
     var isAdjusting: Bool
+    /// Whether the selection has its brackets, its bars and its size to show. Only one box has
+    /// its marks at a time (M10.7): an annotation that is selected, drawn or typed has them, and
+    /// the selection has none while it does.
+    var showsFrameMarks = true
+    /// The corner or the edge of the selection that the mouse is on, or presses, which is drawn
+    /// thicker.
+    var activeMark: AnnotationHandle?
+    /// Whether the mouse presses `activeMark`.
+    var isPressingMark = false
+    /// The annotation that is selected, which has the frame, the handles or the thin line; nil
+    /// with none.
+    var object: QuickEditObject?
+}
+
+extension QuickEditLayout {
+    /// What the picture under the layer shows for a selection that is edited: it is lit, with its
+    /// outline, and with its size while the selection has its marks to show (M10.7). The size is
+    /// that of the picture that is saved, which is more than what is on the screen when the
+    /// picture of a window is shown smaller.
+    func scene(height: CGFloat) -> SelectionScene {
+        SelectionScene(
+            highlight: .init(
+                kind: .region, rect: QuickEditGeometry.flipped(region, in: height),
+                label: showsFrameMarks ? .size(pictureRegion.size) : nil))
+    }
 }
 
 /// What a selection session needs to let the user edit the selection in place (F-014): the
@@ -132,10 +168,10 @@ final class QuickEditController {
     /// step is worked out from it and a step cannot drift, and what the drag does.
     private struct RegionDrag {
         enum Kind {
-            /// By a handle or an edge. `offset` is how far the mouse was from the handle when it
-            /// went down, so that the edge does not jump to the mouse, in the points of the
-            /// display.
-            case resizing(AnnotationHandle, offset: CGSize)
+            /// By a corner or an edge. `grab` is how far the corner or the edge was from the
+            /// mouse when it went down, so that it does not jump to the mouse, in the points of
+            /// the display.
+            case resizing(AnnotationHandle, grab: CGSize)
             /// The whole of it, from the place of the picture where the mouse went down.
             case carrying(from: CGPoint)
         }
@@ -147,6 +183,8 @@ final class QuickEditController {
     private var regionDrag: RegionDrag?
     /// Whether the mouse that is down is the editor's: a tool is at work on the picture.
     private var isDrawing = false
+    /// The corner or the edge of the selection that the mouse is on, with no button down.
+    private var hoveredMark: AnnotationHandle?
     private var pending: ScheduledWork?
     private var subscriptions: Set<AnyCancellable> = []
 
@@ -206,22 +244,46 @@ final class QuickEditController {
             MainActor.assumeIsolated { self?.stateWillChange() }
         }
         .store(in: &subscriptions)
+        // The handle that the mouse is on is drawn larger at once, in the turn it moves in.
+        state.activeHandleChanges.sink { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.isFinished else { return }
+                self.layoutChanged.send()
+            }
+        }
+        .store(in: &subscriptions)
     }
 
     // MARK: What the views draw
 
     /// Where things are, now.
     var layout: QuickEditLayout {
-        let shown = onDisplay(region)
-        guard !isAdjusting, barSize.width > 0, barSize.height > 0 else {
-            return QuickEditLayout(
-                region: shown, pictureRegion: region, bar: nil, card: nil,
-                isAdjusting: isAdjusting)
-        }
-        let bar = barPlacement(of: barSize).frame
-        return QuickEditLayout(
-            region: shown, pictureRegion: region, bar: bar, card: card(forBar: bar),
+        var layout = QuickEditLayout(
+            region: onDisplay(region), pictureRegion: region, bar: nil, card: nil,
             isAdjusting: isAdjusting)
+        layout.showsFrameMarks = !isAnnotating
+        if case .resizing(let handle, _)? = regionDrag?.kind {
+            layout.activeMark = handle
+            layout.isPressingMark = true
+        } else {
+            layout.activeMark = hoveredMark
+        }
+        layout.object = state.selectedAnnotation.map {
+            QuickEditObject(
+                annotation: $0, activeHandle: state.activeHandle,
+                isPressed: state.isPressingHandle)
+        }
+        guard !isAdjusting, barSize.width > 0, barSize.height > 0 else { return layout }
+        let bar = barPlacement(of: barSize).frame
+        layout.bar = bar
+        layout.card = card(forBar: bar)
+        return layout
+    }
+
+    /// Whether an annotation is the active box: one is selected, or being drawn, or a text is
+    /// being typed. The selection has no marks then, and takes hold of nothing (M10.7).
+    private var isAnnotating: Bool {
+        isDrawing || state.selectedAnnotation != nil || state.isEditingText
     }
 
     private func barPlacement(of size: CGSize) -> QuickEditGeometry.BarPlacement {
@@ -328,13 +390,18 @@ final class QuickEditController {
         layoutChanged.send()
     }
 
-    /// The mouse is at `point`, in the points of the display, in the middle of a drag.
-    private func adjust(_ drag: RegionDrag, to point: CGPoint) {
+    /// The mouse is at `point`, in the points of the display, in the middle of a drag. `constrained`
+    /// is ⇧ and `centered` is ⌥, which change what a corner or an edge does (M10.7).
+    private func adjust(
+        _ drag: RegionDrag, to point: CGPoint, constrained: Bool = false, centered: Bool = false
+    ) {
         switch drag.kind {
-        case .resizing(let handle, let offset):
-            let mouse = inPicture(CGPoint(x: point.x - offset.width, y: point.y - offset.height))
+        case .resizing(let handle, let grab):
+            let mouse = inPicture(point.shifted(by: grab))
             move(
-                to: CropGeometry.resized(drag.original, handle, to: mouse, within: pictureBounds))
+                to: CropGeometry.resized(
+                    drag.original, handle, to: mouse, within: pictureBounds,
+                    proportional: constrained, fromCenter: centered))
         case .carrying(let start):
             let now = inPicture(point)
             let delta = CGSize(width: now.x - start.x, height: now.y - start.y)
@@ -344,73 +411,136 @@ final class QuickEditController {
 
     // MARK: The mouse
 
-    /// A press at `point`, in the points of the display. A handle or an edge of the selection
-    /// changes its size, whatever the tool is. Inside it, ⌥ carries the selection, the select
-    /// tool does when it takes hold of nothing of the picture, and every other press is the
-    /// tool's. Outside it nothing happens, but a text that is being typed is ended: a press
-    /// anywhere is a press outside the text.
+    /// A press at `point`, in the points of the display, goes to the first of these that takes
+    /// it (M10.7):
+    ///
+    /// 1. The handles and the edges of the annotation that is selected, wherever they are, in the
+    ///    selection or round it: with whatever tool.
+    /// 2. The corners and the edges of the selection, where its brackets and bars are, which
+    ///    change its size. They take hold only while no annotation is the active box.
+    /// 3. Inside the selection: ⌥ carries it, when no annotation is the active box; the select
+    ///    tool does when it takes hold of nothing of the picture and nothing was selected; and
+    ///    every other press is the tool's.
+    /// 4. Outside it nothing happens, but a press on the dark takes the selection off an
+    ///    annotation, as the press on a blank place of the picture does.
+    ///
+    /// A text that is being typed is ended first: a press anywhere is a press outside the text.
     ///
     /// What is on the selection is told in the points of the display, as the user sees it: a
-    /// handle is taken from as far as it reaches on the screen, whatever the picture is shown at.
+    /// corner is taken from as far as it reaches on the screen, whatever the picture is shown at.
     func pointerDown(at point: CGPoint, clickCount: Int = 1, option: Bool = false) {
         guard !isFinished, !isAdjusting, !isDrawing, !state.isBusy else { return }
         state.endTextEditing()
+        let spot = inPicture(point)
+
+        if state.chromeGrab(at: spot) != nil {
+            state.pointerDown(at: spot, clickCount: clickCount)
+            isDrawing = true
+            layoutChanged.send()
+            return
+        }
+
         let shown = onDisplay(region)
-        switch QuickEditGeometry.target(at: point, of: shown, handleReach: EditorState.handleReach)
-        {
+        switch QuickEditGeometry.target(at: point, of: shown, takesHold: !isAnnotating) {
         case .handle(let handle):
             let place =
-                CropGeometry.handlePositions(of: shown).first { $0.handle == handle }?.position
+                AnnotationHandle.positions(ofBox: shown).first { $0.handle == handle }?.position
                 ?? point
+            hoveredMark = nil
             beginAdjusting(
                 RegionDrag(
                     original: region,
                     kind: .resizing(
-                        handle, offset: CGSize(width: point.x - place.x, height: point.y - place.y))
+                        handle, grab: CGSize(width: place.x - point.x, height: place.y - point.y))
                 ))
         case .outside:
-            break
+            if state.selectedAnnotation != nil {
+                state.escape()
+                layoutChanged.send()
+            }
         case .inside:
-            let spot = inPicture(point)
-            if option {
+            let isActive = isAnnotating
+            if option, !isActive {
                 beginAdjusting(RegionDrag(original: region, kind: .carrying(from: spot)))
                 return
             }
             state.pointerDown(at: spot, clickCount: clickCount)
-            if state.tool == .select, state.selectedAnnotation == nil, !state.isEditingText {
+            if state.tool == .select, !isActive, state.selectedAnnotation == nil,
+                !state.isEditingText
+            {
                 // The select tool took hold of nothing: the selection is what is carried.
                 beginAdjusting(RegionDrag(original: region, kind: .carrying(from: spot)))
             } else {
                 isDrawing = true
+                layoutChanged.send()
             }
         }
     }
 
-    /// The mouse is down and moved to `point`, in the points of the display. `constrained` is ⇧.
-    func pointerDragged(to point: CGPoint, constrained: Bool = false) {
+    /// The mouse is down and moved to `point`, in the points of the display. `constrained` is ⇧
+    /// and `centered` is ⌥.
+    func pointerDragged(to point: CGPoint, constrained: Bool = false, centered: Bool = false) {
         if let regionDrag {
-            adjust(regionDrag, to: point)
+            adjust(regionDrag, to: point, constrained: constrained, centered: centered)
             return
         }
         guard isDrawing else { return }
         state.pointerDragged(
-            to: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained)
+            to: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained,
+            centered: centered)
+        layoutChanged.send()
     }
 
-    func pointerUp(at point: CGPoint, constrained: Bool = false) {
+    func pointerUp(at point: CGPoint, constrained: Bool = false, centered: Bool = false) {
         if let regionDrag {
-            adjust(regionDrag, to: point)
+            adjust(regionDrag, to: point, constrained: constrained, centered: centered)
             endAdjusting()
+            // The mouse is still where it was let go: on the mark it took, or not.
+            setHoveredMark(markTarget(at: point))
             return
         }
         guard isDrawing else { return }
         isDrawing = false
         state.pointerUp(
-            at: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained)
+            at: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained,
+            centered: centered)
+        layoutChanged.send()
     }
 
     /// Whether the mouse that is down is changing the selection or drawing.
     var isDragging: Bool { isAdjusting || isDrawing }
+
+    // MARK: The mouse with no button down
+
+    /// The mouse moved to `point`, in the points of the display, with no button down. The handle
+    /// or the mark that it is on is drawn larger (M10.7); the cursor says what is under it, and
+    /// nothing else is drawn for it.
+    func pointerMoved(to point: CGPoint) {
+        guard !isFinished, !isDragging, !isDraggingBar, !state.isBusy else { return }
+        state.pointerMoved(to: inPicture(point))
+        setHoveredMark(markTarget(at: point))
+    }
+
+    /// The mouse left the display, or the layer.
+    func pointerLeft() {
+        guard !isFinished, !isDragging else { return }
+        state.pointerLeft()
+        setHoveredMark(nil)
+    }
+
+    private func markTarget(at point: CGPoint) -> AnnotationHandle? {
+        guard !isAnnotating else { return nil }
+        if case .handle(let handle) = QuickEditGeometry.target(at: point, of: onDisplay(region)) {
+            return handle
+        }
+        return nil
+    }
+
+    private func setHoveredMark(_ mark: AnnotationHandle?) {
+        guard mark != hoveredMark else { return }
+        hoveredMark = mark
+        layoutChanged.send()
+    }
 
     /// What the cursor shows at `point`, in the points of the display. `option` is whether ⌥ is
     /// down.
@@ -422,19 +552,21 @@ final class QuickEditController {
             case .resizing(let handle, _): return EditorCursor.cursor(for: handle)
             }
         }
-        switch QuickEditGeometry.target(
-            at: point, of: onDisplay(region), handleReach: EditorState.handleReach)
+        let spot = inPicture(point)
+        let editor = EditorCursor.at(spot, in: state)
+        // The handles of an annotation that is selected may be round the selection, outside it.
+        if state.chromeGrab(at: spot) != nil { return editor }
+        switch QuickEditGeometry.target(at: point, of: onDisplay(region), takesHold: !isAnnotating)
         {
         case .handle(let handle):
             return EditorCursor.cursor(for: handle)
         case .outside:
             return .arrow
         case .inside:
-            if option { return .openHand }
-            let spot = inPicture(point)
-            let editor = EditorCursor.at(spot, in: state)
-            // The select tool over nothing of the picture carries the selection.
-            if state.tool == .select, editor == .arrow, !isOnAnAnnotation(spot) {
+            if option, !isAnnotating { return .openHand }
+            // The select tool over nothing of the picture carries the selection, unless an
+            // annotation is the active box: the press then only takes it off.
+            if state.tool == .select, !isAnnotating, editor == .arrow, !isOnAnAnnotation(spot) {
                 return .openHand
             }
             return editor
@@ -442,8 +574,7 @@ final class QuickEditController {
     }
 
     private func isOnAnAnnotation(_ point: CGPoint) -> Bool {
-        let reach = EditorState.hitReach / state.zoom.scale
-        return state.annotations.contains { $0.isHit(at: point, tolerance: reach) }
+        state.annotationBody(at: point) != nil
     }
 
     // MARK: The bar
@@ -478,7 +609,8 @@ final class QuickEditController {
     private static let escapeKey: UInt16 = 53
 
     /// Takes a key press, and says whether it was one of the editing's: ↩ is ✓ (except in a text,
-    /// where it is a new line), Esc is as for `escape()`, and the editor's shortcuts are the
+    /// where it is a new line), Esc is as for `escape()`, the arrow keys move the annotation that
+    /// is selected, or the selection when none is (M10.7), and the editor's shortcuts are the
     /// editor's, with Copy and Save as ✓, Close as ✕, and the zoom taken away. A key that is
     /// nothing of this is left to the text that is being typed, or to nobody.
     func handle(_ event: EditorKeyEvent) -> Bool {
@@ -499,11 +631,24 @@ final class QuickEditController {
             case .zoomIn, .zoomOut, .zoomToFit, .zoomToActualSize:
                 // The picture is at 100%, which is where the selection was made.
                 return true
+            case .nudge(let dx, let dy):
+                if commands.handle(event) { return true }
+                return nudgeSelection(by: CGSize(width: dx, height: dy))
             default:
                 break
             }
         }
         return commands.handle(event)
+    }
+
+    /// Moves the selection, which is the box that an arrow key moves when no annotation is
+    /// selected, by `delta` points of the picture, on the pixels and never out of the picture. Not
+    /// while a text is typed, which has the arrow keys, or while the mouse is changing anything.
+    private func nudgeSelection(by delta: CGSize) -> Bool {
+        guard !state.isEditingText, !isComposing(), !isDragging, !isDraggingBar, !state.isBusy
+        else { return false }
+        move(to: CropGeometry.moved(region, by: delta, within: pictureBounds))
+        return true
     }
 
     private var commands: EditorCommands {
@@ -525,6 +670,7 @@ final class QuickEditController {
         } else if isDrawing {
             isDrawing = false
             state.escape()
+            layoutChanged.send()
         } else if state.isEditingText {
             state.escape()
         } else {

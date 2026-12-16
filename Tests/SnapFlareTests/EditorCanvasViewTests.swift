@@ -540,7 +540,7 @@ struct EditorCanvasViewTests {
 
     // MARK: The selection
 
-    @Test("a stroke that is selected has its outline, and no handles at the corners of its box")
+    @Test("a stroke that is selected has a thin line along its path, and no frame or handles")
     func strokeHasNoHandles() throws {
         let state = makeState()
         draw(state, .pen, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
@@ -553,33 +553,63 @@ struct EditorCanvasViewTests {
         #expect(state.selection != nil)
 
         let image = try render(makeView(state))
-        // A rectangle has a handle on each of these; the line of the pen is nowhere near them.
-        for (x, y) in [(300, 100), (100, 200), (200, 100), (200, 200), (100, 150), (300, 150)] {
+        // A rectangle has a disc on each of these, at the corners of its frame and of its box,
+        // and on the middle of its edges; the line of the pen is nowhere near them.
+        for (x, y) in [
+            (300, 100), (100, 200), (200, 100), (200, 200), (100, 150), (300, 150), (94, 94),
+            (306, 94), (94, 206), (306, 206), (200, 94), (94, 150),
+        ] {
             #expect(!pixel(image, CGFloat(x), CGFloat(y)).isWhite, "(\(x), \(y))")
         }
-        // The ends of the line are the line, as the handles of an arrow would have covered them.
-        #expect(isGreen(pixel(image, 100, 100)))
-        #expect(isGreen(pixel(image, 300, 200)))
-        // And the outline is round the painted line, 3 points out from it: its edge is at x = 95.
-        #expect(!isRed(pixel(image, 95, 150)))
+        // The ends of the line have no disc on them: nothing is white there.
+        #expect(!pixel(image, 100, 100).isWhite)
+        #expect(!pixel(image, 300, 200).isWhite)
+        // The thin line is on the path: the pen went from (100, 100) to (300, 200), so it is at
+        // (200, 150), in the color of the accent and not in the green of the stroke.
+        let onThePath = [(199, 149), (200, 149), (199, 150), (200, 150), (201, 150), (200, 151)]
+            .map { pixel(image, CGFloat($0.0), CGFloat($0.1)) }
+        #expect(onThePath.contains { $0.isAccent() })
+        // No frame: where the frame of a rectangle would be, the image is as it is.
+        #expect(isRed(pixel(image, 94, 150)))
+        #expect(isRed(pixel(image, 150, 94)))
     }
 
-    @Test(
-        "the selected annotation has a white handle on each corner and in the middle of each edge")
+    @Test("the selected annotation has a frame, and a white disc on each of its four corners")
     func handles() throws {
         let state = makeState()
-        draw(state, .rectangle, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+        // On half points, so that the one-point line of the frame is the pixels of one row.
+        draw(state, .rectangle, from: CGPoint(x: 100.5, y: 100.5), to: CGPoint(x: 300.5, y: 200.5))
         #expect(state.selection != nil)
 
         let image = try render(makeView(state))
-        for (x, y) in [
-            (100, 100), (300, 100), (300, 200), (100, 200), (200, 100), (300, 150), (200, 200),
-            (100, 150),
-        ] {
+        // The line of the rectangle is 4 points wide, so 2 points stick out of the box, and the
+        // frame is 4 points further out: its corners are at (94.5, 94.5) and (306.5, 206.5).
+        for (x, y) in [(94, 94), (306, 94), (306, 206), (94, 206)] {
             #expect(pixel(image, CGFloat(x), CGFloat(y)).isWhite, "(\(x), \(y))")
+        }
+        // The frame is between them, in the accent color, and there is no handle on the edges.
+        for (x, y) in [(200, 94), (306, 150), (200, 206), (94, 150)] {
+            #expect(pixel(image, CGFloat(x), CGFloat(y)).isAccent(), "(\(x), \(y))")
         }
         // The inside is the image.
         #expect(isRed(pixel(image, 150, 150)))
+    }
+
+    @Test("with Increase Contrast the frame is two points wide, and its white edge is solid")
+    func increasedContrast() throws {
+        let state = makeState()
+        draw(state, .rectangle, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+        let view = makeView(state)
+        view.chromeStyle = {
+            ChromePainter.Style(accent: NSColor.controlAccentColor.cgColor, increasesContrast: true)
+        }
+
+        let image = try render(view)
+        // The left side of the frame is at x = 94, two points wide: the columns 93 and 94. The
+        // edge is a point and a half on each side, and not see-through as the usual one is, so
+        // the columns 92 and 95 are all white, over the red of the picture.
+        for x in [93, 94] { #expect(pixel(image, CGFloat(x), 150).isAccent(), "x = \(x)") }
+        for x in [92, 95] { #expect(pixel(image, CGFloat(x), 150).isWhite, "x = \(x)") }
     }
 
     @Test("nothing selected, no handles: the outline is all there is")
@@ -593,6 +623,27 @@ struct EditorCanvasViewTests {
         #expect(isGreen(pixel(image, 100, 150)))
         #expect(!pixel(image, 100, 100).isWhite)
         #expect(!pixel(image, 200, 100).isWhite)
+    }
+
+    @Test("a canvas that leaves the selection to a layer over it draws no frame and no handles")
+    func canvasWithoutTheSelection() throws {
+        let state = makeState()
+        draw(state, .rectangle, from: CGPoint(x: 100.5, y: 100.5), to: CGPoint(x: 300.5, y: 200.5))
+        #expect(state.selection != nil)
+        let shot = Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1)
+        let view = EditorCanvasView(shot: shot, state: state, drawsSelection: false)
+        view.appearance = NSAppearance(named: .aqua)
+
+        let image = try render(view)
+
+        for (x, y) in [(94, 94), (306, 94), (306, 206), (94, 206)] {
+            #expect(!pixel(image, CGFloat(x), CGFloat(y)).isWhite, "(\(x), \(y))")
+        }
+        for (x, y) in [(200, 94), (306, 150), (200, 206), (94, 150)] {
+            #expect(!pixel(image, CGFloat(x), CGFloat(y)).isAccent(), "(\(x), \(y))")
+        }
+        // The annotation is what it is.
+        #expect(isGreen(pixel(image, 100.5, 150)))
     }
 
     @Test("an arrow has two handles, at its two ends")
@@ -610,21 +661,28 @@ struct EditorCanvasViewTests {
     func handleSizeIsOnTheScreen() throws {
         func whiteRun(zoom: CGFloat) throws -> Int {
             let state = makeState()
-            draw(state, .rectangle, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 200))
+            draw(
+                state, .rectangle, from: CGPoint(x: 100.5, y: 100.5),
+                to: CGPoint(x: 300.5, y: 200.5))
             state.userZoomed(to: zoom)
             let image = try render(makeView(state))
-            let row = Int(Self.padding) + 100
+            // The disc is on the corner of the frame: 2 points of the line of the rectangle and
+            // 4 points of the screen from the corner of the box, which are as many points of the
+            // canvas as the zoom says.
+            let row = Int(Self.padding + 100.5 - 2 - 4 / zoom)
             return image.runs(inRow: row) { $0.isWhite }.map(\.count).max() ?? 0
         }
 
         let atOne = try whiteRun(zoom: 1)
         let atTwo = try whiteRun(zoom: 2)
         let atHalf = try whiteRun(zoom: 0.5)
-        // Inside the 8-point square there is a border of 1.5 points: 6.5 points of white at 100%
-        // (the edge of it is not quite white).
-        #expect((5...7).contains(atOne), "\(atOne)")
+        // Inside the 8-point disc there is a ring of 1.5 points: 5 points of white at 100% (the
+        // edge of it is not quite white).
+        #expect((4...6).contains(atOne), "\(atOne)")
         // The canvas has half as many points in the same square at 200%, and twice as many at 50%.
-        #expect(abs(atTwo * 2 - atOne) <= 2, "\(atTwo)")
+        // A disc of 4 points has hardly a pixel that is white all through, so it is counted with
+        // more give.
+        #expect(abs(atTwo * 2 - atOne) <= 3, "\(atTwo)")
         #expect(abs(atHalf - atOne * 2) <= 3, "\(atHalf)")
     }
 

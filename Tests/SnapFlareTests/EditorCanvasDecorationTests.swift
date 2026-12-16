@@ -267,10 +267,10 @@ struct EditorCanvasDecorationTests {
         state.pointerUp(at: CGPoint(x: 100, y: 100), constrained: false)
         #expect(state.selectedAnnotation != nil)
         let image = try render(view)
-        // The handle at the corner of the picture is half in the margin. This point is inside the
-        // bounding box of the picture and outside its round corner: the margin is there, and
-        // the handle is white over it.
-        let handle = pixel(image, inFrame: 48 + 2, 48 + 2)
+        // The disc at the corner of the frame is 6 points out from the corner of the picture, in
+        // the margin. This point is inside the bounding box of the picture and outside its round
+        // corner: the margin is there, and the handle is white over it.
+        let handle = pixel(image, inFrame: 48 - 6, 48 - 6)
         #expect(handle.red >= 240 && handle.green >= 240 && handle.blue >= 240, "\(handle)")
     }
 

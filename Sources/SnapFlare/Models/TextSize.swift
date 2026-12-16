@@ -21,4 +21,10 @@ enum TextSize: Int, Sendable, CaseIterable {
     /// The size of the font in image points, where one image point is one point of the screen at
     /// 100%. The export multiplies it by the scale of the screenshot, as it does a line.
     var points: CGFloat { CGFloat(rawValue) }
+
+    /// The size nearest to `points`; the smaller of the two when it is as near to both. This is
+    /// what the handle of a text does with the size the mouse asks for.
+    static func nearest(toPoints points: CGFloat) -> TextSize {
+        allCases.min { abs($0.points - points) < abs($1.points - points) } ?? standard
+    }
 }

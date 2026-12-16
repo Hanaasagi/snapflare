@@ -61,8 +61,9 @@ struct EditorCursorTests {
         state.textChanged(to: "Hello")
         state.endTextEditing()
         state.selectTool(.select)
-        // A text that is done is a thing on the canvas, and the select tool has its arrow there.
-        #expect(EditorCursor.at(point(110, 110), in: state) == .arrow)
+        // A text that is done is a thing on the canvas, and the select tool has the four arrows
+        // there, as over any annotation: a press takes hold of it.
+        #expect(EditorCursor.at(point(110, 110), in: state) == .move)
 
         // Typing it again with the select tool: the box is text and the rest is the canvas.
         state.pointerDown(at: point(110, 110), clickCount: 2)
@@ -137,40 +138,56 @@ struct EditorCursorTests {
         #expect(state.selection != nil)
         #expect(state.tool == .select)
 
-        #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical)
-        #expect(EditorCursor.at(point(200, 200), in: state) == .resizeVertical)
-        #expect(EditorCursor.at(point(100, 150), in: state) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal)
+        // The frame is 6 points out from the line of the rectangle: 2 for the line, which is 4
+        // points wide, and 4 of gap. The corners of it have the handles, and the edges are the
+        // strips between the frame and the line.
+        #expect(EditorCursor.at(point(200, 94), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(200, 206), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(94, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(306, 150), in: state) == .resizeHorizontal)
         // The corners pull along a diagonal: one runs from the top left to the bottom right, the
         // other from the top right to the bottom left.
-        #expect(EditorCursor.at(point(100, 100), in: state) == .resizeTopLeftBottomRight)
-        #expect(EditorCursor.at(point(300, 200), in: state) == .resizeTopLeftBottomRight)
-        #expect(EditorCursor.at(point(300, 100), in: state) == .resizeTopRightBottomLeft)
-        #expect(EditorCursor.at(point(100, 200), in: state) == .resizeTopRightBottomLeft)
-        // Not on a handle: the middle, and a stretch of the edge between two handles.
+        #expect(EditorCursor.at(point(94, 94), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(306, 206), in: state) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(306, 94), in: state) == .resizeTopRightBottomLeft)
+        #expect(EditorCursor.at(point(94, 206), in: state) == .resizeTopRightBottomLeft)
+        // Not on a handle: the middle, which is the image, and the line of the rectangle itself,
+        // where a press takes hold of the rectangle and carries it.
         #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
-        #expect(EditorCursor.at(point(150, 100), in: state) == .arrow)
+        #expect(EditorCursor.at(point(150, 100), in: state) == .move)
     }
 
-    @Test("every shape with eight handles has the same cursors on them")
+    @Test("every shape with a box has the same cursors on its handles and its edges")
     func everyBox() {
-        for tool in [EditorTool.rectangle, .ellipse, .spotlight] {
+        // How far the frame is from the box: a rectangle and an ellipse have a line 4 points wide,
+        // so 2 points of it are outside the box, and then the gap of 4; a spotlight has no line,
+        // and the gap is 2.
+        for (tool, out) in [(EditorTool.rectangle, 6), (.ellipse, 6), (.spotlight, 2)]
+            as [(
+                EditorTool, CGFloat
+            )]
+        {
             let state = state(tool: tool)
             state.pointerDown(at: point(100, 100))
             state.pointerDragged(to: point(300, 200), constrained: false)
             state.pointerUp(at: point(300, 200), constrained: false)
             #expect(state.selection != nil, "\(tool)")
 
+            let (left, top, right, bottom) = (100 - out, 100 - out, 300 + out, 200 + out)
             #expect(
-                EditorCursor.at(point(100, 100), in: state) == .resizeTopLeftBottomRight, "\(tool)")
+                EditorCursor.at(point(left, top), in: state) == .resizeTopLeftBottomRight,
+                "\(tool)")
             #expect(
-                EditorCursor.at(point(300, 200), in: state) == .resizeTopLeftBottomRight, "\(tool)")
+                EditorCursor.at(point(right, bottom), in: state) == .resizeTopLeftBottomRight,
+                "\(tool)")
             #expect(
-                EditorCursor.at(point(300, 100), in: state) == .resizeTopRightBottomLeft, "\(tool)")
+                EditorCursor.at(point(right, top), in: state) == .resizeTopRightBottomLeft,
+                "\(tool)")
             #expect(
-                EditorCursor.at(point(100, 200), in: state) == .resizeTopRightBottomLeft, "\(tool)")
-            #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical, "\(tool)")
-            #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal, "\(tool)")
+                EditorCursor.at(point(left, bottom), in: state) == .resizeTopRightBottomLeft,
+                "\(tool)")
+            #expect(EditorCursor.at(point(200, top), in: state) == .resizeVertical, "\(tool)")
+            #expect(EditorCursor.at(point(right, 150), in: state) == .resizeHorizontal, "\(tool)")
         }
     }
 
@@ -184,8 +201,8 @@ struct EditorCursorTests {
             #expect(EditorCursor.resizeTopLeftBottomRight.framePosition == .topLeft)
             #expect(EditorCursor.resizeTopRightBottomLeft.framePosition == .topRight)
             let others: [EditorCursor] = [
-                .arrow, .crosshair, .iBeam, .openHand, .resizeHorizontal, .resizeVertical,
-                .brush(diameter: 8),
+                .arrow, .crosshair, .iBeam, .openHand, .closedHand, .move, .resizeHorizontal,
+                .resizeVertical, .brush(diameter: 8),
             ]
             for other in others {
                 #expect(other.framePosition == nil)
@@ -200,36 +217,170 @@ struct EditorCursorTests {
         let state = stateWithDrawnRectangle()
         #expect(state.tool == .rectangle)
         #expect(state.selection != nil)
-        #expect(EditorCursor.at(point(200, 100), in: state) == .resizeVertical)
+        #expect(EditorCursor.at(point(200, 94), in: state) == .resizeVertical)
         #expect(EditorCursor.at(point(200, 150), in: state) == .crosshair)
 
         // Another tool lets go of the selection, and with it the handles.
         state.selectTool(.ellipse)
-        #expect(EditorCursor.at(point(200, 100), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(200, 94), in: state) == .crosshair)
     }
 
-    @Test("a handle is 7 points of the screen wide, which is more image when zoomed out")
+    @Test("a handle takes hold 8 points of the screen away, which is more image when zoomed out")
     func reachFollowsTheZoom() {
-        // The handle in the middle of the left edge is at (100, 150).
+        // At 50% a point of the screen is 2 of the image: the frame is 8 points out from the line
+        // of the rectangle, 2 for the line and 4 of gap, so its top left corner is at (90, 90).
         let zoomedOut = stateWithSelectedRectangle(zoom: 0.5)
-        // 7 points of the screen are 14 points of the image at 50%.
-        #expect(EditorCursor.at(point(100, 164), in: zoomedOut) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(100, 166), in: zoomedOut) == .arrow)
+        // 8 points of the screen are 16 points of the image: above the corner, where no edge is.
+        #expect(EditorCursor.at(point(90, 74.1), in: zoomedOut) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(90, 73.9), in: zoomedOut) == .arrow)
 
-        // and 3.5 at 200%.
+        // And 4 at 200%, where the corner is at (96, 96).
         let zoomedIn = stateWithSelectedRectangle(zoom: 2)
-        #expect(EditorCursor.at(point(100, 153), in: zoomedIn) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(100, 154), in: zoomedIn) == .arrow)
+        #expect(EditorCursor.at(point(96, 92.1), in: zoomedIn) == .resizeTopLeftBottomRight)
+        #expect(EditorCursor.at(point(96, 91.9), in: zoomedIn) == .arrow)
+    }
+
+    // MARK: Over an annotation that is not selected (M10.7)
+
+    /// Draws with `tool` through `points`, as the mouse does, and lets go of the selection that
+    /// a shape gets, so that what is under the mouse is an annotation like any other.
+    private func stateWithAnnotation(_ tool: EditorTool, through points: [CGPoint])
+        -> EditorState
+    {
+        let state = state(tool: tool)
+        state.pointerDown(at: points[0])
+        for next in points.dropFirst() {
+            state.pointerDragged(to: next, constrained: false)
+        }
+        state.pointerUp(at: points[points.count - 1], constrained: false)
+        state.escape()
+        #expect(state.selection == nil)
+        return state
+    }
+
+    @Test(
+        "the select tool over any kind of annotation has the four arrows, and over nothing the arrow"
+    )
+    func moveOverAnnotations() {
+        // For each: how it is drawn, a point on it, and a point that is not.
+        struct Case {
+            let tool: EditorTool
+            let through: [CGPoint]
+            let on: CGPoint
+            let off: CGPoint
+        }
+        let cases = [
+            // A line is hit along it, and so is an arrow.
+            Case(
+                tool: .arrow, through: [point(100, 100), point(300, 100)], on: point(200, 100),
+                off: point(200, 150)),
+            Case(
+                tool: .line, through: [point(100, 100), point(300, 200)], on: point(200, 150),
+                off: point(200, 100)),
+            // A shape that is not solid is hit by its line, and not by its middle.
+            Case(
+                tool: .rectangle, through: [point(100, 100), point(300, 200)], on: point(200, 100),
+                off: point(200, 150)),
+            Case(
+                tool: .ellipse, through: [point(100, 100), point(300, 200)], on: point(200, 100),
+                off: point(200, 150)),
+            // A spotlight is hit by its edge.
+            Case(
+                tool: .spotlight, through: [point(100, 100), point(300, 200)], on: point(200, 100),
+                off: point(200, 150)),
+            // A stroke is hit along its path.
+            Case(
+                tool: .pen, through: [point(100, 100), point(200, 100), point(300, 100)],
+                on: point(250, 100), off: point(250, 150)),
+            Case(
+                tool: .mosaic, through: [point(100, 100), point(200, 100), point(300, 100)],
+                on: point(250, 100), off: point(250, 150)),
+        ]
+        for each in cases {
+            let state = stateWithAnnotation(each.tool, through: each.through)
+            #expect(!state.annotations.isEmpty, "\(each.tool)")
+            state.selectTool(.select)
+            #expect(EditorCursor.at(each.on, in: state) == .move, "\(each.tool) on it")
+            #expect(EditorCursor.at(each.off, in: state) == .arrow, "\(each.tool) off it")
+
+            // With a tool that draws, a press draws and does not take hold: no hint of it.
+            state.selectTool(each.tool)
+            #expect(EditorCursor.at(each.on, in: state) != .move, "\(each.tool) with its tool")
+        }
+    }
+
+    @Test("a solid shape is hit by its middle, and a text by its box")
+    func moveOverSolidAndText() {
+        let solid = state(tool: .rectangle)
+        solid.setFilled(true)
+        solid.pointerDown(at: point(100, 100))
+        solid.pointerDragged(to: point(300, 200), constrained: false)
+        solid.pointerUp(at: point(300, 200), constrained: false)
+        solid.escape()
+        solid.selectTool(.select)
+        #expect(EditorCursor.at(point(200, 150), in: solid) == .move)
+        #expect(EditorCursor.at(point(350, 150), in: solid) == .arrow)
+
+        let words = state(tool: .text)
+        words.pointerDown(at: point(100, 100))
+        words.textChanged(to: "Hello")
+        words.endTextEditing()
+        words.escape()
+        words.selectTool(.select)
+        #expect(EditorCursor.at(point(110, 110), in: words) == .move)
+        #expect(EditorCursor.at(point(110, 300), in: words) == .arrow)
+    }
+
+    @Test(
+        "the annotation that is selected has the four arrows over itself, and a handle's own cursor"
+    )
+    func moveOverTheSelected() {
+        let state = stateWithSelectedRectangle()
+        #expect(EditorCursor.at(point(200, 100), in: state) == .move)
+        // The handle is on the frame, outside the line, and has its own.
+        #expect(EditorCursor.at(point(94, 94), in: state) == .resizeTopLeftBottomRight)
+        // A moved mouse is not a pressed one: the cursor is not the closed hand over an annotation.
+        #expect(EditorCursor.at(point(200, 100), in: state) != .closedHand)
+    }
+
+    @Test("the handle of a text pulls along a diagonal")
+    func textSizeHandle() {
+        let state = state(tool: .text)
+        state.pointerDown(at: point(100, 100))
+        state.textChanged(to: "Hello")
+        state.endTextEditing()
+        let text = state.selectedAnnotation
+        #expect(text != nil)
+        let box = text?.box ?? .zero
+        // On the corner of the frame, which is 2 points out from the box.
+        #expect(
+            EditorCursor.at(point(box.maxX + 2, box.maxY + 2), in: state)
+                == .resizeTopLeftBottomRight)
+        // The other corners have no handle: a text is not stretched.
+        #expect(EditorCursor.at(point(box.minX - 2, box.minY - 2), in: state) == .iBeam)
+    }
+
+    @Test("the four arrows are a cursor of their own")
+    func moveIsTheCursorOfItsOwn() {
+        // Compared first and reported as a flag, as in `systemCursors`.
+        let ours = EditorCursor.move.cursor === MoveCursor.cursor
+        let theArrow = EditorCursor.move.cursor === NSCursor.arrow
+        let theHand = EditorCursor.move.cursor === NSCursor.openHand
+        #expect(ours)
+        #expect(!theArrow)
+        #expect(!theHand)
     }
 
     // MARK: The crop
 
-    /// The crop tool with the selection from (100, 100) to (300, 200) made.
-    private func stateWithCropSelection(zoom: CGFloat? = nil) -> EditorState {
+    /// The crop tool with the selection from (100, 100) to (300, 200), or to `corner`, made.
+    private func stateWithCropSelection(
+        zoom: CGFloat? = nil, to corner: CGPoint = CGPoint(x: 300, y: 200)
+    ) -> EditorState {
         let state = state(tool: .crop)
         state.pointerDown(at: point(100, 100))
-        state.pointerDragged(to: point(300, 200), constrained: false)
-        state.pointerUp(at: point(300, 200), constrained: false)
+        state.pointerDragged(to: corner, constrained: false)
+        state.pointerUp(at: corner, constrained: false)
         if let zoom { state.userZoomed(to: zoom) }
         return state
     }
@@ -261,21 +412,26 @@ struct EditorCursorTests {
         #expect(EditorCursor.at(point(200, 200), in: state) == .resizeVertical)
         #expect(EditorCursor.at(point(100, 150), in: state) == .resizeHorizontal)
         #expect(EditorCursor.at(point(300, 150), in: state) == .resizeHorizontal)
-        // A handle reaches out of the selection too.
-        #expect(EditorCursor.at(point(306, 150), in: state) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(308, 150), in: state) == .crosshair)
+        // The band of an edge reaches 10 points out of the selection, and 4 into it.
+        #expect(EditorCursor.at(point(309, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(311, 150), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(297, 150), in: state) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(295, 150), in: state) == .openHand)
     }
 
-    @Test("a handle of the crop is 7 points of the screen wide, as every handle is")
+    @Test("the band of an edge of the crop is 10 points of the screen out, as every mark is")
     func cropReachFollowsTheZoom() {
-        // The handle in the middle of the right side is at (300, 150).
-        let zoomedOut = stateWithCropSelection(zoom: 0.5)
-        #expect(EditorCursor.at(point(300, 164), in: zoomedOut) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(314, 150), in: zoomedOut) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(316, 150), in: zoomedOut) == .crosshair)
-        let zoomedIn = stateWithCropSelection(zoom: 2)
-        #expect(EditorCursor.at(point(303, 150), in: zoomedIn) == .resizeHorizontal)
-        #expect(EditorCursor.at(point(304, 150), in: zoomedIn) == .crosshair)
+        // A selection that is large enough at every zoom, so that its places are not made
+        // smaller: it is 400 by 300, and the right side is at x = 500.
+        let corner = point(500, 400)
+        let zoomedOut = stateWithCropSelection(zoom: 0.5, to: corner)
+        // 10 points of the screen are 20 of the image at 50%.
+        #expect(EditorCursor.at(point(519.9, 250), in: zoomedOut) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(520.1, 250), in: zoomedOut) == .crosshair)
+        // And 5 at 200%.
+        let zoomedIn = stateWithCropSelection(zoom: 2, to: corner)
+        #expect(EditorCursor.at(point(504.9, 250), in: zoomedIn) == .resizeHorizontal)
+        #expect(EditorCursor.at(point(505.1, 250), in: zoomedIn) == .crosshair)
     }
 
     @Test("another tool has no selection of the crop, so no hand and no handles of it")
@@ -295,9 +451,10 @@ struct EditorCursorTests {
         state.pointerDragged(to: point(300, 200), constrained: false)
         state.pointerUp(at: point(300, 200), constrained: false)
 
-        // Nothing is selected once another tool is chosen, so there is no handle...
+        // Nothing is selected once another tool is chosen, so there is no handle, and the arrow
+        // itself has the four arrows...
         state.selectTool(.select)
-        #expect(EditorCursor.at(point(300, 200), in: state) == .arrow)
+        #expect(EditorCursor.at(point(300, 200), in: state) == .move)
 
         // ...until a click on the line selects the arrow again.
         state.pointerDown(at: point(200, 150))
@@ -305,6 +462,9 @@ struct EditorCursorTests {
         #expect(state.selection != nil)
         #expect(EditorCursor.at(point(300, 200), in: state) == .crosshair)
         #expect(EditorCursor.at(point(103, 99), in: state) == .crosshair)
-        #expect(EditorCursor.at(point(200, 150), in: state) == .arrow)
+        // A handle is 20 points wide, 10 to each side, and then it is the line again.
+        #expect(EditorCursor.at(point(109.9, 100), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(200, 150), in: state) == .move)
+        #expect(EditorCursor.at(point(200, 100), in: state) == .arrow)
     }
 }

@@ -1,5 +1,5 @@
 /// What the editor's keyboard shortcuts ask for.
-enum EditorAction: Equatable, Sendable {
+enum EditorAction: Hashable, Sendable {
     case undo
     case redo
     /// ⌘C: copies the selected annotation, or with none selected the picture, which closes the
@@ -15,6 +15,9 @@ enum EditorAction: Equatable, Sendable {
     case zoomToActualSize
     case deleteSelection
     case escape
+    /// An arrow key (M10.7): moves what is selected, an annotation or the selection of the crop,
+    /// by `dx` and `dy` points of the image: 1 point, and 10 with ⇧.
+    case nudge(dx: Int, dy: Int)
 }
 
 /// A key press, as much of it as the shortcuts of the editor look at. It is made from an
@@ -42,6 +45,14 @@ enum EditorKeyMap {
     private static let deleteKey: UInt16 = 51
     private static let forwardDeleteKey: UInt16 = 117
     private static let escapeKey: UInt16 = 53
+    /// The arrow keys, and which way each moves what is selected: the origin of the image is at
+    /// the top left, so up is less.
+    private static let arrowKeys: [UInt16: (dx: Int, dy: Int)] = [
+        123: (-1, 0), 124: (1, 0), 125: (0, 1), 126: (0, -1),
+    ]
+    /// How far an arrow key moves, and how far with ⇧, in points of the image.
+    private static let nudgeStep = 1
+    private static let largeNudgeStep = 10
 
     /// What a key press asks for, or nil when it is not a shortcut of the editor. Anything
     /// with a modifier that is not listed (⌥⌘Z and the like) is not.
@@ -55,11 +66,18 @@ enum EditorKeyMap {
             switch event.keyCode {
             case deleteKey, forwardDeleteKey: return .deleteSelection
             case escapeKey: return .escape
-            default: return nil
+            default: return nudge(event.keyCode, by: nudgeStep)
             }
+        case [.shift]:
+            return nudge(event.keyCode, by: largeNudgeStep)
         default:
             return nil
         }
+    }
+
+    private static func nudge(_ keyCode: UInt16, by step: Int) -> EditorAction? {
+        guard let direction = arrowKeys[keyCode] else { return nil }
+        return .nudge(dx: direction.dx * step, dy: direction.dy * step)
     }
 
     private static func commandAction(_ characters: String, shifted: Bool) -> EditorAction? {

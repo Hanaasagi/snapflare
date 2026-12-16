@@ -337,7 +337,8 @@ struct QuickEditLayerViewTests {
         #expect(rig.sizeLabel.string == words)
         #expect(rig.sizeLabel.frame.size == QuickEditSizeLabelView.boxSize(for: words))
         // In the corner, a little in from the top and the left of the display.
-        #expect(rig.sizeLabel.frame.origin == CGPoint(x: 4, y: 4))
+        let inset = SelectionGeometry.labelGap
+        #expect(rig.sizeLabel.frame.origin == CGPoint(x: inset, y: inset))
         #expect(whole.contains(rig.sizeLabel.frame))
     }
 
@@ -527,6 +528,187 @@ struct QuickEditLayerViewTests {
         rig.view.otherMouseUp(with: mouse(.otherMouseUp, at: CGPoint(x: 420, y: 300), in: rig.view))
 
         #expect(rig.results.results == [.cancelled])
+    }
+
+    // MARK: The marks and the selected annotation (M10.7)
+
+    private func marks(of rig: Rig, active: AnnotationHandle? = nil) -> FrameChrome {
+        FrameChrome(
+            region: rig.controller.region, unit: 1, limits: rig.view.bounds, active: active)
+    }
+
+    @Test("the marks are round the selection, and go with it when it is changed")
+    func marksFollowTheSelection() {
+        let rig = make()
+
+        #expect(rig.handles.frame == rig.view.bounds)
+        #expect(rig.handles.marks == marks(of: rig))
+
+        drag(rig, from: CGPoint(x: 700, y: 350), to: CGPoint(x: 800, y: 350))
+
+        #expect(rig.controller.region == CGRect(x: 300, y: 200, width: 500, height: 300))
+        // The mouse is let go on the new right edge, whose bar is the thicker one.
+        #expect(rig.handles.marks == marks(of: rig, active: .right))
+        move(rig, to: CGPoint(x: 500, y: 350))
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("the mouse on a corner makes the mark of it thicker, and the mark is as it was after")
+    func hoverThickensAMark() {
+        let rig = make()
+
+        move(rig, to: CGPoint(x: 298, y: 198))
+        #expect(rig.handles.marks == marks(of: rig, active: .topLeft))
+
+        move(rig, to: CGPoint(x: 500, y: 350))
+        #expect(rig.handles.marks == marks(of: rig))
+
+        move(rig, to: CGPoint(x: 700, y: 500))
+        #expect(rig.handles.marks == marks(of: rig, active: .bottomRight))
+        let exit = NSEvent.enterExitEvent(
+            with: .mouseExited, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+            context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+        rig.view.mouseExited(with: exit)
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("what is under the bar is not what the mouse is on")
+    func hoverUnderTheBar() throws {
+        // The bar of a selection of the whole display is over its bottom right corner.
+        let rig = make(tool: .rectangle, region: CGRect(x: 0, y: 0, width: 1000, height: 700))
+        let bar = try #require(rig.controller.layout.bar)
+        move(rig, to: CGPoint(x: 2, y: 2))
+        #expect(rig.handles.marks == marks(of: rig, active: .topLeft))
+
+        move(rig, to: CGPoint(x: bar.midX, y: bar.midY))
+
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("a corner that is pulled with Option held goes the other way as well")
+    func optionPullsFromTheCentre() {
+        let rig = make()
+
+        drag(rig, from: CGPoint(x: 700, y: 500), to: CGPoint(x: 720, y: 510), modifiers: [.option])
+
+        #expect(rig.controller.region == CGRect(x: 280, y: 190, width: 440, height: 320))
+        #expect(rig.handles.marks == marks(of: rig, active: .bottomRight))
+    }
+
+    @Test("a corner that is pulled with Shift held keeps the shape of the selection")
+    func shiftPullsInProportion() {
+        let rig = make()
+
+        drag(rig, from: CGPoint(x: 700, y: 500), to: CGPoint(x: 760, y: 510), modifiers: [.shift])
+
+        let region = rig.controller.region
+        #expect(abs(region.width / region.height - 400.0 / 300.0) < 0.01)
+        #expect(region.minX == 300)
+        #expect(region.minY == 200)
+    }
+
+    @Test("the arrow keys move the selection by a point, and by ten with Shift")
+    func arrowKeysMoveTheSelection() {
+        let rig = make()
+        func arrow(_ code: UInt16, _ scalar: Int, modifiers: NSEvent.ModifierFlags = []) -> NSEvent
+        {
+            let characters = String(UnicodeScalar(scalar)!)
+            return NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                windowNumber: 0, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+        }
+
+        rig.view.keyDown(with: arrow(124, NSRightArrowFunctionKey))
+        #expect(rig.controller.region == selection.offsetBy(dx: 1, dy: 0))
+
+        rig.view.keyDown(with: arrow(125, NSDownArrowFunctionKey, modifiers: [.shift]))
+        #expect(rig.controller.region == selection.offsetBy(dx: 1, dy: 10))
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("an annotation that is selected is the one box: the marks and the size are not seen")
+    func annotationIsTheActiveBox() throws {
+        let rig = make(tool: .rectangle)
+        drag(rig, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 600, y: 400))
+        #expect(rig.controller.state.selection != nil)
+
+        #expect(rig.handles.marks == nil)
+        let object = try #require(rig.handles.object)
+        #expect(object.frame != nil)
+        #expect(object.handles.count == 4)
+    }
+
+    @Test("the marks and the size are back when the annotation is not selected any more")
+    func selectionOfTheAnnotationEnds() {
+        let rig = make(tool: .rectangle)
+        drag(rig, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 600, y: 400))
+        #expect(rig.handles.marks == nil)
+
+        // A click on the dark outside the selection gives the annotation up, with any tool.
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: CGPoint(x: 100, y: 100), in: rig.view))
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: 100, y: 100), in: rig.view))
+
+        #expect(rig.controller.state.selection == nil)
+        #expect(rig.handles.object == nil)
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("the size that is drawn here goes with the marks: not while an annotation is selected")
+    func sizeGoesWithTheMarks() {
+        // The whole display leaves no room for the size outside, so it is drawn on this layer.
+        let rig = make(tool: .rectangle, region: CGRect(x: 0, y: 0, width: 1000, height: 700))
+        #expect(!rig.sizeLabel.isHidden)
+
+        drag(rig, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 600, y: 400))
+        #expect(rig.sizeLabel.isHidden)
+
+        rig.controller.state.selectTool(.select)
+        rig.scheduler.advance(by: 0)
+        #expect(rig.controller.state.selection == nil)
+        #expect(!rig.sizeLabel.isHidden)
+    }
+
+    @Test("the handle of an annotation that is pulled is the one that is larger")
+    func handleOfTheAnnotation() throws {
+        let rig = make(tool: .rectangle)
+        drag(rig, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 600, y: 400))
+        let chrome = try #require(rig.handles.object)
+        let corner = try #require(chrome.handles.first { $0.handle == .bottomRight }).center
+
+        move(rig, to: corner)
+        #expect(rig.controller.layout.object?.activeHandle == .bottomRight)
+        #expect(rig.controller.layout.object?.isPressed == false)
+
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: corner, in: rig.view))
+        #expect(rig.controller.layout.object?.isPressed == true)
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: corner, in: rig.view))
+        #expect(rig.controller.layout.object?.isPressed == false)
+    }
+
+    @Test("over an annotation that the select tool can take, the cursor is the four arrows")
+    func cursorOverAnAnnotation() {
+        let rig = make(tool: .rectangle)
+        drag(rig, from: CGPoint(x: 400, y: 300), to: CGPoint(x: 600, y: 400))
+        rig.controller.state.selectTool(.select)
+        rig.controller.state.escape()
+
+        // Where the line of the rectangle is, and not selected: the cursor, and no frame.
+        move(rig, to: CGPoint(x: 400, y: 350))
+
+        #expect(rig.applied.all.last === MoveCursor.cursor)
+        #expect(rig.handles.object == nil)
+        #expect(rig.handles.marks == marks(of: rig))
+    }
+
+    @Test("over a corner of the selection the cursor is a diagonal pull")
+    func cursorOverACorner() {
+        let rig = make(tool: .arrow)
+
+        move(rig, to: CGPoint(x: 298, y: 198))
+
+        #expect(rig.applied.all.last !== NSCursor.crosshair)
+        #expect(rig.applied.all.last !== NSCursor.arrow)
     }
 
     // MARK: The handle of the bar

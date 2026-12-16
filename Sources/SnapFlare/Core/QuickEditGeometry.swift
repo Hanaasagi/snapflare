@@ -10,14 +10,10 @@ import CoreGraphics
 enum QuickEditGeometry {
     // MARK: What the mouse is on
 
-    /// How near to an edge of the selection the mouse is taken to be on it, in points. A selection
-    /// that is a hundred points wide and eight high has handles that cover all of it, and a bar of
-    /// four points on each side of every edge keeps it possible to take hold of the long edges.
-    static let edgeReach: CGFloat = 4
-
     /// What a press at a point means for the selection.
     enum Target: Equatable, Sendable {
-        /// A handle of the selection, or an edge of it: a drag changes its size.
+        /// A corner or an edge of the selection, where its brackets and bars are: a drag changes
+        /// its size.
         case handle(AnnotationHandle)
         /// Inside the selection, where the tool works.
         case inside
@@ -25,41 +21,21 @@ enum QuickEditGeometry {
         case outside
     }
 
-    /// What `point` is on, for `selection`. The eight handles come first, within `handleReach`,
-    /// and the nearest one when two are in reach; then the edges, within `edgeReach` along the
-    /// whole of the edge; then the inside, which is the part of the selection that is left.
-    static func target(at point: CGPoint, of selection: CGRect, handleReach: CGFloat) -> Target {
-        if let handle = CropGeometry.handle(at: point, of: selection, radius: handleReach) {
+    /// What `point` is on, for `selection`. The corners and the edges come first, in the places
+    /// that `FrameChrome` gives them in points of the screen (M10.7): a square at each corner that
+    /// reaches further outside the selection than inside it, and a band along each edge, so that
+    /// the mouse takes hold of the marks from where it sees them. Then the inside, which is the
+    /// part of the selection that is left.
+    ///
+    /// - Parameters:
+    ///   - takesHold: Whether the corners and the edges are taken at all. They are not while an
+    ///     annotation is the active box (the selection has no marks then), and the answer is
+    ///     only inside or outside.
+    static func target(at point: CGPoint, of selection: CGRect, takesHold: Bool = true) -> Target {
+        if takesHold, let handle = FrameChrome(region: selection, unit: 1).grab(at: point) {
             return .handle(handle)
         }
-        if let edge = edge(at: point, of: selection) { return .handle(edge) }
         return selection.contains(point) ? .inside : .outside
-    }
-
-    /// The edge of `selection` that `point` is within `edgeReach` of, along its length and a
-    /// little beyond: the one that is nearest when two are, and the left or the right one before
-    /// the upper or the lower one when they are as near. Nil when the point is on none.
-    static func edge(at point: CGPoint, of selection: CGRect) -> AnnotationHandle? {
-        let reach = edgeReach
-        let alongHeight =
-            point.y >= selection.minY - reach && point.y <= selection.maxY + reach
-        let alongWidth =
-            point.x >= selection.minX - reach && point.x <= selection.maxX + reach
-        var nearest: (handle: AnnotationHandle, distance: CGFloat)?
-        func consider(_ handle: AnnotationHandle, _ distance: CGFloat) {
-            guard distance <= reach else { return }
-            if let current = nearest, current.distance <= distance { return }
-            nearest = (handle, distance)
-        }
-        if alongHeight {
-            consider(.left, abs(point.x - selection.minX))
-            consider(.right, abs(point.x - selection.maxX))
-        }
-        if alongWidth {
-            consider(.top, abs(point.y - selection.minY))
-            consider(.bottom, abs(point.y - selection.maxY))
-        }
-        return nearest?.handle
     }
 
     /// `point` held inside `selection`, edges included.
@@ -73,13 +49,14 @@ enum QuickEditGeometry {
 
     /// How high the bar is, in points: `QuickEditBar.height` is this.
     static let barHeight: CGFloat = 40
-    /// How far the bar is from the selection, in points.
-    static let barGap: CGFloat = 8
+    /// How far the bar is from the selection, in points: clear of the brackets and the bars of
+    /// the selection, which reach 6.5 points out of it at most (M10.7).
+    static let barGap: CGFloat = 12
     /// How near to the edge of the part of the display that can be used the bar may come.
     static let barMargin: CGFloat = 8
     /// The room that the size label of the selection takes above it: the label and the gap
-    /// between the two. A bar above the selection leaves it free.
-    static let labelRoom: CGFloat = 28
+    /// between the two, with a little to spare. A bar above the selection leaves it free.
+    static let labelRoom: CGFloat = 32
 
     /// Where the bar is, relative to the selection.
     enum BarSide: Equatable, Sendable {

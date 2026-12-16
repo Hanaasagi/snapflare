@@ -59,23 +59,46 @@ extension Annotation {
     /// Taken past the opposite edge, the shape turns over, so there is no "wrong side". An arrow
     /// or a line is no shorter than a drag has to be to make one. A stroke has no handles and
     /// stays as it is, and so does a text: its size is the size of its words.
-    func resized(_ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect)
-        -> Annotation
-    {
+    ///
+    /// - Parameters:
+    ///   - proportional: ⇧ is held: a shape keeps its width to height ratio, an arrow or a line
+    ///     goes along a multiple of 45°.
+    ///   - fromCenter: ⌥ is held: the middle stays, and the other side or end goes the opposite
+    ///     way.
+    func resized(
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect,
+        proportional: Bool = false, fromCenter: Bool = false
+    ) -> Annotation {
         switch kind {
         case .arrow, .line:
-            return resizedArrow(handle, to: point, within: bounds)
+            return resizedArrow(
+                handle, to: point, within: bounds, proportional: proportional,
+                fromCenter: fromCenter)
         case .rectangle, .ellipse, .region, .spotlight:
-            return resizedBox(handle, to: point, within: bounds)
+            return resizedBox(
+                handle, to: point, within: bounds, proportional: proportional,
+                fromCenter: fromCenter)
         case .pen, .mosaic, .text:
             return self
         }
     }
 
     private func resizedArrow(
-        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect, proportional: Bool,
+        fromCenter: Bool
     ) -> Annotation {
         guard handle == .start || handle == .end else { return self }
+        if proportional || fromCenter {
+            guard
+                let ends = LineResizing.resized(
+                    start: start, end: end, handle: handle, to: point, within: bounds,
+                    snapped: proportional, fromCenter: fromCenter)
+            else { return self }
+            var resized = self
+            resized.start = ends.start
+            resized.end = ends.end
+            return resized
+        }
         let fixed = handle == .start ? end : start
         let loose = handle == .start ? start : end
 
@@ -110,16 +133,24 @@ extension Annotation {
     }
 
     private func resizedBox(
-        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect, proportional: Bool,
+        fromCenter: Bool
     ) -> Annotation {
-        // `.start` and `.end` are the handles of an arrow.
-        guard handle != .start, handle != .end else { return self }
+        // `.start` and `.end` are the handles of an arrow, and `.textSize` the one of a text.
+        guard handle != .start, handle != .end, handle != .textSize else { return self }
         let box = box
-        let corners = AnnotationSpan.resized(box, by: handle, to: point, within: bounds)
-
         var resized = self
-        resized.start = corners.topLeft
-        resized.end = corners.bottomRight
+        if proportional || fromCenter {
+            let keys = BoxResizing.resized(
+                box, by: handle, to: point, within: bounds, proportional: proportional,
+                fromCenter: fromCenter)
+            resized.start = CGPoint(x: keys.minX, y: keys.minY)
+            resized.end = CGPoint(x: keys.maxX, y: keys.maxY)
+        } else {
+            let corners = AnnotationSpan.resized(box, by: handle, to: point, within: bounds)
+            resized.start = corners.topLeft
+            resized.end = corners.bottomRight
+        }
         // A handle dragged to where it already is leaves a region the automatic mosaic's.
         if resized.box != box { resized.isAuto = false }
         return resized

@@ -228,66 +228,6 @@ struct AnnotationGeometryTests {
         expectDistance(thick, 50, 12, is: 0)
     }
 
-    // MARK: Handles
-
-    @Test("a rectangle has eight handles: the corners and the middles of the edges")
-    func rectangleHandles() throws {
-        let positions = Dictionary(
-            uniqueKeysWithValues: shape(.rectangle).handlePositions.map { ($0.handle, $0.position) }
-        )
-        #expect(positions.count == 8)
-        #expect(positions[.topLeft] == CGPoint(x: 10, y: 10))
-        #expect(positions[.topRight] == CGPoint(x: 110, y: 10))
-        #expect(positions[.bottomRight] == CGPoint(x: 110, y: 60))
-        #expect(positions[.bottomLeft] == CGPoint(x: 10, y: 60))
-        #expect(positions[.top] == CGPoint(x: 60, y: 10))
-        #expect(positions[.right] == CGPoint(x: 110, y: 35))
-        #expect(positions[.bottom] == CGPoint(x: 60, y: 60))
-        #expect(positions[.left] == CGPoint(x: 10, y: 35))
-        #expect(shape(.ellipse).handlePositions.count == 8)
-    }
-
-    @Test("an arrow has two handles: its start and its tip")
-    func arrowHandles() {
-        let positions = Dictionary(
-            uniqueKeysWithValues: arrow.handlePositions.map { ($0.handle, $0.position) })
-        #expect(positions.count == 2)
-        #expect(positions[.start] == CGPoint(x: 10, y: 10))
-        #expect(positions[.end] == CGPoint(x: 110, y: 10))
-    }
-
-    @Test("the mouse takes the handle it is near")
-    func handleAtPoint() {
-        let rectangle = shape(.rectangle)
-        #expect(rectangle.handle(at: CGPoint(x: 12, y: 12), radius: 7) == .topLeft)
-        #expect(rectangle.handle(at: CGPoint(x: 60, y: 14), radius: 7) == .top)
-        #expect(rectangle.handle(at: CGPoint(x: 112, y: 34), radius: 7) == .right)
-        #expect(rectangle.handle(at: CGPoint(x: 108, y: 58), radius: 7) == .bottomRight)
-        // The middle and the stretches between the handles are not handles.
-        #expect(rectangle.handle(at: CGPoint(x: 60, y: 35), radius: 7) == nil)
-        #expect(rectangle.handle(at: CGPoint(x: 35, y: 10), radius: 7) == nil)
-        // The radius counts, and is included.
-        #expect(rectangle.handle(at: CGPoint(x: 17, y: 10), radius: 7) == .topLeft)
-        #expect(rectangle.handle(at: CGPoint(x: 17.1, y: 10), radius: 7) == nil)
-
-        #expect(arrow.handle(at: CGPoint(x: 108, y: 12), radius: 7) == .end)
-        #expect(arrow.handle(at: CGPoint(x: 12, y: 8), radius: 7) == .start)
-        #expect(arrow.handle(at: CGPoint(x: 60, y: 10), radius: 7) == nil)
-    }
-
-    @Test("with handles on top of each other the nearest wins, and then the first")
-    func overlappingHandles() {
-        // A 10 × 10 square: the handle in the middle of each edge is 5 from its centre.
-        let small = annotation(.rectangle, from: .zero, to: CGPoint(x: 10, y: 10))
-        #expect(small.handle(at: CGPoint(x: 1, y: 1), radius: 7) == .topLeft)
-        #expect(small.handle(at: CGPoint(x: 9, y: 5), radius: 7) == .right)
-        #expect(small.handle(at: CGPoint(x: 5, y: 5), radius: 7) == .top)
-
-        // A tiny arrow: the tip, not the start.
-        let tiny = annotation(.arrow, from: .zero, to: CGPoint(x: 4, y: 0))
-        #expect(tiny.handle(at: CGPoint(x: 2, y: 0), radius: 7) == .end)
-    }
-
     // MARK: Strokes
 
     @Test("the box of a stroke holds all its points, and its line is as wide as its kind says")
@@ -354,13 +294,4 @@ struct AnnotationGeometryTests {
         #expect(!nothing.isHit(at: CGPoint(x: 0, y: 0), tolerance: 1000))
     }
 
-    @Test("a stroke has no handles")
-    func strokeHasNoHandles() {
-        for kind in [AnnotationKind.pen, .mosaic] {
-            let drawn = stroke(kind, zigzag)
-            #expect(drawn.handlePositions.isEmpty)
-            #expect(drawn.handle(at: CGPoint(x: 10, y: 10), radius: 1000) == nil)
-            #expect(drawn.handle(at: CGPoint(x: 60, y: 40), radius: 1000) == nil)
-        }
-    }
 }

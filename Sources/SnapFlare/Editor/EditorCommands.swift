@@ -1,3 +1,5 @@
+import CoreGraphics
+
 /// Carries out what the shortcuts of the editor ask for (F-005).
 ///
 /// It is the one place that decides when they do not work: while an export is under way, and
@@ -49,6 +51,7 @@ struct EditorCommands {
         case .zoomToActualSize: state.actualSize()
         case .deleteSelection: state.deleteSelection()
         case .escape: state.escape()
+        case .nudge(let dx, let dy): state.nudge(by: CGSize(width: dx, height: dy))
         }
     }
 
@@ -62,6 +65,9 @@ struct EditorCommands {
         if state.isEditingText || isTypingInField(), !Self.keptWhileTyping.contains(action) {
             return false
         }
+        // An arrow key is for what is selected; with nothing to move it is left to whoever else
+        // wants it, such as a control that has the keyboard.
+        if case .nudge = action, !state.canNudge { return false }
         perform(action)
         return true
     }

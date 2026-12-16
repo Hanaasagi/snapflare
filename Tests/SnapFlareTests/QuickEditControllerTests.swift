@@ -539,7 +539,7 @@ struct QuickEditControllerTests {
         let layout = controller.layout
 
         #expect(layout.region == selection)
-        #expect(layout.bar == CGRect(x: 220, y: 508, width: 480, height: 40))
+        #expect(layout.bar == CGRect(x: 220, y: 512, width: 480, height: 40))
         #expect(!layout.isAdjusting)
     }
 
@@ -559,7 +559,7 @@ struct QuickEditControllerTests {
         controller.pointerUp(at: CGPoint(x: 720, y: 520))
 
         let after = controller.layout
-        #expect(after.bar == CGRect(x: 240, y: 528, width: 480, height: 40))
+        #expect(after.bar == CGRect(x: 240, y: 532, width: 480, height: 40))
         #expect(after.card != nil)
         #expect(!after.isAdjusting)
     }
@@ -573,7 +573,7 @@ struct QuickEditControllerTests {
 
         controller.barDragged(by: CGSize(width: -100, height: -300))
         let carried = controller.layout.bar
-        #expect(carried == CGRect(x: 120, y: 208, width: 480, height: 40))
+        #expect(carried == CGRect(x: 120, y: 212, width: 480, height: 40))
         #expect(controller.isDraggingBar)
         #expect(controller.cursor(at: CGPoint(x: 10, y: 10)) == .closedHand)
 
@@ -600,19 +600,20 @@ struct QuickEditControllerTests {
         let card = try #require(controller.layout.card)
 
         #expect(card.edge == .below)
-        // The button is 516 to 540 down the display, and the tip of the caret is 3 under it.
-        #expect(card.frame.minY == 543)
+        // The button is 520 to 544 down the display, and the tip of the caret is 3 under it.
+        #expect(card.frame.minY == 547)
         // The tip of the caret is under the middle of the button: 220 + 100 + 14.
         #expect(card.frame.minX + card.caretX == 334)
     }
 
     @Test("the card is above the bar when the bar is above the selection")
     func cardAboveTheBar() throws {
-        // A selection with no room under it: the bar goes above, above the label.
+        // A selection with no room under it: the bar goes above, above the label. The card is a
+        // tall one, which under the bar would be over the selection.
         let controller = make(region: CGRect(x: 300, y: 300, width: 400, height: 380))
         controller.state.selectTool(.rectangle)
         controller.setBarSize(bar)
-        controller.setCardSize(CGSize(width: 300, height: 47))
+        controller.setCardSize(CGSize(width: 300, height: 90))
         controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
 
         let layout = controller.layout
@@ -640,12 +641,12 @@ struct QuickEditControllerTests {
     func cardUnderACarriedBar() throws {
         let controller = withCard()
 
-        // From 508 down to 608: its button is 616 to 640, and the card 643 to 690, which is
-        // inside the 696 that the display gives, and 143 under the selection.
+        // From 512 down to 612: its button is 620 to 644, and the card 647 to 694, which is
+        // inside the 696 that the display gives, and 147 under the selection.
         controller.barDragged(by: CGSize(width: -100, height: 100))
         let low = try #require(controller.layout.card)
         #expect(low.edge == .below)
-        #expect(low.frame.minY == 643)
+        #expect(low.frame.minY == 647)
         controller.barDragEnded()
 
         // Up to the top of the display, held at 41: there is no room above the button for the
@@ -691,7 +692,7 @@ struct QuickEditControllerTests {
 
         // At 168: the button is 176 to 200, and under it the card would be 203 to 250, over the
         // top of the selection, which starts at 200. Above it, 126 to 173, there is room.
-        controller.barDragged(by: CGSize(width: 0, height: -340))
+        controller.barDragged(by: CGSize(width: 0, height: -344))
         let card = try #require(controller.layout.card)
 
         #expect(controller.layout.bar?.minY == 168)
@@ -706,7 +707,7 @@ struct QuickEditControllerTests {
         let controller = withCard()
 
         // At 358: under its button, 393 to 440, and above it, 316 to 363, both over the selection.
-        controller.barDragged(by: CGSize(width: 0, height: -150))
+        controller.barDragged(by: CGSize(width: 0, height: -154))
         let card = try #require(controller.layout.card)
 
         #expect(controller.layout.bar?.minY == 358)
@@ -719,7 +720,7 @@ struct QuickEditControllerTests {
     func cardFollowsTheSelection() throws {
         let controller = withCard()
         // Held at 168, just above the selection that starts at 200: the card is above.
-        controller.barDragged(by: CGSize(width: 0, height: -340))
+        controller.barDragged(by: CGSize(width: 0, height: -344))
         controller.barDragEnded()
         #expect(try #require(controller.layout.card).edge == .above)
 
@@ -902,7 +903,7 @@ struct QuickEditControllerTests {
         let placed = try #require(controller.layout.bar)
 
         // Where it goes under the selection when the usable area is the whole display.
-        #expect(placed == CGRect(x: 220, y: 508, width: 480, height: 40))
+        #expect(placed == CGRect(x: 220, y: 512, width: 480, height: 40))
     }
 
     @Test("a bar that is let go beyond the display stays where the display let it be")
@@ -947,14 +948,14 @@ struct QuickEditControllerTests {
         #expect(controller.cursor(at: inside) == .openHand)
     }
 
-    @Test("the select tool over an annotation has the arrow, which is the editor's")
+    @Test("the select tool over an annotation has the four arrows, which are the editor's")
     func cursorOverAnAnnotation() {
         let controller = make()
         controller.state.selectTool(.rectangle)
         drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
         controller.state.selectTool(.select)
 
-        #expect(controller.cursor(at: CGPoint(x: 350, y: 290)) == .arrow)
+        #expect(controller.cursor(at: CGPoint(x: 350, y: 290)) == .move)
     }
 
     @Test(

@@ -12,7 +12,7 @@ struct WindowPreviewGeometryTests {
 
     /// The built-in display of the development machine, 1470 × 956 points at 2×, with a menu bar
     /// of 33 points at the top and no Dock. Its room for a picture is 8 points in from the sides
-    /// and the top, and 56 up from the foot: the bar, its gap and its margin.
+    /// and the top, and 60 up from the foot: the bar, its gap and its margin.
     private let main = Screen(
         id: 1, frame: CGRect(x: 0, y: 0, width: 1470, height: 956),
         usable: CGRect(x: 0, y: 0, width: 1470, height: 923), scale: 2)
@@ -115,8 +115,8 @@ struct WindowPreviewGeometryTests {
 
         let placement = try #require(place(window, on: [main]))
 
-        // The bar is 40 high, 8 from the picture and 8 from the foot: 56 up.
-        #expect(placement.frame == CGRect(x: 300, y: 56, width: 800, height: 600))
+        // The bar is 40 high, 12 from the picture and 8 from the foot: 60 up.
+        #expect(placement.frame == CGRect(x: 300, y: 60, width: 800, height: 600))
     }
 
     @Test("a window past the top is moved down, below the menu bar")
@@ -199,16 +199,16 @@ struct WindowPreviewGeometryTests {
         let onRight = try #require(
             place(window, clickedAt: CGPoint(x: 1700, y: 200), on: [main, right]))
 
-        // The room of the main display is 8 … 1462 across and 56 … 915 up: its middle is
-        // (735, 485.5), and the picture is 800 × 300.
+        // The room of the main display is 8 … 1462 across and 60 … 915 up: its middle is
+        // (735, 487.5), and the picture is 800 × 300.
         #expect(onMain.display == 1)
         #expect(onMain.zoom == 1)
         #expect(onMain.frame.size == CGSize(width: 800, height: 300))
         #expect(isClose(onMain.frame.midX, 735))
-        #expect(isClose(onMain.frame.midY, 485.5))
-        // The room of the right display is 1478 … 2462 across and 56 … 668 up.
+        #expect(isClose(onMain.frame.midY, 487.5))
+        // The room of the right display is 1478 … 2462 across and 60 … 668 up.
         #expect(onRight.display == 2)
-        #expect(onRight.frame == CGRect(x: 1570, y: 212, width: 800, height: 300))
+        #expect(onRight.frame == CGRect(x: 1570, y: 214, width: 800, height: 300))
     }
 
     @Test("a window on two displays that does not fit the room is made smaller on the same display")
@@ -224,7 +224,7 @@ struct WindowPreviewGeometryTests {
         #expect(isClose(placement.frame.width, 984))
         #expect(isClose(placement.frame.height, 300 * 984.0 / 1800))
         #expect(isClose(placement.frame.midX, 1970))
-        #expect(isClose(placement.frame.midY, 362))
+        #expect(isClose(placement.frame.midY, 364))
     }
 
     @Test(
@@ -238,10 +238,10 @@ struct WindowPreviewGeometryTests {
         let placement = try #require(
             place(window, clickedAt: CGPoint(x: -100, y: 400), on: [main, left]))
 
-        // The room of the left display is −992 … −8 across and 156 … 768 up: the middle is
-        // (−500, 462).
+        // The room of the left display is −992 … −8 across and 160 … 768 up: the middle is
+        // (−500, 464).
         #expect(placement.display == 3)
-        #expect(placement.frame == CGRect(x: -800, y: 312, width: 600, height: 300))
+        #expect(placement.frame == CGRect(x: -800, y: 314, width: 600, height: 300))
     }
 
     // MARK: Too large
@@ -258,7 +258,7 @@ struct WindowPreviewGeometryTests {
         #expect(isClose(placement.frame.width, 1454))
         #expect(isClose(placement.frame.height, 600 * zoom))
         #expect(isClose(placement.frame.midX, 735))
-        #expect(isClose(placement.frame.midY, 485.5))
+        #expect(isClose(placement.frame.midY, 487.5))
     }
 
     @Test("a window higher than the room is made smaller by its height")
@@ -267,13 +267,13 @@ struct WindowPreviewGeometryTests {
 
         let placement = try #require(place(window, on: [main]))
 
-        // The room is 859 high.
-        let zoom: CGFloat = 859.0 / 1000
+        // The room is 855 high.
+        let zoom: CGFloat = 855.0 / 1000
         #expect(isClose(placement.zoom, zoom, within: 0.0001))
-        #expect(isClose(placement.frame.height, 859))
+        #expect(isClose(placement.frame.height, 855))
         #expect(isClose(placement.frame.width, 600 * zoom))
         #expect(isClose(placement.frame.midX, 735))
-        #expect(isClose(placement.frame.midY, 485.5))
+        #expect(isClose(placement.frame.midY, 487.5))
     }
 
     @Test("a picture is never made larger than it is")

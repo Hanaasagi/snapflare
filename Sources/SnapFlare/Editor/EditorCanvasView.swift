@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 /// The canvas of the editor window (F-005): the picture with a border of 24 points, the
-/// annotations on it, and the outline and the handles of the selected one. The picture is the
+/// annotations on it, and the frame and the handles of the selected one (M10.7). The picture is the
 /// whole screenshot, or the part of it that is kept (M10.2); what is outside it is not drawn, and
 /// the annotations are where they are on the screenshot.
 ///
@@ -15,11 +15,15 @@ import Combine
 /// ADR-021), above the layer of the mouse and over the box of the text. The view comes with the
 /// typing and goes with it, and the canvas gives the keyboard to it and takes it back.
 final class EditorCanvasView: NSView {
-    /// The side of a handle on the screen, in points.
-    private static let handleSide: CGFloat = 8
-
     private let shot: Shot
     private let state: EditorState
+    /// Whether the selected annotation is drawn with its frame and handles. The editing of a
+    /// selection draws them itself, over the picture and not only inside it (F-014).
+    private let drawsSelection: Bool
+    /// The look of the selection, asked for each time it is drawn, so that a change in the
+    /// settings of the system, such as Increase Contrast, is seen at once. A test or a preview
+    /// puts in its own.
+    var chromeStyle: @MainActor () -> ChromePainter.Style = { ChromePainter.Style.system }
     /// The pictures of the mosaics, which are made when they are first drawn and kept after.
     private let mosaics: MosaicEffects
     /// The shadow of the decoration, and the wallpaper when it is blurred, which are made when
@@ -30,6 +34,7 @@ final class EditorCanvasView: NSView {
     private var textEditingChanges: AnyCancellable?
     private var pictureChanges: AnyCancellable?
     private var cropSelectionChanges: AnyCancellable?
+    private var activeHandleChanges: AnyCancellable?
     /// The view of the text that is being typed, if there is one.
     private var textView: EditorTextView?
 
@@ -42,13 +47,17 @@ final class EditorCanvasView: NSView {
     ///   - handlesPointer: Whether the canvas takes the mouse itself, with the layer on top of
     ///     it. A canvas that something else takes the mouse for, as the editing of a selection
     ///     does (F-014), only draws, and holds the text view.
+    ///   - drawsSelection: Whether it draws the frame and the handles of the selected
+    ///     annotation. The editing of a selection says no, and draws them in a layer of its own,
+    ///     which the region does not cut.
     init(
         shot: Shot, state: EditorState, mosaics: MosaicEffects? = nil,
         isCovered: @escaping @MainActor (CGPoint) -> Bool = { _ in false },
-        handlesPointer: Bool = true
+        handlesPointer: Bool = true, drawsSelection: Bool = true
     ) {
         self.shot = shot
         self.state = state
+        self.drawsSelection = drawsSelection
         self.mosaics = mosaics ?? MosaicEffects(shot: shot)
         super.init(
             frame: CGRect(
@@ -83,6 +92,10 @@ final class EditorCanvasView: NSView {
         // part of the picture that is drawn again.
         cropSelectionChanges = state.cropSelectionChanges.sink { [weak self] change in
             MainActor.assumeIsolated { self?.cropSelectionChanged(change) }
+        }
+        // The mouse comes to a handle or leaves it, or presses it: it is drawn larger, or filled.
+        activeHandleChanges = state.activeHandleChanges.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.activeHandleChanged() }
         }
         textEditingChanged()
     }
@@ -220,7 +233,9 @@ final class EditorCanvasView: NSView {
         context.saveGState()
         context.translateBy(x: offset.dx, y: offset.dy)
         if let chosen = state.cropSelection { drawCropChoice(chosen, in: context) }
-        if let selected = state.selectedAnnotation { drawSelection(of: selected, in: context) }
+        if drawsSelection, let selected = state.selectedAnnotation {
+            drawSelection(of: selected, in: context)
+        }
         context.restoreGState()
     }
 
@@ -315,48 +330,49 @@ final class EditorCanvasView: NSView {
         context.restoreGState()
     }
 
-    /// A light line round the annotation, and its handles. They are as large on the screen at
-    /// every zoom, so what is drawn is in units of `1 / magnification`.
+    /// The frame, the thin line and the handles of the annotation (M10.7), all as large on the
+    /// screen at every zoom: what is drawn is in units of `1 / magnification`.
     private func drawSelection(of annotation: Annotation, in context: CGContext) {
         let unit = 1 / magnification
-        let accent = NSColor.controlAccentColor.cgColor
-
-        // A white line under the colored one, so that the outline shows on any screenshot.
-        let outline = annotation.paintedBounds.insetBy(dx: -3 * unit, dy: -3 * unit)
-        context.setStrokeColor(CGColor(gray: 1, alpha: 0.8))
-        context.setLineWidth(3 * unit)
-        context.stroke(outline)
-        context.setStrokeColor(accent)
-        context.setLineWidth(unit)
-        context.stroke(outline)
-
-        drawHandles(at: annotation.handlePositions.map(\.position), in: context)
+        ChromePainter.draw(
+            ObjectChrome(of: annotation, unit: unit), active: state.activeHandle,
+            isPressed: state.isPressingHandle, unit: unit, style: chromeStyle(),
+            in: context)
     }
 
-    /// A white square with a line in the accent color at each of `positions`: the handles of an
-    /// annotation, and of what the crop tool has chosen. They are as large on the screen at every
-    /// zoom.
-    private func drawHandles(at positions: [CGPoint], in context: CGContext) {
+    /// The handle that the mouse is on, or presses, changes: the part of the canvas round the
+    /// selection is drawn again, and nothing else.
+    private func activeHandleChanged() {
         let unit = 1 / magnification
-        let side = Self.handleSide * unit
-        context.setFillColor(CGColor(gray: 1, alpha: 1))
-        context.setStrokeColor(NSColor.controlAccentColor.cgColor)
-        context.setLineWidth(1.5 * unit)
-        for position in positions {
-            let square = CGRect(
-                x: position.x - side / 2, y: position.y - side / 2, width: side, height: side)
-            context.fill(square)
-            context.stroke(square)
+        let reach = Self.selectionRoom * unit
+        let rect: CGRect
+        if state.tool == .crop {
+            guard let chosen = state.cropSelection else { return }
+            rect = chosen
+        } else if drawsSelection, let selected = state.selectedAnnotation {
+            rect = selected.paintedBounds
+        } else {
+            return
         }
+        setNeedsDisplay(
+            EditorCanvasGeometry.canvasRect(forImageRect: rect, picture: state.frame)
+                .insetBy(dx: -reach, dy: -reach).intersection(bounds))
     }
+
+    /// How far the frame and the handles of an annotation reach beyond what it paints, in
+    /// points of the screen: the gap, the frame and its halo, a handle that is larger and its
+    /// shadow, and the ends of a line that is short are pushed apart. A generous room: it is
+    /// the part that is drawn again when a handle changes, not a measure.
+    private static let selectionRoom: CGFloat = 32
 
     // MARK: What the crop tool has chosen
 
     /// How dark the picture is outside what the crop tool has chosen.
     private static let cropDarkOpacity: CGFloat = 0.5
-    /// How far a change of the choice reaches round it, in points of the screen: half a handle,
-    /// the line of it, and the soft edge of a line.
-    private static let cropChoiceRoom: CGFloat = 7
+    /// How far a change of the choice reaches round it, in points of the screen: a bracket that
+    /// is thicker under the mouse, its dark line, the line of the choice and the soft edge of a
+    /// line.
+    private static let cropChoiceRoom: CGFloat = 12
 
     /// The picture, half dark, but for `chosen`. The context is cut to the picture.
     private func drawCropDark(outside chosen: CGRect, in context: CGContext) {
@@ -367,12 +383,20 @@ final class EditorCanvasView: NSView {
         context.fillPath(using: .evenOdd)
     }
 
-    /// A white line round `chosen`, as thin on the screen at every zoom, and its eight handles.
+    /// The line round `chosen`, and the brackets and the bars on it: the marks of a region, the
+    /// same as those of a capture and of the editing of a selection (M10.7), as large on the
+    /// screen at every zoom. A mark that would be cut off by the edge of the canvas is drawn
+    /// inside the choice.
     private func drawCropChoice(_ chosen: CGRect, in context: CGContext) {
-        context.setStrokeColor(CGColor(gray: 1, alpha: 1))
-        context.setLineWidth(1 / magnification)
-        context.stroke(chosen)
-        drawHandles(at: CropGeometry.handlePositions(of: chosen).map(\.position), in: context)
+        let unit = 1 / magnification
+        let style = chromeStyle()
+        ChromePainter.drawLine(of: chosen, unit: unit, style: style, in: context)
+        let offset = EditorCanvasGeometry.offset(forPicture: state.frame)
+        let visible = bounds.offsetBy(dx: -offset.dx, dy: -offset.dy)
+        ChromePainter.draw(
+            FrameChrome(
+                region: chosen, unit: unit, limits: visible, active: state.activeHandle,
+                boost: style.markBoost), style: style, in: context)
     }
 
     private func cropSelectionChanged(_ change: EditorState.CropSelectionChange) {
