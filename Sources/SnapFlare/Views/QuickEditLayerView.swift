@@ -466,12 +466,15 @@ final class QuickEditLayerView: NSView {
     private let bar: QuickEditHostingView<AnyView>
     private let grip = QuickEditGripView(frame: .zero)
     private let card: QuickEditHostingView<AnyView>
-    private let cardAppearance = AttributeLayerAppearance()
+    /// What the card is told of where it is: the edge it has the caret on, and where the tip is.
+    /// Read by the tests.
+    let cardAppearance = AttributeLayerAppearance()
     private let cursorKeeper: CursorKeeper
     private var shownCursor: EditorCursor?
     private var ownAreas: [NSTrackingArea] = []
     private var subscriptions: Set<AnyCancellable> = []
-    private var isMeasuring = false
+    /// Whether `settle` is waiting for the main loop (`settleSoon`).
+    private var isSettling = false
 
     /// - Parameters:
     ///   - controller: What the mouse and the keyboard are told to.
@@ -529,13 +532,19 @@ final class QuickEditLayerView: NSView {
         grip.onMove = { [weak controller] translation in controller?.barDragged(by: translation) }
         grip.onEnd = { [weak controller] in controller?.barDragEnded() }
 
-        bar.onSizeChange = { [weak self] in self?.measureSoon() }
-        card.onSizeChange = { [weak self] in self?.measureSoon() }
+        bar.onSizeChange = { [weak self] in self?.settleSoon() }
+        card.onSizeChange = { [weak self] in self?.settleSoon() }
         measure()
 
         controller.layoutChanged
             .sink { [weak self] in
                 MainActor.assumeIsolated { self?.applyLayout() }
+            }
+            .store(in: &subscriptions)
+        // Another tool is a card of another size, in another place.
+        state.objectWillChange
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.settleSoon() }
             }
             .store(in: &subscriptions)
         applyLayout()
@@ -565,28 +574,61 @@ final class QuickEditLayerView: NSView {
 
     // MARK: Layout
 
-    /// Tells the controller how large the bar and the card are.
+    /// Tells the controller how large the bar and the card are, as they are now. A hosting view
+    /// takes in what SwiftUI has changed in it when it is laid out, and says how large it should
+    /// be only then: it is laid out first. Asked before, it says what it held before the change.
+    ///
+    /// A hosting view does not tell every change of its size, and the card does not when another
+    /// tool is chosen: it is asked, and not waited for. The place and the caret of the card are
+    /// worked out from its size, and were wrong for every tool that has another one than the
+    /// first.
     private func measure() {
-        isMeasuring = false
+        bar.layoutSubtreeIfNeeded()
+        card.layoutSubtreeIfNeeded()
         let barSize = bar.fittingSize
-        if barSize.width > 0, barSize.height > 0 {
-            if bar.frame.size != barSize { bar.frame.size = barSize }
-            controller.setBarSize(barSize)
-        }
         let cardSize = card.fittingSize
-        if card.frame.size != cardSize { card.frame.size = cardSize }
+        var isResized = false
+        if barSize.width > 0, barSize.height > 0, bar.frame.size != barSize {
+            bar.frame.size = barSize
+            isResized = true
+        }
+        if card.frame.size != cardSize {
+            card.frame.size = cardSize
+            isResized = true
+        }
+        // Laid out again at the size that it has been given: SwiftUI says where the buttons are
+        // by its last layout, and one at another size puts them half a point from where they are.
+        if isResized {
+            bar.layoutSubtreeIfNeeded()
+            card.layoutSubtreeIfNeeded()
+        }
+        if barSize.width > 0, barSize.height > 0 { controller.setBarSize(barSize) }
         controller.setCardSize(cardSize)
     }
 
-    /// A hosting view is another size, in the middle of a change of what it holds: it is measured
-    /// in the next turn of the main loop, when the change is done. A tool with other attributes
-    /// is a card of another width.
-    private func measureSoon() {
-        guard !isMeasuring else { return }
-        isMeasuring = true
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.measure() }
+    /// Measures the bar and the card and puts the views where the controller says, in the next
+    /// turn of the main loop: when the state is about to change, which is when what the card
+    /// holds is about to be another, with another size and another place for its caret; and
+    /// when a hosting view says that it is another size.
+    ///
+    /// The card does not wait for the controller's own turn, which is the scheduler's and may
+    /// come after the window is shown again: the card of the new tool would be seen for a frame in
+    /// the place of the old one, with the caret of the old one. A block that is performed on the
+    /// run loop comes in the turn that follows the change, before the loop waits for the next
+    /// event, which is when the windows are shown again.
+    private func settleSoon() {
+        guard !isSettling else { return }
+        isSettling = true
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            MainActor.assumeIsolated { self?.settle() }
         }
+    }
+
+    private func settle() {
+        isSettling = false
+        guard !controller.isFinished else { return }
+        measure()
+        applyLayout()
     }
 
     /// Puts the views where the controller says.
@@ -605,8 +647,11 @@ final class QuickEditLayerView: NSView {
             grip.isHidden = true
         }
         if let placement = layout.card {
-            cardAppearance.edge = placement.edge
-            cardAppearance.caretX = placement.caretX
+            // Not set again to what it is: the card is drawn again for every set.
+            if cardAppearance.edge != placement.edge { cardAppearance.edge = placement.edge }
+            if cardAppearance.caretX != placement.caretX {
+                cardAppearance.caretX = placement.caretX
+            }
             card.frame = placement.frame
             card.isHidden = false
         } else {

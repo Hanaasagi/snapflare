@@ -23,6 +23,9 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     var hover: CGPoint?
     /// A handle of the annotation that is selected, that the mouse is on: it is larger.
     var hoverHandle: AnnotationHandle?
+    /// A tool that is chosen once the view is shown, with a click on its button: the card goes to
+    /// the button of that tool, as wide as the tool has it, and with its tip under the button.
+    var thenChoose: EditorTool?
     /// Whether the lines are as they are with Increase Contrast on, which a preview cannot ask
     /// the system for.
     var increasesContrast = false
@@ -93,6 +96,7 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
             controller.pointerDown(at: handle)
             controller.pointerDragged(to: CGPoint(x: handle.x + 24, y: handle.y))
         }
+        if let thenChoose { state.pressTool(thenChoose) }
         return container
     }
 
@@ -148,6 +152,7 @@ private struct OverlayPair: View {
     var barMoved: CGSize?
     var hover: CGPoint?
     var hoverHandle: AnnotationHandle?
+    var thenChoose: EditorTool?
     var increasesContrast = false
     var locale = Locale(identifier: "en_US")
     var windowFrame: CGRect?
@@ -159,7 +164,8 @@ private struct OverlayPair: View {
                 QuickEditOverlayPreview(
                     dark: dark, region: region, tool: tool, strokes: strokes, select: select,
                     adjusting: adjusting, barMoved: barMoved, hover: hover,
-                    hoverHandle: hoverHandle, increasesContrast: increasesContrast, locale: locale,
+                    hoverHandle: hoverHandle, thenChoose: thenChoose,
+                    increasesContrast: increasesContrast, locale: locale,
                     windowFrame: windowFrame, windowSize: windowSize
                 )
                 .frame(
@@ -212,6 +218,14 @@ private let drawn: [PreviewEditor.Stroke] = [
                 "Look here", at: CGPoint(x: 190, y: 150),
                 style: AnnotationStyle(color: .red, textSize: .pt24))
         ])
+}
+
+#Preview("Quick edit: the spotlight is chosen after the rectangle, the card has its tip under it") {
+    OverlayPair(tool: .rectangle, strokes: drawn, thenChoose: .spotlight)
+}
+
+#Preview("Quick edit: the text tool is chosen after the spotlight, a wider card, its tip moved") {
+    OverlayPair(tool: .spotlight, strokes: drawn, thenChoose: .text)
 }
 
 #Preview("Quick edit: the select tool with nothing selected has no card") {

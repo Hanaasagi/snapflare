@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Testing
 
 @testable import SnapFlare
@@ -63,5 +64,26 @@ struct QuickEditOverlayPreviewTests {
         let container = QuickEditOverlayPreview(dark: false).makeView()
 
         #expect(try picture(in: container).insetFrame == nil)
+    }
+
+    @Test("a tool that is chosen afterwards has its card where the first display has it")
+    func chosenAfterwardsVariant() throws {
+        let after = QuickEditOverlayPreview(dark: false, tool: .rectangle, thenChoose: .spotlight)
+        let afterwards = try layer(in: after.makeView())
+        let at = QuickEditOverlayPreview(dark: false, tool: .spotlight)
+        let first = try layer(in: at.makeView())
+        // The layer takes the new card in the turn of the main loop that follows.
+        for _ in 0..<4 {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+
+        func card(_ layer: QuickEditLayerView) throws -> QuickEditHostingView<AnyView> {
+            try #require(layer.subviews.compactMap { $0 as? QuickEditHostingView<AnyView> }.last)
+        }
+        let moved = try card(afterwards)
+        let expected = try card(first)
+        #expect(moved.frame == expected.frame)
+        #expect(afterwards.cardAppearance.caretX == first.cardAppearance.caretX)
+        #expect(!moved.isHidden)
     }
 }
