@@ -12,8 +12,10 @@ enum SelectionGeometry {
     static let minimumSide: CGFloat = 2
 
     /// The gap between a selection and the label next to it, and the inset of a label that has to
-    /// sit inside the selection.
-    static let labelGap: CGFloat = 4
+    /// sit inside the selection. The label is clear of the brackets and the bars of a region
+    /// that is edited, which reach 6.5 points out of it at most, or in when the region is at the
+    /// edge of the display (M10.7).
+    static let labelGap: CGFloat = 8
 
     // MARK: - Top edge
 

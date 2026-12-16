@@ -13,11 +13,16 @@ struct SelectionPictureViewTests {
     private let english = Locale(identifier: "en_US")
     private let chinese = Locale(identifier: "zh-Hans")
 
-    private func makeView(scale: CGFloat = 1, locale: Locale? = nil) -> SelectionPictureView {
+    /// - Parameter increasesContrast: Whether Increase Contrast is on in the settings, said here
+    ///   so that no test depends on the settings of the machine it runs on.
+    private func makeView(
+        scale: CGFloat = 1, locale: Locale? = nil, increasesContrast: Bool = false
+    ) -> SelectionPictureView {
         SelectionPictureView(
             picture: TestImages.redBlue(
                 width: Int(Self.size.width * scale), height: Int(Self.size.height * scale)),
-            size: Self.size, scale: scale, locale: locale ?? english)
+            size: Self.size, scale: scale, locale: locale ?? english,
+            increasesContrast: increasesContrast)
     }
 
     private func region(_ rect: CGRect, label: CGSize? = nil) -> SelectionScene {
@@ -98,8 +103,8 @@ struct SelectionPictureViewTests {
 
         // The top left quarter of the window, at 50 to 100 across and 80 to 110 up, is clear.
         #expect(isColor(image.pixel(at: CGPoint(x: 70, y: 100)), dimmedFull, 0, 0))
-        // The rest of the top row of the window is not.
-        #expect(isColor(image.pixel(at: CGPoint(x: 120, y: 100)), 0, dimmedFull, 0))
+        // The rest of the top row of the window is not. (The size label is under it, not over.)
+        #expect(isColor(image.pixel(at: CGPoint(x: 120, y: 106)), 0, dimmedFull, 0))
     }
 
     @Test("the picture of a window is as large on the screen as it is shown, at any density")
@@ -151,8 +156,9 @@ struct SelectionPictureViewTests {
     /// What the user sees outside a highlight must not depend on the highlight: a window that
     /// the mouse comes to rest on lights up, and the rest of the screen stays as dim as it was
     /// (F-012). Every pixel at least two points clear of the highlight, whose outline and white
-    /// line sit at its edge, is the pixel of the screen with no highlight at all, to the last
-    /// level; the window and the region are dimmed alike.
+    /// line sit at its edge, with the dark line of a region just outside the white one, is the
+    /// pixel of the screen with no highlight at all, to the last level; the window and the region
+    /// are dimmed alike.
     @Test(
         "a highlight leaves the dimming outside it as it was, for a window and for a region",
         arguments: [CGFloat(1), 2], ["window", "region"])
@@ -286,8 +292,99 @@ struct SelectionPictureViewTests {
         #expect(isColor(image.pixel(x: 299, y: 150), 0, 0, 255))
         #expect(isColor(image.pixel(x: 150, y: 100), 255, 0, 0))
         #expect(isColor(image.pixel(x: 150, y: 199), 255, 0, 0))
+        #expect(isColor(image.pixel(x: 97, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 302, y: 150), 0, 0, dimmedFull))
+    }
+
+    /// 42% black over the dimmed 166 leaves 96.
+    private let keylined = 96
+
+    @Test("a dark line goes round the white one, so that it shows over a white picture too")
+    func regionKeyline() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        // A point wide, just outside the white one, on every side and at the corners.
+        #expect(isColor(image.pixel(x: 98, y: 150), keylined, 0, 0))
+        #expect(isColor(image.pixel(x: 301, y: 150), 0, 0, keylined))
+        #expect(isColor(image.pixel(x: 150, y: 98), keylined, 0, 0))
+        #expect(isColor(image.pixel(x: 150, y: 201), keylined, 0, 0))
+        #expect(isColor(image.pixel(x: 98, y: 98), keylined, 0, 0))
+        // The white line is between it and the region, and what is beyond it is only dimmed.
+        #expect(image.pixel(x: 99, y: 150).isWhite)
+        #expect(isColor(image.pixel(x: 97, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 100, y: 150), 255, 0, 0))
+    }
+
+    @Test("on a Retina display the dark line is a point wide too, which is two pixels")
+    func regionKeylineAtTwoPixelsPerPoint() {
+        let view = makeView(scale: 2)
+        view.scene = region(CGRect(x: 100.5, y: 100, width: 100, height: 100))
+
+        let image = render(view, scale: 2)
+
+        // The white line is the pixels 199 and 200, so the dark one is 197 and 198.
+        let row = image.height - 1 - 300
+        #expect(isColor(image.pixel(column: 198, row: row), keylined, 0, 0))
+        #expect(isColor(image.pixel(column: 197, row: row), keylined, 0, 0))
+        #expect(isColor(image.pixel(column: 196, row: row), dimmedFull, 0, 0))
+        #expect(image.pixel(column: 199, row: row).isWhite)
+    }
+
+    @Test("with Increase Contrast both lines are two points wide, and the dark one is stronger")
+    func regionLinesWithIncreasedContrast() {
+        let view = makeView(increasesContrast: true)
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
+        // The white line takes 98 and 99, the dark one 96 and 97 at 80% black: 166 × 0.2 = 33.
+        #expect(image.pixel(x: 99, y: 150).isWhite)
+        #expect(image.pixel(x: 98, y: 150).isWhite)
+        #expect(isColor(image.pixel(x: 97, y: 150), 33, 0, 0))
+        #expect(isColor(image.pixel(x: 96, y: 150), 33, 0, 0))
+        #expect(isColor(image.pixel(x: 95, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(x: 100, y: 150), 255, 0, 0))
+    }
+
+    @Test("a window has no dark line: its outline is blue and inside its edge")
+    func windowHasNoKeyline() {
+        let view = makeView()
+        view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
+
+        let image = render(view)
+
         #expect(isColor(image.pixel(x: 98, y: 150), dimmedFull, 0, 0))
-        #expect(isColor(image.pixel(x: 301, y: 150), 0, 0, dimmedFull))
+        #expect(isColor(image.pixel(x: 99, y: 150), dimmedFull, 0, 0))
+    }
+
+    @Test("a region at the edge of the display has its lines cut off there, and the rest as ever")
+    func regionLinesAtTheEdge() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 0, y: 100, width: 150, height: 100))
+
+        let image = render(view)
+
+        // Nothing is left of the display to the left, and the lines are above and below.
+        #expect(isColor(image.pixel(x: 0, y: 150), 255, 0, 0))
+        #expect(image.pixel(x: 50, y: 200).isWhite)
+        #expect(isColor(image.pixel(x: 50, y: 201), keylined, 0, 0))
+        #expect(image.pixel(x: 150, y: 150).isWhite)
+    }
+
+    @Test("a line that was a region's is gone when the highlight is a window, and when it is gone")
+    func keylineDoesNotStay() {
+        let view = makeView()
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+        view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
+        #expect(isColor(render(view).pixel(x: 98, y: 150), dimmedFull, 0, 0))
+
+        view.scene = region(CGRect(x: 100, y: 100, width: 200, height: 100))
+        view.scene = SelectionScene()
+        #expect(isColor(render(view).pixel(x: 98, y: 150), dimmedFull, 0, 0))
+        #expect(isColor(render(view).pixel(x: 99, y: 150), dimmedFull, 0, 0))
     }
 
     @Test("on a Retina display the line is a point wide, which is two pixels, outside the region")
@@ -302,7 +399,7 @@ struct SelectionPictureViewTests {
         #expect(image.pixel(column: 199, row: row).isWhite)
         #expect(image.pixel(column: 200, row: row).isWhite)
         #expect(isColor(image.pixel(column: 201, row: row), 255, 0, 0))
-        #expect(isColor(image.pixel(column: 198, row: row), dimmedFull, 0, 0))
+        #expect(isColor(image.pixel(column: 196, row: row), dimmedFull, 0, 0))
     }
 
     @Test("a region that fills the display leaves nothing dimmed")
@@ -473,7 +570,7 @@ struct SelectionPictureViewTests {
         let frame = try #require(view.labelFrame)
 
         #expect(frame.minX == 100)
-        #expect(frame.minY == 204)
+        #expect(frame.minY == 200 + SelectionGeometry.labelGap)
     }
 
     @Test("with no room above the label goes below the region")
@@ -483,7 +580,7 @@ struct SelectionPictureViewTests {
 
         let frame = try #require(view.labelFrame)
 
-        #expect(frame.maxY == 246)
+        #expect(frame.maxY == 250 - SelectionGeometry.labelGap)
         #expect(frame.minX == 100)
     }
 
@@ -494,8 +591,8 @@ struct SelectionPictureViewTests {
 
         let frame = try #require(view.labelFrame)
 
-        #expect(frame.minX == 6)
-        #expect(frame.maxY == 294)
+        #expect(frame.minX == 2 + SelectionGeometry.labelGap)
+        #expect(frame.maxY == 298 - SelectionGeometry.labelGap)
     }
 
     @Test("a label stays inside the display on the right, and a narrow region does not limit it")

@@ -27,6 +27,11 @@ final class SelectionPictureView: NSView {
     static let windowCornerRadius: CGFloat = 10
     /// The white line round a region, outside it.
     static let regionOutlineWidth: CGFloat = 1
+    /// How much black the dark line has that goes outside the white one (M10.7): a white line
+    /// alone is lost on a white window.
+    static let regionKeylineOpacity: CGFloat = 0.42
+    /// The same with Increase Contrast on, where both lines are twice as wide.
+    static let regionKeylineContrastOpacity: CGFloat = 0.8
     static let labelFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)
     /// The room between the text of a label and the edge of its box.
     static let labelPadding = CGSize(width: 6, height: 3)
@@ -51,6 +56,7 @@ final class SelectionPictureView: NSView {
     private let size: CGSize
     private let scale: CGFloat
     private let locale: Locale
+    private let increasesContrast: Bool
 
     private let root = CALayer()
     private let pictureLayer = CALayer()
@@ -62,6 +68,8 @@ final class SelectionPictureView: NSView {
     /// square: this dims what lies outside the rounded outline.
     private let cornerDim = CAShapeLayer()
     private let wash = CALayer()
+    /// The dark line outside the white one round a region.
+    private let keyline = CALayer()
     private let outline = CALayer()
     private let labelBox = CALayer()
     private let labelLayer = CATextLayer()
@@ -70,10 +78,17 @@ final class SelectionPictureView: NSView {
     ///   - picture: The frozen screen, at `scale` pixels per point.
     ///   - size: The size of the display in points.
     ///   - locale: The language of the labels.
-    init(picture: CGImage, size: CGSize, scale: CGFloat, locale: Locale = .current) {
+    ///   - increasesContrast: Whether Increase Contrast is on in the settings of the system: the
+    ///     lines round a region are twice as wide and the dark one is stronger. A test says it,
+    ///     so that it does not depend on the machine.
+    init(
+        picture: CGImage, size: CGSize, scale: CGFloat, locale: Locale = .current,
+        increasesContrast: Bool = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast
+    ) {
         self.size = size
         self.scale = scale
         self.locale = locale
+        self.increasesContrast = increasesContrast
         super.init(frame: CGRect(origin: .zero, size: size))
         buildLayers(picture: picture)
         update()
@@ -120,6 +135,7 @@ final class SelectionPictureView: NSView {
             NSColor.systemBlue.withAlphaComponent(Self.windowWashOpacity).cgColor
         root.addSublayer(wash)
 
+        root.addSublayer(keyline)
         root.addSublayer(outline)
 
         labelBox.backgroundColor =
@@ -164,6 +180,7 @@ final class SelectionPictureView: NSView {
         guard let highlight = scene.highlight, let lit else {
             cornerDim.isHidden = true
             wash.isHidden = true
+            keyline.isHidden = true
             outline.isHidden = true
             hideLabel()
             return
@@ -191,12 +208,22 @@ final class SelectionPictureView: NSView {
             cornerDim.isHidden = true
             wash.isHidden = true
             // The line goes round the selection, outside it, so that it covers no pixel that is
-            // captured.
-            outline.frame = lit.insetBy(dx: -Self.regionOutlineWidth, dy: -Self.regionOutlineWidth)
-            outline.borderWidth = Self.regionOutlineWidth
+            // captured, and a dark one goes round that, so that it shows on a white picture.
+            let width = Self.regionOutlineWidth * (increasesContrast ? 2 : 1)
+            outline.frame = lit.insetBy(dx: -width, dy: -width)
+            outline.borderWidth = width
             outline.borderColor = NSColor.white.cgColor
             outline.cornerRadius = 0
+            keyline.isHidden = false
+            keyline.frame = lit.insetBy(dx: -2 * width, dy: -2 * width)
+            keyline.borderWidth = width
+            keyline.borderColor =
+                NSColor.black.withAlphaComponent(
+                    increasesContrast
+                        ? Self.regionKeylineContrastOpacity : Self.regionKeylineOpacity
+                ).cgColor
         case .window:
+            keyline.isHidden = true
             // A window smaller than two radii gets a rounder corner instead of an error.
             let radius = min(Self.windowCornerRadius, lit.width / 2, lit.height / 2)
             let local = CGRect(origin: .zero, size: lit.size)
@@ -334,11 +361,14 @@ private struct PicturePreview: NSViewRepresentable {
     let dark: Bool
     let scene: SelectionScene
     var locale = Locale(identifier: "en_US")
+    /// Whether the lines are as they are with Increase Contrast on, which a preview cannot ask
+    /// the system for.
+    var increasesContrast = false
 
     func makeNSView(context: Context) -> SelectionPictureView {
         let view = SelectionPictureView(
             picture: PreviewDesktop.image(size: Self.size, scale: 2, dark: dark),
-            size: Self.size, scale: 2, locale: locale)
+            size: Self.size, scale: 2, locale: locale, increasesContrast: increasesContrast)
         view.scene = scene
         return view
     }
@@ -352,12 +382,15 @@ private struct PicturePreview: NSViewRepresentable {
 private struct PicturePair: View {
     let scene: SelectionScene
     var locale = Locale(identifier: "en_US")
+    var increasesContrast = false
 
     var body: some View {
         HStack(spacing: 12) {
             ForEach([false, true], id: \.self) { dark in
-                PicturePreview(dark: dark, scene: scene, locale: locale)
-                    .frame(width: PicturePreview.size.width, height: PicturePreview.size.height)
+                PicturePreview(
+                    dark: dark, scene: scene, locale: locale, increasesContrast: increasesContrast
+                )
+                .frame(width: PicturePreview.size.width, height: PicturePreview.size.height)
             }
         }
         .padding(12)
@@ -381,6 +414,12 @@ private func windowScene(
 
 #Preview("Region: a selection") {
     PicturePair(scene: regionScene(CGRect(x: 90, y: 80, width: 240, height: 120)))
+}
+
+#Preview("Region: Increase Contrast, the white line and the dark one are two points each") {
+    PicturePair(
+        scene: regionScene(CGRect(x: 90, y: 80, width: 240, height: 120)),
+        increasesContrast: true)
 }
 
 #Preview("Region: near the top, label below") {
