@@ -5,9 +5,19 @@ import SwiftUI
 private struct CanvasPreview: NSViewRepresentable {
     let state: EditorState
     let shot: Shot
+    /// Whether the selection is drawn as it is with Increase Contrast on, which a preview cannot
+    /// ask the system for.
+    var increasesContrast = false
 
     func makeNSView(context: Context) -> EditorScrollView {
-        EditorScrollView(canvas: EditorCanvasView(shot: shot, state: state), state: state)
+        let canvas = EditorCanvasView(shot: shot, state: state)
+        if increasesContrast {
+            canvas.chromeStyle = {
+                ChromePainter.Style(
+                    accent: NSColor.controlAccentColor.cgColor, increasesContrast: true)
+            }
+        }
+        return EditorScrollView(canvas: canvas, state: state)
     }
 
     func updateNSView(_ view: EditorScrollView, context: Context) {}
@@ -21,7 +31,7 @@ private struct CanvasPreview: NSViewRepresentable {
 private func canvas(
     imageSize: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1,
     viewport: CGSize = CGSize(width: 900, height: 560), state: EditorState? = nil,
-    page: Bool = false, blank: Bool = false, dark: Bool = false
+    page: Bool = false, blank: Bool = false, dark: Bool = false, contrast: Bool = false
 ) -> some View {
     let shot =
         page || blank
@@ -32,7 +42,7 @@ private func canvas(
         state: state
             ?? PreviewEditor.state(
                 imageSize: imageSize, viewport: viewport, strokes: PreviewEditor.sample),
-        shot: Shot(image: shot.image, scale: scale)
+        shot: Shot(image: shot.image, scale: scale), increasesContrast: contrast
     )
     .frame(width: viewport.width, height: viewport.height)
 }
@@ -105,6 +115,151 @@ private func canvas(
 #Preview("Wide image") {
     canvas(
         imageSize: CGSize(width: 6000, height: 400), viewport: CGSize(width: 600, height: 280))
+}
+
+// MARK: - The selection of an annotation (M10.7)
+
+/// Where the center of `handle` of the annotation that `state` has selected is, which is where
+/// the mouse is on it.
+@MainActor
+private func spot(of handle: AnnotationHandle, in state: EditorState) -> CGPoint {
+    guard let selected = state.selectedAnnotation else { return .zero }
+    return ObjectChrome(of: selected, unit: 1 / state.zoom.scale).handles
+        .first { $0.handle == handle }?.center ?? .zero
+}
+
+/// The rectangle of the sample, selected.
+@MainActor
+private func selectedRectangle() -> EditorState {
+    PreviewEditor.state(strokes: PreviewEditor.sample, select: CGPoint(x: 400, y: 145))
+}
+
+#Preview("Selected: the mouse on a corner handle, which is larger") {
+    let state = selectedRectangle()
+    state.pointerMoved(to: spot(of: .topLeft, in: state))
+    return canvas(state: state)
+}
+
+#Preview("Selected: a corner handle pressed, filled with the accent color") {
+    let state = selectedRectangle()
+    state.pointerDown(at: spot(of: .bottomRight, in: state))
+    return canvas(state: state)
+}
+
+#Preview("Selected, dark: the frame has a white edge, so it shows on a dark page") {
+    canvas(state: selectedRectangle()).preferredColorScheme(.dark)
+}
+
+#Preview("Selected at 50%: the frame, the handles and the lines are as large as at 100%") {
+    let state = selectedRectangle()
+    state.userZoomed(to: 0.5)
+    return canvas(state: state)
+}
+
+#Preview("Selected at 200%: the frame, the handles and the lines are as large as at 100%") {
+    let state = selectedRectangle()
+    state.userZoomed(to: 2)
+    return canvas(state: state)
+}
+
+#Preview("Selected, retina: the lines are a point wide, which is two pixels") {
+    canvas(
+        scale: 2,
+        state: PreviewEditor.state(
+            strokes: PreviewEditor.sample, select: CGPoint(x: 400, y: 145), pixelScale: 2))
+}
+
+#Preview("Selected, Increase Contrast: the frame is two points, with a solid white edge") {
+    canvas(state: selectedRectangle(), contrast: true)
+}
+
+#Preview("Selected, Increase Contrast, dark: the frame is two points, with a solid white edge") {
+    canvas(state: selectedRectangle(), contrast: true).preferredColorScheme(.dark)
+}
+
+#Preview("Line, Increase Contrast: the thin line is two points wide") {
+    canvas(
+        state: PreviewEditor.state(strokes: lines, select: CGPoint(x: 220, y: 210)),
+        contrast: true)
+}
+
+#Preview("Line: the mouse on an end, whose handle is larger") {
+    let state = PreviewEditor.state(strokes: lines, select: CGPoint(x: 220, y: 210))
+    state.pointerMoved(to: spot(of: .start, in: state))
+    return canvas(state: state)
+}
+
+#Preview("Line: an end pressed, its handle filled with the accent color") {
+    let state = PreviewEditor.state(strokes: lines, select: CGPoint(x: 220, y: 210))
+    state.pointerDown(at: spot(of: .end, in: state))
+    return canvas(state: state)
+}
+
+/// Three small things on a canvas each, one of them selected: a box much smaller than its
+/// frame needs, a line shorter than its handles, and a text of the smallest size.
+private struct SmallThings: View {
+    private static let size = CGSize(width: 220, height: 140)
+
+    @MainActor
+    private func small(_ stroke: PreviewEditor.Stroke, at point: CGPoint) -> some View {
+        canvas(
+            imageSize: Self.size, viewport: CGSize(width: 260, height: 180),
+            state: PreviewEditor.state(
+                imageSize: Self.size, viewport: CGSize(width: 260, height: 180),
+                strokes: [stroke], select: point))
+    }
+
+    @MainActor
+    var body: some View {
+        HStack(spacing: 8) {
+            small(
+                PreviewEditor.Stroke(
+                    tool: .rectangle, from: CGPoint(x: 100, y: 60), to: CGPoint(x: 110, y: 68),
+                    style: AnnotationStyle(color: .red, width: .thin)),
+                at: CGPoint(x: 100, y: 64))
+            small(
+                PreviewEditor.Stroke(
+                    tool: .line, from: CGPoint(x: 100, y: 70), to: CGPoint(x: 112, y: 70),
+                    style: AnnotationStyle(color: .blue, width: .medium)),
+                at: CGPoint(x: 106, y: 70))
+            small(
+                PreviewEditor.words(
+                    "Hi", at: CGPoint(x: 90, y: 60),
+                    style: AnnotationStyle(color: .red, textSize: .pt12)),
+                at: CGPoint(x: 95, y: 66))
+        }
+        .padding(8)
+    }
+}
+
+#Preview("Small things selected: a box of 10 points, a line of 12, a text of 12 points") {
+    SmallThings()
+}
+
+#Preview("Crop: the mouse on a corner, its bracket is thicker") {
+    let region = CGRect(x: 250, y: 120, width: 320, height: 220)
+    return canvas(
+        state: PreviewEditor.state(
+            choosing: region, hovering: CGPoint(x: region.minX, y: region.minY)))
+}
+
+#Preview("Crop: the mouse on a bar, which is thicker") {
+    let region = CGRect(x: 250, y: 120, width: 320, height: 220)
+    return canvas(
+        state: PreviewEditor.state(
+            choosing: region, hovering: CGPoint(x: region.midX, y: region.maxY)))
+}
+
+#Preview("Crop: a small selection has brackets and no bars") {
+    canvas(state: PreviewEditor.state(choosing: CGRect(x: 300, y: 160, width: 90, height: 40)))
+}
+
+#Preview("Crop, Increase Contrast: the lines and the marks are stronger") {
+    let region = CGRect(x: 250, y: 120, width: 320, height: 220)
+    return canvas(
+        state: PreviewEditor.state(
+            choosing: region, hovering: CGPoint(x: region.minX, y: region.minY)),
+        contrast: true)
 }
 
 // MARK: - The pen and the mosaic, on a page of writing
@@ -270,7 +425,7 @@ private let penAndMosaic: [PreviewEditor.Stroke] = [
     canvas(state: PreviewEditor.state(strokes: arrowsAndMosaic, tool: .select), page: true)
 }
 
-#Preview("Pen stroke selected: an outline, no handles") {
+#Preview("Pen stroke selected: a thin line along its path, no frame or handles") {
     canvas(
         state: PreviewEditor.state(
             strokes: [underline(2, .blue, .medium)],
@@ -396,7 +551,7 @@ private func eightSizes(background: Bool) -> [PreviewEditor.Stroke] {
     canvas(scale: 2, state: PreviewEditor.state(strokes: manyKinds), blank: true)
 }
 
-#Preview("Text selected: an outline, no handles") {
+#Preview("Text selected: a frame and one handle, at its bottom right corner") {
     canvas(
         state: PreviewEditor.state(
             strokes: [
@@ -600,7 +755,7 @@ private let lines: [PreviewEditor.Stroke] = [
     canvas(state: PreviewEditor.state(strokes: lines, tool: .select))
 }
 
-#Preview("Line: one selected, with its two handles") {
+#Preview("Line: one selected, a thin line with a handle on each end") {
     canvas(
         state: PreviewEditor.state(
             strokes: lines, select: CGPoint(x: 220, y: 210)))
@@ -623,7 +778,7 @@ private let lines: [PreviewEditor.Stroke] = [
     canvas(state: PreviewEditor.state(strokes: [accountBox(.strong)], tool: .select), page: true)
 }
 
-#Preview("Spotlight: selected, with its eight handles") {
+#Preview("Spotlight: selected, with a handle on each corner") {
     canvas(
         state: PreviewEditor.state(strokes: [accountBox()], tool: .spotlight), page: true)
 }

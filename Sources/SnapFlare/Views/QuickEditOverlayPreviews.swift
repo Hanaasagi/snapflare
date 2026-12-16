@@ -18,6 +18,14 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     var adjusting = false
     /// How far the bar was carried from where it goes by itself.
     var barMoved: CGSize?
+    /// A point of the display that the mouse is on: the mark of the selection that it is on is
+    /// thicker (M10.7).
+    var hover: CGPoint?
+    /// A handle of the annotation that is selected, that the mouse is on: it is larger.
+    var hoverHandle: AnnotationHandle?
+    /// Whether the lines are as they are with Increase Contrast on, which a preview cannot ask
+    /// the system for.
+    var increasesContrast = false
     var locale = Locale(identifier: "en_US")
     /// For the editing of a window (M10.6): where its picture is shown on the display, in the
     /// points of the display with the origin at its top left, at its own size or smaller. Nil for
@@ -51,20 +59,34 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
 
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let lit = SelectionPictureView(picture: picture, size: size, scale: 2, locale: locale)
+        let lit = SelectionPictureView(
+            picture: picture, size: size, scale: 2, locale: locale,
+            increasesContrast: increasesContrast)
         let layer = QuickEditLayerView(controller: controller, locale: locale)
+        if increasesContrast {
+            layer.chromeStyle = ChromePainter.Style(
+                accent: NSColor.controlAccentColor.cgColor, increasesContrast: true)
+        }
         let height = size.height
         layer.onLayout = { [weak lit] layout in
-            lit?.scene = Self.scene(of: layout, height: height)
+            lit?.scene = layout.scene(height: height)
         }
         container.addSubview(lit)
         container.addSubview(layer)
         if let windowPicture, let windowFrame {
             lit.showInset(windowPicture, in: QuickEditGeometry.flipped(windowFrame, in: height))
         }
-        lit.scene = Self.scene(of: controller.layout, height: height)
+        lit.scene = controller.layout.scene(height: height)
 
         if let barMoved { controller.barDragged(by: barMoved) }
+        if let hover {
+            controller.pointerMoved(to: hover)
+        } else if let hoverHandle, let selected = state.selectedAnnotation {
+            let handle = ObjectChrome(of: selected, unit: 1).handles.first {
+                $0.handle == hoverHandle
+            }
+            if let handle { controller.pointerMoved(to: handle.center) }
+        }
         if adjusting {
             let shown = controller.layout.region
             let handle = CGPoint(x: shown.maxX, y: shown.midY)
@@ -75,14 +97,6 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
-
-    /// What the picture shows for a selection that is edited, as the overlay shows it.
-    private static func scene(of layout: QuickEditLayout, height: CGFloat) -> SelectionScene {
-        SelectionScene(
-            highlight: .init(
-                kind: .region, rect: QuickEditGeometry.flipped(layout.region, in: height),
-                label: .size(layout.pictureRegion.size)))
-    }
 }
 
 /// A made-up window for the previews of the editing of a window: rounded corners that are
@@ -132,6 +146,9 @@ private struct OverlayPair: View {
     var select: CGPoint?
     var adjusting = false
     var barMoved: CGSize?
+    var hover: CGPoint?
+    var hoverHandle: AnnotationHandle?
+    var increasesContrast = false
     var locale = Locale(identifier: "en_US")
     var windowFrame: CGRect?
     var windowSize = CGSize(width: 360, height: 230)
@@ -141,7 +158,8 @@ private struct OverlayPair: View {
             ForEach([false, true], id: \.self) { dark in
                 QuickEditOverlayPreview(
                     dark: dark, region: region, tool: tool, strokes: strokes, select: select,
-                    adjusting: adjusting, barMoved: barMoved, locale: locale,
+                    adjusting: adjusting, barMoved: barMoved, hover: hover,
+                    hoverHandle: hoverHandle, increasesContrast: increasesContrast, locale: locale,
                     windowFrame: windowFrame, windowSize: windowSize
                 )
                 .frame(
@@ -200,8 +218,65 @@ private let drawn: [PreviewEditor.Stroke] = [
     OverlayPair(tool: .select, strokes: drawn)
 }
 
-#Preview("Quick edit: the select tool on an annotation shows its card") {
+#Preview(
+    "Quick edit: an annotation selected is the one box: its frame, its card, no marks on the selection"
+) {
     OverlayPair(tool: .select, strokes: drawn, select: CGPoint(x: 245, y: 185))
+}
+
+#Preview("Quick edit: the mouse on a corner, its bracket is thicker") {
+    OverlayPair(strokes: drawn, hover: CGPoint(x: 150, y: 90))
+}
+
+#Preview("Quick edit: the mouse on the bar of an edge, which is thicker") {
+    OverlayPair(strokes: drawn, hover: CGPoint(x: 330, y: 260))
+}
+
+#Preview("Quick edit: Increase Contrast, the brackets, the bars and the line round the selection") {
+    OverlayPair(strokes: drawn, hover: CGPoint(x: 330, y: 260), increasesContrast: true)
+}
+
+#Preview("Quick edit: a small selection has brackets and no bars") {
+    OverlayPair(region: CGRect(x: 240, y: 120, width: 180, height: 40))
+}
+
+#Preview("Quick edit: a very small selection, the brackets are shorter") {
+    OverlayPair(region: CGRect(x: 300, y: 140, width: 36, height: 24))
+}
+
+#Preview("Quick edit: the mouse on a handle of the annotation, which is larger") {
+    OverlayPair(
+        tool: .select, strokes: drawn, select: CGPoint(x: 340, y: 160),
+        hoverHandle: .bottomRight)
+}
+
+#Preview("Quick edit: Increase Contrast, the frame and the handles of an annotation") {
+    OverlayPair(
+        tool: .select, strokes: drawn, select: CGPoint(x: 340, y: 160),
+        hoverHandle: .bottomRight, increasesContrast: true)
+}
+
+private let drawnLine = PreviewEditor.Stroke(
+    tool: .line, from: CGPoint(x: 190, y: 230), to: CGPoint(x: 330, y: 130),
+    style: AnnotationStyle(color: .blue, width: .medium))
+
+#Preview("Quick edit: a line selected, a thin line with a handle on each end") {
+    OverlayPair(tool: .select, strokes: [drawnLine], select: CGPoint(x: 260, y: 180))
+}
+
+#Preview("Quick edit: a line selected, the mouse on an end") {
+    OverlayPair(
+        tool: .select, strokes: [drawnLine], select: CGPoint(x: 260, y: 180), hoverHandle: .end)
+}
+
+#Preview("Quick edit: a text selected, a frame and one handle at its corner") {
+    OverlayPair(
+        tool: .select,
+        strokes: [
+            PreviewEditor.words(
+                "Look here", at: CGPoint(x: 190, y: 150),
+                style: AnnotationStyle(color: .red, textSize: .pt24))
+        ], select: CGPoint(x: 210, y: 165))
 }
 
 #Preview("Quick edit: near the top, the bar goes under the size label") {
@@ -212,7 +287,7 @@ private let drawn: [PreviewEditor.Stroke] = [
     OverlayPair(region: CGRect(x: 150, y: 250, width: 360, height: 120))
 }
 
-#Preview("Quick edit: the whole display, the bar inside") {
+#Preview("Quick edit: the whole display, the bar inside, and the marks too") {
     OverlayPair(region: CGRect(x: 0, y: 0, width: 640, height: 380))
 }
 
@@ -220,7 +295,7 @@ private let drawn: [PreviewEditor.Stroke] = [
     OverlayPair(region: CGRect(x: 300, y: 110, width: 40, height: 150))
 }
 
-#Preview("Quick edit: at the left edge, the bar stays on the screen") {
+#Preview("Quick edit: at the left edge, the bar stays on the screen and the marks go inside") {
     OverlayPair(region: CGRect(x: 0, y: 140, width: 150, height: 110))
 }
 

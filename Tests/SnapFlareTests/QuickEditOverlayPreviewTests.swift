@@ -49,6 +49,15 @@ struct QuickEditOverlayPreviewTests {
         #expect(try picture(in: container).labelText == "720 × 440")
     }
 
+    @Test("a preview with Increase Contrast has the marks in the look that it gives, and no other")
+    func increasedContrastVariant() throws {
+        let usual = QuickEditOverlayPreview(dark: false).makeView()
+        let stronger = QuickEditOverlayPreview(dark: false, increasesContrast: true).makeView()
+
+        #expect(try layer(in: usual).chromeStyle == nil)
+        #expect(try layer(in: stronger).chromeStyle?.increasesContrast == true)
+    }
+
     @Test("the picture of the desktop has no window over it")
     func desktopVariant() throws {
         let container = QuickEditOverlayPreview(dark: false).makeView()

@@ -83,6 +83,10 @@ enum PreviewEditor {
     ///   - choosing: A selection of the crop tool, made and let go of, in the picture as it is
     ///     after `crop`: the buttons of the crop are under it. The tool is then the crop tool,
     ///     whatever `tool` says.
+    ///   - hovering: A point that the mouse is on, once the rest is done: a handle that it is on
+    ///     is larger, and a mark of the crop is thicker (M10.7).
+    ///   - pressing: A point that the mouse is pressed on and not let go of: a handle that it
+    ///     presses is filled with the accent color, and what it takes hold of is being changed.
     ///   - pixelScale: Pixels to a point of the screenshot: 2 for a Retina one.
     ///   - decoration: The style of the decoration, which is the standard one when nil.
     ///   - decorated: Whether the decoration is on, as the switch of its panel says.
@@ -98,7 +102,8 @@ enum PreviewEditor {
         viewport: CGSize = CGSize(width: 900, height: 620), strokes: [Stroke] = [],
         undone: Int = 0, autoRegions: [CGRect] = [], crop: CGRect? = nil,
         tool: EditorTool = .arrow, select: CGPoint? = nil, dragging: Stroke? = nil,
-        choosing: CGRect? = nil, pixelScale: CGFloat = 1, decoration: DecorationStyle? = nil,
+        choosing: CGRect? = nil, hovering: CGPoint? = nil, pressing: CGPoint? = nil,
+        pixelScale: CGFloat = 1, decoration: DecorationStyle? = nil,
         decorated: Bool = false, panel: Bool = false, wallpaper: WallpaperState = .notAsked,
         customImage: CGImage? = nil, customImageStatus: CustomImageStatus = .idle
     ) -> EditorState {
@@ -126,6 +131,11 @@ enum PreviewEditor {
             begin(dragging, on: state)
         } else {
             state.selectTool(tool)
+        }
+        if let pressing {
+            state.pointerDown(at: pressing)
+        } else if let hovering {
+            state.pointerMoved(to: hovering)
         }
         if let decoration {
             // A color of the user's own is remembered by choosing it, and then the background is
