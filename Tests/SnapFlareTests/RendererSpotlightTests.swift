@@ -98,7 +98,7 @@ struct RendererSpotlightTests {
 
     @Test("the picture outside a spotlight is darkened by its dim, and inside it is as it was")
     func dimOutsideAndLitInside() throws {
-        for dim in SpotlightDim.allCases {
+        for dim in SpotlightDim.presets {
             let picture = try rendered([spotlight(50, 30, 150, 70, dim: dim)])
             #expect(isDimmed(picture, 20, 10, by: dim), "\(dim) outside")
             #expect(isDimmed(picture, 100, 90, by: dim), "\(dim) below")
@@ -108,10 +108,20 @@ struct RendererSpotlightTests {
         }
     }
 
+    @Test("any percentage of the range darkens by that much, from 10 to 90 percent (M10.8)")
+    func anyDim() throws {
+        for percent in [10, 20, 42, 68, 90] {
+            let dim = SpotlightDim(percent: percent)
+            let picture = try rendered([spotlight(50, 30, 150, 70, dim: dim)])
+            #expect(isDimmed(picture, 20, 10, by: dim), "\(percent) outside")
+            #expect(isUntouched(picture, 100, 50), "\(percent) inside")
+        }
+    }
+
     @Test("the dim is stronger the higher the step: weak, medium and strong")
     func steps() throws {
         var levels: [UInt8] = []
-        for dim in SpotlightDim.allCases {
+        for dim in SpotlightDim.presets {
             let picture = try rendered([spotlight(50, 30, 150, 70, dim: dim)])
             levels.append(picture.pixel(column: 10, row: 10).red)
         }

@@ -160,11 +160,11 @@ struct RendererRegionTests {
         let effects = MosaicEffects(
             shot: original,
             makePicture: { _, effect, strength, _ in
-                asked.append([effect.rawValue, strength.rawValue])
+                asked.append([effect.rawValue, String(strength.percent)])
                 return TestImages.flat(width: 2, height: 2, red: 0, green: 0, blue: 0)
             })
         _ = try rendered(original, [region(effect: .blur, strength: .weak)], mosaics: effects)
-        #expect(asked == [["blur", "weak"]])
+        #expect(asked == [["blur", "25"]])
     }
 
     // MARK: Above and below

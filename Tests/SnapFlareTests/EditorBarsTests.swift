@@ -252,22 +252,21 @@ struct EditorBarsTests {
             strong.setDim(.strong)
             let weakSize = ideal(AttributeLayerCard(state: weak), language: language)
             let strongSize = ideal(AttributeLayerCard(state: strong), language: language)
-            // A name and three buttons, where the arrow's card has eight colors and three widths:
-            // 248 points in English, and the arrow's bar 451.
-            #expect(weakSize.width < 300, "\(language): \(weakSize) \(arrow)")
+            // One block of 132 points, where the arrow's card has eight colors and three widths.
+            #expect(weakSize.width < 200, "\(language): \(weakSize) \(arrow)")
             #expect(weakSize.width < arrow.width, "\(language): \(weakSize) \(arrow)")
-            // And nothing moves under a click on the dim.
+            // And nothing moves under a drag of the dim.
             #expect(weakSize == strongSize, "\(language)")
         }
     }
 
     @Test("The dim that is set is the one that shows: the card looks different with each dim")
     func dimIsShown() throws {
-        // The width of the card says only that there is a control, not which button is on, and a
+        // The width of the card says only that there is a control, not which value it has, and a
         // card that always showed the middle one would be as wide as this one.
         for language in Self.languages {
             var pictures: [RenderedImage] = []
-            for dim in SpotlightDim.allCases {
+            for dim in SpotlightDim.presets {
                 let dimmed = state(tool: .spotlight)
                 dimmed.setDim(dim)
                 pictures.append(try picture(of: dimmed, language: language))
@@ -281,11 +280,11 @@ struct EditorBarsTests {
                 pictures[0].differences(from: weakAgain, in: whole) == 0,
                 "\(language): the same dim is drawn the same")
             for (index, picture) in pictures.enumerated().dropFirst() {
-                // The one that is on has a tint behind its name, and two such tints are in
-                // different places.
+                // The filled part of the block is as wide as the number says, so two dims have
+                // it of different widths, and the number is another.
                 #expect(
                     pictures[0].differences(from: picture, in: whole) > 20,
-                    "\(language): \(SpotlightDim.allCases[index]) looks like weak")
+                    "\(language): \(SpotlightDim.presets[index]) looks like weak")
             }
         }
     }

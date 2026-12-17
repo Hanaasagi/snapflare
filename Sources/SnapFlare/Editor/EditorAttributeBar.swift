@@ -1,10 +1,57 @@
 import SwiftUI
 
+/// The groups of controls that the card of the attributes has, in the order they are drawn (M10.8).
+/// The card puts a divider between a group and the next, and none at its ends, the same way for
+/// every kind: the color and the width are two groups, and so are the effect of a mosaic and its
+/// strength.
+enum AttributeGroup: Hashable, Sendable {
+    /// The two effects of a mosaic, as two pictures.
+    case effect
+    /// How strong the mosaic is, as a block to drag.
+    case strength
+    case color
+    /// The width of a line, as three lines.
+    case width
+    /// The brush of a mosaic, as three dots.
+    case brush
+    /// The size of a text, as a menu.
+    case textSize
+    /// How dark the picture is outside the spotlights, as a block to drag.
+    case dim
+    /// The inside of a rectangle or an ellipse: hollow, or solid.
+    case fill
+    /// The background of a text: none, or a box.
+    case background
+}
+
+extension AnnotationKind {
+    /// What the card has for this kind, left to right. A kind that has nothing to set has none.
+    var attributeGroups: [AttributeGroup] {
+        var groups: [AttributeGroup] = []
+        if usesEffect { groups += [.effect, .strength] }
+        if usesColor { groups.append(.color) }
+        if usesTextSize {
+            groups.append(.textSize)
+        } else if usesWidth {
+            groups.append(self == .mosaic ? .brush : .width)
+        }
+        if usesDim { groups.append(.dim) }
+        // Only a rectangle or an ellipse has an inside, and a text has its background.
+        if canFill { groups.append(.fill) }
+        if hasBackground { groups.append(.background) }
+        return groups
+    }
+}
+
 /// The attributes in one row (F-005, M10.4): the look of what is selected, or of the tool when
 /// nothing is, or of the text that is being typed, as much of it as the kind has: the color, the
 /// line width and the fill; for a mosaic the effect, the strength and the width of the brush; for a
 /// text the size and the background; for a spotlight the dim, and nothing else. A tool that has
 /// nothing to set, the crop tool among them, has no row.
+///
+/// The row has no word on it (M10.8): a color is a color, a width is three lines, a fill is a
+/// hollow and a solid shape, and a strength is a block with a number. The name of each control is
+/// its tooltip and what VoiceOver says, so the row is as wide in one language as in another.
 ///
 /// The row is what `AttributeLayerCard` holds: the card above the bar, out of the window, has
 /// this and its own look, and no more. With the select tool and nothing selected there is no layer
@@ -18,114 +65,139 @@ struct EditorAttributeBar: View {
             case .nothing:
                 EmptyView()
             case .controls(let kind, let style):
-                if kind.usesEffect {
-                    effects(selected: style.effect)
-                    strengths(selected: style.strength)
-                    // A mosaic has its brush after them; a region has nothing more.
-                    if kind.usesWidth { Divider().frame(height: 18) }
-                }
-                if kind.usesColor {
-                    colors(selected: style.color)
-                    Divider().frame(height: 18)
-                }
-                if kind.usesTextSize {
-                    sizes(selected: style.textSize)
-                } else if kind.usesWidth {
-                    widths(
-                        selected: style.width,
-                        label: kind == .mosaic ? "editor.attr.brush" : "editor.attr.width")
-                }
-                if kind.usesDim {
-                    dims(selected: style.dim)
-                }
-                // Only a rectangle or an ellipse has an inside, and a text has its background.
-                if kind.canFill || kind.hasBackground {
-                    Divider().frame(height: 18)
-                    Toggle(
-                        isOn: Binding(get: { style.isFilled }, set: { state.setFilled($0) })
-                    ) {
-                        Text(
-                            kind == .text ? "editor.attr.background" : "editor.attr.fill",
-                            bundle: .snapflare)
-                    }
-                    .toggleStyle(.checkbox)
+                let groups = kind.attributeGroups
+                ForEach(groups.indices, id: \.self) { index in
+                    if index > 0 { Divider().frame(height: 18) }
+                    controls(of: groups[index], kind: kind, style: style)
                 }
             }
         }
         .disabled(state.isBusy)
     }
 
+    /// The controls of one group. A test measures them one by one, to see that the dividers are
+    /// all there is between them.
+    @ViewBuilder
+    func controls(of group: AttributeGroup, kind: AnnotationKind, style: AnnotationStyle)
+        -> some View
+    {
+        switch group {
+        case .effect: effects(selected: style.effect)
+        case .strength: strengths(selected: style.strength)
+        case .color: colors(selected: style.color)
+        case .width: widths(selected: style.width, brush: false)
+        case .brush: widths(selected: style.width, brush: true)
+        case .textSize: sizes(selected: style.textSize)
+        case .dim: dims(selected: style.dim)
+        case .fill: fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.fill")
+        case .background:
+            fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.background")
+        }
+    }
+
     private func colors(selected: AnnotationColor) -> some View {
-        HStack(spacing: 8) {
-            Text("editor.attr.color", bundle: .snapflare)
-                .foregroundStyle(.secondary)
-                .fixedSize()
-            HStack(spacing: 2) {
-                ForEach(AnnotationColor.allCases, id: \.self) { color in
-                    Swatch(color: color, isSelected: color == selected) {
-                        state.setColor(color)
-                    }
+        HStack(spacing: 2) {
+            ForEach(AnnotationColor.allCases, id: \.self) { color in
+                Swatch(color: color, isSelected: color == selected) {
+                    state.setColor(color)
                 }
             }
         }
+        .named("editor.attr.color")
     }
 
-    /// The two ways to make a mosaic. The group has no text of its own, only the names of its
-    /// buttons: the tooltip and VoiceOver say what it is for.
+    /// The two ways to make a mosaic, as two pictures: blocks, and a square whose edge fades. The
+    /// group has no text of its own, only the names of its buttons: the tooltip and VoiceOver say
+    /// what each is.
     private func effects(selected: MosaicEffect) -> some View {
-        SegmentedChoice(
+        IconChoice(
             values: MosaicEffect.allCases, selected: selected, label: "editor.attr.effect",
-            name: { key("editor.effect.\($0.rawValue)") },
+            icon: { Self.effectIcon($0) }, name: { "editor.effect.\($0.rawValue)" },
             choose: { state.setEffect($0) })
     }
 
-    private func strengths(selected: MosaicStrength) -> some View {
-        SegmentedChoice(
-            values: MosaicStrength.allCases, selected: selected, label: "editor.attr.strength",
-            name: { key("editor.strength.\($0.rawValue)") },
-            choose: { state.setStrength($0) })
+    /// The picture of an effect: blocks for the pixelate effect, a feathered square for the blur.
+    static func effectIcon(_ effect: MosaicEffect) -> EditorIcon {
+        switch effect {
+        case .pixelate: .pixelate
+        case .blur: .blur
+        }
     }
 
-    /// How dark the picture is outside the spotlights: the name of the setting, and its three
-    /// steps. It is the only thing a spotlight has to set, so it has its name written out. The
-    /// group does not say its name again to VoiceOver.
+    /// How strong the mosaic is, as a block to drag with the number in it (M10.8). The name of the
+    /// setting is its tooltip and what VoiceOver says; the card writes no word for it.
+    private func strengths(selected: MosaicStrength) -> some View {
+        BlockSlider(
+            value: selected.percent, range: MosaicStrength.range, name: "editor.attr.strength",
+            onBegin: { state.beginAdjusting() },
+            onChange: { state.setStrength(MosaicStrength(percent: $0)) },
+            onEnd: { state.endAdjusting() })
+    }
+
+    /// How dark the picture is outside the spotlights, as a block to drag with the number in it
+    /// and the picture of the dim at its left end (M10.8). It is the only thing a spotlight has
+    /// to set, and the picture says what it is, so the card writes no word for it.
     private func dims(selected: SpotlightDim) -> some View {
-        HStack(spacing: 8) {
-            Text("editor.attr.dim", bundle: .snapflare)
-                .foregroundStyle(.secondary)
-                .fixedSize()
-                .accessibilityHidden(true)
-            SegmentedChoice(
-                values: SpotlightDim.allCases, selected: selected, label: "editor.attr.dim",
-                name: { key("editor.dim.\($0.rawValue)") },
-                choose: { state.setDim($0) })
-        }
+        BlockSlider(
+            value: selected.percent, range: SpotlightDim.range, name: "editor.attr.dim",
+            width: BlockSlider.dimWidth, icon: .dim, onBegin: { state.beginAdjusting() },
+            onChange: { state.setDim(SpotlightDim(percent: $0)) },
+            onEnd: { state.endAdjusting() })
     }
 
     /// The size of a text: a menu that shows the size in points, the way a font panel does.
     private func sizes(selected: TextSize) -> some View {
-        HStack(spacing: 8) {
-            Text("editor.attr.size", bundle: .snapflare)
-                .foregroundStyle(.secondary)
-                .fixedSize()
-            SizeMenu(selected: selected) { state.setTextSize($0) }
-        }
+        SizeMenu(selected: selected) { state.setTextSize($0) }
     }
 
-    /// The width of a line, or the brush of a mosaic, which is the same three buttons.
-    private func widths(selected: AnnotationWidth, label: LocalizedStringKey) -> some View {
-        HStack(spacing: 8) {
-            Text(label, bundle: .snapflare)
-                .foregroundStyle(.secondary)
-                .fixedSize()
-            HStack(spacing: 2) {
-                ForEach(AnnotationWidth.allCases, id: \.self) { width in
-                    WidthButton(width: width, isSelected: width == selected) {
-                        state.setWidth(width)
-                    }
+    /// The width of a line, which is three lines of that thickness, or the brush of a mosaic,
+    /// which is three dots of that size: the same three buttons.
+    private func widths(selected: AnnotationWidth, brush: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(AnnotationWidth.allCases, id: \.self) { width in
+                let shape: WidthButton.Shape = brush ? .dot : .line
+                WidthButton(width: width, shape: shape, isSelected: width == selected) {
+                    state.setWidth(width)
                 }
             }
         }
+        .named(brush ? "editor.attr.brush" : "editor.attr.width")
+    }
+
+    /// The inside of a shape, or the background of a text, as the two pictures it makes: the
+    /// outline of the tool and its solid partner, or the T of the tool and the same T on a box.
+    private func fills(kind: AnnotationKind, isFilled: Bool, group: LocalizedStringKey)
+        -> some View
+    {
+        IconChoice(
+            values: [false, true], selected: isFilled, label: group,
+            icon: { Self.fillIcon(kind: kind, isFilled: $0) },
+            name: { Self.fillName(kind: kind, isFilled: $0) },
+            choose: { state.setFilled($0) })
+    }
+
+    /// The picture of the fill that is on or off: the tool's own, and its solid partner.
+    static func fillIcon(kind: AnnotationKind, isFilled: Bool) -> EditorIcon {
+        switch kind {
+        case .ellipse: isFilled ? .solidEllipse : .tool(.ellipse)
+        case .text: isFilled ? .boxedText : .tool(.text)
+        default: isFilled ? .solidRectangle : .tool(.rectangle)
+        }
+    }
+
+    /// The key of the name that the tooltip and VoiceOver give the fill that is on or off.
+    static func fillName(kind: AnnotationKind, isFilled: Bool) -> String {
+        if kind == .text { return isFilled ? "editor.background.solid" : "editor.background.none" }
+        return isFilled ? "editor.fill.solid" : "editor.fill.hollow"
+    }
+}
+
+extension View {
+    /// What VoiceOver says when it enters a group of controls that has no word of its own on the
+    /// card: the group is one place, with the buttons inside it.
+    fileprivate func named(_ label: LocalizedStringKey) -> some View {
+        accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(label, bundle: .snapflare))
     }
 }
 
@@ -136,29 +208,28 @@ private func key(_ name: String) -> LocalizedStringKey {
     LocalizedStringKey(name)
 }
 
-/// A row of buttons of which one is on, for a choice from a few named things. It looks like a
-/// segmented control, but is as wide as its words are: the system's control in a SwiftUI picker
-/// takes about 145 points for each segment, whatever is written on it, and the bar has 600.
-private struct SegmentedChoice<Value: Hashable>: View {
+/// A few pictures of which one is on, for a choice between two or three things that a picture
+/// says better than a word: the two effects of a mosaic, a shape hollow or solid, a text with and
+/// without a box (M10.8). It looks like a segmented control, but is as wide as its pictures are:
+/// the system's control in a SwiftUI picker takes about 145 points for each segment, whatever is
+/// on it, and the bar has 600. The name of each picture is its tooltip and what VoiceOver says,
+/// and the group has the name of what it sets.
+private struct IconChoice<Value: Hashable>: View {
     let values: [Value]
     let selected: Value
-    /// What the whole group is for, as a key of the catalog: the tooltip, and what VoiceOver says.
+    /// What the whole group is for, as a key of the catalog: what VoiceOver says on entering it.
     let label: LocalizedStringKey
-    let name: (Value) -> LocalizedStringKey
+    let icon: (Value) -> EditorIcon
+    /// The key of the name of each button.
+    let name: (Value) -> String
     let choose: (Value) -> Void
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(values, id: \.self) { value in
-                Button {
+                BarButton(icon: icon(value), title: name(value), isSelected: value == selected) {
                     choose(value)
-                } label: {
-                    Text(name(value), bundle: .snapflare)
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 28, minHeight: 24)
                 }
-                .buttonStyle(BarButtonStyle(isSelected: value == selected))
-                .accessibilityAddTraits(value == selected ? .isSelected : [])
             }
         }
         .padding(2)
@@ -166,9 +237,7 @@ private struct SegmentedChoice<Value: Hashable>: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(0.07))
         )
-        .help(Text(label, bundle: .snapflare))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text(label, bundle: .snapflare))
+        .named(label)
     }
 }
 
@@ -267,17 +336,23 @@ extension TextSize {
     fileprivate var menuTitle: String { "\(rawValue)pt" }
 }
 
-/// One of the three widths, drawn as a short line of that thickness.
-private struct WidthButton: View {
+/// One of the three widths, drawn as a short line of that thickness, or, for the brush of a
+/// mosaic, as a dot of that size: the brush is a round stamp, and a line says less about it.
+struct WidthButton: View {
+    enum Shape {
+        case line
+        case dot
+    }
+
     let width: AnnotationWidth
+    let shape: Shape
     let isSelected: Bool
     let action: () -> Void
 
     var body: some View {
         let name = key("editor.width.\(width.rawValue)")
         Button(action: action) {
-            Capsule()
-                .frame(width: 16, height: thickness)
+            picture
                 .frame(width: 28, height: 24)
         }
         .buttonStyle(BarButtonStyle(isSelected: isSelected))
@@ -286,12 +361,29 @@ private struct WidthButton: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
+    @ViewBuilder
+    private var picture: some View {
+        switch shape {
+        case .line: Capsule().frame(width: 16, height: thickness)
+        case .dot: Circle().frame(width: diameter, height: diameter)
+        }
+    }
+
     /// Not the width of the line itself, which would be too thick to draw in a button.
     private var thickness: CGFloat {
         switch width {
         case .thin: 1.5
         case .medium: 3
         case .thick: 6
+        }
+    }
+
+    /// The three dots grow by about the same step each, up to the height of the button.
+    private var diameter: CGFloat {
+        switch width {
+        case .thin: 5
+        case .medium: 9
+        case .thick: 14
         }
     }
 }
@@ -388,8 +480,10 @@ private func previewState(width: AnnotationWidth) -> EditorState {
 #Preview("Attribute layer: mosaic, the effects and the strengths") {
     VStack(spacing: 10) {
         ForEach(MosaicEffect.allCases, id: \.self) { effect in
-            ForEach(MosaicStrength.allCases, id: \.self) { strength in
-                AttributeLayerCard(state: previewState(effect: effect, strength: strength))
+            ForEach([25, 50, 80, 100], id: \.self) { percent in
+                AttributeLayerCard(
+                    state: previewState(effect: effect, strength: MosaicStrength(percent: percent))
+                )
             }
         }
     }
@@ -545,19 +639,19 @@ private func previewState(dim: SpotlightDim) -> EditorState {
         .frame(width: 600)
 }
 
-#Preview("Attribute layer: spotlight, each of the three dims") {
+#Preview("Attribute layer: spotlight, from the lightest dim to the darkest") {
     VStack(spacing: 10) {
-        ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            AttributeLayerCard(state: previewState(dim: dim))
+        ForEach([10, 35, 55, 75, 90], id: \.self) { percent in
+            AttributeLayerCard(state: previewState(dim: SpotlightDim(percent: percent)))
         }
     }
     .frame(width: 600)
 }
 
-#Preview("Attribute layer: spotlight, each of the three dims, dark") {
+#Preview("Attribute layer: spotlight, from the lightest dim to the darkest, dark") {
     VStack(spacing: 10) {
-        ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            AttributeLayerCard(state: previewState(dim: dim))
+        ForEach([10, 35, 55, 75, 90], id: \.self) { percent in
+            AttributeLayerCard(state: previewState(dim: SpotlightDim(percent: percent)))
         }
     }
     .frame(width: 600)
@@ -566,12 +660,58 @@ private func previewState(dim: SpotlightDim) -> EditorState {
 
 #Preview("Attribute layer: spotlight, Simplified Chinese") {
     VStack(spacing: 10) {
-        ForEach(SpotlightDim.allCases, id: \.self) { dim in
-            AttributeLayerCard(state: previewState(dim: dim))
+        ForEach([10, 35, 55, 75, 90], id: \.self) { percent in
+            AttributeLayerCard(state: previewState(dim: SpotlightDim(percent: percent)))
         }
     }
     .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute layer: ellipse, hollow and solid") {
+    VStack(spacing: 10) {
+        ForEach([false, true], id: \.self) { filled in
+            let state = PreviewEditor.state(tool: .ellipse)
+            let _ = state.setFilled(filled)
+            AttributeLayerCard(state: state)
+        }
+    }
+    .frame(width: 600)
+}
+
+#Preview("Attribute layer: text, with no background and on a box, dark") {
+    VStack(spacing: 10) {
+        ForEach([false, true], id: \.self) { filled in
+            let state = PreviewEditor.state(tool: .text)
+            let _ = state.setFilled(filled)
+            AttributeLayerCard(state: state)
+        }
+    }
+    .frame(width: 600)
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute layer: a region of the automatic mosaic has no brush") {
+    AttributeLayerCard(
+        state: PreviewEditor.state(
+            autoRegions: [PreviewEditor.sampleRegions[0]], select: CGPoint(x: 200, y: 71))
+    )
+    .frame(width: 600)
+}
+
+// MARK: Previews of the two places of the card
+
+/// The card is above the bar of the editor window, with its tip down on the tool, and under the
+/// bar of the editing in place, with its tip up on the tool (`AttributeLayerGeometry` chooses).
+/// Each of the three has the tip on the edge that the place gives it, so that a preview of the
+/// card says which way the tip goes in each of them.
+#Preview("Attribute layer: mosaic and spotlight under the bar, the tip up") {
+    VStack(spacing: 10) {
+        AttributeLayerCard(state: previewState(effect: .blur), edge: .below)
+        AttributeLayerCard(state: previewState(dim: SpotlightDim(percent: 35)), edge: .below)
+        AttributeLayerCard(state: PreviewEditor.state(tool: .text), edge: .below)
+    }
+    .frame(width: 600)
 }
 
 #Preview("Attribute layer: a spotlight selected on the canvas") {

@@ -44,6 +44,16 @@ enum MosaicPicture {
         max(1, Int((strength.blurRadius * scale).rounded()))
     }
 
+    /// The size that decides the picture of `effect`, in pixels: the side of a block for the
+    /// pixelate effect, the radius for the blur. Two strengths that come to the same size make
+    /// the same picture, so a cache of pictures keeps them by it (M10.8).
+    static func pixels(of strength: MosaicStrength, effect: MosaicEffect, scale: CGFloat) -> Int {
+        switch effect {
+        case .pixelate: blockPixels(of: strength, scale: scale)
+        case .blur: radiusPixels(of: strength, scale: scale)
+        }
+    }
+
     /// How many times smaller the picture is made before it is blurred: so that the blur is
     /// about 5 pixels wide, which is a small work and no visible difference.
     static func shrinkFactor(radiusPixels: Int) -> Int {

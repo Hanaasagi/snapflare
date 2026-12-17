@@ -183,8 +183,8 @@ struct EditorStyleMemoryTests {
         #expect(stored?["textSize"] as? Int == 96)
         #expect(stored?["filled"] as? Bool == true)
         #expect(stored?["effect"] as? String == "blur")
-        #expect(stored?["strength"] as? String == "strong")
-        #expect(stored?["dim"] as? String == "strong")
+        #expect(stored?["strength"] as? Int == 80)
+        #expect(stored?["dim"] as? Int == 75)
     }
 
     @Test(
@@ -220,7 +220,7 @@ struct EditorStyleMemoryTests {
                 "filled": "yes",  // Not a boolean.
                 "effect": 3,  // Not a name.
                 // "strength" is missing.
-                "dim": "strong",
+                "dim": "strong",  // The word of before the sliders (M10.8): not a number.
             ] as [String: Any], forKey: EditorStyleMemory.key(for: .mosaic))
 
         let style = memory.style(for: .mosaic)
@@ -230,7 +230,53 @@ struct EditorStyleMemoryTests {
         #expect(style.isFilled == false)
         #expect(style.effect == .pixelate)
         #expect(style.strength == .medium)
-        #expect(style.dim == .strong)
+        #expect(style.dim == .medium)
+    }
+
+    @Test("the strength and the dim are stored as whole percentages and come back as they were")
+    func percentages() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        var style = AnnotationStyle()
+        style.strength = MosaicStrength(percent: 63)
+        style.dim = SpotlightDim(percent: 17)
+
+        memory.setStyle(style, for: .mosaic)
+
+        let stored = temporary.defaults.dictionary(forKey: EditorStyleMemory.key(for: .mosaic))
+        #expect(stored?["strength"] as? Int == 63)
+        #expect(stored?["dim"] as? Int == 17)
+        #expect(memory.style(for: .mosaic).strength.percent == 63)
+        #expect(memory.style(for: .mosaic).dim.percent == 17)
+        // The two ends of each range are allowed.
+        style.strength = MosaicStrength(percent: 100)
+        style.dim = SpotlightDim(percent: 10)
+        memory.setStyle(style, for: .mosaic)
+        #expect(memory.style(for: .mosaic) == style)
+    }
+
+    @Test("a percentage out of range, not whole, or a word is the factory value, not the nearest")
+    func badPercentages() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let memory = EditorStyleMemory(defaults: temporary.defaults)
+        // Just outside each range, far outside it, a fraction, the words of before the sliders,
+        // and a boolean, which is a number to the defaults.
+        let strengths: [Any] = [24, 101, 0, -5, 5000, 50.5, "weak", "medium", true]
+        let dims: [Any] = [9, 91, 0, -5, 5000, 55.5, "weak", "strong", true]
+
+        for (strength, dim) in zip(strengths, dims) {
+            temporary.defaults.set(
+                ["strength": strength, "dim": dim, "color": "blue"] as [String: Any],
+                forKey: EditorStyleMemory.key(for: .mosaic))
+
+            let style = memory.style(for: .mosaic)
+            #expect(style.strength == AnnotationStyle().strength, "\(strength)")
+            #expect(style.dim == AnnotationStyle().dim, "\(dim)")
+            // The field next to them is kept.
+            #expect(style.color == .blue)
+        }
     }
 
     @Test(

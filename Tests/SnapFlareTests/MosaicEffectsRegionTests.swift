@@ -103,6 +103,27 @@ struct MosaicEffectsRegionTests {
         #expect(recorder.calls.count == 3)
     }
 
+    @Test("strengths that come to the same size in pixels are one picture of the screenshot")
+    func sameSizeIsOnePicture() {
+        // 25 and 26 percent are the same blocks at 2 pixels to the point; 27 is not (M10.8).
+        let recorder = Recorder()
+        let effects = makeEffects(recorder)
+
+        let first = effects.basePicture(effect: .pixelate, strength: MosaicStrength(percent: 25))
+        let second = effects.basePicture(effect: .pixelate, strength: MosaicStrength(percent: 26))
+        #expect(first === second)
+        #expect(recorder.calls.count == 1)
+        _ = effects.basePicture(effect: .pixelate, strength: MosaicStrength(percent: 27))
+        #expect(recorder.calls.count == 2)
+
+        // A region of 26 percent keeps the picture that 25 made, and lets go of the other.
+        effects.keepBases(for: [region(strength: MosaicStrength(percent: 26))])
+        _ = effects.basePicture(effect: .pixelate, strength: MosaicStrength(percent: 25))
+        #expect(recorder.calls.count == 2)
+        _ = effects.basePicture(effect: .pixelate, strength: MosaicStrength(percent: 27))
+        #expect(recorder.calls.count == 3)
+    }
+
     @Test("a picture that could not be made is not tried again")
     func failureIsKept() {
         let recorder = Recorder()

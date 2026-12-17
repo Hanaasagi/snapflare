@@ -12,9 +12,10 @@ private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "
 /// left. The picture is made from that, for the whole image: the stroke only decides what shows.
 /// Moving the stroke, or drawing it on, therefore costs nothing.
 ///
-/// What a picture is made from is the annotations below the mosaic, its effect and its
-/// strength; when one of them changes the picture is made again, and not before. A picture that
-/// could not be made is not tried again until one of them changes.
+/// What a picture is made from is the annotations below the mosaic, its effect and the size its
+/// strength comes to in pixels (strengths that come to the same size share one picture, M10.8);
+/// when one of them changes the picture is made again, and not before. A picture that could not
+/// be made is not tried again until one of them changes.
 ///
 /// There is a slot for each mosaic, and one picture in each, so the memory is the pictures of
 /// the mosaics there are. It is not safe to use from two threads at once: the canvas has one for
@@ -34,24 +35,25 @@ final class MosaicEffects {
     /// What a picture was made from, and the picture; nil for one that could not be made.
     private struct Slot {
         let below: [Annotation]
-        let effect: MosaicEffect
-        let strength: MosaicStrength
+        let look: Look
         let picture: CGImage?
     }
 
-    /// What a picture of the screenshot itself is for: an effect and a strength.
-    private struct BaseKey: Hashable {
+    /// What makes a picture what it is, besides what it is made from: the effect, and the size
+    /// in pixels that the strength comes to at the scale of the screenshot. The strength is a
+    /// percentage (M10.8), and strengths that come to the same size make the same picture, so
+    /// they share it: a drag of the slider through twenty percentages makes as many pictures as
+    /// the sizes it goes through, and not one for each percent.
+    private struct Look: Hashable {
         let effect: MosaicEffect
-        let strength: MosaicStrength
+        let pixels: Int
+    }
 
-        init(effect: MosaicEffect, strength: MosaicStrength) {
-            self.effect = effect
-            self.strength = strength
-        }
-
-        init(_ region: Annotation) {
-            self.init(effect: region.style.effect, strength: region.style.strength)
-        }
+    /// The look that `effect` and `strength` come to on this screenshot.
+    private func look(_ effect: MosaicEffect, _ strength: MosaicStrength) -> Look {
+        Look(
+            effect: effect,
+            pixels: MosaicPicture.pixels(of: strength, effect: effect, scale: shot.scale))
     }
 
     /// The picture for one key; nil for one that could not be made.
@@ -62,7 +64,7 @@ final class MosaicEffects {
     let shot: Shot
     private let pictureMaker: PictureMaker
     private var slots: [Annotation.ID: Slot] = [:]
-    private var bases: [BaseKey: Base] = [:]
+    private var bases: [Look: Base] = [:]
 
     init(
         shot: Shot,
@@ -81,14 +83,12 @@ final class MosaicEffects {
     /// bottom up. Nil when it could not be made.
     func picture(for mosaic: Annotation, below: ArraySlice<Annotation>) -> CGImage? {
         let style = mosaic.style
-        if let slot = slots[mosaic.id], slot.effect == style.effect,
-            slot.strength == style.strength, slot.below.elementsEqual(below)
-        {
+        let look = look(style.effect, style.strength)
+        if let slot = slots[mosaic.id], slot.look == look, slot.below.elementsEqual(below) {
             return slot.picture
         }
         let picture = buildPicture(for: mosaic, below: below)
-        slots[mosaic.id] = Slot(
-            below: Array(below), effect: style.effect, strength: style.strength, picture: picture)
+        slots[mosaic.id] = Slot(below: Array(below), look: look, picture: picture)
         return picture
     }
 
@@ -103,7 +103,7 @@ final class MosaicEffects {
     /// covers the screenshot, not the annotations under it. Nil when it could not be made, which
     /// is not tried again until `keepBases(for:)` lets go of it.
     func basePicture(effect: MosaicEffect, strength: MosaicStrength) -> CGImage? {
-        let key = BaseKey(effect: effect, strength: strength)
+        let key = look(effect, strength)
         if let base = bases[key] { return base.picture }
 
         #if DEBUG
@@ -116,7 +116,7 @@ final class MosaicEffects {
                 log.info(
                     """
                     region picture: \(effect.rawValue, privacy: .public) \
-                    \(strength.rawValue, privacy: .public), \(picture.width) × \(picture.height) px, \
+                    \(strength.percent, privacy: .public) %, \(picture.width) × \(picture.height) px, \
                     \((clock.now - began).milliseconds, format: .fixed(precision: 1)) ms
                     """)
             }
@@ -130,7 +130,8 @@ final class MosaicEffects {
     /// and the strength of: the regions were deleted, or given another style. A mosaic of the
     /// strokes keeps none.
     func keepBases(for annotations: [Annotation]) {
-        let used = Set(annotations.filter { $0.kind == .region }.map(BaseKey.init))
+        let regions = annotations.filter { $0.kind == .region }
+        let used = Set(regions.map { look($0.style.effect, $0.style.strength) })
         bases = bases.filter { used.contains($0.key) }
     }
 
@@ -160,7 +161,7 @@ final class MosaicEffects {
             log.info(
                 """
                 mosaic picture: \(effect.rawValue, privacy: .public) \
-                \(strength.rawValue, privacy: .public) over \(below.count) annotations, \
+                \(strength.percent, privacy: .public) % over \(below.count) annotations, \
                 \(picture.width) × \(picture.height) px, \
                 under \((rendered - began).milliseconds, format: .fixed(precision: 1)) ms, \
                 picture \((clock.now - rendered).milliseconds, format: .fixed(precision: 1)) ms
@@ -173,7 +174,7 @@ final class MosaicEffects {
         log.error(
             """
             mosaic picture could not be made: \(effect.rawValue, privacy: .public) \
-            \(strength.rawValue, privacy: .public), \(self.shot.image.width) × \
+            \(strength.percent, privacy: .public) %, \(self.shot.image.width) × \
             \(self.shot.image.height) px
             """)
     }

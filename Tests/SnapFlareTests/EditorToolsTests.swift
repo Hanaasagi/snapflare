@@ -57,7 +57,6 @@ struct EditorToolsTests {
             let path = try #require(Bundle.snapflare.path(forResource: language, ofType: "lproj"))
             let bundle = try #require(Bundle(path: path))
             var keys = EditorTool.allCases.map { "editor.tool.\($0.rawValue)" }
-            keys += SpotlightDim.allCases.map { "editor.dim.\($0.rawValue)" }
             keys.append("editor.attr.dim")
             for key in keys {
                 let text = bundle.localizedString(forKey: key, value: "<missing>", table: nil)

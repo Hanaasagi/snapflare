@@ -43,11 +43,24 @@ struct AnnotationSpotlightTests {
         #expect(AnnotationKind.allCases.filter(\.usesDim) == [.spotlight])
     }
 
-    @Test("the dim has three steps, a black layer of 35, 55 and 75 percent")
+    @Test("the dim is a black layer of 10 to 90 percent, and the three words of old are 35, 55, 75")
     func dims() {
-        #expect(SpotlightDim.allCases == [.weak, .medium, .strong])
-        #expect(SpotlightDim.allCases.map(\.rawValue) == ["weak", "medium", "strong"])
-        #expect(SpotlightDim.allCases.map(\.opacity) == [0.35, 0.55, 0.75])
+        #expect(SpotlightDim.range == 10...90)
+        #expect(SpotlightDim.presets == [.weak, .medium, .strong])
+        #expect(SpotlightDim.presets.map(\.percent) == [35, 55, 75])
+        #expect(SpotlightDim.presets.map(\.opacity) == [0.35, 0.55, 0.75])
+        #expect(SpotlightDim(percent: 10).opacity == 0.1)
+        #expect(SpotlightDim(percent: 90).opacity == 0.9)
+    }
+
+    @Test("a dim outside the range is the nearest end of it")
+    func clampingTheDim() {
+        #expect(SpotlightDim(percent: 0).percent == 10)
+        #expect(SpotlightDim(percent: -4).percent == 10)
+        #expect(SpotlightDim(percent: 9).percent == 10)
+        #expect(SpotlightDim(percent: 91).percent == 90)
+        #expect(SpotlightDim(percent: 1000).percent == 90)
+        #expect(SpotlightDim(percent: 62).percent == 62)
     }
 
     @Test("the corners of the hole are 6 points round, or half the short side of a small box")

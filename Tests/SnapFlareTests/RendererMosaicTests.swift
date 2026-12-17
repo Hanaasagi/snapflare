@@ -206,7 +206,7 @@ struct RendererMosaicTests {
             }
         }
         let original = Shot(image: gradient, scale: 2)
-        for (strength, side) in zip(MosaicStrength.allCases, [16, 24, 40]) {
+        for (strength, side) in zip(MosaicStrength.presets, [16, 24, 40]) {
             let after = try rendered(original, [mosaic(across, strength: strength)])
             // The run of pixels that are one color round the pixel 90, in the middle of the stroke.
             let color = after.pixel(column: 90, row: 60).red
@@ -215,6 +215,26 @@ struct RendererMosaicTests {
             #expect(run.count == side, "\(strength)")
             #expect(run.lowerBound % side == 0, "\(strength)")
         }
+    }
+
+    @Test("a strength between the presets has blocks between theirs: 90 percent is 24 points")
+    func blockSizeBetweenThePresets() throws {
+        let gradient = TestImages.drawn(width: 240, height: 120) { context in
+            for x in 0..<240 {
+                context.setFillColor(gray: CGFloat(x) / 239, alpha: 1)
+                context.fill(CGRect(x: x, y: 0, width: 1, height: 120))
+            }
+        }
+        let original = Shot(image: gradient, scale: 2)
+        // On the straight line from 20 points at 80 percent to 28 at 100: 24 points at 90, which
+        // is 48 pixels at scale 2, and the 240 of the picture are five of them.
+        let after = try rendered(
+            original, [mosaic(across, strength: MosaicStrength(percent: 90))])
+        let color = after.pixel(column: 90, row: 60).red
+        let run = try #require(
+            after.runs(inRow: 60) { $0.red == color }.first { $0.contains(90) })
+        #expect(run.count == 48)
+        #expect(run.lowerBound % 48 == 0)
     }
 
     // MARK: What is under it comes with it

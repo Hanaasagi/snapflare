@@ -143,8 +143,8 @@ final class EditorStyleMemory {
             "textSize": style.textSize.rawValue,
             "filled": style.isFilled,
             "effect": style.effect.rawValue,
-            "strength": style.strength.rawValue,
-            "dim": style.dim.rawValue,
+            "strength": style.strength.percent,
+            "dim": style.dim.percent,
         ]
     }
 
@@ -169,8 +169,13 @@ final class EditorStyleMemory {
             (stored["textSize"] as? Int).flatMap(TextSize.init(rawValue:)) ?? factory.textSize
         style.isFilled = stored["filled"] as? Bool ?? factory.isFilled
         style.effect = choice(stored["effect"], factory.effect)
-        style.strength = choice(stored["strength"], factory.strength)
-        style.dim = choice(stored["dim"], factory.dim)
+        // Percentages (M10.8). The words that the editor stored before it had sliders are not a
+        // number, so they are the factory value like anything else that is not one it knows.
+        style.strength = MosaicStrength(
+            percent: number(
+                stored["strength"], in: MosaicStrength.range, else: factory.strength.percent))
+        style.dim = SpotlightDim(
+            percent: number(stored["dim"], in: SpotlightDim.range, else: factory.dim.percent))
         return style
     }
 

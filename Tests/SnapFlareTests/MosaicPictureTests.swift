@@ -21,7 +21,7 @@ struct MosaicPictureTests {
     @Test("a block is its points times the scale, rounded, and at least one pixel")
     func blockPixels() {
         func blocks(_ scale: CGFloat) -> [Int] {
-            MosaicStrength.allCases.map { MosaicPicture.blockPixels(of: $0, scale: scale) }
+            MosaicStrength.presets.map { MosaicPicture.blockPixels(of: $0, scale: scale) }
         }
         #expect(blocks(1) == [8, 12, 20])
         #expect(blocks(2) == [16, 24, 40])
@@ -34,7 +34,7 @@ struct MosaicPictureTests {
     @Test("a blur is shrunk until it is about five pixels wide, and is blurred over an odd width")
     func blurSizes() {
         func radii(_ scale: CGFloat) -> [Int] {
-            MosaicStrength.allCases.map { MosaicPicture.radiusPixels(of: $0, scale: scale) }
+            MosaicStrength.presets.map { MosaicPicture.radiusPixels(of: $0, scale: scale) }
         }
         func factors(_ scale: CGFloat) -> [Int] {
             radii(scale).map { MosaicPicture.shrinkFactor(radiusPixels: $0) }
@@ -69,7 +69,7 @@ struct MosaicPictureTests {
     func sizes() throws {
         let image = TestImages.flat(width: 301, height: 203, red: 0.2, green: 0.4, blue: 0.6)
         for scale in [1, 2] as [CGFloat] {
-            for strength in MosaicStrength.allCases {
+            for strength in MosaicStrength.presets {
                 let side = MosaicPicture.blockPixels(of: strength, scale: scale)
                 let blocks = try make(image, .pixelate, strength, scale: scale)
                 #expect(blocks.width == (301 + side - 1) / side, "\(strength) at \(scale)")
@@ -92,7 +92,7 @@ struct MosaicPictureTests {
             let image = TestImages.flat(
                 width: width, height: height, red: 0.2, green: 0.4, blue: 0.6)
             for scale in [1, 2] as [CGFloat] {
-                for strength in MosaicStrength.allCases {
+                for strength in MosaicStrength.presets {
                     let side = MosaicPicture.blockPixels(of: strength, scale: scale)
                     let result = try make(image, .pixelate, strength, scale: scale)
                     #expect(result.width == (width + side - 1) / side, "\(width) × \(height)")
@@ -185,7 +185,7 @@ struct MosaicPictureTests {
                     displayP3: displayP3)
                 let expected = RenderedImage(image).pixel(column: 0, row: 0)
                 for scale in [1, 2] as [CGFloat] {
-                    for strength in MosaicStrength.allCases {
+                    for strength in MosaicStrength.presets {
                         let result = RenderedImage(try make(image, .blur, strength, scale: scale))
                         for column in 0..<result.width {
                             for row in 0..<result.height {
@@ -244,7 +244,7 @@ struct MosaicPictureTests {
             context.fill(CGRect(x: 100, y: 0, width: 2, height: 40))
         }
         var spreads: [Int] = []
-        for strength in MosaicStrength.allCases {
+        for strength in MosaicStrength.presets {
             let factor = MosaicPicture.shrinkFactor(
                 radiusPixels: MosaicPicture.radiusPixels(of: strength, scale: 1))
             let result = RenderedImage(try make(image, .blur, strength, scale: 1))

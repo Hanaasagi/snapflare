@@ -146,6 +146,45 @@ struct MosaicEffectsTests {
         #expect(recorder.calls.count == 4)
     }
 
+    @Test("strengths that come to the same size in pixels share a picture, and the next size not")
+    func sameSizeSharesThePicture() {
+        // At 2 pixels to the point 25 and 26 percent are the same blocks, of 16 pixels, and the
+        // same blur, of 20: and 27 is blocks of 17 and a blur of 21 (M10.8).
+        for effect in MosaicEffect.allCases {
+            let recorder = Recorder()
+            let effects = makeEffects(recorder)
+            func picture(_ percent: Int) -> CGImage? {
+                effects.picture(
+                    for: makeMosaic(
+                        id: 10, effect: effect, strength: MosaicStrength(percent: percent)),
+                    below: nothing)
+            }
+
+            let first = picture(25)
+            #expect(picture(26) === first, "\(effect)")
+            #expect(recorder.calls.count == 1, "\(effect)")
+            #expect(picture(27) !== first, "\(effect)")
+            #expect(recorder.calls.count == 2, "\(effect)")
+        }
+    }
+
+    @Test("a drag of the strength from 25 to 100 makes a picture for each block size it passes")
+    func aDragMakesOnePictureForEachSize() {
+        // The blocks grow from 8 points to 28, which is from 16 pixels to 56 at 2 to the point,
+        // and the strength goes through every size of them on its way: 41 pictures, and not one
+        // for each of the 76 percentages.
+        let recorder = Recorder()
+        let effects = makeEffects(recorder)
+        for percent in MosaicStrength.range {
+            _ = effects.picture(
+                for: makeMosaic(id: 10, strength: MosaicStrength(percent: percent)),
+                below: nothing)
+        }
+        #expect(recorder.calls.count == 41)
+        // The picture at the end is the one of the strength that the drag ended on.
+        #expect(recorder.calls.last?.strength == MosaicStrength(percent: 100))
+    }
+
     @Test("a change to what is below makes it again: moved, restyled, removed, added")
     func belowChanges() {
         let recorder = Recorder()
