@@ -4,20 +4,23 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2 and M10.3): eighteen
-/// drawings in the asset catalog, found by name, that take the color of the button they are on. How they
-/// look is for the Previews (L3) and the real screen (L4); what is checked here is that each is
-/// there, is a template, has something drawn, that the three of the crop are what they say, and
-/// that the spotlight has a drawing for the dark appearance.
+/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3 and M10.8):
+/// twenty-four drawings in the asset catalog, found by name, that take the color of the button
+/// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
+/// here is that each is there, is a template, has something drawn, that the three of the crop are
+/// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
+/// the attribute card are pairs: the solid shapes as large as their outlines, and the T on the box
+/// the T of the text tool.
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The eighteen pictures of the specification, by name.
+    /// The twenty-four pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
         "action.smartMosaic", "action.decorate", "action.zoomOut", "action.zoomIn",
-        "action.cancel", "action.confirm",
+        "action.cancel", "action.confirm", "fill.rectangle.solid", "fill.ellipse.solid",
+        "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -59,7 +62,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the eighteen pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the twenty-four pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -92,11 +95,17 @@ struct EditorIconTests {
         #expect(EditorIcon.zoomIn.assetName == "action.zoomIn")
         #expect(EditorIcon.cancel.assetName == "action.cancel")
         #expect(EditorIcon.confirm.assetName == "action.confirm")
+        #expect(EditorIcon.solidRectangle.assetName == "fill.rectangle.solid")
+        #expect(EditorIcon.solidEllipse.assetName == "fill.ellipse.solid")
+        #expect(EditorIcon.boxedText.assetName == "fill.text.solid")
+        #expect(EditorIcon.pixelate.assetName == "effect.pixelate")
+        #expect(EditorIcon.blur.assetName == "effect.blur")
+        #expect(EditorIcon.dim.assetName == "attr.dim")
 
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 8)
+        #expect(used.count == EditorTool.allCases.count + 14)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -113,7 +122,7 @@ struct EditorIconTests {
     }
 
     @Test(
-        "The other seventeen are one drawing in both appearances: the color comes from the button"
+        "The other twenty-three are one drawing in both appearances: the color comes from the button"
     )
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
@@ -151,6 +160,113 @@ struct EditorIconTests {
         for (x, y) in [(5.0, 5.0), (19.0, 19.0), (12.0, 5.0), (5.0, 19.0)] {
             #expect(alpha(confirm, x: x, y: y) < 0.05, "outside the tick at (\(x), \(y))")
         }
+    }
+
+    /// The smallest box, in units of the drawing, that holds every pixel of `alphas` over
+    /// `threshold`; nil when there is none.
+    private func inkBox(_ alphas: [Double], over threshold: Double = 0.5) -> CGRect? {
+        let side = 24 * Self.scale
+        var low = (x: side, y: side)
+        var high = (x: -1, y: -1)
+        for row in 0..<side {
+            for column in 0..<side where alphas[row * side + column] > threshold {
+                low = (min(low.x, column), min(low.y, row))
+                high = (max(high.x, column), max(high.y, row))
+            }
+        }
+        guard high.x >= 0 else { return nil }
+        let unit = CGFloat(Self.scale)
+        return CGRect(
+            x: CGFloat(low.x) / unit, y: CGFloat(low.y) / unit,
+            width: CGFloat(high.x - low.x + 1) / unit, height: CGFloat(high.y - low.y + 1) / unit)
+    }
+
+    /// Whether two boxes are the same, give or take `tolerance` units on each side.
+    private func same(_ first: CGRect, _ second: CGRect, within tolerance: CGFloat = 0.3) -> Bool {
+        abs(first.minX - second.minX) <= tolerance && abs(first.maxX - second.maxX) <= tolerance
+            && abs(first.minY - second.minY) <= tolerance
+            && abs(first.maxY - second.maxY) <= tolerance
+    }
+
+    @Test("The solid shapes are as large as their outlines: filling a shape does not resize it")
+    func solidShapesAreAsLargeAsTheirOutlines() throws {
+        let pairs = [
+            ("tool.rectangle", "fill.rectangle.solid"), ("tool.ellipse", "fill.ellipse.solid"),
+        ]
+        for (outline, solid) in pairs {
+            let outlined = try #require(
+                inkBox(try alphas(of: try picture(outline), under: .aqua)), "\(outline)")
+            let filled = try alphas(of: try picture(solid), under: .aqua)
+            let box = try #require(inkBox(filled), "\(solid)")
+            #expect(same(outlined, box), "\(solid) is \(box) and its outline \(outlined)")
+            // Filled through, where the outline has an empty middle.
+            #expect(alpha(filled, x: 12, y: 12) > 0.95, "\(solid) is not filled in")
+        }
+    }
+
+    @Test("The T on the box is the T of the text tool: the same size, in the same place, centered")
+    func theTextOnTheBoxIsTheTextOfTheTool() throws {
+        let plain = try alphas(of: try picture("tool.text"), under: .aqua)
+        let boxed = try alphas(of: try picture("fill.text.solid"), under: .aqua)
+        let side = 24 * Self.scale
+        let unit = Double(Self.scale)
+        // The part of the picture that is inside the box, half a unit round the T and clear of the
+        // rounded corners of the box.
+        func isInside(_ index: Int) -> Bool {
+            let x = (Double(index % side) + 0.5) / unit
+            let y = (Double(index / side) + 0.5) / unit
+            return (3.5...20.5).contains(x) && (4...21).contains(y)
+        }
+        // The T on the box is what the box lacks.
+        let cutOut = (0..<side * side).map { isInside($0) ? 1 - boxed[$0] : 0 }
+        let letter = try #require(inkBox(plain), "the T of the tool")
+        let hole = try #require(inkBox(cutOut), "the T cut out of the box")
+        #expect(same(letter, hole), "the T of the tool is \(letter) and the one on the box \(hole)")
+
+        // Pixel for pixel, ink where the other has none, give or take the edges.
+        let inside = (0..<side * side).filter(isInside)
+        let differing = inside.filter { abs(plain[$0] + boxed[$0] - 1) > 0.35 }
+        #expect(differing.count * 100 < inside.count, "\(differing.count) of \(inside.count)")
+
+        // The T is in the middle of its box, with a margin that shows the box.
+        let box = try #require(inkBox(boxed), "the box")
+        let margins = [
+            letter.minX - box.minX, box.maxX - letter.maxX, letter.minY - box.minY,
+            box.maxY - letter.maxY,
+        ]
+        #expect(margins.allSatisfy { $0 >= 1.5 }, "the margins of the T in its box: \(margins)")
+        #expect(abs(margins[0] - margins[1]) <= 0.3, "the T is not in the middle: \(margins)")
+        #expect(abs(margins[2] - margins[3]) <= 0.3, "the T is not in the middle: \(margins)")
+    }
+
+    @Test("The effects are drawn as they are named: blocks in a checker, an edge that fades out")
+    func theEffects() throws {
+        let pixelate = try alphas(of: try picture("effect.pixelate"), under: .aqua)
+        // Three blocks of 6 units across: ink in the corners and in the middle, not between.
+        for (column, row) in [(0, 0), (2, 0), (1, 1), (0, 2), (2, 2)] {
+            let (x, y) = (6.0 + 6 * Double(column), 6.0 + 6 * Double(row))
+            #expect(alpha(pixelate, x: x, y: y) > 0.95, "the block at (\(x), \(y))")
+        }
+        for (column, row) in [(1, 0), (0, 1), (2, 1), (1, 2)] {
+            let (x, y) = (6.0 + 6 * Double(column), 6.0 + 6 * Double(row))
+            #expect(alpha(pixelate, x: x, y: y) < 0.05, "between the blocks at (\(x), \(y))")
+        }
+
+        let blur = try alphas(of: try picture("effect.blur"), under: .aqua)
+        // From the edge to the middle each step in is more solid than the one outside it.
+        let steps = [0.5, 2, 4, 6, 12].map { alpha(blur, x: $0, y: 12) }
+        #expect(steps == steps.sorted(), "the edge does not fade out: \(steps)")
+        #expect(steps[0] < 0.05 && (0.08...0.22).contains(steps[1]), "the edge: \(steps)")
+        #expect(steps[4] > 0.95, "the middle: \(steps)")
+    }
+
+    @Test("The dim is a circle with its right half solid")
+    func theDim() throws {
+        let dim = try alphas(of: try picture("attr.dim"), under: .aqua)
+        #expect(alpha(dim, x: 15, y: 12) > 0.95, "the solid half")
+        #expect(alpha(dim, x: 9, y: 12) < 0.05, "the half that is empty")
+        #expect(alpha(dim, x: 3, y: 12) > 0.5, "the ring on the empty half")
+        #expect(alpha(dim, x: 1, y: 1) < 0.05, "outside the circle")
     }
 
     @Test("A picture takes the color it is given and keeps its shape")

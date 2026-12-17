@@ -163,8 +163,11 @@ struct BarButtonTests {
             }
             #expect(strongest(normal) > 150, "\(icon)")
             #expect(strongest(dimmed) < 128, "\(icon) is not dimmed")
-            // Where there was nothing there is nothing, and what there was is still there.
-            #expect(drawn(dimmed, alpha: 1).count >= drawn(normal, alpha: 1).count - 2, "\(icon)")
+            // Where there was nothing there is nothing, and what there was is still there. A
+            // pixel that was a very little there (an alpha of 1 or 2 on a soft edge) is lost in
+            // the dimming, which is no loss of the picture; a solid shape has a long edge of
+            // them, so those are not counted among what there was.
+            #expect(drawn(dimmed, alpha: 1).count >= drawn(normal, alpha: 3).count, "\(icon)")
             #expect(drawn(dimmed, alpha: 1).count <= drawn(normal, alpha: 1).count + 2, "\(icon)")
         }
     }

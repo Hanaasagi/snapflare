@@ -2,7 +2,10 @@ import SwiftUI
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1 to M10.3): one for each tool,
 /// for undo and redo, for the automatic mosaic, for the decoration, for each step of the zoom,
-/// and for the two buttons that end a crop.
+/// and for the two buttons that end a crop. The attribute card has six more (M10.8): the solid
+/// partners of the outline of a rectangle and an ellipse and of the T of the text tool, the two
+/// effects of the mosaic, and the dim of the spotlight, so that it needs no word to say what a
+/// control is for.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -22,6 +25,21 @@ enum EditorIcon: Hashable, Sendable {
     case cancel
     /// The ✓ under a crop selection: keep what it holds.
     case confirm
+    /// A rectangle and an ellipse filled in. With the outline of the tool they are the two states
+    /// of the fill of a shape (M10.8), and they are as large as the outline, so that the choice
+    /// does not change the size of what is chosen.
+    case solidRectangle
+    case solidEllipse
+    /// The T of the text tool cut out of a solid box, which is the background of a text (M10.8).
+    /// The T is the T of the tool, the same size in the same place, so that the pair reads as the
+    /// same letter with and without a box.
+    case boxedText
+    /// The two effects of the mosaic (M10.8): big blocks, and a square whose edge fades out.
+    case pixelate
+    case blur
+    /// A circle with its right half solid: how dark the spotlight makes what is outside it
+    /// (M10.8).
+    case dim
 
     /// How large a picture is on a button, in points. The button is a little larger.
     static let size: CGFloat = 18
@@ -39,6 +57,12 @@ enum EditorIcon: Hashable, Sendable {
         case .zoomIn: "action.zoomIn"
         case .cancel: "action.cancel"
         case .confirm: "action.confirm"
+        case .solidRectangle: "fill.rectangle.solid"
+        case .solidEllipse: "fill.ellipse.solid"
+        case .boxedText: "fill.text.solid"
+        case .pixelate: "effect.pixelate"
+        case .blur: "effect.blur"
+        case .dim: "attr.dim"
         }
     }
 
@@ -46,6 +70,7 @@ enum EditorIcon: Hashable, Sendable {
     static var all: [EditorIcon] {
         EditorTool.allCases.map(EditorIcon.tool)
             + [.undo, .redo, .smartMosaic, .decorate, .zoomOut, .zoomIn, .cancel, .confirm]
+            + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
     }
 }
 
@@ -95,5 +120,44 @@ private struct Gallery: View {
 
 #Preview("Icons: all of them, dark (the spotlight has a drawing of its own)") {
     Gallery()
+        .preferredColorScheme(.dark)
+}
+
+/// The pairs that the attribute card chooses between, side by side as on its buttons and three
+/// times as large: the T on the box must be the T of the text tool, in the same size, and the
+/// solid shapes as large as their outlines.
+private struct Pairs: View {
+    private static let pairs: [(EditorIcon, EditorIcon)] = [
+        (.tool(.rectangle), .solidRectangle), (.tool(.ellipse), .solidEllipse),
+        (.tool(.text), .boxedText), (.pixelate, .blur),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Self.pairs.indices, id: \.self) { index in
+                let (first, second) = Self.pairs[index]
+                HStack(spacing: 18) {
+                    HStack(spacing: 10) {
+                        EditorIconView(icon: first)
+                        EditorIconView(icon: second)
+                    }
+                    HStack(spacing: 18) {
+                        EditorIconView(icon: first, size: EditorIcon.size * 3)
+                        EditorIconView(icon: second, size: EditorIcon.size * 3)
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .background(.bar)
+    }
+}
+
+#Preview("Icons: the pairs of the attribute card, light") {
+    Pairs()
+}
+
+#Preview("Icons: the pairs of the attribute card, dark") {
+    Pairs()
         .preferredColorScheme(.dark)
 }
