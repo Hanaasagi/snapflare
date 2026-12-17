@@ -15,6 +15,9 @@ struct BarButton: View {
     /// accent color, with nothing behind it, so that it stands out by its color and not by a
     /// fill. It is as big as every other button.
     var isProminent = false
+    /// Whether this is one of the choices of a card of the attributes: its picture is gray while it
+    /// is not on (see `BarButtonStyle`).
+    var isQuiet = false
     var isEnabled = true
     let action: () -> Void
 
@@ -23,7 +26,9 @@ struct BarButton: View {
             EditorIconView(icon: icon)
                 .frame(width: 28, height: 24)
         }
-        .buttonStyle(BarButtonStyle(isSelected: isSelected, isProminent: isProminent))
+        .buttonStyle(
+            BarButtonStyle(isSelected: isSelected, isProminent: isProminent, isQuiet: isQuiet)
+        )
         .disabled(!isEnabled)
         .help(Text(LocalizedStringKey(help ?? title), bundle: .snapflare))
         .accessibilityLabel(Text(LocalizedStringKey(title), bundle: .snapflare))
@@ -33,26 +38,44 @@ struct BarButton: View {
 
 /// How the buttons of the bars look: no frame, a tint behind the one that is on, a dimmer look
 /// when it cannot be used. A prominent button has its picture in the accent color and no tint.
+///
+/// A quiet button is for the choices of a card of the attributes: the color of the card is for what
+/// is chosen and for the work being done, so a choice that is not on is gray, and only the one that
+/// is on is in the accent color, on its tint. The tools of the bars are not quiet: they are
+/// what the bar is for, and have the color of the text.
 struct BarButtonStyle: ButtonStyle {
     let isSelected: Bool
     var isProminent = false
+    var isQuiet = false
+
+    /// The gray of a quiet button that is not on: the secondary color of the system, which is a
+    /// fainter black on a light card and a fainter white on a dark one.
+    static let quietColor = Color.secondary
 
     func makeBody(configuration: Configuration) -> some View {
-        Content(configuration: configuration, isSelected: isSelected, isProminent: isProminent)
+        Content(
+            configuration: configuration, isSelected: isSelected, isProminent: isProminent,
+            isQuiet: isQuiet)
     }
 
     private struct Content: View {
         let configuration: ButtonStyleConfiguration
         let isSelected: Bool
         let isProminent: Bool
+        let isQuiet: Bool
         @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             configuration.label
-                .foregroundStyle(isSelected || isProminent ? Color.accentColor : Color.primary)
+                .foregroundStyle(color)
                 .opacity(isEnabled ? 1 : 0.35)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint))
                 .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+
+        private var color: Color {
+            if isSelected || isProminent { return .accentColor }
+            return isQuiet ? BarButtonStyle.quietColor : .primary
         }
 
         private var tint: Color {

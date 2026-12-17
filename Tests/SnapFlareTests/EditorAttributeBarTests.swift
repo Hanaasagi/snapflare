@@ -132,10 +132,10 @@ struct EditorAttributeBarTests {
         // so one set of numbers is the width of both.
         let expected: [(name: String, state: EditorState, width: CGFloat)] = [
             ("arrow", state(tool: .arrow), 327), ("line", state(tool: .line), 327),
-            ("pen", state(tool: .pen), 327), ("rectangle", state(tool: .rectangle), 414),
-            ("ellipse", state(tool: .ellipse), 414), ("text", state(tool: .text), 385),
-            ("mosaic", state(tool: .mosaic), 336), ("spotlight", state(tool: .spotlight), 156),
-            ("region", regionState(), 223),
+            ("pen", state(tool: .pen), 327), ("rectangle", state(tool: .rectangle), 410),
+            ("ellipse", state(tool: .ellipse), 410), ("text", state(tool: .text), 381),
+            ("mosaic", state(tool: .mosaic), 332), ("spotlight", state(tool: .spotlight), 156),
+            ("region", regionState(), 219),
         ]
         for (name, state, width) in expected {
             for language in Self.languages {
@@ -199,14 +199,20 @@ struct EditorAttributeBarTests {
 
     // MARK: The widths and the brush
 
-    /// How long the longest run of dark pixels is across the middle of the button, and down it.
+    /// How long the longest run of ink is across the middle of the button, and down it. The ink is
+    /// gray, which is the color of the text at half its strength, so a pixel is ink when it is more
+    /// than half as strong as the strongest one of the picture: where the edge of a shape is half in.
     private func ink(_ width: AnnotationWidth, _ shape: WidthButton.Shape) throws -> (
         across: Int, down: Int
     ) {
         let button = WidthButton(width: width, shape: shape, isSelected: false, action: {})
         let picture = try #require(RenderedImage(button))
-        let across = picture.runs(inRow: picture.height / 2) { $0.isDark }
-        let down = picture.runs(inColumn: picture.width / 2) { $0.isDark }
+        let strongest = (0..<picture.height).flatMap { row in
+            (0..<picture.width).map { picture.pixel(column: $0, row: row).alpha }
+        }.max()
+        let isInk = { (pixel: RenderedImage.Pixel) in Int(pixel.alpha) * 2 > Int(strongest ?? 0) }
+        let across = picture.runs(inRow: picture.height / 2, where: isInk)
+        let down = picture.runs(inColumn: picture.width / 2, where: isInk)
         return (across.map(\.count).max() ?? 0, down.map(\.count).max() ?? 0)
     }
 
@@ -239,6 +245,25 @@ struct EditorAttributeBarTests {
         #expect((1...3).contains(thin.down), "\(thin)")
         #expect((2...4).contains(medium.down), "\(medium)")
         #expect((5...7).contains(thick.down), "\(thick)")
+    }
+
+    @Test("a width that is not on is gray, and the one that is on is in the accent color")
+    func widthsAreGrayUntilOn() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for shape in [WidthButton.Shape.line, .dot] {
+                let resting = try #require(
+                    RenderedImage(
+                        WidthButton(width: .thick, shape: shape, isSelected: false, action: {}),
+                        colorScheme: scheme))
+                let middle = resting.pixel(column: resting.width / 2, row: resting.height / 2)
+                // The color of the text would be all there is of the ink, 255 of 255; gray is
+                // what is left of it at about half, and the ink is there to be seen.
+                #expect((60..<200).contains(Int(middle.alpha)), "\(shape) in \(scheme): \(middle)")
+            }
+        }
+        let on = try #require(
+            RenderedImage(WidthButton(width: .thick, shape: .dot, isSelected: true, action: {})))
+        #expect(on.pixel(column: on.width / 2, row: on.height / 2).isAccent())
     }
 
     // MARK: Drawn
@@ -290,6 +315,47 @@ struct EditorAttributeBarTests {
             #expect(
                 pictures[0].differences(from: pictures[index], in: whole) > 20,
                 "\(AnnotationWidth.allCases[index]) looks like the thin one")
+        }
+    }
+
+    /// What a pixel is as a gray: the same in the three colors, to within a few levels.
+    private func isNeutral(_ pixel: RenderedImage.Pixel) -> Bool {
+        let levels = [Int(pixel.red), Int(pixel.green), Int(pixel.blue)]
+        return (levels.max() ?? 0) - (levels.min() ?? 0) <= 6
+    }
+
+    @Test("a choice of pictures has nothing behind it, and the one that is not on is gray")
+    func choiceIsPlainAndQuiet() throws {
+        // The second picture of the choice: it is the last group of a rectangle, an ellipse and a
+        // text, and the first of a mosaic, where it is the blur. The one that is not on has no
+        // tint, so what is behind it shows.
+        for tool in [EditorTool.rectangle, .ellipse, .text, .mosaic] {
+            let card = state(tool: tool)
+            let width = ideal(AttributeLayerCard(state: card)).width
+            let left = tool == .mosaic ? 12 + 28 + 2 : width - 12 - 28
+            let image = try picture(of: card)
+            let scale = CGFloat(image.width) / width
+            func pixel(_ x: CGFloat) -> RenderedImage.Pixel {
+                image.pixel(column: Int(x * scale), row: Int(20 * scale))
+            }
+
+            // The card at its right end, 6 points in, is as plain as it gets. A few points inside
+            // the left edge of the button is a margin of it, where the picture is not, and a box
+            // behind the pair would show.
+            let plain = pixel(width - 6)
+            let margin = pixel(left + 3)
+            let differences = [
+                Int(margin.red) - Int(plain.red), Int(margin.green) - Int(plain.green),
+                Int(margin.blue) - Int(plain.blue),
+            ]
+            #expect(differences.allSatisfy { abs($0) <= 1 }, "\(tool): a box is behind it")
+
+            // Inside the picture, 12 points in from the edge of the button, which is solid in
+            // each of them and is not the stem of the T: in the color of the text it would be
+            // near black, and it is gray.
+            let inside = pixel(left + 12)
+            #expect(isNeutral(inside), "\(tool): \(inside)")
+            #expect((90...200).contains(Int(inside.red)), "\(tool) is not gray: \(inside)")
         }
     }
 }

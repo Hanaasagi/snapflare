@@ -3,7 +3,7 @@ import SwiftUI
 
 // The slider of the attribute card (F-005, M10.8, ADR-046): for the dim of a spotlight and the
 // strength of a mosaic, which were three words to choose from and are now a percentage to drag.
-// It is a block, as high as the buttons beside it, whose filled part is as wide as the number
+// It is a block, lower than the buttons beside it, whose filled part is as wide as the number
 // in it says; it has no handle and no track line, so it is as light as the rest of the card.
 //
 // Three pieces, so that each can be tried alone: `BlockSliderFace` draws it, and has no mouse,
@@ -43,13 +43,16 @@ struct BlockSliderFace: View {
             // picture is there or not, and its digits are as wide as each other, so that it does
             // not tremble while the block is dragged.
             Text(verbatim: "\(value)%")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
                 .lineLimit(1)
                 .frame(width: width)
+            // The picture only says what the block is for, so it is gray: the number is what is
+            // read, and it is in the color of the text.
             if let icon {
-                EditorIconView(icon: icon, size: 14)
-                    .padding(.leading, 8)
+                EditorIconView(icon: icon, size: 12)
+                    .foregroundStyle(Color.secondary)
+                    .padding(.leading, 7)
             }
         }
         .frame(width: width, height: BlockSlider.height)
@@ -66,9 +69,10 @@ struct BlockSliderFace: View {
 /// range. `onBegin` is called at the press, `onChange` with each value, and `onEnd` at the
 /// release, so that the owner can make one step of what is a drag.
 struct BlockSlider: View {
-    /// The height of the block: the same as the buttons beside it.
-    static let height: CGFloat = 28
-    static let cornerRadius: CGFloat = 8
+    /// The height of the block: lower than the buttons beside it, which are 24 points, so that it
+    /// is a light block between them and not a bar that outweighs them, as 28 points was.
+    static let height: CGFloat = 20
+    static let cornerRadius: CGFloat = 6
     /// The width of the block for the strength of a mosaic, and for the dim of a spotlight, which
     /// has the picture of the dim in it as well.
     static let strengthWidth: CGFloat = 112

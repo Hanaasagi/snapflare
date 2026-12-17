@@ -12,11 +12,12 @@ import Testing
 @Suite("BarButton")
 struct BarButtonTests {
     private func button(
-        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true, prominent: Bool = false
+        _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true, prominent: Bool = false,
+        quiet: Bool = false
     ) -> BarButton {
         BarButton(
             icon: icon, title: "editor.action.undo", isSelected: selected, isProminent: prominent,
-            isEnabled: enabled, action: {})
+            isQuiet: quiet, isEnabled: enabled, action: {})
     }
 
     /// What the view asks for when nothing limits it.
@@ -26,11 +27,12 @@ struct BarButtonTests {
 
     private func rendered(
         _ icon: EditorIcon, selected: Bool = false, enabled: Bool = true, prominent: Bool = false,
-        colorScheme: ColorScheme = .light
+        quiet: Bool = false, colorScheme: ColorScheme = .light
     ) throws -> RenderedImage {
         try #require(
             RenderedImage(
-                button(icon, selected: selected, enabled: enabled, prominent: prominent),
+                button(
+                    icon, selected: selected, enabled: enabled, prominent: prominent, quiet: quiet),
                 colorScheme: colorScheme))
     }
 
@@ -98,6 +100,31 @@ struct BarButtonTests {
                 onLight.allSatisfy { $0.red < 110 && $0.green < 110 && $0.blue < 110 }, "\(icon)")
             #expect(
                 onDark.allSatisfy { $0.red > 150 && $0.green > 150 && $0.blue > 150 }, "\(icon)")
+        }
+    }
+
+    @Test("a quiet button has its picture gray until it is on, and is the same as another when on")
+    func quiet() throws {
+        /// The most opaque pixel of the picture: the color of the text is the most of it, and gray
+        /// is what is left of it at about two thirds or less.
+        func strongest(_ image: RenderedImage) -> Int {
+            drawn(image, alpha: 1).map { Int(image.pixel(column: $0.column, row: $0.row).alpha) }
+                .max() ?? 0
+        }
+        let frame = CGRect(x: 0, y: 0, width: 28, height: 24)
+        for icon in [EditorIcon.tool(.rectangle), .solidEllipse, .boxedText, .pixelate, .blur] {
+            for scheme in [ColorScheme.light, .dark] {
+                let plain = strongest(try rendered(icon, colorScheme: scheme))
+                let quiet = strongest(try rendered(icon, quiet: true, colorScheme: scheme))
+                #expect(plain > 150, "\(icon) in \(scheme) is not in the color of the text")
+                #expect(quiet > 60, "\(icon) in \(scheme) is not to be seen: \(quiet)")
+                #expect(
+                    quiet * 10 < plain * 8, "\(icon) in \(scheme) is not gray: \(quiet), \(plain)")
+            }
+            // When it is on, the picture is in the accent color, as with any other button.
+            let on = try rendered(icon, selected: true)
+            let quietOn = try rendered(icon, selected: true, quiet: true)
+            #expect(on.differences(from: quietOn, in: frame, tolerance: 2) == 0, "\(icon) on")
         }
     }
 

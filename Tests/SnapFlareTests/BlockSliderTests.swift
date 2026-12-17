@@ -33,7 +33,7 @@ struct BlockSliderTests {
         view: BlockSliderMouseView, log: Log
     ) {
         let log = Log()
-        let view = BlockSliderMouseView(frame: NSRect(x: 0, y: 0, width: width, height: 28))
+        let view = BlockSliderMouseView(frame: NSRect(x: 0, y: 0, width: width, height: 20))
         view.range = range
         view.onBegin = { log.events.append("begin") }
         view.onChange = { log.events.append("change \($0)") }
@@ -235,7 +235,7 @@ struct BlockSliderTests {
         return (host, window, try #require(mouseViews(in: host).first))
     }
 
-    @Test("the block is 112 points wide, and 132 with the picture of the dim, and 28 high")
+    @Test("the block is 112 points wide, and 132 with the picture of the dim, and 20 high")
     func sizes() {
         func fitting(_ view: some View) -> CGSize {
             NSHostingView(rootView: view).fittingSize
@@ -247,14 +247,14 @@ struct BlockSliderTests {
             value: 55, range: 10...90, name: "editor.attr.dim", width: BlockSlider.dimWidth,
             icon: .dim, onBegin: {}, onChange: { _ in }, onEnd: {})
 
-        #expect(fitting(strength) == CGSize(width: 112, height: 28))
-        #expect(fitting(dim) == CGSize(width: 132, height: 28))
+        #expect(fitting(strength) == CGSize(width: 112, height: 20))
+        #expect(fitting(dim) == CGSize(width: 132, height: 20))
         // Whatever the value, the size is the same: the number never moves the block.
         for value in [10, 25, 55, 100] {
             let other = BlockSlider(
                 value: value, range: 10...100, name: "editor.attr.strength", onBegin: {},
                 onChange: { _ in }, onEnd: {})
-            #expect(fitting(other) == CGSize(width: 112, height: 28), "value \(value)")
+            #expect(fitting(other) == CGSize(width: 112, height: 20), "value \(value)")
         }
     }
 
@@ -269,7 +269,7 @@ struct BlockSliderTests {
         let (host, window, view) = try hosted(slider)
         _ = (host, window)
 
-        #expect(view.frame.size == CGSize(width: 112, height: 28))
+        #expect(view.frame.size == CGSize(width: 112, height: 20))
         view.mouseDown(with: mouse(.leftMouseDown, x: 90))
         view.mouseUp(with: mouse(.leftMouseUp, x: 90))
 
@@ -365,7 +365,9 @@ struct BlockSliderTests {
 
     /// The columns of `row` of `image` that are filled, which is the part of the block that the
     /// accent color covers: a blend that is more opaque than the track alone. The rows to ask are
-    /// the ones above and below the number, where there is no text, and not in the corners.
+    /// the ones above and below the number, where there is no text: the number is in the rows 6 to
+    /// 14 of the 20, and the rows 3 and 16 are clear of it. The rounding of the corners takes no
+    /// more than a column off each end of them.
     private func filledColumns(_ image: RenderedImage, row: Int) -> Range<Int>? {
         // The track alone is 7 % of the primary color, the filled part 22 % of the accent color
         // over it: alphas of 18 and 70 out of 255.
@@ -376,12 +378,12 @@ struct BlockSliderTests {
     func filledPartIsAsWideAsTheNumber() throws {
         for (value, expected) in [(50, 56), (10, 11), (80, 90), (100, 112), (25, 28)] {
             let image = try #require(RenderedImage(BlockSliderFace(value: value)))
-            #expect(image.width == 112 && image.height == 28)
-            let top = try #require(filledColumns(image, row: 7), "value \(value)")
+            #expect(image.width == 112 && image.height == 20)
+            let top = try #require(filledColumns(image, row: 3), "value \(value)")
             #expect(top.lowerBound <= 1, "value \(value) begins at \(top.lowerBound)")
             #expect(abs(top.upperBound - expected) <= 1, "value \(value): \(top) not \(expected)")
             // The end of the filled part is straight: the same column near the bottom.
-            let bottom = try #require(filledColumns(image, row: 22), "value \(value)")
+            let bottom = try #require(filledColumns(image, row: 16), "value \(value)")
             #expect(abs(bottom.upperBound - top.upperBound) <= 1, "value \(value)")
         }
     }
@@ -393,12 +395,20 @@ struct BlockSliderTests {
         let drawn = try #require(
             RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim)))
 
-        #expect(plain.width == 132 && drawn.width == 132 && drawn.height == 28)
-        // The picture is in the columns from 8 to 22; the middle of the block is the same.
-        let left = CGRect(x: 6, y: 4, width: 18, height: 20)
-        let middle = CGRect(x: 50, y: 4, width: 32, height: 20)
+        #expect(plain.width == 132 && drawn.width == 132 && drawn.height == 20)
+        // The picture is in the columns from 8 to 18; the middle of the block is the same.
+        let left = CGRect(x: 5, y: 3, width: 16, height: 14)
+        let middle = CGRect(x: 50, y: 3, width: 32, height: 14)
         #expect(drawn.differences(from: plain, in: left) > 20)
         #expect(drawn.differences(from: plain, in: middle) == 0)
+
+        // It is gray: it says what the block is for, and the number is what is read. The most
+        // opaque pixel of it is the color of the text at half its strength over the block; the
+        // text itself would be all of it, 255 of 255.
+        let strongest = (5..<21).flatMap { column in
+            (3..<17).map { drawn.pixel(column: column, row: $0).alpha }
+        }.max()
+        #expect((120..<200).contains(Int(strongest ?? 0)), "\(strongest ?? 0)")
     }
 
     @Test("hover and drag make the filled part stronger, and off makes the block faint")
@@ -416,10 +426,10 @@ struct BlockSliderTests {
     }
 
     /// The columns of `image`, from `start` on, that have text in them: dark and opaque ink
-    /// between the rows 6 and 22, which the track and the filled part are not.
+    /// between the rows 3 and 17, which the track and the filled part are not.
     private func textColumns(_ image: RenderedImage, from start: Int = 0) -> ClosedRange<Int>? {
         let columns = (start..<image.width).filter { column in
-            (6..<22).contains { image.pixel(column: column, row: $0).isDark }
+            (3..<17).contains { image.pixel(column: column, row: $0).isDark }
         }
         guard let first = columns.first, let last = columns.last else { return nil }
         return first...last

@@ -210,10 +210,12 @@ private func key(_ name: String) -> LocalizedStringKey {
 
 /// A few pictures of which one is on, for a choice between two or three things that a picture
 /// says better than a word: the two effects of a mosaic, a shape hollow or solid, a text with and
-/// without a box (M10.8). It looks like a segmented control, but is as wide as its pictures are:
-/// the system's control in a SwiftUI picker takes about 145 points for each segment, whatever is
-/// on it, and the bar has 600. The name of each picture is its tooltip and what VoiceOver says,
-/// and the group has the name of what it sets.
+/// without a box (M10.8). They are drawn as the three widths are, with nothing around them: the
+/// one that is on is in the accent color on its tint, and the others are gray. A box behind the
+/// group would be one more block of gray in a row that is meant to be light, and a segmented
+/// control of the system takes about 145 points for each segment, whatever is on it, where the
+/// bar has 600. The name of each picture is its tooltip and what VoiceOver says, and the group has
+/// the name of what it sets.
 private struct IconChoice<Value: Hashable>: View {
     let values: [Value]
     let selected: Value
@@ -227,16 +229,14 @@ private struct IconChoice<Value: Hashable>: View {
     var body: some View {
         HStack(spacing: 2) {
             ForEach(values, id: \.self) { value in
-                BarButton(icon: icon(value), title: name(value), isSelected: value == selected) {
+                BarButton(
+                    icon: icon(value), title: name(value), isSelected: value == selected,
+                    isQuiet: true
+                ) {
                     choose(value)
                 }
             }
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(0.07))
-        )
         .named(label)
     }
 }
@@ -337,7 +337,9 @@ extension TextSize {
 }
 
 /// One of the three widths, drawn as a short line of that thickness, or, for the brush of a
-/// mosaic, as a dot of that size: the brush is a round stamp, and a line says less about it.
+/// mosaic, as a dot of that size: the brush is a round stamp, and a line says less about it. A
+/// line or a dot is a solid shape, and in the color of the text it would be a heavy blot on the
+/// card: it is gray, and in the accent color when it is the one that is on.
 struct WidthButton: View {
     enum Shape {
         case line
@@ -355,7 +357,7 @@ struct WidthButton: View {
             picture
                 .frame(width: 28, height: 24)
         }
-        .buttonStyle(BarButtonStyle(isSelected: isSelected))
+        .buttonStyle(BarButtonStyle(isSelected: isSelected, isQuiet: true))
         .help(Text(name, bundle: .snapflare))
         .accessibilityLabel(Text(name, bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
