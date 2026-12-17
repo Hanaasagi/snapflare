@@ -28,12 +28,19 @@ struct BlockSliderTests {
             windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
     }
 
+    /// A keeper that sets nothing and has no timer going, for what is not about the cursor: the
+    /// real one would set the cursor of the test process and tick on after the test.
+    private func quietKeeper() -> CursorKeeper {
+        CursorKeeper(apply: { _ in }, repeater: FakeRepeater().repeater)
+    }
+
     /// A mouse view the size of the block of the mosaic, with everything it reports in `log`.
     private func makeView(range: ClosedRange<Int> = 25...100, width: CGFloat = 112) -> (
         view: BlockSliderMouseView, log: Log
     ) {
         let log = Log()
-        let view = BlockSliderMouseView(frame: NSRect(x: 0, y: 0, width: width, height: 20))
+        let view = BlockSliderMouseView(
+            frame: NSRect(x: 0, y: 0, width: width, height: 20), cursorKeeper: quietKeeper())
         view.range = range
         view.onBegin = { log.events.append("begin") }
         view.onChange = { log.events.append("change \($0)") }
@@ -188,22 +195,230 @@ struct BlockSliderTests {
         #expect(!view.mouseDownCanMoveWindow)
     }
 
-    @Test("its areas are always active, because the window of the card is never the key window")
-    func trackingAreas() {
+    /// The areas the view has made: the ones that have it for their owner.
+    private func ownAreas(of view: NSView) -> [NSTrackingArea] {
+        view.trackingAreas.filter { $0.owner === view }
+    }
+
+    @Test("the mouse is heard whatever the app is doing, because the card is never the key window")
+    func movesAreAlwaysActive() throws {
         let (view, _) = makeView()
 
         view.updateTrackingAreas()
 
-        let area = view.trackingAreas.first
-        #expect(view.trackingAreas.count == 1)
+        let moves = try #require(ownAreas(of: view).first { $0.options.contains(.mouseMoved) })
         for option: NSTrackingArea.Options in [
-            .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect,
+            .mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect,
         ] {
-            #expect(area?.options.contains(option) == true, "\(option)")
+            #expect(moves.options.contains(option), "\(option)")
         }
-        // Updating them again does not pile them up.
+    }
+
+    @Test("the cursor update is asked for in the active app, in an area of its own")
+    func updatesAreInTheActiveApp() throws {
+        let (view, _) = makeView()
+
         view.updateTrackingAreas()
-        #expect(view.trackingAreas.count == 1)
+
+        let updates = try #require(
+            ownAreas(of: view).first { $0.options.contains(.cursorUpdate) })
+        for option: NSTrackingArea.Options in [.cursorUpdate, .activeInActiveApp, .inVisibleRect] {
+            #expect(updates.options.contains(option), "\(option)")
+        }
+        #expect(!updates.options.contains(.activeAlways))
+    }
+
+    @Test("no area asks for a cursor update and is active always: the SDK does not support that")
+    func noAreaMixesTheTwo() {
+        let (view, _) = makeView()
+
+        view.updateTrackingAreas()
+
+        #expect(!ownAreas(of: view).isEmpty)
+        for area in ownAreas(of: view) {
+            let both = area.options.contains(.cursorUpdate) && area.options.contains(.activeAlways)
+            #expect(!both, "\(area.options)")
+        }
+    }
+
+    @Test("updating the areas again leaves the same two, and the ones of others alone")
+    func areasAreKept() {
+        let (view, _) = makeView()
+        let other = NSObject()
+        let foreign = NSTrackingArea(
+            rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: other,
+            userInfo: nil)
+        view.addTrackingArea(foreign)
+
+        view.updateTrackingAreas()
+        let first = ownAreas(of: view)
+        view.updateTrackingAreas()
+        let second = ownAreas(of: view)
+
+        #expect(first.count == 2)
+        #expect(second.count == 2)
+        // The same areas, not new ones that AppKit would have to take into account again, with
+        // the pointer already in the block, each time SwiftUI updates the view.
+        #expect(zip(first, second).allSatisfy { $0 === $1 })
+        #expect(view.trackingAreas.contains { $0 === foreign })
+    }
+
+    // MARK: The cursor
+
+    /// A mouse view whose cursor is held by a keeper of its own: what the keeper sets goes to
+    /// `applied`, and its timer ticks when `timer` says, so that a test sees the cursor without a
+    /// screen.
+    private func makeCursorView() -> (
+        view: BlockSliderMouseView, applied: AppliedCursors, timer: FakeRepeater
+    ) {
+        let applied = AppliedCursors()
+        let timer = FakeRepeater()
+        let view = BlockSliderMouseView(
+            frame: NSRect(x: 0, y: 0, width: 112, height: 20),
+            cursorKeeper: CursorKeeper(apply: applied.apply, repeater: timer.repeater))
+        return (view, applied, timer)
+    }
+
+    /// Whether every cursor that was set is the left and right arrow, and there was one.
+    private func allResize(_ applied: AppliedCursors) -> Bool {
+        !applied.all.isEmpty && applied.all.allSatisfy { $0 === NSCursor.resizeLeftRight }
+    }
+
+    @Test("a cursor update puts the left and right arrow on, and holds it for a moment")
+    func cursorUpdateTakesTheCursor() {
+        let (view, applied, timer) = makeCursorView()
+
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+
+        #expect(applied.all.count == 1)
+        #expect(allResize(applied))
+        timer.fire(CursorKeeper.repeats)
+        #expect(applied.all.count == 1 + CursorKeeper.repeats)
+        #expect(allResize(applied))
+        #expect(!timer.isRunning)
+    }
+
+    @Test("the pointer coming in takes the cursor at once, with the hover")
+    func enteringTakesTheCursor() {
+        let (view, applied, _) = makeCursorView()
+        var hovering: [Bool] = []
+        view.onHover = { hovering.append($0) }
+
+        view.mouseEntered(with: crossing(.mouseEntered))
+
+        #expect(applied.all.count == 1)
+        #expect(allResize(applied))
+        #expect(hovering == [true])
+    }
+
+    @Test("a pointer that moves in the block takes the cursor again, once the hold is over")
+    func movingTakesTheCursorAgain() {
+        let (view, applied, timer) = makeCursorView()
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        timer.fire(CursorKeeper.repeats)
+        let before = applied.all.count
+        #expect(!timer.isRunning)
+
+        view.mouseMoved(with: mouse(.mouseMoved, x: 40))
+
+        #expect(applied.all.count == before + 1)
+        #expect(allResize(applied))
+        #expect(timer.isRunning)
+    }
+
+    @Test("a block that is switched off takes no cursor, and lets go of the one it holds")
+    func disabledTakesNoCursor() {
+        let (view, applied, timer) = makeCursorView()
+        view.isEnabled = false
+
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        view.mouseEntered(with: crossing(.mouseEntered))
+        view.mouseMoved(with: mouse(.mouseMoved, x: 40))
+
+        #expect(applied.all.isEmpty)
+        #expect(!timer.isRunning)
+
+        view.isEnabled = true
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        #expect(timer.isRunning)
+        let held = applied.all.count
+
+        view.isEnabled = false
+        timer.fire(3)
+
+        #expect(applied.all.count == held)
+        #expect(!timer.isRunning)
+    }
+
+    @Test("going out of the block lets go of the cursor")
+    func exitingLetsGo() {
+        let (view, applied, timer) = makeCursorView()
+        view.mouseEntered(with: crossing(.mouseEntered))
+        #expect(timer.isRunning)
+        let held = applied.all.count
+
+        view.mouseExited(with: crossing(.mouseExited))
+        timer.fire(3)
+
+        #expect(applied.all.count == held)
+        #expect(!timer.isRunning)
+    }
+
+    @Test("a press and a drag keep the cursor, also where the pointer is out of the block")
+    func dragKeepsTheCursor() {
+        let (view, applied, timer) = makeCursorView()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        #expect(applied.all.count == 1)
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 900, y: -40))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: -80, y: 400))
+
+        #expect(applied.all.count == 3)
+        #expect(allResize(applied))
+        #expect(timer.isRunning)
+    }
+
+    @Test("a release in the block goes on holding the cursor, and one outside lets it go")
+    func releaseHoldsOrLetsGo() {
+        let inside = makeCursorView()
+        inside.view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        inside.view.mouseUp(with: mouse(.leftMouseUp, x: 60))
+        #expect(inside.timer.isRunning)
+
+        let outside = makeCursorView()
+        outside.view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        outside.view.mouseDragged(with: mouse(.leftMouseDragged, x: 900, y: -40))
+        let held = outside.applied.all.count
+        outside.view.mouseUp(with: mouse(.leftMouseUp, x: 900, y: -40))
+        outside.timer.fire(3)
+
+        #expect(outside.applied.all.count == held)
+        #expect(!outside.timer.isRunning)
+    }
+
+    @Test("a block that goes out of its window, or is hidden, lets go of the cursor")
+    func leavingLetsGo() {
+        let (view, applied, timer) = makeCursorView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: window.contentRect(forFrameRect: window.frame))
+        window.contentView = content
+        content.addSubview(view)
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        #expect(timer.isRunning)
+
+        view.removeFromSuperview()
+        timer.fire(3)
+
+        #expect(applied.all.count == 1)
+        #expect(!timer.isRunning)
+
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        #expect(timer.isRunning)
+        view.viewDidHide()
+        #expect(!timer.isRunning)
     }
 
     // MARK: In SwiftUI

@@ -152,7 +152,8 @@ struct BlockSliderMouse: NSViewRepresentable {
     func updateNSView(_ view: BlockSliderMouseView, context: Context) {
         view.range = range
         view.isEnabled = context.environment.isEnabled
-        view.toolTip = tooltip
+        // The same words are not put on again: SwiftUI updates the view with each step of a drag.
+        if view.toolTip != tooltip { view.toolTip = tooltip }
         view.onBegin = onBegin
         view.onChange = onChange
         view.onEnd = onEnd
@@ -178,6 +179,7 @@ final class BlockSliderMouseView: NSView {
             guard isEnabled != oldValue else { return }
             window?.invalidateCursorRects(for: self)
             if !isEnabled {
+                cursorKeeper.release()
                 if isDragging { finish() }
                 onHover(false)
             }
@@ -192,6 +194,21 @@ final class BlockSliderMouseView: NSView {
     /// Whether a drag is on: the press has begun it and the release has not ended it.
     private(set) var isDragging = false
 
+    /// What puts the cursor on and holds it for a moment, because it may be taken back late.
+    private let cursorKeeper: CursorKeeper
+
+    /// - Parameter cursorKeeper: What sets the cursor. A test passes one with a timer of its own,
+    ///   for a real cursor needs the screen.
+    init(frame: NSRect = .zero, cursorKeeper: CursorKeeper = CursorKeeper()) {
+        self.cursorKeeper = cursorKeeper
+        super.init(frame: frame)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
     override var mouseDownCanMoveWindow: Bool { false }
 
     /// A press on it is for it, also when the window was not the one in front: the same as a
@@ -200,35 +217,67 @@ final class BlockSliderMouseView: NSView {
 
     // MARK: The cursor and the hover
 
-    /// The areas are always active, because the window of the card is never the key one.
+    /// The two areas of the view. The mouse is heard whatever the app is doing, because the window
+    /// of the card is never the key one. The cursor update is asked for in an area of its own:
+    /// the SDK says that `.activeAlways` is not supported for `.cursorUpdate` (ADR-031), so the
+    /// two never share an area, and the update is only for an app that is active, as the system
+    /// lets no other app change the cursor.
+    private lazy var ownAreas: [NSTrackingArea] = [
+        NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil),
+        NSTrackingArea(
+            rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect],
+            owner: self, userInfo: nil),
+    ]
+
+    /// The areas follow the visible rect by themselves, so they are put on once and left. An area
+    /// that is made again with the pointer already in the block is entered again, and the areas
+    /// of others, the tooltip's among them, are not this view's to take away.
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(
-            NSTrackingArea(
-                rect: .zero,
-                options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
-                owner: self, userInfo: nil))
+        for area in ownAreas where !trackingAreas.contains(where: { $0 === area }) {
+            addTrackingArea(area)
+        }
     }
 
     override func resetCursorRects() {
         if isEnabled { addCursorRect(bounds, cursor: .resizeLeftRight) }
     }
 
+    /// The system says that the cursor may have changed: the pointer came into the block.
     override func cursorUpdate(with event: NSEvent) {
         if isEnabled {
-            NSCursor.resizeLeftRight.set()
+            claimCursor()
         } else {
             super.cursorUpdate(with: event)
         }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        if isEnabled { onHover(true) }
+        guard isEnabled else { return }
+        claimCursor()
+        onHover(true)
+    }
+
+    /// A pointer that moves in the block asks for the cursor again: that is what puts it back
+    /// when something took it back after the hold was over, with nothing else to say so.
+    override func mouseMoved(with event: NSEvent) {
+        if isEnabled { claimCursor() }
     }
 
     override func mouseExited(with event: NSEvent) {
+        cursorKeeper.release()
         onHover(false)
+    }
+
+    /// Puts the left and right arrow on and holds it for a moment (`CursorKeeper`). The system
+    /// may set the cursor back after it was set, and nothing says when that is over (ADR-017,
+    /// ADR-031). The first version set it once, in an area that the SDK does not support, and on
+    /// a real mouse it flashed to the left and right arrow and back to the arrow (M10.8, L4).
+    private func claimCursor() {
+        cursorKeeper.hold(.resizeLeftRight)
     }
 
     // MARK: The press, the drag and the release
@@ -238,13 +287,17 @@ final class BlockSliderMouseView: NSView {
         // A release that never came, as when the view was taken out of its window: end it first.
         if isDragging { finish() }
         isDragging = true
+        claimCursor()
         onDrag(true)
         onBegin()
         change(to: event)
     }
 
+    /// The cursor stays the left and right arrow for the whole drag, also where the pointer is
+    /// out of the block.
     override func mouseDragged(with event: NSEvent) {
         guard isDragging else { return }
+        claimCursor()
         change(to: event)
     }
 
@@ -253,18 +306,24 @@ final class BlockSliderMouseView: NSView {
         change(to: event)
         finish()
         // The mouse may have been let go outside the block, where nothing told it that it left.
-        onHover(bounds.contains(convert(event.locationInWindow, from: nil)))
+        let isInside = bounds.contains(convert(event.locationInWindow, from: nil))
+        if !isInside { cursorKeeper.release() }
+        onHover(isInside)
     }
 
     /// A drag does not end by itself when the view goes out of its window or is hidden, since
     /// the release is then not for it: the owner is told, so that what it holds open is closed.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil, isDragging { finish() }
+        if window == nil {
+            cursorKeeper.release()
+            if isDragging { finish() }
+        }
     }
 
     override func viewDidHide() {
         super.viewDidHide()
+        cursorKeeper.release()
         if isDragging { finish() }
     }
 
