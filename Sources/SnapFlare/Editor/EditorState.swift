@@ -199,6 +199,9 @@ final class EditorState: ObservableObject {
     /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
     private var copied: Copied?
     private var drag: Drag?
+    /// A drag of a slider of the attribute card, from the press to the release (M10.8): see
+    /// `beginAdjusting()`.
+    private var adjusting: Adjusting?
     /// The handle of what is selected, or of what the crop tool chose, that the mouse is on or
     /// presses (M10.7): the canvas draws it larger. It changes with the mouse and only the canvas
     /// shows it, so, like `draft`, it does not wake the bar: the canvas hears of it from
@@ -224,6 +227,20 @@ final class EditorState: ObservableObject {
     /// What waits for the state to be idle: see `whenIdle(_:)`.
     private var waiting: [@MainActor () -> Void] = []
     private var isSettling = false
+
+    /// What a drag of a slider needs to know to be one step of the history and one write of what
+    /// is remembered.
+    private struct Adjusting {
+        /// The annotations, and the steps that could be redone, as they were at the press: if the
+        /// drag ends where it began, it leaves the history as it was.
+        let annotations: [Annotation]
+        let redoStack: [Snapshot]
+        /// How each tool drew at the press: what is written to the memory at the release is what
+        /// differs from it.
+        let toolStyles: [AnnotationKind: AnnotationStyle]
+        /// Whether the drag has made its step of the history: at its first change.
+        var hasStep = false
+    }
 
     private enum Drag {
         case drawing(kind: AnnotationKind, start: CGPoint, style: AnnotationStyle)
@@ -304,8 +321,11 @@ final class EditorState: ObservableObject {
 
     /// Writes the style of each tool that is not what it was. Only those: a window that changed
     /// one tool does not write over what another window changed in a second one.
+    ///
+    /// While a slider is dragged nothing is written: the styles pass through every percent on the
+    /// way, and the release writes the one that it ended on (`endAdjusting()`).
     private func rememberToolStyles(changedFrom old: [AnnotationKind: AnnotationStyle]) {
-        guard let memory else { return }
+        guard let memory, adjusting == nil else { return }
         for kind in EditorStyleMemory.kinds {
             guard let style = toolStyles[kind], style != old[kind] else { continue }
             memory.setStyle(style, for: kind)
@@ -630,7 +650,7 @@ final class EditorState: ObservableObject {
     /// crop tool for another one is giving the crop up. The same tool again changes nothing.
     /// Either way a text that is being typed ends: a click on the bar is a click outside the text.
     func selectTool(_ tool: EditorTool) {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         endTextEditing()
         guard tool != self.tool else { return }
         if tool == .crop { toolBeforeCrop = self.tool }
@@ -648,7 +668,7 @@ final class EditorState: ObservableObject {
     /// selected and the crop tool, has none, and a click on it changes nothing. A click that ended
     /// the typing of a text did that and no more.
     func pressTool(_ tool: EditorTool) {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         let wasTyping = isEditingText
         let wasOn = tool == self.tool
         selectTool(tool)
@@ -676,7 +696,7 @@ final class EditorState: ObservableObject {
     /// - Parameter clickCount: Which press of a series it is: 2 for the second of a double click,
     ///   which with the select tool types in a text again.
     func pointerDown(at point: CGPoint, clickCount: Int = 1) {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         // A press on the canvas ends the typing of a text, and then does what it does.
         endTextEditing()
         beforeDrag = annotations
@@ -1050,7 +1070,7 @@ final class EditorState: ObservableObject {
     /// What waited for the typing to end runs after the undo, not before it: the step that is
     /// undone is the user's, and not a result that came in meanwhile.
     func undo() {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         defer { settle() }
         finishTextEditing()
         nudging = nil
@@ -1061,7 +1081,7 @@ final class EditorState: ObservableObject {
 
     /// The same for what waited as with `undo()`; it would also end what could be redone.
     func redo() {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         defer { settle() }
         finishTextEditing()
         nudging = nil
@@ -1097,7 +1117,7 @@ final class EditorState: ObservableObject {
     }
 
     func deleteSelection() {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         endTextEditing()
         guard let selected = selectedAnnotation else { return }
         record(annotations)
@@ -1120,7 +1140,7 @@ final class EditorState: ObservableObject {
     ///   another view have it.
     @discardableResult
     func nudge(by delta: CGSize) -> Bool {
-        guard !isBusy, drag == nil, textEditing == nil else { return false }
+        guard !isBusy, drag == nil, adjusting == nil, textEditing == nil else { return false }
         if tool == .crop {
             guard let chosen = cropSelection else { return false }
             let moved = CropGeometry.moved(chosen, by: delta, within: picture)
@@ -1150,7 +1170,7 @@ final class EditorState: ObservableObject {
     /// has chosen a selection, and no text is typed. The window gives the key to what it is
     /// for otherwise.
     var canNudge: Bool {
-        guard !isBusy, drag == nil, textEditing == nil else { return false }
+        guard !isBusy, drag == nil, adjusting == nil, textEditing == nil else { return false }
         return tool == .crop ? cropSelection != nil : selectedAnnotation != nil
     }
 
@@ -1186,7 +1206,7 @@ final class EditorState: ObservableObject {
     /// a drawing tool on, a drag on it would draw another annotation instead of moving it. The
     /// tool is not a step of the history, so undoing the paste does not bring the old tool back.
     func paste() {
-        guard !isBusy, drag == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil else { return }
         endTextEditing()
         guard var copy = copied else { return }
         copy.pasted += 1
@@ -1249,8 +1269,9 @@ final class EditorState: ObservableObject {
     /// How dark the picture is outside the spotlights. There is one dim for all of them, so this
     /// changes every spotlight on the image, and what the next one starts with; with a spotlight
     /// selected, or the spotlight tool on and nothing selected. It is one step of the history
-    /// when some spotlight had another dim; with none on the image, or all of them dimmed so
-    /// already, there is none. For anything else this does nothing.
+    /// when some spotlight had another dim (one for a whole drag of the slider, see
+    /// `beginAdjusting()`); with none on the image, or all of them dimmed so already, there is
+    /// none. For anything else this does nothing.
     func setDim(_ dim: SpotlightDim) {
         guard !isBusy, drag == nil, textEditing == nil else { return }
         let kind = selectedAnnotation?.kind ?? tool.kind
@@ -1259,13 +1280,58 @@ final class EditorState: ObservableObject {
         guard annotations.contains(where: { $0.kind == .spotlight && $0.style.dim != dim }) else {
             return
         }
-        record(annotations)
+        recordStyleStep()
         annotations = annotations.map { annotation in
             guard annotation.kind == .spotlight else { return annotation }
             var changed = annotation
             changed.style.dim = dim
             return changed
         }
+    }
+
+    // MARK: Sliders
+
+    /// A drag of a slider of the card begins (M10.8): the press on it. Every percent that the
+    /// slider goes through is a change of style, and the whole drag is to be one step of the
+    /// history and one write of what is remembered, so until `endAdjusting()` the changes of
+    /// style make a step at the first of them only and write nothing, and undo and redo wait, and
+    /// so do what else changes the annotations, the selection or the tool: a press on the canvas,
+    /// another tool, Delete, paste and the arrow keys, as they do in a drag of the canvas.
+    /// It does nothing while Copy or Save is on, or in the middle of a drag of the canvas.
+    func beginAdjusting() {
+        guard !isBusy, drag == nil, adjusting == nil else { return }
+        adjusting = Adjusting(
+            annotations: annotations, redoStack: redoStack, toolStyles: toolStyles)
+    }
+
+    /// The drag of the slider ends: the release, or the slider going away in the middle of it.
+    /// What the drag changed is written to what is remembered, and when it ended where it began
+    /// there is no step of the history to show for it.
+    func endAdjusting() {
+        guard let finished = adjusting else { return }
+        adjusting = nil
+        if finished.hasStep, annotations == finished.annotations,
+            undoStack.last == Snapshot(annotations: finished.annotations, crop: crop)
+        {
+            undoStack.removeLast()
+            redoStack = finished.redoStack
+        }
+        rememberToolStyles(changedFrom: finished.toolStyles)
+        settle()
+    }
+
+    /// Whether a drag of a slider is going on.
+    var isAdjusting: Bool { adjusting != nil }
+
+    /// The step of the history for a change of style of what is selected: the annotations as
+    /// they are before the change. In a drag of a slider it is made by the first change, and the
+    /// ones that follow change what the first step undoes.
+    private func recordStyleStep() {
+        if adjusting != nil {
+            guard adjusting?.hasStep == false else { return }
+            adjusting?.hasStep = true
+        }
+        record(annotations)
     }
 
     /// Changes the text that is being typed, or else the selected annotation, which can be undone.
@@ -1300,7 +1366,7 @@ final class EditorState: ObservableObject {
             var style = selected.style
             change(&style)
             guard style != selected.style else { return }
-            record(annotations)
+            recordStyleStep()
             var changed = selected
             changed.style = style
             // A region whose look the user changed is no longer the automatic mosaic's.
@@ -1406,6 +1472,9 @@ final class EditorState: ObservableObject {
         endTextEditing()
         if drag != nil { cancelDrag() }
         isBusy = true
+        // A drag of a slider that is on ends here, and the changes that it still makes do not
+        // come in: the state is busy.
+        endAdjusting()
     }
 
     func endExport() {
@@ -1475,7 +1544,7 @@ final class EditorState: ObservableObject {
         settle()
     }
 
-    private var isIdle: Bool { !isBusy && drag == nil && textEditing == nil }
+    private var isIdle: Bool { !isBusy && drag == nil && textEditing == nil && adjusting == nil }
 
     /// Runs what waits, one after the other, as long as the state is idle: one of them may start
     /// something that is not (a Copy), and the rest wait for the end of that. What runs here can
