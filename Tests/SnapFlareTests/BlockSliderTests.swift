@@ -1,0 +1,443 @@
+import AppKit
+import SwiftUI
+import Testing
+
+@testable import SnapFlare
+
+/// The block slider of the attribute card (F-005, M10.8, ADR-046): the AppKit view that follows
+/// the mouse from the press to the release, the face that is as wide as its number, and how
+/// SwiftUI puts them together. The arithmetic is `BlockSliderGeometryTests`'s. How the block feels
+/// under a real mouse, in the panel of the card that is never the key window, is for L4.
+@MainActor
+@Suite("BlockSlider")
+struct BlockSliderTests {
+    /// What the mouse view reported, in order.
+    private final class Log {
+        var events: [String] = []
+    }
+
+    private func mouse(_ type: NSEvent.EventType, x: CGFloat, y: CGFloat = 14) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: NSPoint(x: x, y: y), modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    private func crossing(_ type: NSEvent.EventType) -> NSEvent {
+        NSEvent.enterExitEvent(
+            with: type, location: NSPoint(x: 5, y: 5), modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+    }
+
+    /// A mouse view the size of the block of the mosaic, with everything it reports in `log`.
+    private func makeView(range: ClosedRange<Int> = 25...100, width: CGFloat = 112) -> (
+        view: BlockSliderMouseView, log: Log
+    ) {
+        let log = Log()
+        let view = BlockSliderMouseView(frame: NSRect(x: 0, y: 0, width: width, height: 28))
+        view.range = range
+        view.onBegin = { log.events.append("begin") }
+        view.onChange = { log.events.append("change \($0)") }
+        view.onEnd = { log.events.append("end") }
+        view.onHover = { log.events.append("hover \($0)") }
+        view.onDrag = { log.events.append("drag \($0)") }
+        return (view, log)
+    }
+
+    // MARK: The mouse
+
+    @Test("a press takes the value from the point, a drag follows the mouse, the release ends it")
+    func pressDragRelease() {
+        let (view, log) = makeView()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 84))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 28))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 28))
+
+        // The release is inside the block, so the mouse is still over it.
+        #expect(
+            log.events == [
+                "drag true", "begin", "change 50", "change 75", "change 25", "change 25",
+                "drag false", "end", "hover true",
+            ], "\(log.events)")
+        #expect(!view.isDragging)
+    }
+
+    @Test("a drag that leaves the block stays at the end of the range, and the release lets go")
+    func dragBeyondTheEnds() {
+        let (view, log) = makeView(range: 10...90, width: 132)
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 66))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: -80, y: 400))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 900, y: -40))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 900, y: -40))
+
+        let changes = log.events.filter { $0.hasPrefix("change") }
+        #expect(changes == ["change 50", "change 10", "change 90", "change 90"], "\(changes)")
+        // Let go far from the block: the mouse is not over it any more.
+        #expect(log.events.last == "hover false", "\(log.events)")
+    }
+
+    @Test("a drag or a release that no press began does nothing")
+    func noPressNoDrag() {
+        let (view, log) = makeView()
+
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 50))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 50))
+
+        #expect(log.events.isEmpty, "\(log.events)")
+    }
+
+    @Test("a disabled block takes the press and does nothing with it")
+    func disabled() {
+        let (view, log) = makeView()
+        view.isEnabled = false
+        log.events.removeAll()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 84))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 84))
+        view.mouseEntered(with: crossing(.mouseEntered))
+
+        #expect(log.events.isEmpty, "\(log.events)")
+    }
+
+    @Test("a block that is switched off in a drag ends it, once, and is deaf to the rest of it")
+    func switchedOffInTheDrag() {
+        let (view, log) = makeView()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.isEnabled = false
+
+        #expect(log.events.filter { $0 == "end" }.count == 1, "\(log.events)")
+        #expect(log.events.contains("drag false"), "\(log.events)")
+        #expect(!view.isDragging)
+        let seen = log.events.count
+
+        // The mouse is still down: what it does until the release is nothing.
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 84))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 84))
+        #expect(log.events.count == seen, "\(log.events)")
+    }
+
+    @Test("a block that is hidden in a drag ends it, once")
+    func hidingTheBlockEndsTheDrag() {
+        let (view, log) = makeView()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.viewDidHide()
+
+        #expect(log.events.filter { $0 == "end" }.count == 1, "\(log.events)")
+        #expect(log.events.contains("drag false"), "\(log.events)")
+        #expect(!view.isDragging)
+
+        // Hidden when no drag is on is not an end of anything.
+        view.viewDidHide()
+        #expect(log.events.filter { $0 == "end" }.count == 1, "\(log.events)")
+    }
+
+    @Test("a block that goes out of its window in a drag ends it, once")
+    func leavingTheWindowEndsTheDrag() {
+        let (view, log) = makeView()
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 200, height: 60), styleMask: [.titled],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let content = NSView(frame: window.contentRect(forFrameRect: window.frame))
+        window.contentView = content
+        content.addSubview(view)
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.removeFromSuperview()
+
+        #expect(log.events.filter { $0 == "end" }.count == 1, "\(log.events)")
+        #expect(log.events.contains("drag false"), "\(log.events)")
+        #expect(!view.isDragging)
+
+        // The release that comes to nobody is nothing.
+        view.mouseUp(with: mouse(.leftMouseUp, x: 56))
+        #expect(log.events.filter { $0 == "end" }.count == 1, "\(log.events)")
+    }
+
+    @Test("a press while a release is missing ends the drag before it begins the next")
+    func aSecondPressEndsTheFirst() {
+        let (view, log) = makeView()
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.mouseDown(with: mouse(.leftMouseDown, x: 84))
+
+        let kinds = log.events.filter { ["begin", "end"].contains($0) }
+        #expect(kinds == ["begin", "end", "begin"], "\(log.events)")
+    }
+
+    @Test("the mouse over the block is the hover, and going out of it is not")
+    func hover() {
+        let (view, log) = makeView()
+
+        view.mouseEntered(with: crossing(.mouseEntered))
+        view.mouseExited(with: crossing(.mouseExited))
+
+        #expect(log.events == ["hover true", "hover false"], "\(log.events)")
+    }
+
+    @Test("it takes the first press of a window that is not in front, and does not move the window")
+    func firstMouseAndWindowMoving() {
+        let (view, _) = makeView()
+
+        #expect(view.acceptsFirstMouse(for: nil))
+        #expect(!view.mouseDownCanMoveWindow)
+    }
+
+    @Test("its areas are always active, because the window of the card is never the key window")
+    func trackingAreas() {
+        let (view, _) = makeView()
+
+        view.updateTrackingAreas()
+
+        let area = view.trackingAreas.first
+        #expect(view.trackingAreas.count == 1)
+        for option: NSTrackingArea.Options in [
+            .mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect,
+        ] {
+            #expect(area?.options.contains(option) == true, "\(option)")
+        }
+        // Updating them again does not pile them up.
+        view.updateTrackingAreas()
+        #expect(view.trackingAreas.count == 1)
+    }
+
+    // MARK: In SwiftUI
+
+    /// The mouse views that a hosting view has made, once SwiftUI has laid it out.
+    private func mouseViews(in view: NSView) -> [BlockSliderMouseView] {
+        var found: [BlockSliderMouseView] = []
+        if let mouse = view as? BlockSliderMouseView { found.append(mouse) }
+        for subview in view.subviews { found += mouseViews(in: subview) }
+        return found
+    }
+
+    /// Hosts `content` in a window that is never shown, and waits for its mouse view.
+    private func hosted<Content: View>(_ content: Content) throws -> (
+        host: NSHostingView<Content>, window: NSWindow, mouse: BlockSliderMouseView
+    ) {
+        _ = NSApplication.shared
+        let host = NSHostingView(rootView: content)
+        host.frame = CGRect(origin: .zero, size: host.fittingSize)
+        let window = NSWindow(
+            contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        let deadline = Date().addingTimeInterval(3)
+        while mouseViews(in: host).isEmpty, Date() < deadline {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        return (host, window, try #require(mouseViews(in: host).first))
+    }
+
+    @Test("the block is 112 points wide, and 132 with the picture of the dim, and 28 high")
+    func sizes() {
+        func fitting(_ view: some View) -> CGSize {
+            NSHostingView(rootView: view).fittingSize
+        }
+        let strength = BlockSlider(
+            value: 50, range: 25...100, name: "editor.attr.strength", onBegin: {},
+            onChange: { _ in }, onEnd: {})
+        let dim = BlockSlider(
+            value: 55, range: 10...90, name: "editor.attr.dim", width: BlockSlider.dimWidth,
+            icon: .dim, onBegin: {}, onChange: { _ in }, onEnd: {})
+
+        #expect(fitting(strength) == CGSize(width: 112, height: 28))
+        #expect(fitting(dim) == CGSize(width: 132, height: 28))
+        // Whatever the value, the size is the same: the number never moves the block.
+        for value in [10, 25, 55, 100] {
+            let other = BlockSlider(
+                value: value, range: 10...100, name: "editor.attr.strength", onBegin: {},
+                onChange: { _ in }, onEnd: {})
+            #expect(fitting(other) == CGSize(width: 112, height: 28), "value \(value)")
+        }
+    }
+
+    @Test("what a press on the block of SwiftUI does comes out of its closures, begin to end")
+    func hostedPress() throws {
+        let log = Log()
+        let slider = BlockSlider(
+            value: 50, range: 25...100, name: "editor.attr.strength",
+            onBegin: { log.events.append("begin") },
+            onChange: { log.events.append("change \($0)") },
+            onEnd: { log.events.append("end") })
+        let (host, window, view) = try hosted(slider)
+        _ = (host, window)
+
+        #expect(view.frame.size == CGSize(width: 112, height: 28))
+        view.mouseDown(with: mouse(.leftMouseDown, x: 90))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 90))
+
+        #expect(log.events == ["begin", "change 80", "change 80", "end"], "\(log.events)")
+    }
+
+    // MARK: VoiceOver
+
+    /// What `BlockSlider.adjust` calls, in order, for one step of VoiceOver.
+    private func adjusted(
+        _ direction: AccessibilityAdjustmentDirection, from value: Int,
+        in range: ClosedRange<Int> = 25...100, isEnabled: Bool = true
+    ) -> [String] {
+        let log = Log()
+        BlockSlider.adjust(
+            direction, value: value, in: range, isEnabled: isEnabled,
+            onBegin: { log.events.append("begin") },
+            onChange: { log.events.append("change \($0)") },
+            onEnd: { log.events.append("end") })
+        return log.events
+    }
+
+    @Test("a step of VoiceOver is a drag of its own: it begins, goes five up or down, and ends")
+    func voiceOverStep() {
+        #expect(adjusted(.increment, from: 50) == ["begin", "change 55", "end"])
+        #expect(adjusted(.decrement, from: 50) == ["begin", "change 45", "end"])
+        #expect(adjusted(.increment, from: 10, in: 10...90) == ["begin", "change 15", "end"])
+    }
+
+    @Test("VoiceOver stops at the ends of the range, and has no step to make when it is at one")
+    func voiceOverAtTheEnds() {
+        #expect(adjusted(.increment, from: 100) == [])
+        #expect(adjusted(.decrement, from: 25) == [])
+        #expect(adjusted(.increment, from: 90, in: 10...90) == [])
+        // Three from the end is a step of three, not of five and not none.
+        #expect(adjusted(.increment, from: 97) == ["begin", "change 100", "end"])
+        #expect(adjusted(.decrement, from: 28) == ["begin", "change 25", "end"])
+        // What it is asked for the other way is not at an end.
+        #expect(adjusted(.decrement, from: 100) == ["begin", "change 95", "end"])
+        #expect(adjusted(.increment, from: 25) == ["begin", "change 30", "end"])
+    }
+
+    @Test("a block that is switched off does nothing for VoiceOver, in either direction")
+    func voiceOverInABlockThatIsOff() {
+        #expect(adjusted(.increment, from: 50, isEnabled: false) == [])
+        #expect(adjusted(.decrement, from: 50, isEnabled: false) == [])
+    }
+
+    // MARK: The tooltip and the switch
+
+    @Test("the tooltip is the name in the language of the window, and nothing is in the way")
+    func tooltipInTheLanguageOfTheWindow() throws {
+        func slider(_ name: String) -> some View {
+            BlockSlider(
+                value: 50, range: 25...100, name: name, onBegin: {}, onChange: { _ in }, onEnd: {})
+        }
+        for (locale, strength, dim) in [("en", "Strength", "Dim"), ("zh-Hans", "强度", "暗度")] {
+            let first = try hosted(
+                slider("editor.attr.strength").environment(\.locale, Locale(identifier: locale)))
+            #expect(first.mouse.toolTip == strength, "\(locale)")
+            let second = try hosted(
+                slider("editor.attr.dim").environment(\.locale, Locale(identifier: locale)))
+            #expect(second.mouse.toolTip == dim, "\(locale)")
+        }
+    }
+
+    @Test("a block that is switched off is off in its mouse view too, and back on again")
+    func switchedOff() throws {
+        struct Switch: View {
+            let off: Bool
+            var body: some View {
+                BlockSlider(
+                    value: 50, range: 25...100, name: "editor.attr.strength", onBegin: {},
+                    onChange: { _ in }, onEnd: {}
+                )
+                .disabled(off)
+            }
+        }
+        let (host, window, view) = try hosted(Switch(off: true))
+        _ = window
+        #expect(!view.isEnabled)
+
+        host.rootView = Switch(off: false)
+        let deadline = Date().addingTimeInterval(3)
+        while !view.isEnabled, Date() < deadline {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        #expect(view.isEnabled)
+    }
+
+    // MARK: The face
+
+    /// The columns of `row` of `image` that are filled, which is the part of the block that the
+    /// accent color covers: a blend that is more opaque than the track alone. The rows to ask are
+    /// the ones above and below the number, where there is no text, and not in the corners.
+    private func filledColumns(_ image: RenderedImage, row: Int) -> Range<Int>? {
+        // The track alone is 7 % of the primary color, the filled part 22 % of the accent color
+        // over it: alphas of 18 and 70 out of 255.
+        image.runs(inRow: row) { $0.alpha > 43 }.first
+    }
+
+    @Test("the filled part is as wide as the number says, from the left edge, with a flat end")
+    func filledPartIsAsWideAsTheNumber() throws {
+        for (value, expected) in [(50, 56), (10, 11), (80, 90), (100, 112), (25, 28)] {
+            let image = try #require(RenderedImage(BlockSliderFace(value: value)))
+            #expect(image.width == 112 && image.height == 28)
+            let top = try #require(filledColumns(image, row: 7), "value \(value)")
+            #expect(top.lowerBound <= 1, "value \(value) begins at \(top.lowerBound)")
+            #expect(abs(top.upperBound - expected) <= 1, "value \(value): \(top) not \(expected)")
+            // The end of the filled part is straight: the same column near the bottom.
+            let bottom = try #require(filledColumns(image, row: 22), "value \(value)")
+            #expect(abs(bottom.upperBound - top.upperBound) <= 1, "value \(value)")
+        }
+    }
+
+    @Test("the dim is wider by its picture, which is at the left end and not in the number's way")
+    func theDimHasItsPicture() throws {
+        let plain = try #require(
+            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth)))
+        let drawn = try #require(
+            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim)))
+
+        #expect(plain.width == 132 && drawn.width == 132 && drawn.height == 28)
+        // The picture is in the columns from 8 to 22; the middle of the block is the same.
+        let left = CGRect(x: 6, y: 4, width: 18, height: 20)
+        let middle = CGRect(x: 50, y: 4, width: 32, height: 20)
+        #expect(drawn.differences(from: plain, in: left) > 20)
+        #expect(drawn.differences(from: plain, in: middle) == 0)
+    }
+
+    @Test("hover and drag make the filled part stronger, and off makes the block faint")
+    func states() throws {
+        func alpha(_ view: some View) throws -> Int {
+            Int(try #require(RenderedImage(view)).pixel(column: 10, row: 7).alpha)
+        }
+        let rest = try alpha(BlockSliderFace(value: 50))
+        let hover = try alpha(BlockSliderFace(value: 50, isHovering: true))
+        let drag = try alpha(BlockSliderFace(value: 50, isHovering: true, isDragging: true))
+        let off = try alpha(BlockSliderFace(value: 50).disabled(true))
+
+        #expect(rest < hover && hover < drag, "\(rest) \(hover) \(drag)")
+        #expect(off < rest * 6 / 10, "off \(off) rest \(rest)")
+    }
+
+    /// The columns of `image`, from `start` on, that have text in them: dark and opaque ink
+    /// between the rows 6 and 22, which the track and the filled part are not.
+    private func textColumns(_ image: RenderedImage, from start: Int = 0) -> ClosedRange<Int>? {
+        let columns = (start..<image.width).filter { column in
+            (6..<22).contains { image.pixel(column: column, row: $0).isDark }
+        }
+        guard let first = columns.first, let last = columns.last else { return nil }
+        return first...last
+    }
+
+    @Test("the number is in the middle of the whole block, whatever its value and its picture")
+    func theNumberIsInTheMiddle() throws {
+        for value in [11, 25, 50, 88, 100] {
+            let image = try #require(RenderedImage(BlockSliderFace(value: value)))
+            let ink = try #require(textColumns(image), "value \(value)")
+            #expect(ink.count > 12, "value \(value): \(ink)")
+            #expect(abs(Double(ink.lowerBound + ink.upperBound) / 2 - 56) <= 4, "\(value): \(ink)")
+        }
+        // With the picture at the left end the number is still in the middle of the block of 132
+        // points, and not of what is left of it.
+        let dim = try #require(
+            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim)))
+        let ink = try #require(textColumns(dim, from: 26))
+        #expect(abs(Double(ink.lowerBound + ink.upperBound) / 2 - 66) <= 4, "\(ink)")
+    }
+}

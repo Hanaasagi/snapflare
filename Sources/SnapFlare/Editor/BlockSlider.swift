@@ -1,0 +1,348 @@
+import AppKit
+import SwiftUI
+
+// The slider of the attribute card (F-005, M10.8, ADR-046): for the dim of a spotlight and the
+// strength of a mosaic, which were three words to choose from and are now a percentage to drag.
+// It is a block, as high as the buttons beside it, whose filled part is as wide as the number
+// in it says; it has no handle and no track line, so it is as light as the rest of the card.
+//
+// Three pieces, so that each can be tried alone: `BlockSliderFace` draws it, and has no mouse,
+// so that the Previews can show the states that a mouse makes; `BlockSliderMouseView` is the
+// mouse, in AppKit, for the reason that `PressArea` is; and `BlockSlider` puts them together and
+// tells VoiceOver what it is.
+
+/// A block slider as it is drawn: the track, the filled part, the number, and for the dim the
+/// picture in front of the number.
+struct BlockSliderFace: View {
+    /// The value in percent: the number in the block, and how much of it is filled.
+    let value: Int
+    var width: CGFloat = BlockSlider.strengthWidth
+    /// A picture at the left end, which says what the block is for.
+    var icon: EditorIcon?
+    /// Whether the mouse is over it, and whether it is being dragged: the filled part is a little
+    /// stronger for each.
+    var isHovering = false
+    var isDragging = false
+
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.isEnabled) private var isEnabled
+
+    /// The opacity of the accent color in the filled part: a little more in the dark, where the
+    /// same share of the color shows less, and more again for hover and for a drag.
+    private var fillOpacity: Double {
+        let rest = colorScheme == .dark ? 0.30 : 0.22
+        return rest + (isDragging ? 0.14 : isHovering ? 0.06 : 0)
+    }
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Color.primary.opacity(0.07)
+            Color.accentColor.opacity(fillOpacity)
+                .frame(width: BlockSliderGeometry.fillWidth(for: value, width: width))
+            // The number is in the middle of the whole block, so that it does not move when the
+            // picture is there or not, and its digits are as wide as each other, so that it does
+            // not tremble while the block is dragged.
+            Text(verbatim: "\(value)%")
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: width)
+            if let icon {
+                EditorIconView(icon: icon, size: 14)
+                    .padding(.leading, 8)
+            }
+        }
+        .frame(width: width, height: BlockSlider.height)
+        .clipShape(RoundedRectangle(cornerRadius: BlockSlider.cornerRadius, style: .continuous))
+        .opacity(isEnabled ? 1 : 0.35)
+    }
+}
+
+/// The block slider of the attribute card: what it looks like, what the mouse does to it, and
+/// what VoiceOver says of it.
+///
+/// A press anywhere in the block takes its value from the point, and the drag that follows takes
+/// it from the point where the mouse is, also beyond the block, where it stays at the end of the
+/// range. `onBegin` is called at the press, `onChange` with each value, and `onEnd` at the
+/// release, so that the owner can make one step of what is a drag.
+struct BlockSlider: View {
+    /// The height of the block: the same as the buttons beside it.
+    static let height: CGFloat = 28
+    static let cornerRadius: CGFloat = 8
+    /// The width of the block for the strength of a mosaic, and for the dim of a spotlight, which
+    /// has the picture of the dim in it as well.
+    static let strengthWidth: CGFloat = 112
+    static let dimWidth: CGFloat = 132
+
+    let value: Int
+    /// The least and the most that the value may be.
+    let range: ClosedRange<Int>
+    /// What it is called, as a key of the catalog: the tooltip and what VoiceOver says.
+    let name: String
+    var width: CGFloat = strengthWidth
+    var icon: EditorIcon?
+    let onBegin: () -> Void
+    let onChange: (Int) -> Void
+    let onEnd: () -> Void
+
+    @Environment(\.locale) private var locale
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var isHovering = false
+    @State private var isDragging = false
+
+    var body: some View {
+        BlockSliderFace(
+            value: value, width: width, icon: icon, isHovering: isHovering, isDragging: isDragging
+        )
+        .overlay {
+            BlockSliderMouse(
+                range: range, tooltip: RecentsText.string(name, locale: locale), onBegin: onBegin,
+                onChange: onChange, onEnd: onEnd, onHover: { isHovering = $0 },
+                onDrag: { isDragging = $0 }
+            )
+            .accessibilityHidden(true)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
+        .accessibilityValue(Text(verbatim: "\(value)%"))
+        .accessibilityAdjustableAction { direction in
+            Self.adjust(
+                direction, value: value, in: range, isEnabled: isEnabled, onBegin: onBegin,
+                onChange: onChange, onEnd: onEnd)
+        }
+    }
+
+    /// What one step of VoiceOver does: a drag of its own that goes five percent up or down, so
+    /// the owner makes one step of it as of any drag. A block that is switched off does nothing,
+    /// and neither does one that is at the end of its range in the direction it is asked to go.
+    static func adjust(
+        _ direction: AccessibilityAdjustmentDirection, value: Int, in range: ClosedRange<Int>,
+        isEnabled: Bool, onBegin: () -> Void, onChange: (Int) -> Void, onEnd: () -> Void
+    ) {
+        guard isEnabled else { return }
+        let step = BlockSliderGeometry.accessibilityStep
+        let next = BlockSliderGeometry.stepped(
+            value, by: direction == .increment ? step : -step, in: range)
+        guard next != value else { return }
+        onBegin()
+        onChange(next)
+        onEnd()
+    }
+}
+
+/// The mouse of a `BlockSlider`, laid over its face.
+struct BlockSliderMouse: NSViewRepresentable {
+    let range: ClosedRange<Int>
+    /// What the tooltip says, in the language of the window.
+    let tooltip: String
+    let onBegin: () -> Void
+    let onChange: (Int) -> Void
+    let onEnd: () -> Void
+    let onHover: (Bool) -> Void
+    let onDrag: (Bool) -> Void
+
+    func makeNSView(context: Context) -> BlockSliderMouseView {
+        BlockSliderMouseView()
+    }
+
+    func updateNSView(_ view: BlockSliderMouseView, context: Context) {
+        view.range = range
+        view.isEnabled = context.environment.isEnabled
+        view.toolTip = tooltip
+        view.onBegin = onBegin
+        view.onChange = onChange
+        view.onEnd = onEnd
+        view.onHover = onHover
+        view.onDrag = onDrag
+    }
+}
+
+/// The view of a `BlockSliderMouse`: it follows the mouse from the press to the release and says
+/// which value the mouse is at.
+///
+/// The mouse belongs to AppKit here, as it does for `PressArea`, because that is the part that
+/// reliably arrives in the panel of the card, which is never the key window, and does not depend
+/// on what the views of SwiftUI around it are doing with the same press. It draws nothing, and it
+/// is not what VoiceOver finds: the `BlockSlider` under it is.
+final class BlockSliderMouseView: NSView {
+    var range = 0...100
+    /// Whether a press does anything. A disabled block still takes the press, so that it does not
+    /// fall through to what is under it. A drag that is on when the block is switched off (Copy
+    /// or Save began under it) ends there: what the mouse does after that is not for it.
+    var isEnabled = true {
+        didSet {
+            guard isEnabled != oldValue else { return }
+            window?.invalidateCursorRects(for: self)
+            if !isEnabled {
+                if isDragging { finish() }
+                onHover(false)
+            }
+        }
+    }
+    var onBegin: () -> Void = {}
+    var onChange: (Int) -> Void = { _ in }
+    var onEnd: () -> Void = {}
+    var onHover: (Bool) -> Void = { _ in }
+    var onDrag: (Bool) -> Void = { _ in }
+
+    /// Whether a drag is on: the press has begun it and the release has not ended it.
+    private(set) var isDragging = false
+
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    /// A press on it is for it, also when the window was not the one in front: the same as a
+    /// button of a toolbar, and the card is never the front window.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    // MARK: The cursor and the hover
+
+    /// The areas are always active, because the window of the card is never the key one.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .cursorUpdate, .activeAlways, .inVisibleRect],
+                owner: self, userInfo: nil))
+    }
+
+    override func resetCursorRects() {
+        if isEnabled { addCursorRect(bounds, cursor: .resizeLeftRight) }
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if isEnabled {
+            NSCursor.resizeLeftRight.set()
+        } else {
+            super.cursorUpdate(with: event)
+        }
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        if isEnabled { onHover(true) }
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHover(false)
+    }
+
+    // MARK: The press, the drag and the release
+
+    override func mouseDown(with event: NSEvent) {
+        guard isEnabled else { return }
+        // A release that never came, as when the view was taken out of its window: end it first.
+        if isDragging { finish() }
+        isDragging = true
+        onDrag(true)
+        onBegin()
+        change(to: event)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragging else { return }
+        change(to: event)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragging else { return }
+        change(to: event)
+        finish()
+        // The mouse may have been let go outside the block, where nothing told it that it left.
+        onHover(bounds.contains(convert(event.locationInWindow, from: nil)))
+    }
+
+    /// A drag does not end by itself when the view goes out of its window or is hidden, since
+    /// the release is then not for it: the owner is told, so that what it holds open is closed.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil, isDragging { finish() }
+    }
+
+    override func viewDidHide() {
+        super.viewDidHide()
+        if isDragging { finish() }
+    }
+
+    private func change(to event: NSEvent) {
+        let x = convert(event.locationInWindow, from: nil).x
+        onChange(BlockSliderGeometry.value(at: x, width: bounds.width, in: range))
+    }
+
+    private func finish() {
+        isDragging = false
+        onDrag(false)
+        onEnd()
+    }
+}
+
+// MARK: Previews
+
+/// The block as a user drags it, in a Preview that can be dragged.
+private struct LiveBlockSlider: View {
+    let range: ClosedRange<Int>
+    let name: String
+    let width: CGFloat
+    let icon: EditorIcon?
+    @State var value: Int
+
+    var body: some View {
+        BlockSlider(
+            value: value, range: range, name: name, width: width, icon: icon, onBegin: {},
+            onChange: { value = $0 }, onEnd: {})
+    }
+}
+
+/// The states of the block that the mouse makes, for both of its widths.
+private struct BlockSliderStates: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(
+                [("rest", false, false), ("hover", true, false), ("drag", true, true)],
+                id: \.0
+            ) { state in
+                HStack(spacing: 12) {
+                    Text(verbatim: state.0).frame(width: 40, alignment: .leading)
+                    BlockSliderFace(value: 50, isHovering: state.1, isDragging: state.2)
+                    BlockSliderFace(
+                        value: 55, width: BlockSlider.dimWidth, icon: .dim, isHovering: state.1,
+                        isDragging: state.2)
+                }
+            }
+            HStack(spacing: 12) {
+                Text(verbatim: "off").frame(width: 40, alignment: .leading)
+                BlockSliderFace(value: 50).disabled(true)
+                BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim).disabled(true)
+            }
+            HStack(spacing: 12) {
+                Text(verbatim: "values").frame(width: 40, alignment: .leading)
+                ForEach([10, 25, 80, 100], id: \.self) { BlockSliderFace(value: $0, width: 72) }
+            }
+        }
+        .font(.caption)
+        .padding(16)
+        .background(.bar)
+    }
+}
+
+#Preview("BlockSlider: rest, hover, drag, off, and some values (light)") {
+    BlockSliderStates()
+}
+
+#Preview("BlockSlider: rest, hover, drag, off, and some values (dark)") {
+    BlockSliderStates()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("BlockSlider: the one that can be dragged (strength, then dim)") {
+    HStack(spacing: 12) {
+        LiveBlockSlider(
+            range: 25...100, name: "editor.attr.strength", width: BlockSlider.strengthWidth,
+            icon: nil, value: 50)
+        LiveBlockSlider(
+            range: 10...90, name: "editor.attr.dim", width: BlockSlider.dimWidth, icon: .dim,
+            value: 55)
+    }
+    .padding(16)
+    .background(.bar)
+}
