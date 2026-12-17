@@ -4,8 +4,10 @@ import Testing
 
 @testable import SnapFlare
 
-/// What the drawer's window holds, with no window: the strip or the empty card, the material, the
-/// border. The strip itself is `DrawerStripViewTests`'s.
+/// What the drawer's window holds, with no window: the strip or the empty card, the glass or the
+/// material and its border. The strip itself is `DrawerStripViewTests`'s. What the glass looks
+/// like cannot be read from pixels here (it is drawn by the window server over what is behind
+/// the window); that is for the render probe and for L3 and L4 of the review.
 @MainActor
 @Suite("DrawerContentView")
 struct DrawerContentViewTests {
@@ -22,14 +24,15 @@ struct DrawerContentViewTests {
         var controller: DrawerController { rig.controller }
     }
 
-    private func harness(count: Int) -> Harness {
+    /// `glass` is what the app does by default: glass where there is glass.
+    private func harness(count: Int, glass: Bool = DrawerGlass.isAvailable) -> Harness {
         let rig = DrawerRig(count: count)
         let shortcut = Shortcut()
         let content = DrawerContentView(
             controller: rig.controller,
             thumbnails: RecentThumbnails { id in PreviewDrawer.picture(for: id) },
             shortcut: { shortcut.text }, locale: Locale(identifier: "en"),
-            now: { RecentFixtures.now })
+            now: { RecentFixtures.now }, glass: glass)
         content.frame = CGRect(origin: .zero, size: rig.frame(count: max(count, 1)).size)
         return Harness(rig: rig, content: content, shortcut: shortcut)
     }
@@ -89,11 +92,91 @@ struct DrawerContentViewTests {
         #expect(h.content.emptyCardShortcut == "⌃⌥S")
     }
 
+    // MARK: - The glass
+
+    @Test(
+        "a drawer of glass is a sheet of glass under the strip and the card, and has no border",
+        .enabled(if: DrawerGlass.isAvailable))
+    func glassSheet() throws {
+        let h = harness(count: 3, glass: true)
+        let made = try #require(DrawerGlass.makeView(cornerRadius: 26))
+
+        #expect(h.content.usesGlass)
+        #expect(h.content.subviews.count == 3)
+        #expect(type(of: h.content.subviews[0]) == type(of: made))
+        #expect(h.content.subviews[1] === h.content.strip)
+        #expect(h.content.subviews[2] is NSHostingView<DrawerEmptyCard>)
+        #expect(background(of: h.content) == nil)
+        // The sheet is cut to the corner of the drawer, as the material is.
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let sheet = try #require(h.content.subviews[0] as? DrawerGlassView)
+                #expect(sheet.rootView.cornerRadius == DrawerContentView.cornerRadius)
+            }
+        #endif
+    }
+
+    @Test(
+        "the glass takes no event, so a hit lands on the strip, and VoiceOver finds nothing in it",
+        .enabled(if: DrawerGlass.isAvailable))
+    func glassIsOnlyASurface() throws {
+        let h = harness(count: 3, glass: true)
+        h.controller.toggle()
+        let sheet = try #require(h.content.subviews.first)
+
+        for point in [CGPoint(x: 1, y: 1), CGPoint(x: 300, y: 95), CGPoint(x: 590, y: 165)] {
+            #expect(sheet.hitTest(point) == nil)
+            #expect(h.content.hitTest(point) === h.content.strip)
+        }
+        #expect(!sheet.isAccessibilityElement())
+        #expect(sheet.accessibilityChildren()?.isEmpty ?? true)
+    }
+
+    @Test("there is glass on macOS 26 with a toolchain that knows it, and nowhere else")
+    func glassIsAvailable() {
+        var expected = false
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) { expected = true }
+        #endif
+
+        #expect(DrawerGlass.isAvailable == expected)
+    }
+
+    @Test("the drawer that the app makes, which is asked nothing, is of glass where there is glass")
+    func glassByDefault() {
+        let rig = DrawerRig(count: 3)
+        let content = DrawerContentView(
+            controller: rig.controller,
+            thumbnails: RecentThumbnails { id in PreviewDrawer.picture(for: id) },
+            shortcut: { nil })
+
+        #expect(content.usesGlass == DrawerGlass.isAvailable)
+    }
+
+    @Test("glass is asked for and given only where there is glass")
+    func glassOnlyWhereItExists() {
+        #expect(harness(count: 3, glass: true).content.usesGlass == DrawerGlass.isAvailable)
+        #expect(!harness(count: 3, glass: false).content.usesGlass)
+        #expect((DrawerGlass.makeView(cornerRadius: 26) != nil) == DrawerGlass.isAvailable)
+    }
+
+    @Test("the corner of the drawer is concentric with the corner of a picture at the top")
+    func concentricCorners() {
+        // The room between the two is least at the top; at the sides it is more.
+        let top = DrawerGeometry.topInset + DrawerGeometry.rowInset
+        let side = DrawerGeometry.sideInset + DrawerGeometry.rowInset
+
+        #expect(top < side)
+        #expect(DrawerContentView.cornerRadius == DrawerGeometry.pictureRadius + top)
+        #expect(DrawerContentView.cornerRadius == 26)
+        #expect(DrawerGeometry.pictureRadius == 10)
+    }
+
     // MARK: - The material and the border
 
     @Test("the material is the popover's, behind the window, active in an app that is not front")
     func material() throws {
-        let h = harness(count: 3)
+        let h = harness(count: 3, glass: false)
         let effect = try #require(background(of: h.content))
 
         #expect(effect.material == .popover)
@@ -103,11 +186,11 @@ struct DrawerContentViewTests {
 
     @Test("the material is cut to a rounded rectangle whose corners keep their radius")
     func maskKeepsTheCorners() throws {
-        let h = harness(count: 3)
+        let h = harness(count: 3, glass: false)
         let mask = try #require(background(of: h.content)?.maskImage)
         let radius = DrawerContentView.cornerRadius
 
-        #expect(radius == 22)
+        #expect(radius == 26)
         #expect(mask.capInsets.top == radius)
         #expect(mask.capInsets.left == radius)
         #expect(mask.capInsets.bottom == radius)
@@ -121,9 +204,18 @@ struct DrawerContentViewTests {
         #expect(pixels.pixel(column: pixels.width / 2, row: pixels.height / 2).alpha == 255)
     }
 
-    @Test("everything in the window follows its size")
-    func followsTheWindow() {
-        let h = harness(count: 3)
+    @Test("the material has the border, over everything, and nothing else is over the material")
+    func materialHasABorder() {
+        let h = harness(count: 3, glass: false)
+
+        #expect(h.content.subviews.count == 4)
+        #expect(h.content.subviews[0] === background(of: h.content))
+        #expect(h.content.subviews[1] === h.content.strip)
+    }
+
+    @Test("everything in the window follows its size, glass or material", arguments: [true, false])
+    func followsTheWindow(glass: Bool) {
+        let h = harness(count: 3, glass: glass)
 
         h.content.setFrameSize(NSSize(width: 800, height: 200))
 
@@ -132,9 +224,11 @@ struct DrawerContentViewTests {
         }
     }
 
-    @Test("the border takes no event: a hit lands on the strip, and the first press counts")
-    func borderTakesNoEvent() {
-        let h = harness(count: 3)
+    @Test(
+        "nothing over the strip takes an event: a hit lands on it, and the first press counts",
+        arguments: [true, false])
+    func borderTakesNoEvent(glass: Bool) {
+        let h = harness(count: 3, glass: glass)
         h.controller.toggle()
 
         #expect(h.content.hitTest(CGPoint(x: 300, y: 95)) === h.content.strip)

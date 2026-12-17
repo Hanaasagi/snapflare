@@ -5,8 +5,9 @@ import AppKit
 /// It floats over the windows of other apps without taking the keyboard or the front place from
 /// the app the user is working in: the keys of the drawer come through hot keys, not through this
 /// window. It is on the space that is in front when it comes up, and over a full-screen app. It
-/// is transparent: what is seen is the material and the border of `DrawerContentView`, and the
-/// shadow follows their shape.
+/// is transparent: what is seen is the glass, or the material and the border, of
+/// `DrawerContentView`, and the shadow follows their shape. The glass keeps the shadow: without
+/// it a light glass over a light window has no edge to be seen by (ADR-047).
 ///
 /// The content is put in after the window is made, because the content follows the controller
 /// that drives this window: `contentView = DrawerContentView(…)`.

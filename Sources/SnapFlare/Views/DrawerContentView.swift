@@ -1,46 +1,56 @@
 import AppKit
 import SwiftUI
 
-/// What the drawer's window holds: the material it is made of, its border, and on them either the
-/// strip of tiles or, when there is no screenshot, the empty card. See F-013.
+/// What the drawer's window holds: what it is made of, and on that either the strip of tiles or,
+/// when there is no screenshot, the empty card. See F-013 and ADR-047.
+///
+/// On macOS 26 and later it is made of glass (`DrawerGlass`), which has an edge of its own. Before
+/// that it is the popover material, cut to the same shape and given a one point border.
 ///
 /// The view has no logic of its own. It follows `DrawerController` through `onChange`, which it
 /// takes over, and shows what the controller says there is to show.
 @MainActor
 final class DrawerContentView: NSView {
-    /// The corner radius of the drawer.
-    static let cornerRadius: CGFloat = 22
+    /// The corner radius of the drawer. It is concentric with the corner of a picture at the top,
+    /// where the room between the two is least: `pictureRadius` and the 16 points of
+    /// `topInset + rowInset`.
+    static let cornerRadius: CGFloat = 26
 
     let strip: DrawerStripView
+    /// Whether the drawer is made of glass.
+    let usesGlass: Bool
     private let controller: DrawerController
     private let shortcut: @MainActor () -> String?
-    private let background = NSVisualEffectView()
+    private let background: NSView
     private let border = BorderView()
     private let emptyCard: NSHostingView<DrawerEmptyCard>
 
     /// - Parameters:
     ///   - shortcut: How the shortcut that starts a capture is written, asked each time the
     ///     drawer shows its empty card, because the user may change it.
+    ///   - glass: Whether to make the drawer of glass. It is made of the popover material where
+    ///     there is no glass, whatever is asked; a test asks for the material to look at it.
     init(
         controller: DrawerController, thumbnails: RecentThumbnails,
         shortcut: @escaping @MainActor () -> String?, locale: Locale = .current,
-        now: @escaping @MainActor () -> Date = { Date() }
+        now: @escaping @MainActor () -> Date = { Date() },
+        glass: Bool = DrawerGlass.isAvailable
     ) {
         self.controller = controller
         self.shortcut = shortcut
         strip = DrawerStripView(
             controller: controller, thumbnails: thumbnails, locale: locale, now: now)
         emptyCard = NSHostingView(rootView: DrawerEmptyCard(shortcut: shortcut()))
+        let sheet = glass ? DrawerGlass.makeView(cornerRadius: Self.cornerRadius) : nil
+        usesGlass = sheet != nil
+        background = sheet ?? Self.makeMaterial()
         super.init(frame: .zero)
 
-        // The material is the popover's, seen through the window, and cut to the shape of the
-        // drawer. It stays active when the app is not the front one, as the drawer never is.
-        background.material = .popover
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.maskImage()
         emptyCard.sizingOptions = []
-        for view in [background, strip, emptyCard, border] {
+        var layers: [NSView] = [background, strip, emptyCard]
+        // The glass has an edge of its own, and a line drawn over it would be a second one.
+        if !usesGlass { layers.append(border) }
+        for view in layers {
             view.autoresizingMask = [.width, .height]
             view.frame = bounds
             addSubview(view)
@@ -77,6 +87,19 @@ final class DrawerContentView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override var mouseDownCanMoveWindow: Bool { false }
+
+    // MARK: Material
+
+    /// The popover material, seen through the window, and cut to the shape of the drawer. It
+    /// stays active when the app is not the front one, as the drawer never is.
+    private static func makeMaterial() -> NSVisualEffectView {
+        let material = NSVisualEffectView()
+        material.material = .popover
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.maskImage = maskImage()
+        return material
+    }
 
     // MARK: Shape
 

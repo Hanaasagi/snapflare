@@ -214,8 +214,9 @@ enum DrawerGeometry {
     static let pictureFrame = CGRect(
         x: 0, y: captionHeight + captionGap, width: tileWidth, height: tileHeight)
     static let captionFrame = CGRect(x: 0, y: 0, width: tileWidth, height: captionHeight)
-    /// The corner radius of the picture.
-    static let pictureRadius: CGFloat = 7
+    /// The corner radius of the picture. It is concentric with the corner of the drawer at the
+    /// top, where the room is least: the drawer's 26 less the 16 points of `topInset + rowInset`.
+    static let pictureRadius: CGFloat = 10
 
     /// The buttons that show over the picture: this large, this far from its top and right
     /// edges, and this far from each other.

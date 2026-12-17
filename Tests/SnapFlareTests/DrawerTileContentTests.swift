@@ -24,12 +24,26 @@ struct DrawerTileContentTests {
 
     private func render(
         picture: CGImage? = PreviewShots.plain(1).image, damaged: Bool = false,
-        selected: Bool = false, buttons: DrawerGeometry.Buttons = .none, checked: Bool = false
+        selected: Bool = false, buttons: DrawerGeometry.Buttons = .none, checked: Bool = false,
+        scheme: ColorScheme = .light
     ) -> RenderedImage {
         RenderedImage(
             DrawerTileContent(
                 record: PreviewDrawer.record(secondsAgo: 120, damaged: damaged), picture: picture,
-                isSelected: selected, buttons: buttons, isChecked: checked, now: now))!
+                isSelected: selected, buttons: buttons, isChecked: checked, now: now),
+            colorScheme: scheme)!
+    }
+
+    /// The row of pixels through the middle of the caption, counted from the top.
+    private func captionRow(of image: RenderedImage) -> Int {
+        image.height - Int(captionBox.midY)
+    }
+
+    /// The columns the capsule takes in the middle of the caption: everything that is drawn there
+    /// is on it, so one run of pixels that are not empty.
+    private func capsule(of image: RenderedImage) -> Range<Int>? {
+        let runs = image.runs(inRow: captionRow(of: image)) { !$0.isEmpty }
+        return runs.count == 1 ? runs[0] : nil
     }
 
     /// A picture whose middle half is red and whose ends are blue, banded across its longer side,
@@ -134,28 +148,109 @@ struct DrawerTileContentTests {
                 from: plain, in: CGRect(x: 40, y: pictureBox.maxY, width: 100, height: 2)) == 0)
     }
 
-    @Test("the time under the selected tile is on a pill, and under the others it is plain")
-    func pill() {
+    @Test("the time of every tile is on a capsule of the same size, selected or not")
+    func capsuleOfEveryTile() throws {
         let plain = render()
         let selected = render(selected: true)
-        let strip = CGRect(
-            x: captionBox.minX, y: captionBox.minY, width: captionBox.width,
-            height: captionBox.height)
+        let quiet = try #require(capsule(of: plain))
+        let accent = try #require(capsule(of: selected))
 
-        #expect(selected.differences(from: plain, in: strip) > 150)
-        // The pill is as wide as its text, so it leaves the ends of the caption alone.
-        #expect(
-            selected.differences(
-                from: plain,
-                in: CGRect(
-                    x: captionBox.minX, y: captionBox.minY, width: 20, height: captionBox.height))
-                == 0)
-        #expect(
-            selected.differences(
-                from: plain,
-                in: CGRect(
-                    x: captionBox.maxX - 20, y: captionBox.minY, width: 20,
-                    height: captionBox.height)) == 0)
+        // The faint edge pixels of the quiet capsule round to nothing, so the two agree to within
+        // a pixel at either end; a capsule that grew with the selection would be far off.
+        #expect(abs(quiet.lowerBound - accent.lowerBound) <= 1)
+        #expect(abs(quiet.upperBound - accent.upperBound) <= 1)
+        // The capsule is as wide as its text, so it leaves the ends of the caption alone.
+        #expect(quiet.lowerBound > Int(captionBox.minX) + 20)
+        #expect(quiet.upperBound < Int(captionBox.maxX) - 20)
+        #expect(quiet.count > 30)
+        // And it is as high as the caption, to its top row and its bottom one, and no higher.
+        let column = (quiet.lowerBound + quiet.upperBound) / 2
+        let topRow = plain.height - Int(captionBox.maxY)
+        let bottomRow = plain.height - Int(captionBox.minY) - 1
+        #expect(!plain.pixel(column: column, row: topRow).isEmpty)
+        #expect(!plain.pixel(column: column, row: bottomRow).isEmpty)
+        #expect(plain.pixel(column: column, row: topRow - 2).isEmpty)
+        #expect(plain.pixel(column: column, row: bottomRow + 3).isEmpty)
+    }
+
+    /// What the caption says in the render, which is made in English.
+    private var captionText: String {
+        DrawerText.caption(
+            of: PreviewDrawer.record(secondsAgo: 120, damaged: false), now: now,
+            locale: Locale(identifier: "en_US"))
+    }
+
+    @Test("the capsule is as wide as its text and a margin of eight points on either side")
+    func capsuleWidth() throws {
+        let image = render(selected: true)
+        let accent = try #require(capsule(of: image))
+        let font = NSFont.systemFont(ofSize: 11.5, weight: .semibold)
+        let text = Int(
+            (captionText as NSString).size(withAttributes: [.font: font]).width.rounded(.up))
+
+        // The edge of the capsule is anti-aliased, which takes a pixel or two more on each side.
+        #expect((text + 16)...(text + 19) ~= accent.count)
+    }
+
+    /// The pixels of the caption that are on the capsule, which is to say where the text is
+    /// drawn, as the rows of the caption and the columns of the capsule.
+    private func capsulePixels(of image: RenderedImage) throws -> [RenderedImage.Pixel] {
+        let run = try #require(capsule(of: image))
+        var pixels: [RenderedImage.Pixel] = []
+        for row in (image.height - Int(captionBox.maxY))..<(image.height - Int(captionBox.minY)) {
+            for column in run {
+                pixels.append(image.pixel(column: column, row: row))
+            }
+        }
+        return pixels
+    }
+
+    @Test("the time reads strongly on the quiet capsule, and is white on the accent one")
+    func captionInk() throws {
+        // How much of the text there is at its most: the components are premultiplied, so it is
+        // the alpha that tells. The gray of a secondary label is about half of it.
+        for scheme in [ColorScheme.light, .dark] {
+            let strongest = try capsulePixels(of: render(scheme: scheme)).map { Int($0.alpha) }
+                .max()
+            #expect((strongest ?? 0) > 160)
+        }
+
+        var white = 0
+        for pixel in try capsulePixels(of: render(selected: true)) {
+            if pixel.alpha == 255, pixel.red > 230, pixel.green > 230, pixel.blue > 230 {
+                white += 1
+            }
+        }
+        #expect(white > 30)
+    }
+
+    @Test("the capsule of the selected tile is the accent color, and the other ones are quiet")
+    func capsuleColors() throws {
+        let plain = render()
+        let selected = render(selected: true)
+        let quiet = try #require(capsule(of: plain))
+        // Inside the round end, before the text.
+        let column = quiet.lowerBound + 3
+        let row = captionRow(of: plain)
+
+        #expect(selected.pixel(column: column, row: row).isAccent())
+        let chip = plain.pixel(column: column, row: row)
+        #expect(chip.alpha > 0)
+        #expect(chip.alpha < 80)
+        #expect(!chip.isAccent())
+    }
+
+    @Test("the quiet capsule is the system's own fill: dark on a light drawer, light on a dark one")
+    func quietCapsuleFollowsTheAppearance() throws {
+        let light = render()
+        let dark = render(scheme: .dark)
+        let lightColumn = try #require(capsule(of: light)).lowerBound + 3
+        let darkColumn = try #require(capsule(of: dark)).lowerBound + 3
+
+        // The components are premultiplied: a black chip has none, and a white one has some.
+        #expect(light.pixel(column: lightColumn, row: captionRow(of: light)).red == 0)
+        #expect(dark.pixel(column: darkColumn, row: captionRow(of: dark)).red > 0)
+        #expect(dark.pixel(column: darkColumn, row: captionRow(of: dark)).alpha > 0)
     }
 
     // MARK: Buttons

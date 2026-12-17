@@ -128,19 +128,26 @@ struct DrawerTileContent: View {
 
     // MARK: Caption
 
-    /// The time, which is a pill in the accent color on the selected tile. It is as wide as its
-    /// text, and cut off at the end when the text is longer than the tile.
+    /// The time, on a capsule that every tile has and that is the accent color on the selected
+    /// one. The others have a quiet one: a fill of the system's own and the text in the primary
+    /// color, so that the time reads on glass over any desktop, which bare gray text does not.
+    /// The capsule is as wide as its text, and cut off at the end when the text is longer than
+    /// the tile.
     private var caption: some View {
         HStack(spacing: 0) {
             Text(DrawerText.caption(of: record, now: now, locale: locale))
                 .font(.system(size: 11.5, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .foregroundStyle(isSelected ? Color.white : Color.secondary)
+                .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.8))
                 .padding(.horizontal, 8)
                 .frame(height: DrawerGeometry.captionHeight)
                 .background {
-                    if isSelected { Capsule().fill(Color.accentColor) }
+                    if isSelected {
+                        Capsule().fill(Color.accentColor)
+                    } else {
+                        Capsule().fill(.quaternary)
+                    }
                 }
         }
         .frame(width: DrawerGeometry.tileWidth, height: DrawerGeometry.captionHeight)

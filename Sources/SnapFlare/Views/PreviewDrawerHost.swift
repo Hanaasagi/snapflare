@@ -108,6 +108,9 @@ struct PreviewDrawerHost: NSViewRepresentable {
     /// Whether the selected tile has just been copied.
     var copied = false
     var shortcut: String? = "⌃⌥D"
+    /// Whether the drawer is glass, where there is glass. The popover material that macOS 14 and 15
+    /// have is `false`.
+    var glass = DrawerGlass.isAvailable
 
     /// The size of the drawer for `count` records on the screen of the previews.
     static func size(count: Int) -> CGSize {
@@ -138,7 +141,7 @@ struct PreviewDrawerHost: NSViewRepresentable {
         let content = DrawerContentView(
             controller: controller,
             thumbnails: RecentThumbnails { id in PreviewDrawer.picture(for: id) },
-            shortcut: { shortcut })
+            shortcut: { shortcut }, glass: glass)
         content.frame = CGRect(origin: .zero, size: Self.size(count: count))
         controller.toggle()
         if scrolled != 0 { controller.wheel(by: scrolled) }
@@ -175,9 +178,55 @@ private struct OnDesktop<Content: View>: View {
     }
 }
 
+/// A desktop that is as busy as one gets, stripes and dots and large letters: the worst thing a
+/// drawer that you can see through meets.
+private struct BusyDesktop<Content: View>: View {
+    let size: CGSize
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .frame(width: size.width, height: size.height)
+            .padding(40)
+            .background {
+                ZStack {
+                    LinearGradient(
+                        colors: [.green, .yellow, .red], startPoint: .bottomLeading,
+                        endPoint: .topTrailing)
+                    ForEach(0..<24, id: \.self) { index in
+                        Circle()
+                            .fill(
+                                Color(hue: Double(index) / 24, saturation: 0.85, brightness: 0.95)
+                                    .opacity(0.8)
+                            )
+                            .frame(width: 30 + CGFloat(index % 5) * 18)
+                            .offset(
+                                x: CGFloat((index * 97) % 700) - 350,
+                                y: CGFloat((index * 53) % 240) - 120)
+                    }
+                    HStack(spacing: 14) {
+                        ForEach(0..<40, id: \.self) { _ in
+                            Rectangle().fill(Color.black.opacity(0.3)).frame(width: 7)
+                        }
+                    }
+                    .rotationEffect(.degrees(30))
+                    Text("Quarterly report 12:30")
+                        .font(.system(size: 54, weight: .heavy))
+                        .foregroundStyle(.white)
+                }
+                .clipped()
+            }
+    }
+}
+
 @MainActor
 private func drawer(_ host: PreviewDrawerHost) -> some View {
     OnDesktop(size: PreviewDrawerHost.size(count: host.count)) { host }
+}
+
+@MainActor
+private func drawerOnBusyDesktop(_ host: PreviewDrawerHost) -> some View {
+    BusyDesktop(size: PreviewDrawerHost.size(count: host.count)) { host }
 }
 
 #Preview("1 tile") { drawer(PreviewDrawerHost(count: 1)) }
@@ -197,6 +246,21 @@ private func drawer(_ host: PreviewDrawerHost) -> some View {
 #Preview("Empty, no shortcut set") { drawer(PreviewDrawerHost(count: 0, shortcut: nil)) }
 #Preview("Dark") {
     drawer(PreviewDrawerHost(count: 6, presses: 1, hovering: 3))
+        .environment(\.colorScheme, .dark)
+}
+#Preview("Glass over a busy desktop") {
+    drawerOnBusyDesktop(PreviewDrawerHost(count: 6, presses: 1))
+}
+#Preview("Glass over a busy desktop, dark") {
+    drawerOnBusyDesktop(PreviewDrawerHost(count: 6, presses: 1, hovering: 3))
+        .environment(\.colorScheme, .dark)
+}
+#Preview("Empty, over a busy desktop") { drawerOnBusyDesktop(PreviewDrawerHost(count: 0)) }
+#Preview("The popover material of macOS 14 and 15") {
+    drawer(PreviewDrawerHost(count: 6, presses: 1, hovering: 3, glass: false))
+}
+#Preview("The popover material, dark") {
+    drawer(PreviewDrawerHost(count: 6, presses: 1, hovering: 3, glass: false))
         .environment(\.colorScheme, .dark)
 }
 #Preview("简体中文") {
