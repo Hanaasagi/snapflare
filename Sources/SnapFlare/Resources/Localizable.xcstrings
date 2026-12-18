@@ -120,6 +120,79 @@
         }
       }
     },
+    "alert.clearRecents.clear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空"
+          }
+        }
+      }
+    },
+    "alert.clearRecents.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$#@screenshots@ The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered."
+          },
+          "substitutions" : {
+            "screenshots" : {
+              "argNum" : 1,
+              "formatSpecifier" : "lld",
+              "variations" : {
+                "plural" : {
+                  "one" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg recent screenshot will be deleted."
+                    }
+                  },
+                  "other" : {
+                    "stringUnit" : {
+                      "state" : "translated",
+                      "value" : "%arg recent screenshots will be deleted."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "将删除 %1$lld 张最近截图。为它们保存的截图文件会移到废纸篓，可以从废纸篓放回去；SnapFlare 自己保留的副本无法恢复。"
+          }
+        }
+      }
+    },
+    "alert.clearRecents.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear all recent screenshots?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空全部最近截图？"
+          }
+        }
+      }
+    },
     "alert.clipboardFailed.message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2695,6 +2768,23 @@
         }
       }
     },
+    "launch.notice.running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare is running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare 已在运行"
+          }
+        }
+      }
+    },
     "menu.quit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4102,6 +4192,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存截图之前先在原处编辑"
+          }
+        }
+      }
+    },
+    "settings.general.quit.button" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit SnapFlare"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出 SnapFlare"
+          }
+        }
+      }
+    },
+    "settings.general.quit.note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you quit, the screenshot shortcuts stop working."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退出后，截图快捷键将停止工作。"
+          }
+        }
+      }
+    },
+    "settings.general.recents.clear" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear Recent Screenshots…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清空最近截图…"
           }
         }
       }
