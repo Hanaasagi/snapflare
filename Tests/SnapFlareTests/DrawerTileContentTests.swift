@@ -25,12 +25,14 @@ struct DrawerTileContentTests {
     private func render(
         picture: CGImage? = PreviewShots.plain(1).image, damaged: Bool = false,
         selected: Bool = false, buttons: DrawerGeometry.Buttons = .none, checked: Bool = false,
-        scheme: ColorScheme = .light
+        scheme: ColorScheme = .light, behind: Color = .clear
     ) -> RenderedImage {
         RenderedImage(
             DrawerTileContent(
                 record: PreviewDrawer.record(secondsAgo: 120, damaged: damaged), picture: picture,
-                isSelected: selected, buttons: buttons, isChecked: checked, now: now),
+                isSelected: selected, buttons: buttons, isChecked: checked, now: now
+            )
+            .background(behind),
             colorScheme: scheme)!
     }
 
@@ -205,16 +207,8 @@ struct DrawerTileContentTests {
         return pixels
     }
 
-    @Test("the time reads strongly on the quiet capsule, and is white on the accent one")
+    @Test("the time is white on the accent capsule")
     func captionInk() throws {
-        // How much of the text there is at its most: the components are premultiplied, so it is
-        // the alpha that tells. The gray of a secondary label is about half of it.
-        for scheme in [ColorScheme.light, .dark] {
-            let strongest = try capsulePixels(of: render(scheme: scheme)).map { Int($0.alpha) }
-                .max()
-            #expect((strongest ?? 0) > 160)
-        }
-
         var white = 0
         for pixel in try capsulePixels(of: render(selected: true)) {
             if pixel.alpha == 255, pixel.red > 230, pixel.green > 230, pixel.blue > 230 {
@@ -224,7 +218,7 @@ struct DrawerTileContentTests {
         #expect(white > 30)
     }
 
-    @Test("the capsule of the selected tile is the accent color, and the other ones are quiet")
+    @Test("the capsule of the selected tile is the accent color, and the other ones are a plate")
     func capsuleColors() throws {
         let plain = render()
         let selected = render(selected: true)
@@ -235,22 +229,66 @@ struct DrawerTileContentTests {
 
         #expect(selected.pixel(column: column, row: row).isAccent())
         let chip = plain.pixel(column: column, row: row)
-        #expect(chip.alpha > 0)
-        #expect(chip.alpha < 80)
+        // Six tenths of a color: it is a plate, which the glass can be seen through a little.
+        #expect((140...165).contains(Int(chip.alpha)), "\(chip.alpha)")
         #expect(!chip.isAccent())
     }
 
-    @Test("the quiet capsule is the system's own fill: dark on a light drawer, light on a dark one")
-    func quietCapsuleFollowsTheAppearance() throws {
+    @Test("the plate is white on a light drawer and black on a dark one, whatever the glass is")
+    func plateFollowsTheAppearance() throws {
         let light = render()
         let dark = render(scheme: .dark)
         let lightColumn = try #require(capsule(of: light)).lowerBound + 3
         let darkColumn = try #require(capsule(of: dark)).lowerBound + 3
+        let lightPlate = light.pixel(column: lightColumn, row: captionRow(of: light))
+        let darkPlate = dark.pixel(column: darkColumn, row: captionRow(of: dark))
 
-        // The components are premultiplied: a black chip has none, and a white one has some.
-        #expect(light.pixel(column: lightColumn, row: captionRow(of: light)).red == 0)
-        #expect(dark.pixel(column: darkColumn, row: captionRow(of: dark)).red > 0)
-        #expect(dark.pixel(column: darkColumn, row: captionRow(of: dark)).alpha > 0)
+        // The components are premultiplied: a black plate has none, and a white one has them all
+        // of its alpha.
+        #expect(lightPlate.red == lightPlate.alpha, "\(lightPlate)")
+        #expect(darkPlate.red == 0, "\(darkPlate)")
+        #expect(darkPlate.alpha > 100)
+    }
+
+    /// The relative luminance of an opaque pixel, as WCAG defines it.
+    private func luminance(_ pixel: RenderedImage.Pixel) -> Double {
+        func linear(_ value: UInt8) -> Double {
+            let c = Double(value) / 255
+            return c <= 0.03928 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * linear(pixel.red) + 0.7152 * linear(pixel.green)
+            + 0.0722 * linear(pixel.blue)
+    }
+
+    /// The contrast ratio between the plate and the ink of the time of a tile that is not
+    /// selected, with `backdrop` behind it: what the glass is, to a drawer whose glass is clear.
+    private func contrast(_ scheme: ColorScheme, over backdrop: Color) throws -> Double {
+        let run = try #require(capsule(of: render(scheme: scheme)))
+        let image = render(scheme: scheme, behind: backdrop)
+        let row = captionRow(of: image)
+        let plate = luminance(image.pixel(column: run.lowerBound + 3, row: row))
+        // The text is inside the margin of the capsule, and its rows are the middle of the
+        // caption; it is the lightest of the pixels there on a dark plate, or the darkest.
+        var ink = plate
+        for rowOfText in (row - 5)...(row + 5) {
+            for column in (run.lowerBound + 8)..<(run.upperBound - 8) {
+                let value = luminance(image.pixel(column: column, row: rowOfText))
+                ink = scheme == .dark ? max(ink, value) : min(ink, value)
+            }
+        }
+        return (max(plate, ink) + 0.05) / (min(plate, ink) + 0.05)
+    }
+
+    @Test(
+        "the time reads on its plate over a white desktop, a black one and a gray one",
+        arguments: [ColorScheme.light, .dark])
+    func timeReadsOverAnyDesktop(scheme: ColorScheme) throws {
+        // Clear glass shows what is behind it, in either appearance, so the plate must hold the
+        // text up over all of them. 4.5 is what WCAG asks of the text of a page.
+        for backdrop in [Color.white, Color(white: 0.5), Color.black] {
+            let ratio = try contrast(scheme, over: backdrop)
+            #expect(ratio > 4.5, "\(scheme) over \(backdrop): \(ratio)")
+        }
     }
 
     // MARK: Buttons

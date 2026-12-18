@@ -4,8 +4,9 @@ import SwiftUI
 /// What the drawer's window holds: what it is made of, and on that either the strip of tiles or,
 /// when there is no screenshot, the empty card. See F-013 and ADR-047.
 ///
-/// On macOS 26 and later it is made of glass (`DrawerGlass`), which has an edge of its own. Before
-/// that it is the popover material, cut to the same shape and given a one point border.
+/// On macOS 26 and later it is made of glass (`DrawerGlass`): Clear glass under the strip, and
+/// Regular glass under the card, which is words. Before that it is the popover material, cut to
+/// the same shape and given a one point border.
 ///
 /// The view has no logic of its own. It follows `DrawerController` through `onChange`, which it
 /// takes over, and shows what the controller says there is to show.
@@ -22,6 +23,8 @@ final class DrawerContentView: NSView {
     private let controller: DrawerController
     private let shortcut: @MainActor () -> String?
     private let background: NSView
+    /// The glass under the strip and the card, when the drawer is made of glass.
+    private let glassSheet: (any DrawerGlassSheet)?
     private let border = BorderView()
     private let emptyCard: NSHostingView<DrawerEmptyCard>
 
@@ -42,8 +45,13 @@ final class DrawerContentView: NSView {
             controller: controller, thumbnails: thumbnails, locale: locale, now: now)
         emptyCard = NSHostingView(rootView: DrawerEmptyCard(shortcut: shortcut()))
         let sheet = glass ? DrawerGlass.makeView(cornerRadius: Self.cornerRadius) : nil
+        glassSheet = sheet
         usesGlass = sheet != nil
-        background = sheet ?? Self.makeMaterial()
+        if let sheet {
+            background = sheet
+        } else {
+            background = Self.makeMaterial()
+        }
         super.init(frame: .zero)
 
         emptyCard.sizingOptions = []
@@ -67,14 +75,19 @@ final class DrawerContentView: NSView {
     /// Whether the empty card is what the drawer shows.
     var isShowingEmptyCard: Bool { !emptyCard.isHidden }
 
+    /// The glass under the strip and the card, or nil when the drawer is the material.
+    var glassStyle: DrawerGlass.Style? { glassSheet?.style }
+
     /// The shortcut the empty card names now.
     var emptyCardShortcut: String? { emptyCard.rootView.shortcut }
 
-    /// Shows what the controller says: the strip, or the card when there is nothing to put on it.
+    /// Shows what the controller says: the strip, or the card when there is nothing to put on it,
+    /// and on the glass that suits it.
     func update() {
         let isEmpty = controller.isEmpty
         strip.isHidden = isEmpty
         emptyCard.isHidden = !isEmpty
+        glassSheet?.style = DrawerGlass.style(isEmpty: isEmpty)
         if isEmpty {
             let current = shortcut()
             if emptyCard.rootView.shortcut != current {

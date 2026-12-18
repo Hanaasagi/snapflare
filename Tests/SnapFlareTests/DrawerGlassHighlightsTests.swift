@@ -4,11 +4,10 @@ import Testing
 
 @testable import SnapFlare
 
-/// The light that is put over the glass of the drawer, drawn with no window: the glass itself is
+/// The light on the edge of the glass of the drawer, drawn with no window: the glass itself is
 /// drawn by the window server over what is behind the window and cannot be read from pixels
-/// here, but these layers are plain shapes, and a render of them over a flat gray shows where
-/// they are drawn and how much. What the whole looks like is for the render probe and for L3 and
-/// L4.
+/// here, but the light is a plain shape, and a render of it over a flat gray shows where it is
+/// drawn and how much. What the whole looks like is for the render probe and for L3 and L4.
 ///
 /// The gray is there because a render that draws nothing opaque at a point may show what an
 /// earlier render of the same size left there (`RenderedImage`).
@@ -49,19 +48,39 @@ struct DrawerGlassHighlightsTests {
     func nothingOutsideTheCorners() throws {
         let sheet = try render()
 
-        // Three or four points outside each corner, where the soft glow would show if it were not
-        // cut to the shape. The gray is what is seen there, to the last step.
+        // Three or four points outside each corner, where a line that was not cut to the shape
+        // would show. The gray is what is seen there, to the last step.
         for (column, row) in [(5, 5), (394, 5), (5, 130), (394, 130)] {
             #expect(sheet.lift(column, row) == 0, "(\(column), \(row)): \(sheet.lift(column, row))")
         }
     }
 
-    @Test("the edge is lit and the inside of the sheet is left alone")
+    @Test("the edge is lit, and at the top left it is lit strongly")
     func edgeIsLit() throws {
         let sheet = try render()
 
-        #expect(sheet.lift(50, 0) > 60, "the rim and the glow at the top left")
-        #expect(abs(sheet.lift(200, 68)) < 6, "the middle of the sheet: \(sheet.lift(200, 68))")
+        #expect(sheet.lift(50, 0) > 40, "the top edge, near the left: \(sheet.lift(50, 0))")
+        #expect(sheet.lift(0, 68) > 50, "the left edge: \(sheet.lift(0, 68))")
+    }
+
+    @Test(
+        "the inside of the sheet is left exactly as it is: nothing is drawn over the glass",
+        arguments: [ColorScheme.light, .dark])
+    func insideIsUntouched(scheme: ColorScheme) throws {
+        let sheet = try render(scheme)
+
+        // The glass is clear, and every layer over it makes it less so: a sheen, a shade or a
+        // glow would show here as a step from the gray.
+        for column in stride(from: 3, to: Int(Self.size.width) - 3, by: 11) {
+            for row in stride(from: 3, to: Int(Self.size.height) - 3, by: 7) {
+                // The corners are rounded: keep three points clear of the edge there too.
+                let isCorner =
+                    (column < 29 || column > 370) && (row < 29 || row > 106)
+                if isCorner { continue }
+                #expect(
+                    sheet.lift(column, row) == 0, "(\(column), \(row)): \(sheet.lift(column, row))")
+            }
+        }
     }
 
     @Test("the rim is brightest at the top left, and is on every edge")
@@ -80,106 +99,56 @@ struct DrawerGlassHighlightsTests {
         #expect(right > 20, "\(right)")
         // It is a light and not a border: along the bottom edge, in the middle, it is almost gone.
         let bottomMiddle = sheet.lift(225, 135)
-        #expect(bottomMiddle < 25, "the bottom edge, in the middle: \(bottomMiddle)")
+        #expect(bottomMiddle < 15, "the bottom edge, in the middle: \(bottomMiddle)")
     }
 
-    @Test(
-        "the rim is a line a point wide, a step at the edge where the glow falls off smoothly",
-        arguments: [ColorScheme.light, .dark])
-    func rimIsALine(scheme: ColorScheme) throws {
-        let sheet = try render(scheme)
+    @Test("the rim is a line a point wide: a step at the edge, and nothing after it")
+    func rimIsALine() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let sheet = try render(scheme)
 
-        let step = sheet.lift(0, 68) - sheet.lift(1, 68)
-        let slope = sheet.lift(1, 68) - sheet.lift(2, 68)
-
-        #expect(step > 30, "from the edge to the next point: \(step)")
-        #expect(slope < 10, "from the next point to the one after: \(slope)")
-    }
-
-    @Test(
-        "the rim is on the far edges too: a step at the right and at the bottom, less than at the left",
-        arguments: [ColorScheme.light, .dark])
-    func rimIsOnTheFarEdgesToo(scheme: ColorScheme) throws {
-        let sheet = try render(scheme)
-
-        // The glow is smooth, so what is left of a step at the edge is the line of the rim.
-        let right = sheet.lift(399, 68) - sheet.lift(398, 68)
-        let bottom = sheet.lift(350, 135) - sheet.lift(350, 134)
-        let left = sheet.lift(0, 68) - sheet.lift(1, 68)
-
-        #expect(right > 20, "the step at the right edge: \(right)")
-        #expect(bottom > 20, "the step at the bottom edge: \(bottom)")
-        #expect(left > right, "\(left) \(right)")
-    }
-
-    @Test("the glow is inside the edge and fades towards the middle")
-    func glowFades() throws {
-        let sheet = try render()
-
-        // On the left edge, away from the corners and from the sheen and the shade, the rim is
-        // a point wide; the glow is what is wider.
-        let atTheEdge = sheet.lift(0, 68)
-        let nearTheEdge = sheet.lift(4, 68)
-        let farFromIt = sheet.lift(30, 68)
-
-        #expect(atTheEdge > nearTheEdge, "\(atTheEdge) \(nearTheEdge)")
-        #expect(nearTheEdge > 20, "the glow 4 points in: \(nearTheEdge)")
-        #expect(abs(farFromIt) < 6, "the glow 30 points in: \(farFromIt)")
-
-        // It is soft: where a band with an edge would drop by all its strength between two
-        // points, this one goes down a few steps at a time.
-        for column in 1..<30 {
-            let step = abs(sheet.lift(column, 68) - sheet.lift(column + 1, 68))
-            #expect(step <= 15, "from \(column) to \(column + 1) points in: \(step)")
+            #expect(sheet.lift(0, 68) > 40, "\(scheme): the edge: \(sheet.lift(0, 68))")
+            #expect(sheet.lift(1, 68) == 0, "\(scheme): the next point: \(sheet.lift(1, 68))")
+            #expect(sheet.lift(2, 68) == 0, "\(scheme): the one after: \(sheet.lift(2, 68))")
         }
     }
 
-    @Test("the top has a sheen, which fades before the middle, and the bottom a shade")
-    func sheenAndShade() throws {
-        let sheet = try render()
+    @Test("the rim is on the far edges too: at the right and at the bottom, less than at the left")
+    func rimIsOnTheFarEdgesToo() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            let sheet = try render(scheme)
 
-        let top = sheet.lift(200, 14)
-        let middle = sheet.lift(200, 68)
-        let bottom = sheet.lift(200, 122)
+            let right = sheet.lift(399, 68) - sheet.lift(398, 68)
+            let bottom = sheet.lift(350, 135) - sheet.lift(350, 134)
+            let left = sheet.lift(0, 68) - sheet.lift(1, 68)
 
-        #expect(top > 15, "the sheen near the top: \(top)")
-        #expect(top > middle + 10, "\(top) \(middle)")
-        // The shade is black, so it is darker than what is behind it.
-        #expect(bottom < -4, "the shade near the bottom: \(bottom)")
+            #expect(right > 20, "\(scheme): the step at the right edge: \(right)")
+            #expect(bottom > 20, "\(scheme): the step at the bottom edge: \(bottom)")
+            #expect(left > right, "\(scheme): \(left) \(right)")
+        }
     }
 
     // MARK: - The dark
 
-    @Test("in the dark the sheen, the glow and the rim are quieter than in the light")
+    @Test("in the dark the rim is quieter than in the light, and it is not nothing")
     func darkIsQuieter() throws {
         let light = try render(.light)
         let dark = try render(.dark)
 
-        #expect(dark.lift(200, 14) < light.lift(200, 14), "the sheen")
-        #expect(dark.lift(0, 68) < light.lift(0, 68), "the glow and the rim")
+        #expect(dark.lift(0, 68) < light.lift(0, 68), "the rim on the left")
         #expect(dark.lift(50, 0) < light.lift(50, 0), "the rim at the top left")
-        // It is not nothing: the dark glass is the one that needs the light on its edge.
-        #expect(dark.lift(50, 0) > 40, "\(dark.lift(50, 0))")
+        // The dark glass is the one that needs the light on its edge.
+        #expect(dark.lift(50, 0) > 30, "\(dark.lift(50, 0))")
     }
 
-    @Test("the look of the dark is no stronger than that of the light, layer by layer")
-    func looks() {
-        let light = DrawerGlassLook.light
-        let dark = DrawerGlassLook.dark
+    @Test("the rim is a fraction of white, a little less in the dark than in the light")
+    func strengths() {
+        let light = DrawerGlassHighlights.rim(for: .light)
+        let dark = DrawerGlassHighlights.rim(for: .dark)
 
-        #expect(dark.rim <= light.rim)
-        #expect(dark.glow <= light.glow)
-        #expect(dark.sheen <= light.sheen)
-        // What the scheme asks for is what is got.
-        #expect(DrawerGlassLook.look(for: .light) == light)
-        #expect(DrawerGlassLook.look(for: .dark) == dark)
-        // The rim is the strongest layer and the sheen the quietest, and all are a fraction.
-        for look in [light, dark] {
-            #expect(look.rim > look.glow)
-            #expect(look.glow > look.sheen)
-            for value in [look.rim, look.glow, look.sheen, look.shade] {
-                #expect(value > 0 && value < 1)
-            }
+        #expect(dark < light)
+        for value in [light, dark] {
+            #expect(value > 0 && value < 1)
         }
     }
 
@@ -211,6 +180,75 @@ struct DrawerGlassHighlightsTests {
                 let name = String(reflecting: type(of: body))
 
                 #expect(name.contains("DrawerGlassHighlights"), "\(name)")
+            }
+        #endif
+    }
+
+    #if compiler(>=6.2)
+        /// How the system writes the glass that a view was given by `glassEffect` ("_Glass(clear)"),
+        /// found by walking what the view is made of: the modifier that holds the glass is not
+        /// public, and the glass is not something that can be read from pixels.
+        @available(macOS 26.0, *)
+        private func glassGiven(to value: Any, depth: Int = 0) -> String? {
+            if String(reflecting: type(of: value)) == "SwiftUI._Glass" {
+                return String(describing: value)
+            }
+            guard depth < 10 else { return nil }
+            for child in Mirror(reflecting: value).children {
+                if let found = glassGiven(to: child.value, depth: depth + 1) { return found }
+            }
+            return nil
+        }
+
+        /// The same of a `Glass`, which holds the one that the walk finds as its first child.
+        @available(macOS 26.0, *)
+        private func written(_ glass: Glass) -> String {
+            guard let base = Mirror(reflecting: glass).children.first?.value else { return "" }
+            return String(describing: base)
+        }
+    #endif
+
+    @Test(
+        "the sheet is the glass that its style is: Clear for clear, and Regular for regular",
+        .enabled(if: DrawerGlass.isAvailable))
+    func shellIsOfItsStyle() throws {
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                #expect(Glass.clear != Glass.regular)
+                #expect(DrawerGlass.Style.clear.glass == .clear)
+                #expect(DrawerGlass.Style.regular.glass == .regular)
+                // The walk tells the two apart, or the checks below would say nothing.
+                #expect(written(.clear) != written(.regular))
+                #expect(!written(.clear).isEmpty)
+
+                for style in [DrawerGlass.Style.clear, .regular] {
+                    let body = DrawerGlassShell(cornerRadius: 26, style: style).body
+                    #expect(glassGiven(to: body) == written(style.glass), "\(style)")
+                }
+                // Clear is what a sheet is when it is not told.
+                #expect(DrawerGlassShell(cornerRadius: 26).style == .clear)
+            }
+        #endif
+    }
+
+    @Test(
+        "the view of the sheet is the glass that it is set to, and changes with it",
+        .enabled(if: DrawerGlass.isAvailable))
+    @MainActor
+    func viewChangesItsGlass() throws {
+        #if compiler(>=6.2)
+            if #available(macOS 26.0, *) {
+                let view = DrawerGlassView.make(cornerRadius: 26, style: .regular)
+                #expect(view.style == .regular)
+                #expect(glassGiven(to: view.rootView.body) == written(.regular))
+
+                view.style = .clear
+                #expect(view.style == .clear)
+                #expect(view.rootView.style == .clear)
+                #expect(glassGiven(to: view.rootView.body) == written(.clear))
+                // Setting what it is changes nothing.
+                view.style = .clear
+                #expect(view.style == .clear)
             }
         #endif
     }

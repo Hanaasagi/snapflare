@@ -12,6 +12,8 @@ struct DrawerTileContent: View {
     /// How dark the buttons are. They are dark with a white symbol on every screenshot, so they
     /// read on a white one and on a black one.
     private static let buttonOpacity = 0.74
+    /// How much of its color the plate under the time of a tile that is not selected has.
+    private static let plateOpacity = 0.6
     private static let checkColor = Color(red: 0.204, green: 0.780, blue: 0.349)
     private static let warningColor = Color(red: 1, green: 0.624, blue: 0.039)
 
@@ -32,6 +34,7 @@ struct DrawerTileContent: View {
     let now: Date
 
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var scheme
 
     private var pictureShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: DrawerGeometry.pictureRadius, style: .continuous)
@@ -128,25 +131,32 @@ struct DrawerTileContent: View {
 
     // MARK: Caption
 
+    /// The plate under the time of a tile that is not selected: white on a light drawer and black
+    /// on a dark one, the color that the text is not. The glass of the strip is Clear, which is
+    /// what is behind it and does not light or darken itself for the appearance, so a time that
+    /// was written on the glass would be dark on a dark desktop in the light appearance and the
+    /// other way round. On the plate it reads on any desktop.
+    private var plate: Color {
+        (scheme == .dark ? Color.black : Color.white).opacity(Self.plateOpacity)
+    }
+
     /// The time, on a capsule that every tile has and that is the accent color on the selected
-    /// one. The others have a quiet one: a fill of the system's own and the text in the primary
-    /// color, so that the time reads on glass over any desktop, which bare gray text does not.
-    /// The capsule is as wide as its text, and cut off at the end when the text is longer than
-    /// the tile.
+    /// one. The others have a plate (`plate`) and the text in the primary color. The capsule is
+    /// as wide as its text, and cut off at the end when the text is longer than the tile.
     private var caption: some View {
         HStack(spacing: 0) {
             Text(DrawerText.caption(of: record, now: now, locale: locale))
                 .font(.system(size: 11.5, weight: .semibold))
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .foregroundStyle(isSelected ? Color.white : Color.primary.opacity(0.8))
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
                 .padding(.horizontal, 8)
                 .frame(height: DrawerGeometry.captionHeight)
                 .background {
                     if isSelected {
                         Capsule().fill(Color.accentColor)
                     } else {
-                        Capsule().fill(.quaternary)
+                        Capsule().fill(plate)
                     }
                 }
         }
@@ -181,6 +191,9 @@ private struct DrawerTilesPreview: View {
 
     let entries: [Entry]
     var selectedIndex: Int?
+    /// Whether the tiles are on the material. Without it they are on nothing, for a desktop to be
+    /// put behind them, as Clear glass has whatever is on the desktop behind the tiles.
+    var onMaterial = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -193,7 +206,23 @@ private struct DrawerTilesPreview: View {
             }
         }
         .padding(14)
-        .background(.regularMaterial)
+        .background { if onMaterial { Rectangle().fill(.regularMaterial) } }
+    }
+}
+
+/// The tiles over a white desktop, a gray one and a black one, as they are on glass that is Clear:
+/// the time is on a plate that holds it up over each of them.
+private struct DrawerTilesOnDesktops: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach([Color.white, Color(white: 0.5), Color.black], id: \.self) { desktop in
+                DrawerTilesPreview(
+                    entries: Array(DrawerTilesPreview.states.prefix(4)), selectedIndex: 1,
+                    onMaterial: false
+                )
+                .background(desktop)
+            }
+        }
     }
 }
 
@@ -205,6 +234,14 @@ private struct DrawerTilesPreview: View {
 #Preview("Tiles, dark") {
     DrawerTilesPreview(entries: DrawerTilesPreview.states, selectedIndex: 3)
         .environment(\.colorScheme, .dark)
+}
+
+#Preview("Tiles, over a white, a gray and a black desktop") {
+    DrawerTilesOnDesktops().environment(\.colorScheme, .light)
+}
+
+#Preview("Tiles, over a white, a gray and a black desktop, dark") {
+    DrawerTilesOnDesktops().environment(\.colorScheme, .dark)
 }
 
 #Preview("Tiles, 简体中文") {

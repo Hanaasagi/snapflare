@@ -102,6 +102,7 @@ struct DrawerContentViewTests {
         let made = try #require(DrawerGlass.makeView(cornerRadius: 26))
 
         #expect(h.content.usesGlass)
+        #expect(made.style == .clear)
         #expect(h.content.subviews.count == 3)
         #expect(type(of: h.content.subviews[0]) == type(of: made))
         #expect(h.content.subviews[1] === h.content.strip)
@@ -130,6 +131,40 @@ struct DrawerContentViewTests {
         }
         #expect(!sheet.isAccessibilityElement())
         #expect(sheet.accessibilityChildren()?.isEmpty ?? true)
+    }
+
+    @Test("the strip of pictures is on Clear glass, and the card of an empty drawer on Regular")
+    func glassFollowsWhatIsShown() {
+        #expect(DrawerGlass.style(isEmpty: false) == .clear)
+        #expect(DrawerGlass.style(isEmpty: true) == .regular)
+
+        let strip = harness(count: 3)
+        let card = harness(count: 0)
+        strip.controller.toggle()
+        card.controller.toggle()
+
+        #expect(strip.content.glassStyle == (DrawerGlass.isAvailable ? .clear : nil))
+        #expect(card.content.glassStyle == (DrawerGlass.isAvailable ? .regular : nil))
+    }
+
+    @Test(
+        "deleting the last tile turns the Clear glass into the Regular glass of the card",
+        .enabled(if: DrawerGlass.isAvailable))
+    func lastTileGoneChangesTheGlass() {
+        let h = harness(count: 1, glass: true)
+        h.controller.toggle()
+        #expect(h.content.glassStyle == .clear)
+
+        h.rig.backend.press(HotKeyBinding(keyCode: DrawerKeys.delete, modifiers: []))
+
+        #expect(h.content.isShowingEmptyCard)
+        #expect(h.content.glassStyle == .regular)
+    }
+
+    @Test("a drawer of the material has no glass to give a style to")
+    func materialHasNoStyle() {
+        #expect(harness(count: 3, glass: false).content.glassStyle == nil)
+        #expect(harness(count: 0, glass: false).content.glassStyle == nil)
     }
 
     @Test("there is glass on macOS 26 with a toolchain that knows it, and nowhere else")
