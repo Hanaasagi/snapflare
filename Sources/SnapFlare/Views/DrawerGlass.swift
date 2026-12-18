@@ -8,7 +8,8 @@ import SwiftUI
 /// the drawer is glass. The pictures are content and stay what they are, and the time under a
 /// picture is a plain translucent capsule, because glass on glass is what the guidelines warn
 /// against. There is no tint and nothing that answers the pointer: the drawer is a shelf, not a
-/// control.
+/// control. The system's own edge on the glass is a faint one, so the sheet has the light of a
+/// thick pane drawn over it (`DrawerGlassHighlights`).
 ///
 /// Where there is no glass, because the system is older than macOS 26 or the toolchain that built
 /// the app is older than Swift 6.2 (Xcode 26) and does not know the symbols, the drawer is the
@@ -36,17 +37,25 @@ enum DrawerGlass {
 
 #if compiler(>=6.2)
 
-    /// The sheet of glass, as a view that fills what it is given.
+    /// The sheet of glass, with the light of a thick pane over it, as a view that fills what it
+    /// is given.
     @available(macOS 26.0, *)
     struct DrawerGlassShell: View {
         /// The corner radius of the drawer.
         let cornerRadius: CGFloat
+
+        /// With less transparency asked for, the system makes the glass a frosted sheet, and the
+        /// light on its edge goes.
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
         var body: some View {
             Color.clear
                 .glassEffect(
                     .regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 )
+                .overlay {
+                    DrawerGlassHighlights(cornerRadius: cornerRadius, quiet: reduceTransparency)
+                }
         }
     }
 

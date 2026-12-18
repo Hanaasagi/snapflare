@@ -256,6 +256,9 @@ private func drawerOnBusyDesktop(_ host: PreviewDrawerHost) -> some View {
         .environment(\.colorScheme, .dark)
 }
 #Preview("Empty, over a busy desktop") { drawerOnBusyDesktop(PreviewDrawerHost(count: 0)) }
+#Preview("Empty, over a busy desktop, dark") {
+    drawerOnBusyDesktop(PreviewDrawerHost(count: 0)).environment(\.colorScheme, .dark)
+}
 #Preview("The popover material of macOS 14 and 15") {
     drawer(PreviewDrawerHost(count: 6, presses: 1, hovering: 3, glass: false))
 }

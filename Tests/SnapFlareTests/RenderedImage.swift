@@ -57,6 +57,10 @@ struct RenderedImage {
     }
 
     /// Renders `view` at one pixel per point, in the light appearance and in English.
+    ///
+    /// Put something opaque behind a view that is not opaque itself. Where nothing opaque is drawn
+    /// the render is not cleared, and it can show what an earlier render of the same size left
+    /// there, so a test of "nothing is drawn here" passes or fails by what ran before it.
     @MainActor
     init?(_ view: some View, colorScheme: ColorScheme = .light) {
         let renderer = ImageRenderer(
