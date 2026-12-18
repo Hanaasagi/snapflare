@@ -127,4 +127,19 @@ enum SettingsText {
                 "\(count) recent screenshots are older than that and will be deleted now. This can’t be undone. Screenshots you saved to a folder are not affected.",
             bundle: bundle, locale: locale)
     }
+
+    // MARK: - Clearing the recent screenshots
+
+    /// What the question before all of them are deleted says: how many go, that the files saved
+    /// for them are moved to the Trash (which is what deleting one from the drawer does as well),
+    /// and that the copies SnapFlare keeps cannot be had back. `bundle` and `locale` are as above.
+    static func clearMessage(
+        count: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+    ) -> String {
+        String(
+            localized: "alert.clearRecents.message",
+            defaultValue:
+                "\(count) recent screenshots will be deleted. The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered.",
+            bundle: bundle, locale: locale)
+    }
 }

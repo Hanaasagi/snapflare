@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The General tab of Settings: where screenshot files are saved, how long the recent
-/// screenshots are kept, and whether a selection is edited in place (F-009, F-014).
+/// screenshots are kept, whether a selection is edited in place, and at the bottom the way to
+/// quit the app (F-009, F-014, F-015).
 struct GeneralSettingsView: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
@@ -86,15 +87,41 @@ struct GeneralSettingsView: View {
                 .padding(.vertical, 4)
 
             QuickEditSettingsView(settings: settings.quickEdit)
+
+            Divider()
+                .padding(.vertical, 4)
+
+            // With no icon in the menu bar this is where the app is quit. A plain button, not a
+            // prominent one: it is for the end of the day, not for the page's main business. It
+            // asks nothing, and says what follows from it.
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    settings.quit()
+                } label: {
+                    Text("settings.general.quit.button", bundle: .snapflare)
+                }
+                Text("settings.general.quit.note", bundle: .snapflare)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(20)
         .frame(width: SettingsView.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         // A folder can be renamed, removed or put back, and the system setting can change, while
-        // another app is in front.
+        // another app is in front. The recent screenshots come and go with a capture or in the
+        // drawer while this window waits, with the app in front all the time, so the page also
+        // looks again when a window of the app becomes key: this one, after the capture or the
+        // drawer is over.
         .onAppear { settings.refresh() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            settings.refresh()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in
             settings.refresh()
         }
@@ -109,9 +136,10 @@ extension GeneralSettings {
     ///   - exists: Whether folders exist.
     ///   - recents: The section about the days the recent screenshots are kept.
     ///   - quickEdit: The section about editing a selection in place.
+    ///   - quit: What the Quit button does; nothing in a preview.
     static func preview(
         custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview(),
-        quickEdit: QuickEditSettings = .preview()
+        quickEdit: QuickEditSettings = .preview(), quit: @escaping @MainActor () -> Void = {}
     ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let state = PreviewFolder(custom: custom)
@@ -121,7 +149,8 @@ extension GeneralSettings {
                 desktop: { home.appendingPathComponent("Desktop", isDirectory: true) },
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
-            pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit)
+            pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit,
+            quit: quit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

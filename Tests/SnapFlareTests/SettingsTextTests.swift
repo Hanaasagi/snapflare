@@ -222,4 +222,57 @@ struct SettingsTextTests {
             try message(12, "zh-Hans", chinese)
                 == "有 12 张最近截图超过了这个时间，现在就会被删除，无法撤销。已保存到文件夹的截图不受影响。")
     }
+
+    @Test(
+        "the question before everything is cleared says how many go, and that the files are trashed"
+    )
+    func clearMessage() throws {
+        func message(_ count: Int, _ language: String, _ locale: Locale) throws -> String {
+            SettingsText.clearMessage(count: count, bundle: try bundle(language), locale: locale)
+        }
+
+        #expect(
+            try message(12, "en", english)
+                == "12 recent screenshots will be deleted. The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered."
+        )
+        #expect(
+            try message(1, "en", english)
+                == "1 recent screenshot will be deleted. The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered."
+        )
+        #expect(
+            try message(0, "en", english)
+                == "0 recent screenshots will be deleted. The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered."
+        )
+        #expect(
+            try message(12, "zh-Hans", chinese)
+                == "将删除 12 张最近截图。为它们保存的截图文件会移到废纸篓，可以从废纸篓放回去；SnapFlare 自己保留的副本无法恢复。")
+        #expect(
+            try message(1, "zh-Hans", chinese)
+                == "将删除 1 张最近截图。为它们保存的截图文件会移到废纸篓，可以从废纸篓放回去；SnapFlare 自己保留的副本无法恢复。")
+    }
+
+    @Test(
+        "the words of the quit area, of the button that clears, and of its question are in both languages"
+    )
+    func quitAndClearTexts() {
+        let rows: [(key: String, english: String, chinese: String)] = [
+            ("settings.general.quit.button", "Quit SnapFlare", "退出 SnapFlare"),
+            (
+                "settings.general.quit.note",
+                "After you quit, the screenshot shortcuts stop working.",
+                "退出后，截图快捷键将停止工作。"
+            ),
+            ("settings.general.recents.clear", "Clear Recent Screenshots…", "清空最近截图…"),
+            (
+                "alert.clearRecents.title", "Clear all recent screenshots?",
+                "清空全部最近截图？"
+            ),
+            ("alert.clearRecents.clear", "Clear", "清空"),
+        ]
+
+        for row in rows {
+            #expect(RecentsText.string(row.key, locale: english) == row.english, "\(row.key)")
+            #expect(RecentsText.string(row.key, locale: chinese) == row.chinese, "\(row.key)")
+        }
+    }
 }

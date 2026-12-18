@@ -334,4 +334,30 @@ struct CaptureAlertTests {
             ])
         #expect(localized("alert.shortenRetention.delete") != "alert.shortenRetention.delete")
     }
+
+    @Test(
+        "clearing the recent screenshots asks first: Clear is the default button, Cancel the last")
+    func clearRecents() {
+        let content = CaptureAlert.clearRecents(count: 5).content
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.clearRecents.title"))
+        #expect(content.message == SettingsText.clearMessage(count: 5))
+        #expect(content.message.contains("5"))
+        #expect(
+            content.buttons == [
+                localized("alert.clearRecents.clear"), localized("alert.button.cancel"),
+            ])
+        #expect(localized("alert.clearRecents.clear") != "alert.clearRecents.clear")
+    }
+
+    @Test("the question about clearing is not the one about fewer days")
+    func clearRecentsIsItsOwnQuestion() {
+        let clear = CaptureAlert.clearRecents(count: 5).content
+        let shorten = CaptureAlert.shortenRetention(days: 3, count: 5).content
+
+        #expect(clear.title != shorten.title)
+        #expect(clear.message != shorten.message)
+        #expect(clear.buttons != shorten.buttons)
+    }
 }

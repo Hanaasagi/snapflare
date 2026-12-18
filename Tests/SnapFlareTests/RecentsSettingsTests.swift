@@ -23,6 +23,18 @@ private final class World {
     var affected = 0
     /// What the user answers when asked.
     var answer = true
+
+    // Clearing all of them.
+    /// How many recent screenshots there are.
+    var recentCount = 0
+    /// What the user is asked when all of them are to be cleared: how many there are.
+    var askedToClear: [Int] = []
+    /// What the user answers to that.
+    var clearAnswer = true
+    /// How many times everything was deleted.
+    var cleared = 0
+    /// How many of the recent screenshots cannot be deleted, and are there after clearing.
+    var staysAfterClearing = 0
 }
 
 @MainActor
@@ -43,7 +55,16 @@ struct RecentsSettingsTests {
                 world.asked.append(.init(days: days, count: count))
                 return world.answer
             },
-            applied: { world.applied += 1 })
+            applied: { world.applied += 1 },
+            count: { world.recentCount },
+            clearAll: {
+                world.cleared += 1
+                world.recentCount = world.staysAfterClearing
+            },
+            confirmClear: { count in
+                world.askedToClear.append(count)
+                return world.clearAnswer
+            })
     }
 
     @Test("it starts with the days in effect, brought into the range")
@@ -207,5 +228,112 @@ struct RecentsSettingsTests {
         #expect(world.asked == [.init(days: 1, count: 3), .init(days: 1, count: 3)])
         #expect(world.saved == [1])
         #expect(settings.days == 1)
+    }
+
+    // MARK: - Clearing all of them
+
+    @Test("it starts with the number of recent screenshots there are")
+    func startsWithTheCount() {
+        world.recentCount = 4
+
+        #expect(make().recentCount == 4)
+    }
+
+    @Test("clearing asks how many are about to go, and deletes them all when the user agrees")
+    func clearingAsksThenDeletes() {
+        world.recentCount = 4
+        let settings = make()
+
+        #expect(settings.clear())
+
+        #expect(world.askedToClear == [4])
+        #expect(world.cleared == 1)
+        #expect(settings.recentCount == 0)
+    }
+
+    @Test("declining deletes nothing and keeps the count")
+    func decliningToClear() {
+        world.recentCount = 4
+        world.clearAnswer = false
+        let settings = make()
+
+        #expect(!settings.clear())
+
+        #expect(world.askedToClear == [4])
+        #expect(world.cleared == 0)
+        #expect(settings.recentCount == 4)
+    }
+
+    @Test("with none to clear nothing is asked and nothing is deleted")
+    func clearingNothing() {
+        let settings = make()
+
+        #expect(!settings.clear())
+
+        #expect(world.askedToClear.isEmpty)
+        #expect(world.cleared == 0)
+    }
+
+    @Test("a count that was out of date is read again when a click finds there are none")
+    func staleCountIsReadAgain() {
+        world.recentCount = 4
+        let settings = make()
+        world.recentCount = 0
+
+        #expect(!settings.clear())
+
+        #expect(settings.recentCount == 0)
+        #expect(world.askedToClear.isEmpty)
+    }
+
+    @Test("a count that was out of date is not what is asked about: the number now is")
+    func staleCountIsNotAsked() {
+        world.recentCount = 4
+        let settings = make()
+        world.recentCount = 6
+
+        #expect(settings.clear())
+
+        #expect(world.askedToClear == [6])
+    }
+
+    @Test("looking again picks up screenshots that came or went since")
+    func refreshingTheCount() {
+        let settings = make()
+        #expect(settings.recentCount == 0)
+
+        world.recentCount = 3
+        settings.refresh()
+        #expect(settings.recentCount == 3)
+
+        world.recentCount = 0
+        settings.refresh()
+        #expect(settings.recentCount == 0)
+    }
+
+    @Test("the button is off while the records go, and looking again finds the ones that stayed")
+    func whatStaysIsFoundAgain() {
+        world.recentCount = 4
+        world.staysAfterClearing = 2
+        let settings = make()
+
+        settings.clear()
+        #expect(settings.recentCount == 0)
+
+        settings.refresh()
+        #expect(settings.recentCount == 2)
+    }
+
+    @Test("clearing leaves the days alone: nothing is saved, counted or applied")
+    func clearingLeavesTheDays() {
+        world.recentCount = 4
+        let settings = make()
+
+        settings.clear()
+
+        #expect(settings.days == 7)
+        #expect(world.saved.isEmpty)
+        #expect(world.counted.isEmpty)
+        #expect(world.applied == 0)
     }
 }

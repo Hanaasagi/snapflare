@@ -40,6 +40,10 @@ enum CaptureAlert {
     /// screenshots are older than `days` days: they would be deleted now. The first button deletes
     /// them, the last one leaves everything as it was.
     case shortenRetention(days: Int, count: Int)
+    /// The user asked to clear all of the recent screenshots, `count` of them. They are deleted,
+    /// and the screenshot file saved for each is moved to the Trash. The first button clears
+    /// them, the last one leaves everything as it was.
+    case clearRecents(count: Int)
     /// macOS refused to register the capture shortcut. `shortcut` is how the keyboard layout
     /// writes it; without it the combination is written for a US layout.
     case hotKeyUnavailable(HotKeyBinding, shortcut: String? = nil)
@@ -122,6 +126,14 @@ enum CaptureAlert {
                 message: SettingsText.shortenMessage(count: count),
                 buttons: [
                     Self.text("alert.shortenRetention.delete"), Self.text("alert.button.cancel"),
+                ]
+            )
+        case .clearRecents(let count):
+            return Content(
+                title: Self.text("alert.clearRecents.title"),
+                message: SettingsText.clearMessage(count: count),
+                buttons: [
+                    Self.text("alert.clearRecents.clear"), Self.text("alert.button.cancel"),
                 ]
             )
         case .hotKeyUnavailable(let binding, let shortcut):

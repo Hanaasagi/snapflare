@@ -2,7 +2,8 @@ import AppKit
 import Combine
 
 /// The state of the General page of Settings: where screenshot files are saved, how long the
-/// recent screenshots are kept, and whether a selection is edited in place (F-009, F-014).
+/// recent screenshots are kept, whether a selection is edited in place, and the way to quit the
+/// app (F-009, F-014, F-015).
 ///
 /// The page shows the folder that is in use and why; choosing a folder, going back to the
 /// system's, and showing the folder in Finder are actions on it. What is shown is worked out again
@@ -10,6 +11,9 @@ import Combine
 /// screenshot settings, is seen when the page is shown again. The days the recent screenshots are
 /// kept, and the switch of the editing in place, are sections of their own, each with a state of
 /// its own (`recents`, `quickEdit`).
+///
+/// With no icon in the menu bar there is no menu with Quit in it, so the page is where the user
+/// quits the app.
 @MainActor
 final class GeneralSettings: ObservableObject {
     /// What the page says about the save location.
@@ -41,6 +45,7 @@ final class GeneralSettings: ObservableObject {
     private let setFolder: @MainActor (String?) -> Void
     private let pickFolder: @MainActor () -> URL?
     private let revealFolder: @MainActor (URL) -> Void
+    private let quitApp: @MainActor () -> Void
 
     /// - Parameters:
     ///   - location: Where screenshots go; the same one the saver uses.
@@ -49,13 +54,15 @@ final class GeneralSettings: ObservableObject {
     ///   - reveal: Shows a folder in Finder.
     ///   - recents: The section about how long the recent screenshots are kept.
     ///   - quickEdit: The section about editing a selection in place.
+    ///   - quit: Quits the app.
     init(
         location resolver: ScreenshotLocation,
         setFolder: @escaping @MainActor (String?) -> Void,
         pickFolder: @escaping @MainActor () -> URL?,
         reveal: @escaping @MainActor (URL) -> Void,
         recents: RecentsSettings,
-        quickEdit: QuickEditSettings
+        quickEdit: QuickEditSettings,
+        quit: @escaping @MainActor () -> Void = {}
     ) {
         self.resolver = resolver
         self.setFolder = setFolder
@@ -63,6 +70,7 @@ final class GeneralSettings: ObservableObject {
         revealFolder = reveal
         self.recents = recents
         self.quickEdit = quickEdit
+        quitApp = quit
         location = Self.describe(resolver.resolution())
     }
 
@@ -85,9 +93,16 @@ final class GeneralSettings: ObservableObject {
         revealFolder(url)
     }
 
+    /// The "Quit SnapFlare" button. There is no question about editors with unsaved changes: the
+    /// app quits, and its windows go with it (F-015).
+    func quit() {
+        quitApp()
+    }
+
     func refresh() {
         let current = Self.describe(resolver.resolution())
         if current != location { location = current }
+        recents.refresh()
     }
 
     private static func describe(_ resolution: ScreenshotLocation.Resolution) -> Location {
@@ -130,7 +145,8 @@ extension GeneralSettings {
             setFolder: { preferences.setScreenshotFolder($0) },
             pickFolder: runFolderPanel,
             reveal: { NSWorkspace.shared.open($0) },
-            recents: recents, quickEdit: quickEdit)
+            recents: recents, quickEdit: quickEdit,
+            quit: { NSApp.terminate(nil) })
     }
 
     /// The system's panel for choosing a folder; nil when the user cancels it. It only checks

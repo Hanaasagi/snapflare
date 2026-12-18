@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The section of the General page about how long the recent screenshots are kept (F-009,
-/// F-010): a pop-up of a few lengths of time, and under it what the time does.
+/// F-010): a pop-up of a few lengths of time, under it what the time does, and the button that
+/// clears all of them.
 ///
 /// A choice counts at once (`RecentsSettings`), as everything in a Settings window does. When the
 /// question that comes with a shorter time is declined, the pop-up goes back to the days in
@@ -40,6 +41,15 @@ struct RecentsSettingsView: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            // Asks first (`RecentsSettings.clear`), so a click is not the end of anything. Off
+            // when there is nothing to clear.
+            Button {
+                settings.clear()
+            } label: {
+                Text("settings.general.recents.clear", bundle: .snapflare)
+            }
+            .disabled(settings.recentCount == 0)
         }
         .onChange(of: pending) { _, chosen in
             guard let chosen else { return }
@@ -56,14 +66,16 @@ struct RecentsSettingsView: View {
 extension RecentsSettings {
     /// A section for previews: nothing is stored, and nothing is deleted.
     ///
-    /// - Parameter deletes: How many recent screenshots a shorter time would delete, for the
-    ///   question that is asked then. Previews answer it with "Delete".
-    static func preview(days: Int = RecentRetention.standardDays, deletes: Int = 0)
-        -> RecentsSettings
-    {
+    /// - Parameters:
+    ///   - deletes: How many recent screenshots a shorter time would delete, for the question
+    ///     that is asked then. Previews answer it with "Delete".
+    ///   - count: How many recent screenshots there are to clear; none turns the button off.
+    static func preview(
+        days: Int = RecentRetention.standardDays, deletes: Int = 0, count: Int = 5
+    ) -> RecentsSettings {
         RecentsSettings(
             days: days, save: { _ in }, affected: { _, _ in deletes }, confirm: { _, _ in true },
-            applied: {})
+            applied: {}, count: { count })
     }
 }
 
@@ -96,5 +108,19 @@ extension RecentsSettings {
     RecentsSettingsView(settings: .preview())
         .padding(20)
         .frame(width: SettingsView.width, alignment: .leading)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Recents: none to clear, the button is off") {
+    RecentsSettingsView(settings: .preview(count: 0))
+        .padding(20)
+        .frame(width: SettingsView.width, alignment: .leading)
+}
+
+#Preview("Recents: none to clear, dark, Simplified Chinese") {
+    RecentsSettingsView(settings: .preview(count: 0))
+        .padding(20)
+        .frame(width: SettingsView.width, alignment: .leading)
+        .preferredColorScheme(.dark)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

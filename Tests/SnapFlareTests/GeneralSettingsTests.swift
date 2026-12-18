@@ -16,6 +16,10 @@ private final class Fake: @unchecked Sendable {
     var picked: URL?
     var saved: [String?] = []
     var revealed: [URL] = []
+    /// How many times the app was asked to quit.
+    var quits = 0
+    /// How many recent screenshots there are, for the button that clears them.
+    var recentCount = 0
 
     static let desktop = URL(fileURLWithPath: "/Users/tester/Desktop", isDirectory: true)
 
@@ -35,7 +39,7 @@ private final class Fake: @unchecked Sendable {
             },
             pickFolder: { [self] in picked },
             reveal: { [self] in revealed.append($0) },
-            recents: recents, quickEdit: quickEdit)
+            recents: recents, quickEdit: quickEdit, quit: { [self] in quits += 1 })
     }
 }
 
@@ -202,5 +206,41 @@ struct GeneralSettingsTests {
 
         #expect(settings.quickEdit === quickEdit)
         #expect(settings.quickEdit.isOn)
+    }
+
+    @Test("Quit quits the app, once, and does nothing else")
+    func quitting() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+
+        settings.quit()
+
+        #expect(fake.quits == 1)
+        #expect(fake.saved.isEmpty)
+    }
+
+    @Test("an app that was not asked to quit has not quit")
+    func notQuitting() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+
+        settings.refresh()
+
+        #expect(fake.quits == 0)
+    }
+
+    @Test("looking again reads the number of recent screenshots again, for the button that clears")
+    func refreshingReadsTheRecentCount() {
+        let fake = Fake()
+        let recents = RecentsSettings(
+            days: 7, save: { _ in }, affected: { _, _ in 0 }, confirm: { _, _ in true },
+            applied: {}, count: { fake.recentCount })
+        let settings = fake.makeSettings(recents: recents)
+        #expect(recents.recentCount == 0)
+
+        fake.recentCount = 3
+        settings.refresh()
+
+        #expect(recents.recentCount == 3)
     }
 }
