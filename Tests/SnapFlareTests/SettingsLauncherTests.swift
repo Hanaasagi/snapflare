@@ -13,6 +13,11 @@ private final class Fake {
     var isSelfActive = true
     /// Names of the applications that have quit.
     var quit: Set<String> = []
+    /// The application that was in front before SnapFlare came to the front, as the tracker of
+    /// the app remembers it.
+    var cameFrom: SettingsLauncher.Application?
+    /// Whether the user is working in a window of SnapFlare when the launcher looks.
+    var isInOwnWindow = false
 
     func application(_ name: String, isThisApp: Bool = false) -> SettingsLauncher.Application {
         SettingsLauncher.Application(
@@ -28,7 +33,12 @@ private final class Fake {
                 return frontmost
             },
             activateSelf: { [self] in events.append("activateSelf") },
-            isSelfActive: { [self] in isSelfActive })
+            isSelfActive: { [self] in isSelfActive },
+            cameFrom: { [self] in
+                events.append("cameFrom")
+                return cameFrom
+            },
+            isInOwnWindow: { [self] in isInOwnWindow })
     }
 
     func open(_ launcher: SettingsLauncher) {
@@ -162,5 +172,95 @@ struct SettingsLauncherTests {
         launcher.settingsClosed()
 
         #expect(fake.events == ["activate(Editor)"])
+    }
+
+    // MARK: Opened by opening the app again (F-015)
+
+    @Test(
+        "opened by opening the app again, SnapFlare is in front: the application it came from is the one before"
+    )
+    func reopenedGivesTheFocusBackToWhoWasBefore() {
+        let fake = Fake()
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        fake.cameFrom = fake.application("Editor")
+        let launcher = fake.makeLauncher()
+        fake.open(launcher)
+        fake.events.removeAll()
+
+        launcher.settingsClosed()
+
+        #expect(fake.events == ["activate(Editor)"])
+    }
+
+    @Test(
+        "an application in front is the one to go back to, without asking where SnapFlare came from"
+    )
+    func frontApplicationWinsOverCameFrom() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Browser")
+        fake.cameFrom = fake.application("Editor")
+        let launcher = fake.makeLauncher()
+        fake.open(launcher)
+
+        #expect(!fake.events.contains("cameFrom"))
+        fake.events.removeAll()
+        launcher.settingsClosed()
+
+        #expect(fake.events == ["activate(Browser)"])
+    }
+
+    @Test("when the user is working in a window of SnapFlare there is no application to go back to")
+    func inAnOwnWindowNobodyToGoBackTo() {
+        let fake = Fake()
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        fake.cameFrom = fake.application("Editor")
+        fake.isInOwnWindow = true
+        let launcher = fake.makeLauncher()
+        fake.open(launcher)
+        fake.events.removeAll()
+
+        launcher.settingsClosed()
+
+        #expect(fake.events.isEmpty)
+    }
+
+    @Test("when nothing is known of where SnapFlare came from, closing does nothing")
+    func cameFromNobody() {
+        let fake = Fake()
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        fake.cameFrom = nil
+        let launcher = fake.makeLauncher()
+        fake.open(launcher)
+        fake.events.removeAll()
+
+        launcher.settingsClosed()
+
+        #expect(fake.events.isEmpty)
+    }
+
+    @Test("the application that SnapFlare came from is not gone back to when it has quit")
+    func cameFromHasQuit() {
+        let fake = Fake()
+        fake.frontmost = fake.application("SnapFlare", isThisApp: true)
+        fake.cameFrom = fake.application("Editor")
+        let launcher = fake.makeLauncher()
+        fake.open(launcher)
+        fake.events.removeAll()
+        fake.quit = ["Editor"]
+
+        launcher.settingsClosed()
+
+        #expect(fake.events.isEmpty)
+    }
+
+    @Test("with no popover to close, opening opens the window and brings the app forward")
+    func openingWithoutAPopover() {
+        let fake = Fake()
+        fake.frontmost = fake.application("Editor")
+        let launcher = fake.makeLauncher()
+
+        launcher.open(openSettings: { fake.events.append("openSettings") })
+
+        #expect(fake.events == ["frontmost", "openSettings", "activateSelf"])
     }
 }
