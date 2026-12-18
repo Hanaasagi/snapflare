@@ -421,6 +421,189 @@ struct BlockSliderTests {
         #expect(!timer.isRunning)
     }
 
+    // MARK: The cursor, when a view above decides it
+
+    /// A view above the block that decides the cursor of the whole panel, as the layer of the
+    /// quick edit does (ADR-048), and writes down what the block told it.
+    private final class ArbiterView: NSView, CursorArbiter {
+        struct Call {
+            let claimant: NSView
+            let event: NSEvent?
+            /// What the claimant said about its drag at the time of the call.
+            let claimsEverywhere: Bool
+            let claimedCursor: EditorCursor?
+        }
+
+        var calls: [Call] = []
+
+        func cursorMayHaveChanged(for claimant: any CursorClaimant, event: NSEvent?) {
+            calls.append(
+                Call(
+                    claimant: claimant, event: event,
+                    claimsEverywhere: claimant.claimsCursorEverywhere,
+                    claimedCursor: claimant.claimedCursor))
+        }
+    }
+
+    /// A block with a keeper of its own, put in a view that decides the cursor.
+    private func makeArbitrated(depth: Int = 1) -> (
+        view: BlockSliderMouseView, arbiter: ArbiterView, applied: AppliedCursors,
+        timer: FakeRepeater
+    ) {
+        let (view, applied, timer) = makeCursorView()
+        let arbiter = ArbiterView(frame: NSRect(x: 0, y: 0, width: 300, height: 100))
+        var parent: NSView = arbiter
+        for _ in 1..<depth {
+            let between = NSView(frame: arbiter.bounds)
+            parent.addSubview(between)
+            parent = between
+        }
+        parent.addSubview(view)
+        return (view, arbiter, applied, timer)
+    }
+
+    @Test("under a view that decides the cursor, every event that bears on it is told to that view")
+    func arbiterIsToldEverything() {
+        let (view, arbiter, _, _) = makeArbitrated()
+        let events = [
+            crossing(.cursorUpdate), crossing(.mouseEntered), mouse(.mouseMoved, x: 40),
+            mouse(.leftMouseDown, x: 56), mouse(.leftMouseDragged, x: 900, y: -40),
+            mouse(.leftMouseUp, x: 60), crossing(.mouseExited),
+        ]
+
+        view.cursorUpdate(with: events[0])
+        view.mouseEntered(with: events[1])
+        view.mouseMoved(with: events[2])
+        view.mouseDown(with: events[3])
+        view.mouseDragged(with: events[4])
+        view.mouseUp(with: events[5])
+        view.mouseExited(with: events[6])
+
+        #expect(arbiter.calls.count == events.count)
+        #expect(zip(arbiter.calls, events).allSatisfy { $0.event === $1 })
+        #expect(arbiter.calls.allSatisfy { $0.claimant === view })
+    }
+
+    @Test("under a view that decides the cursor, the block sets none and starts no timer")
+    func arbitratedBlockHoldsNothing() {
+        let (view, _, applied, timer) = makeArbitrated()
+
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        view.mouseEntered(with: crossing(.mouseEntered))
+        view.mouseMoved(with: mouse(.mouseMoved, x: 40))
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 900, y: -40))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 900, y: -40))
+        view.mouseExited(with: crossing(.mouseExited))
+        view.isEnabled = false
+        view.viewDidHide()
+
+        #expect(applied.all.isEmpty)
+        #expect(!timer.isRunning)
+        #expect(timer.started == 0)
+    }
+
+    @Test("the view that decides the cursor may be higher up than the parent")
+    func arbiterIsFoundAbove() {
+        let (view, arbiter, applied, _) = makeArbitrated(depth: 3)
+
+        view.mouseMoved(with: mouse(.mouseMoved, x: 40))
+
+        #expect(arbiter.calls.count == 1)
+        #expect(applied.all.isEmpty)
+    }
+
+    @Test(
+        "what the block asks for is the left and right arrow while it is on, and nothing when off")
+    func claimedCursor() {
+        let (view, _, _) = makeCursorView()
+
+        #expect(view.claimedCursor == .resizeHorizontal)
+        view.isEnabled = false
+        #expect(view.claimedCursor == nil)
+        view.isEnabled = true
+        #expect(view.claimedCursor == .resizeHorizontal)
+    }
+
+    @Test("the cursor is the block's wherever the pointer is from the press to the release")
+    func claimsEverywhereForTheDrag() {
+        let (view, arbiter, _, _) = makeArbitrated()
+        #expect(!view.claimsCursorEverywhere)
+
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        view.mouseDragged(with: mouse(.leftMouseDragged, x: 900, y: -40))
+        #expect(view.claimsCursorEverywhere)
+        view.mouseUp(with: mouse(.leftMouseUp, x: 900, y: -40))
+        #expect(!view.claimsCursorEverywhere)
+
+        // The press and the drag are told while it is on, and the release after it is over: the
+        // view that decides then works out the cursor of the place where the mouse was let go.
+        #expect(arbiter.calls.map(\.claimsEverywhere) == [true, true, false])
+    }
+
+    @Test("a block that is switched off is still heard for the cursor, and says it has none")
+    func disabledIsHeardForTheCursor() {
+        let (view, arbiter, applied, timer) = makeArbitrated()
+        view.isEnabled = false
+        arbiter.calls.removeAll()
+
+        view.cursorUpdate(with: crossing(.cursorUpdate))
+        view.mouseMoved(with: mouse(.mouseMoved, x: 40))
+        view.mouseExited(with: crossing(.mouseExited))
+
+        #expect(arbiter.calls.count == 3)
+        #expect(arbiter.calls.allSatisfy { $0.claimedCursor == nil })
+        #expect(applied.all.isEmpty)
+        #expect(!timer.isRunning)
+    }
+
+    @Test("switching the block off, or on, tells the view that decides, without an event")
+    func switchingTellsTheArbiter() {
+        let (view, arbiter, _, _) = makeArbitrated()
+
+        view.isEnabled = false
+        #expect(arbiter.calls.count == 1)
+        #expect(arbiter.calls.first?.event == nil)
+        #expect(arbiter.calls.first?.claimedCursor == nil)
+
+        view.isEnabled = true
+        #expect(arbiter.calls.count == 2)
+        #expect(arbiter.calls.last?.claimedCursor == .resizeHorizontal)
+
+        // Nothing changed: nothing to tell.
+        view.isEnabled = true
+        #expect(arbiter.calls.count == 2)
+    }
+
+    @Test("a block that is switched off in a drag has ended the drag when the arbiter is told")
+    func switchedOffInADrag() {
+        let (view, arbiter, _, _) = makeArbitrated()
+        view.mouseDown(with: mouse(.leftMouseDown, x: 56))
+        arbiter.calls.removeAll()
+
+        view.isEnabled = false
+
+        // The view that decides asks the block, and a drag that is over claims nothing.
+        #expect(arbiter.calls.count == 1)
+        #expect(arbiter.calls.first?.claimsEverywhere == false)
+        #expect(arbiter.calls.first?.claimedCursor == nil)
+    }
+
+    @Test("the hover is the same under a view that decides the cursor")
+    func hoverIsTheSameUnderAnArbiter() {
+        let (view, _, _, _) = makeArbitrated()
+        var hovering: [Bool] = []
+        view.onHover = { hovering.append($0) }
+
+        view.mouseEntered(with: crossing(.mouseEntered))
+        view.mouseExited(with: crossing(.mouseExited))
+        view.isEnabled = false
+        view.mouseEntered(with: crossing(.mouseEntered))
+
+        // The block that is off ends its hover when it goes off, and takes none after that.
+        #expect(hovering == [true, false, false])
+    }
+
     // MARK: In SwiftUI
 
     /// The mouse views that a hosting view has made, once SwiftUI has laid it out.

@@ -169,7 +169,13 @@ struct BlockSliderMouse: NSViewRepresentable {
 /// reliably arrives in the panel of the card, which is never the key window, and does not depend
 /// on what the views of SwiftUI around it are doing with the same press. It draws nothing, and it
 /// is not what VoiceOver finds: the `BlockSlider` under it is.
-final class BlockSliderMouseView: NSView {
+///
+/// The cursor is the left and right arrow over the block. Who sets it depends on where the block
+/// is. In the card of the editor, a panel of its own, the block holds the cursor itself. In the
+/// card of the quick edit, which is in the panel of the picture, a view above (the
+/// `CursorArbiter`) holds the cursor of the whole panel, and the block only tells it what
+/// happens to it (ADR-048): a keeper in each undid the other's cursor with every tick.
+final class BlockSliderMouseView: NSView, CursorClaimant {
     var range = 0...100
     /// Whether a press does anything. A disabled block still takes the press, so that it does not
     /// fall through to what is under it. A drag that is on when the block is switched off (Copy
@@ -179,10 +185,12 @@ final class BlockSliderMouseView: NSView {
             guard isEnabled != oldValue else { return }
             window?.invalidateCursorRects(for: self)
             if !isEnabled {
-                cursorKeeper.release()
                 if isDragging { finish() }
                 onHover(false)
             }
+            // A block that is off has no cursor, and one that is on again has its own. Told after
+            // the drag is over, for what the view that decides asks about it.
+            giveUpCursor(for: nil)
         }
     }
     var onBegin: () -> Void = {}
@@ -194,7 +202,12 @@ final class BlockSliderMouseView: NSView {
     /// Whether a drag is on: the press has begun it and the release has not ended it.
     private(set) var isDragging = false
 
-    /// What puts the cursor on and holds it for a moment, because it may be taken back late.
+    var claimedCursor: EditorCursor? { isEnabled ? .resizeHorizontal : nil }
+
+    var claimsCursorEverywhere: Bool { isDragging }
+
+    /// What puts the cursor on and holds it for a moment, because it may be taken back late. Used
+    /// where no view above decides the cursor.
     private let cursorKeeper: CursorKeeper
 
     /// - Parameter cursorKeeper: What sets the cursor. A test passes one with a timer of its own,
@@ -248,36 +261,53 @@ final class BlockSliderMouseView: NSView {
 
     /// The system says that the cursor may have changed: the pointer came into the block.
     override func cursorUpdate(with event: NSEvent) {
-        if isEnabled {
-            claimCursor()
+        if isEnabled || cursorArbiter != nil {
+            claimCursor(for: event)
         } else {
             super.cursorUpdate(with: event)
         }
     }
 
     override func mouseEntered(with event: NSEvent) {
-        guard isEnabled else { return }
-        claimCursor()
-        onHover(true)
+        claimCursor(for: event)
+        if isEnabled { onHover(true) }
     }
 
     /// A pointer that moves in the block asks for the cursor again: that is what puts it back
     /// when something took it back after the hold was over, with nothing else to say so.
     override func mouseMoved(with event: NSEvent) {
-        if isEnabled { claimCursor() }
+        claimCursor(for: event)
     }
 
     override func mouseExited(with event: NSEvent) {
-        cursorKeeper.release()
+        giveUpCursor(for: event)
         onHover(false)
     }
 
-    /// Puts the left and right arrow on and holds it for a moment (`CursorKeeper`). The system
-    /// may set the cursor back after it was set, and nothing says when that is over (ADR-017,
-    /// ADR-031). The first version set it once, in an area that the SDK does not support, and on
-    /// a real mouse it flashed to the left and right arrow and back to the arrow (M10.8, L4).
-    private func claimCursor() {
-        cursorKeeper.hold(.resizeLeftRight)
+    /// The cursor is the block's now, or may be: the pointer is in it, or a press or a drag began
+    /// in it. A view above that decides the cursor of the panel is told, and works it out. With
+    /// none, a block that is on holds the left and right arrow itself, for a moment
+    /// (`CursorKeeper`): the system may set the cursor back after it was set, and nothing says
+    /// when that is over (ADR-017, ADR-031). The first version set it once, in an area that the
+    /// SDK does not support, and on a real mouse it flashed to the left and right arrow and back
+    /// to the arrow (M10.8, L4).
+    private func claimCursor(for event: NSEvent) {
+        if let arbiter = cursorArbiter {
+            arbiter.cursorMayHaveChanged(for: self, event: event)
+        } else if isEnabled {
+            cursorKeeper.hold(.resizeLeftRight)
+        }
+    }
+
+    /// The cursor is not the block's, or may not be any more: the pointer went out of it, a drag
+    /// was let go of, or the block was switched off or on. A view above that decides is told, and
+    /// works out the cursor of the place where the pointer is; with none, the block lets go.
+    private func giveUpCursor(for event: NSEvent?) {
+        if let arbiter = cursorArbiter {
+            arbiter.cursorMayHaveChanged(for: self, event: event)
+        } else {
+            cursorKeeper.release()
+        }
     }
 
     // MARK: The press, the drag and the release
@@ -287,7 +317,7 @@ final class BlockSliderMouseView: NSView {
         // A release that never came, as when the view was taken out of its window: end it first.
         if isDragging { finish() }
         isDragging = true
-        claimCursor()
+        claimCursor(for: event)
         onDrag(true)
         onBegin()
         change(to: event)
@@ -297,7 +327,7 @@ final class BlockSliderMouseView: NSView {
     /// out of the block.
     override func mouseDragged(with event: NSEvent) {
         guard isDragging else { return }
-        claimCursor()
+        claimCursor(for: event)
         change(to: event)
     }
 
@@ -306,8 +336,10 @@ final class BlockSliderMouseView: NSView {
         change(to: event)
         finish()
         // The mouse may have been let go outside the block, where nothing told it that it left.
+        // The view that decides the cursor is told in either case: the drag was the block's
+        // wherever the pointer was, and now the cursor is that of the place where it is.
         let isInside = bounds.contains(convert(event.locationInWindow, from: nil))
-        if !isInside { cursorKeeper.release() }
+        if cursorArbiter != nil || !isInside { giveUpCursor(for: event) }
         onHover(isInside)
     }
 

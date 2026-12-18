@@ -2,6 +2,12 @@ import AppKit
 import Combine
 import SwiftUI
 
+#if DEBUG
+    import os
+
+    private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
+#endif
+
 /// A hosting view that tells when it wants another size, and takes the first click.
 final class QuickEditHostingView<Content: View>: NSHostingView<Content> {
     var onSizeChange: (() -> Void)?
@@ -471,6 +477,13 @@ final class QuickEditLayerView: NSView {
     let cardAppearance = AttributeLayerAppearance()
     private let cursorKeeper: CursorKeeper
     private var shownCursor: EditorCursor?
+    /// Where the pointer was last seen, in the layer: what the cursor is worked out for when
+    /// there is no event to say where it is.
+    private var lastPointer: CGPoint?
+    /// The control of the card that last told the layer about the cursor, for a drag of it.
+    private weak var cursorClaimant: (any CursorClaimant)?
+    /// Whether the session is over (`releaseCursor()`): nothing sets the cursor after it.
+    private var isReleased = false
     private var ownAreas: [NSTrackingArea] = []
     private var subscriptions: Set<AnyCancellable> = []
     /// Whether `settle` is waiting for the main loop (`settleSoon`).
@@ -721,9 +734,28 @@ final class QuickEditLayerView: NSView {
         showCursor(for: event, forced: true)
     }
 
-    private func showCursor(for event: NSEvent, forced: Bool = false) {
-        let point = convert(event.locationInWindow, from: nil)
-        let cursor = cursor(at: point, option: event.modifierFlags.contains(.option))
+    /// Works out the cursor for the place of `event`, or where the pointer was last seen when
+    /// there is none, and holds it. Only when it is another than the one shown, unless `forced`:
+    /// the system says that it may have changed, as with a cursor update, and it is held again.
+    ///
+    /// This is the only place that holds the cursor of the panel (ADR-048). A control in the card
+    /// that has a cursor of its own does not hold it: it tells the layer what happens to it
+    /// (`CursorArbiter`), and the layer has the cursor over it worked out with the rest.
+    private func showCursor(for event: NSEvent?, forced: Bool = false) {
+        guard !isReleased else { return }
+        if let event { lastPointer = convert(event.locationInWindow, from: nil) }
+        guard let point = lastPointer else { return }
+        let flags = event?.modifierFlags ?? NSEvent.modifierFlags
+        let cursor = cursor(at: point, option: flags.contains(.option))
+        #if DEBUG
+            if cursor != shownCursor {
+                log.info(
+                    """
+                    quick edit cursor: \(String(describing: cursor), privacy: .public) at \
+                    (\(Int(point.x)), \(Int(point.y)))
+                    """)
+            }
+        #endif
         guard forced || cursor != shownCursor else { return }
         shownCursor = cursor
         cursorKeeper.hold(cursor.cursor)
@@ -731,14 +763,28 @@ final class QuickEditLayerView: NSView {
 
     private func cursor(at point: CGPoint, option: Bool) -> EditorCursor {
         if controller.isDraggingBar { return .closedHand }
+        // A control that is dragged has the cursor wherever the pointer goes.
+        if let claimant = cursorClaimant, claimant.claimsCursorEverywhere,
+            let cursor = claimant.claimedCursor
+        {
+            return cursor
+        }
         if !grip.isHidden, grip.frame.contains(point) { return .openHand }
         if !bar.isHidden, bar.frame.contains(point) { return .arrow }
-        if !card.isHidden, card.frame.contains(point) { return .arrow }
+        if !card.isHidden, card.frame.contains(point) { return claimedCursor(at: point) ?? .arrow }
         return controller.cursor(at: point, option: option)
     }
 
-    /// Lets go of the cursor, when the session is over.
+    /// The cursor of the control of the card that is under `point`, when it has one of its own:
+    /// the block slider. Where the control is comes from the hit test, as it does for a click, so
+    /// the cursor is where the press would go.
+    private func claimedCursor(at point: CGPoint) -> EditorCursor? {
+        (card.hitTest(point) as? any CursorClaimant)?.claimedCursor
+    }
+
+    /// Lets go of the cursor, when the session is over: nothing sets it after this.
     func releaseCursor() {
+        isReleased = true
         cursorKeeper.release()
     }
 
@@ -773,6 +819,9 @@ final class QuickEditLayerView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         controller.pointerLeft()
+        // Out of the layer: where the pointer was last seen is not where it is, and a control
+        // that is switched off must not set a cursor for it.
+        lastPointer = nil
     }
 
     /// Whether `point` is on the bar, the handle of the bar or the card.
@@ -838,5 +887,14 @@ final class QuickEditLayerView: NSView {
     /// Where the event happened, in the points of the display with the origin at its top left.
     private func point(of event: NSEvent) -> CGPoint {
         convert(event.locationInWindow, from: nil)
+    }
+}
+
+// MARK: The cursor of the controls of the card
+
+extension QuickEditLayerView: CursorArbiter {
+    func cursorMayHaveChanged(for claimant: any CursorClaimant, event: NSEvent?) {
+        cursorClaimant = claimant
+        showCursor(for: event, forced: true)
     }
 }

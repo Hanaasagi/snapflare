@@ -903,6 +903,348 @@ struct QuickEditLayerViewTests {
         #expect(!rig.timer.isRunning)
     }
 
+    // MARK: The cursor over the block slider (ADR-048)
+
+    /// A block slider put in the card where SwiftUI puts one, in a place that the tests know. It
+    /// has a keeper of its own that is to stay unused: in the layer, the layer holds the cursor.
+    @MainActor
+    private struct SliderRig {
+        let view: BlockSliderMouseView
+        let applied: AppliedCursors
+        let timer: FakeRepeater
+    }
+
+    private func addSlider(to rig: Rig, isEnabled: Bool = true) -> SliderRig {
+        let applied = AppliedCursors()
+        let timer = FakeRepeater()
+        let view = BlockSliderMouseView(
+            frame: CGRect(x: 20, y: 60, width: 112, height: 20),
+            cursorKeeper: CursorKeeper(apply: applied.apply, repeater: timer.repeater))
+        view.isEnabled = isEnabled
+        rig.card.addSubview(view)
+        return SliderRig(view: view, applied: applied, timer: timer)
+    }
+
+    /// A point of the layer that is in the block, `dx` and `dy` from the middle of it.
+    private func spot(
+        _ slider: SliderRig, in rig: Rig, dx: CGFloat = 0, dy: CGFloat = 0
+    ) -> CGPoint {
+        let frame = slider.view.frame
+        return rig.card.convert(
+            CGPoint(x: frame.midX + dx, y: frame.midY + dy), to: rig.view)
+    }
+
+    /// A point of the layer that is on the card, and not on the block.
+    private func cardSpot(in rig: Rig, dx: CGFloat = 10, dy: CGFloat = 10) -> CGPoint {
+        rig.card.convert(CGPoint(x: dx, y: dy), to: rig.view)
+    }
+
+    private func crossing(
+        _ type: NSEvent.EventType, at point: CGPoint, in view: NSView
+    ) -> NSEvent {
+        NSEvent.enterExitEvent(
+            with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, trackingNumber: 0, userData: nil)!
+    }
+
+    /// Whether `cursor` was set, and nothing else after it was.
+    private func endsWith(_ cursor: NSCursor, _ applied: AppliedCursors) -> Bool {
+        guard let first = applied.all.firstIndex(where: { $0 === cursor }) else { return false }
+        return applied.all[first...].allSatisfy { $0 === cursor }
+    }
+
+    /// The whole display is selected, so that the card is over the picture, as it is when the
+    /// selection is large: the cursor over it is the card's and not the picture's.
+    private let everything = CGRect(x: 0, y: 0, width: 1000, height: 700)
+
+    @Test("the layer is what decides the cursor above the controls of the card")
+    func layerDecidesTheCursorOfTheCard() {
+        let rig = make()
+        let slider = addSlider(to: rig)
+
+        #expect((slider.view.cursorArbiter as AnyObject?) === rig.view)
+    }
+
+    @Test("over a block slider in the card the cursor is the left and right arrow")
+    func cursorOverTheSlider() throws {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+
+        move(rig, to: spot(slider, in: rig))
+
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+    }
+
+    @Test("the block is where it is: its edges are in, and the card around it is the arrow")
+    func sliderEdges() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let half = slider.view.frame.width / 2
+        let rise = slider.view.frame.height / 2
+
+        for dx in [-half + 1, half - 1] {
+            move(rig, to: cardSpot(in: rig))
+            move(rig, to: spot(slider, in: rig, dx: dx))
+            #expect(rig.applied.all.last === NSCursor.resizeLeftRight, "dx \(dx)")
+        }
+        for (dx, dy) in [(-half - 1, 0), (half + 1, 0), (0, -rise - 1), (0, rise + 1)] {
+            move(rig, to: spot(slider, in: rig))
+            move(rig, to: spot(slider, in: rig, dx: dx, dy: dy))
+            #expect(rig.applied.all.last === NSCursor.arrow, "dx \(dx), dy \(dy)")
+        }
+    }
+
+    @Test("a block slider in the card holds no cursor of its own: the layer does")
+    func sliderHoldsNothingInTheLayer() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+
+        slider.view.cursorUpdate(with: crossing(.cursorUpdate, at: centre, in: rig.view))
+        slider.view.mouseEntered(with: crossing(.mouseEntered, at: centre, in: rig.view))
+        slider.view.mouseMoved(with: mouse(.mouseMoved, at: centre, in: rig.view))
+        slider.view.mouseExited(
+            with: crossing(.mouseExited, at: cardSpot(in: rig), in: rig.view))
+
+        #expect(slider.applied.all.isEmpty)
+        #expect(slider.timer.started == 0)
+        #expect(rig.timer.started >= 1)
+    }
+
+    @Test(
+        "from the picture over the card onto the block within the hold, the arrow does not come back"
+    )
+    func fromThePictureOntoTheSlider() {
+        // The bug of the quick edit (M10.8, L4): the arrow that the layer holds for the card, and
+        // the left and right arrow that the block held, undid each other with every tick of the
+        // two timers, until the hold of the arrow was over: the cursor shook, then was right.
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+        move(rig, to: CGPoint(x: 100, y: 100))
+        #expect(rig.applied.all.last === NSCursor.crosshair)
+        move(rig, to: cardSpot(in: rig))
+        #expect(rig.applied.all.last === NSCursor.arrow)
+        #expect(rig.timer.isRunning)
+        let mark = rig.applied.all.count
+
+        // As AppKit tells it when the pointer comes onto the block.
+        slider.view.cursorUpdate(with: crossing(.cursorUpdate, at: centre, in: rig.view))
+        slider.view.mouseEntered(with: crossing(.mouseEntered, at: centre, in: rig.view))
+        slider.view.mouseMoved(with: mouse(.mouseMoved, at: centre, in: rig.view))
+        rig.timer.fire(CursorKeeper.repeats)
+
+        let since = rig.applied.all.dropFirst(mark)
+        #expect(!since.isEmpty)
+        #expect(since.allSatisfy { $0 === NSCursor.resizeLeftRight })
+        #expect(slider.applied.all.isEmpty)
+        #expect(!slider.timer.isRunning)
+    }
+
+    @Test("the layer and the block are heard in either order, and the cursor is the block's")
+    func eitherOrder() {
+        for layerFirst in [true, false] {
+            let rig = make(tool: .rectangle, region: everything)
+            let slider = addSlider(to: rig)
+            let centre = spot(slider, in: rig)
+            move(rig, to: cardSpot(in: rig))
+
+            func theBlockIsTold() {
+                slider.view.cursorUpdate(with: crossing(.cursorUpdate, at: centre, in: rig.view))
+                slider.view.mouseMoved(with: mouse(.mouseMoved, at: centre, in: rig.view))
+            }
+            if layerFirst {
+                move(rig, to: centre)
+                theBlockIsTold()
+            } else {
+                theBlockIsTold()
+                move(rig, to: centre)
+            }
+            rig.timer.fire(CursorKeeper.repeats)
+
+            #expect(endsWith(NSCursor.resizeLeftRight, rig.applied), "layer first: \(layerFirst)")
+        }
+    }
+
+    @Test("a pointer that moves in the block takes the cursor again, once the hold is over")
+    func movingInTheSliderTakesTheCursorAgain() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+        slider.view.cursorUpdate(with: crossing(.cursorUpdate, at: centre, in: rig.view))
+        rig.timer.fire(CursorKeeper.repeats)
+        #expect(!rig.timer.isRunning)
+        let before = rig.applied.all.count
+
+        slider.view.mouseMoved(with: mouse(.mouseMoved, at: centre, in: rig.view))
+
+        #expect(rig.applied.all.count == before + 1)
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+        #expect(rig.timer.isRunning)
+    }
+
+    @Test("leaving the block: the arrow on the card, the cursor of the picture off it")
+    func leavingTheSlider() throws {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let card = try #require(rig.controller.layout.card?.frame)
+
+        move(rig, to: spot(slider, in: rig))
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+        let aside = cardSpot(in: rig)
+        slider.view.mouseExited(with: crossing(.mouseExited, at: aside, in: rig.view))
+        #expect(rig.applied.all.last === NSCursor.arrow)
+
+        move(rig, to: spot(slider, in: rig))
+        let beyond = CGPoint(x: card.minX - 20, y: card.midY)
+        slider.view.mouseExited(with: crossing(.mouseExited, at: beyond, in: rig.view))
+        #expect(rig.applied.all.last === NSCursor.crosshair)
+    }
+
+    @Test("a block that is switched off has no cursor, also when it goes off under the pointer")
+    func switchedOffSlider() {
+        let rig = make(tool: .rectangle, region: everything)
+        let off = addSlider(to: rig, isEnabled: false)
+
+        move(rig, to: spot(off, in: rig))
+        #expect(rig.applied.all.last === NSCursor.arrow)
+
+        let rig2 = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig2)
+        move(rig2, to: spot(slider, in: rig2))
+        #expect(rig2.applied.all.last === NSCursor.resizeLeftRight)
+
+        // With no event: the pointer is where it was last seen.
+        slider.view.isEnabled = false
+        #expect(rig2.applied.all.last === NSCursor.arrow)
+        slider.view.isEnabled = true
+        #expect(rig2.applied.all.last === NSCursor.resizeLeftRight)
+    }
+
+    @Test("a block that is switched off while the pointer is out of the layer sets no cursor")
+    func switchedOffWhileTheLayerIsLeft() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        move(rig, to: spot(slider, in: rig))
+        rig.view.mouseExited(with: crossing(.mouseExited, at: CGPoint(x: -5, y: 100), in: rig.view))
+        let before = rig.applied.all.count
+
+        slider.view.isEnabled = false
+
+        #expect(rig.applied.all.count == before)
+    }
+
+    @Test("when the session is over a block that changes sets no cursor")
+    func nothingAfterTheRelease() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        move(rig, to: spot(slider, in: rig))
+        rig.view.releaseCursor()
+        let before = rig.applied.all.count
+
+        slider.view.isEnabled = false
+        slider.view.mouseMoved(with: mouse(.mouseMoved, at: spot(slider, in: rig), in: rig.view))
+        move(rig, to: CGPoint(x: 100, y: 100))
+
+        #expect(rig.applied.all.count == before)
+        #expect(!rig.timer.isRunning)
+    }
+
+    @Test("while the block is dragged its cursor goes wherever the pointer goes, until the release")
+    func dragKeepsTheCursorWherever() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+        let away = CGPoint(x: 100, y: 100)
+
+        slider.view.mouseDown(with: mouse(.leftMouseDown, at: centre, in: rig.view))
+        slider.view.mouseDragged(with: mouse(.leftMouseDragged, at: away, in: rig.view))
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+
+        // What the layer hears meanwhile does not take the cursor from the block: not a move,
+        // and not Option, which would make the picture a hand.
+        move(rig, to: away)
+        let option = NSEvent.keyEvent(
+            with: .flagsChanged, location: rig.view.convert(away, to: nil),
+            modifierFlags: [.option], timestamp: 0, windowNumber: 0, context: nil,
+            characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: 58)!
+        rig.view.flagsChanged(with: option)
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+        #expect(slider.applied.all.isEmpty)
+
+        // Let go over the picture: it is the picture's again (Option is not held now).
+        slider.view.mouseUp(with: mouse(.leftMouseUp, at: away, in: rig.view))
+        #expect(rig.applied.all.last === NSCursor.crosshair)
+        move(rig, to: CGPoint(x: 120, y: 110))
+        #expect(rig.applied.all.last === NSCursor.crosshair)
+    }
+
+    @Test("a release in the block leaves the left and right arrow on")
+    func releaseInTheSlider() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+
+        slider.view.mouseDown(with: mouse(.leftMouseDown, at: centre, in: rig.view))
+        slider.view.mouseUp(with: mouse(.leftMouseUp, at: centre, in: rig.view))
+
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+        #expect(slider.applied.all.isEmpty)
+    }
+
+    private func blockSliders(in view: NSView) -> [BlockSliderMouseView] {
+        var found: [BlockSliderMouseView] = []
+        if let slider = view as? BlockSliderMouseView { found.append(slider) }
+        for subview in view.subviews { found += blockSliders(in: subview) }
+        return found
+    }
+
+    @Test("the block that SwiftUI makes in the real card has the layer above it, and tells it")
+    func realSliderInTheRealCard() throws {
+        // What SwiftUI puts around the block is not what the tests above stand in for: the layer
+        // is found through it. Where the block is, for the hit test that gives the cursor, is not
+        // for a window that is never shown: SwiftUI does not hit test one. That is for L4.
+        let rig = make(tool: .mosaic, region: everything)
+        // The card is under the button of its tool, which the rig has not put anywhere.
+        rig.controller.setToolFrames([.mosaic: CGRect(x: 150, y: 8, width: 32, height: 36)])
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: rig.view.frame.size), styleMask: [.borderless],
+            backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = rig.view
+        let deadline = Date().addingTimeInterval(3)
+        while blockSliders(in: rig.card).isEmpty, Date() < deadline {
+            rig.card.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        let slider = try #require(blockSliders(in: rig.card).first)
+        let frame = slider.convert(slider.bounds, to: rig.view)
+        let centre = CGPoint(x: frame.midX, y: frame.midY)
+
+        #expect((slider.cursorArbiter as AnyObject?) === rig.view)
+        #expect(rig.card.frame.contains(frame))
+
+        slider.cursorUpdate(with: crossing(.cursorUpdate, at: centre, in: rig.view))
+        #expect(rig.applied.all.count == 1)
+        #expect(rig.timer.isRunning)
+    }
+
+    @Test("a block that was removed from the card has no cursor left behind")
+    func removedSlider() {
+        let rig = make(tool: .rectangle, region: everything)
+        let slider = addSlider(to: rig)
+        let centre = spot(slider, in: rig)
+        move(rig, to: centre)
+        #expect(rig.applied.all.last === NSCursor.resizeLeftRight)
+
+        slider.view.removeFromSuperview()
+        move(rig, to: cardSpot(in: rig))
+        move(rig, to: centre)
+
+        #expect(rig.applied.all.last === NSCursor.arrow)
+    }
+
     @Test("every layout that is put on the views is reported, for the picture under them")
     func layoutIsReported() {
         let rig = make()
