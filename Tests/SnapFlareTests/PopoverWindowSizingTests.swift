@@ -1,7 +1,8 @@
 import Foundation
 import Testing
 
-/// Guards how the menu bar popover's window is sized.
+/// Guards the menu bar scene of the app: that there is none while the popover is parked (M11.1,
+/// F-015), and, for the day it is brought back, how its window is sized.
 ///
 /// `MenuBarExtra` in window style only ever grows its window by default: the window keeps the
 /// tallest height the content has had, and a shorter content floats in the middle of it, away
@@ -10,8 +11,9 @@ import Testing
 /// the content in both directions.
 ///
 /// A window cannot be created in a unit test, so this reads the source of the app scene. It
-/// proves how the scene is declared; that the window really shrinks and stays under the menu bar
-/// is checked on the real app (L4, F-007).
+/// proves how the scene is declared; that the app has no icon in the menu bar, and that a
+/// window shrinks and stays under it when there is one, is checked on the real app (L4, F-015
+/// and F-007).
 struct PopoverWindowSizingTests {
     private func packageRoot(file: StaticString = #filePath) -> URL {
         URL(fileURLWithPath: "\(file)")
@@ -20,18 +22,71 @@ struct PopoverWindowSizingTests {
             .deletingLastPathComponent()  // package root
     }
 
-    @Test("The menu bar scene of the app lets its window follow the content size")
-    func appSceneFollowsTheContentSize() throws {
+    @Test("The app declares no menu bar scene while the popover is parked")
+    func appSceneHasNoMenuBarExtra() throws {
         let file = packageRoot().appendingPathComponent("Sources/SnapFlare/App/SnapFlareApp.swift")
         let source = try String(contentsOf: file, encoding: .utf8)
 
         #expect(
-            MenuBarSceneScan.declaration(in: source) != nil,
-            "No MenuBarExtra scene found: the scan would pass without checking anything")
-        #expect(
-            MenuBarSceneScan.followsTheContentSize(source),
-            "Add .windowResizability(.contentSize) to the MenuBarExtra scene, otherwise its window never gets shorter"
+            MenuBarSceneScan.declares(.settings, in: source),
+            "No Settings scene found: this reads the wrong file, and would pass without checking anything"
         )
+        #expect(
+            MenuBarSceneScan.declaration(in: source) == nil,
+            "The app has no icon in the menu bar (M11.1, F-015). To bring the popover back, take the MenuBarExtra scene out of its comment, and turn this test into one that checks .windowResizability(.contentSize) on it"
+        )
+    }
+
+    @Test("A source with a MenuBarExtra scene is one that has it, and one with a comment is not")
+    func findsASceneOnlyWhereItIsDeclared() {
+        let declared = """
+            var body: some Scene {
+                MenuBarExtra {
+                    ContentView()
+                } label: {
+                    Text("x")
+                }
+            }
+            """
+        let parked = """
+            var body: some Scene {
+                // MenuBarExtra {
+                //     ContentView()
+                // } label: {
+                //     Text("x")
+                // }
+                Settings {
+                    SettingsView()
+                }
+            }
+            """
+        #expect(MenuBarSceneScan.declaration(in: declared) != nil)
+        #expect(MenuBarSceneScan.declaration(in: parked) == nil)
+        #expect(MenuBarSceneScan.declares(.settings, in: parked))
+        #expect(!MenuBarSceneScan.declares(.settings, in: declared))
+    }
+
+    @Test("The sizing the popover had is still known: the declaration of its scene is scanned")
+    func scansTheSceneThatWasParked() throws {
+        let source = """
+            var body: some Scene {
+                MenuBarExtra {
+                    ContentView()
+                } label: {
+                    Text("x")
+                }
+                .menuBarExtraStyle(.window)
+                .windowResizability(.contentSize)
+
+                Settings {
+                    SettingsView()
+                }
+            }
+            """
+        let declaration = try #require(MenuBarSceneScan.declaration(in: source))
+
+        #expect(declaration.contains(".windowResizability(.contentSize)"))
+        #expect(!declaration.contains("Settings"))
     }
 
     // MARK: - The scanner itself
@@ -179,6 +234,17 @@ private enum MenuBarSceneScan {
             if !text.hasPrefix("//") { scene.append(text) }
         }
         return scene.joined(separator: "\n")
+    }
+
+    enum Scene: String {
+        case settings = "Settings"
+    }
+
+    /// Whether `scene` is declared, on a line of its own that is not a comment.
+    static func declares(_ scene: Scene, in source: String) -> Bool {
+        source.split(separator: "\n").contains {
+            $0.trimmingCharacters(in: .whitespaces).hasPrefix("\(scene.rawValue) {")
+        }
     }
 
     /// A modifier starts a line of its own, so the same text inside a string does not count.

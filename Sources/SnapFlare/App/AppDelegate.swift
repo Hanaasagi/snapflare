@@ -3,6 +3,10 @@ import AppKit
 /// Owns what lives as long as the app: the permission state, the preferences and what Settings
 /// changes in them, the recent screenshots, the capture flow, the drawer of the recent
 /// screenshots and the hot keys.
+///
+/// It also decides how the app lives with no icon in the menu bar and none in the Dock (F-015): a
+/// start shows a notice that says the app is running, opening the app again opens Settings, and
+/// closing the last window does not quit it.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shared with every scene, so the popover and Settings always agree.
@@ -13,9 +17,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var location = ScreenshotLocation.live(customFolder: { [preferences] in
         preferences.screenshotFolder
     })
-    /// How long the recent screenshots are kept, as the General page has it (F-009, F-010). A
-    /// shorter time asks first, when it would delete some; the store reads the days itself, so
-    /// after a change it is told to catch up.
+    /// How long the recent screenshots are kept, as the General page has it (F-009, F-010), and
+    /// the button that clears all of them. A shorter time asks first, when it would delete some;
+    /// the store reads the days itself, so after a change it is told to catch up. Clearing asks
+    /// first, always, and deletes each recent screenshot as a delete from the drawer does: its
+    /// private copies, and the screenshot file saved for it moves to the Trash.
     private lazy var retention = RecentsSettings(
         days: preferences.recentRetentionDays,
         save: { [preferences] in preferences.setRecentRetentionDays($0) },
@@ -27,7 +33,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         confirm: { days, count in
             CaptureAlert.shortenRetention(days: days, count: count).run() == 0
         },
-        applied: { [unowned self] in Task { await recents.prune() } }
+        applied: { [unowned self] in Task { await recents.prune() } },
+        count: { [unowned self] in recents.records.count },
+        clearAll: { [unowned self] in recents.clear() },
+        confirmClear: { count in CaptureAlert.clearRecents(count: count).run() == 0 }
     )
     /// Whether a selection is edited in place before it is delivered (F-014): the General page
     /// has the switch, and the capture flow reads the same preference when a capture begins.
@@ -126,8 +135,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     )
 
     /// Closes the popover, for the drawer that takes its place. The popover's own content
-    /// registers how (`PopoverContent`).
+    /// registers how (`PopoverContent`, parked with the popover itself in M11.1).
     let popover = PopoverDismisser()
+    /// The notice that says the app is running (F-015): a start shows it, since there is no icon
+    /// and no window to show that it did.
+    private lazy var launchNotice = LaunchNoticeController.live()
+    /// Opens the Settings window, which the app has no view on screen to start from (F-015,
+    /// ADR-049).
+    private let settingsOpener = SettingsOpener()
+    /// What the app does when the user opens it again from Spotlight, Finder or the Dock: Settings,
+    /// and after the capture when one is going on (F-015).
+    private lazy var reopen = ReopenRouter(
+        isCapturing: { [unowned self] in coordinator.isCapturing },
+        openSettings: { [unowned self] in
+            SettingsLauncher.live.open(openSettings: { settingsOpener.open() })
+        })
     /// The pictures of the drawer's tiles, made as the tiles come on screen.
     private lazy var thumbnails = RecentThumbnails.live(store: .live)
     /// The drawer of the recent screenshots (F-013), which its shortcut opens and closes. Made at
@@ -174,10 +196,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // A capture has the screen to itself: the drawer goes down before it starts.
         drawer.collapse(.captureStarted)
-        Task { [coordinator] in await coordinator.capture(kind) }
+        Task { [coordinator, reopen] in
+            await coordinator.capture(kind)
+            // Settings, if the user asked for it while the capture was on, comes now.
+            reopen.captureEnded()
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // First of all: SwiftUI opens the window of the only scene, Settings, when the app starts,
+        // and a start is for the notice, not for Settings. It is ordered out, not closed, so that
+        // the first request for Settings brings up this same window (F-015).
+        LaunchWindows.hideOpenedByTheFramework(NSApp.windows)
+        settingsOpener.start()
+        // Opening the app again makes it the front app before it is told so; this remembers the
+        // app the user came from, for Settings to give the keyboard back to.
+        FrontApplicationTracker.live.start()
+
         // A shortcut the user removed stays removed: nothing is registered and nothing is said.
         for kind in hotKeyController.applyAtLaunch(shortcuts.bindings) {
             shortcuts.registrationFailedAtLaunch(kind)
@@ -195,6 +230,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let recents = recents
         Task { await recents.load() }
+
+        // The app has no icon and no window: this is how the user knows that it started.
+        launchNotice.show()
+    }
+
+    /// The user opened the app again, from Spotlight, Finder or the Dock: that is the way to
+    /// Settings now (F-015). `false`: the system has nothing of its own to do.
+    func applicationShouldHandleReopen(
+        _ sender: NSApplication, hasVisibleWindows flag: Bool
+    ) -> Bool {
+        // `flag` is not asked: for an app like this one it does not say whether the user is
+        // looking at a window of it.
+        reopen.reopened()
+        return false
+    }
+
+    /// Having no window is how the app normally is, so closing the last one, Settings or an
+    /// editor, must not quit it. It is said outright and not left to the framework, whose answer
+    /// follows from the scenes the app has.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
