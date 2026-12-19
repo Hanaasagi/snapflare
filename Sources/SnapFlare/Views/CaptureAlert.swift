@@ -10,6 +10,8 @@ enum CaptureAlert {
         let message: String
         /// Button titles. The first one is the default button.
         let buttons: [String]
+        /// A warning shows the app icon with a sign on it, a question or an explanation does not.
+        var style: NSAlert.Style = .warning
     }
 
     /// A capture was attempted without Screen Recording access.
@@ -212,17 +214,25 @@ extension CaptureAlert {
     /// Shows the alert and returns the index of the button the user pressed.
     @MainActor
     func run() -> Int {
-        let content = content
+        content.run()
+    }
+}
+
+extension CaptureAlert.Content {
+    /// Shows the alert and returns the index of the button the user pressed. The alerts of the
+    /// install flow (`InstallAlert`) are shown the same way.
+    @MainActor
+    func run() -> Int {
         let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = content.title
-        alert.informativeText = content.message
-        for title in content.buttons {
-            alert.addButton(withTitle: title)
+        alert.alertStyle = style
+        alert.messageText = title
+        alert.informativeText = message
+        for button in buttons {
+            alert.addButton(withTitle: button)
         }
         // With two buttons the last one cancels. Escape does not find it by its title, which is
         // localized.
-        if content.buttons.count > 1, let cancel = alert.buttons.last {
+        if buttons.count > 1, let cancel = alert.buttons.last {
             cancel.keyEquivalent = "\u{1b}"
         }
         // A menu bar app is not active when a hot key fires, and nothing else brings the alert up.

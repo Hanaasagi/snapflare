@@ -1,0 +1,66 @@
+import AppKit
+
+/// The alerts of the move to Applications (F-016): the question, and what it says when the move
+/// did not work. Like `CaptureAlert`, `content` is plain text so that it can be tested, and
+/// `run()` puts it on screen as a system dialog.
+enum InstallAlert: Equatable {
+    /// The app runs from `location`, which is a disk image or the temporary place macOS made up
+    /// for it, and offers to move itself. The first button moves it, the last one does not.
+    case askToMove(InstallLocation)
+    /// The move did not work. The app goes on running from where it is.
+    case failed(AppInstaller.Failure)
+    /// The copy is in Applications, but macOS could not open it. `reason` is what it said.
+    case openFailed(reason: String)
+
+    /// The index of the button of `askToMove` that moves the app.
+    static let moveButton = 0
+
+    var content: CaptureAlert.Content {
+        switch self {
+        case .askToMove(let location):
+            let message =
+                location == .translocated
+                ? "install.move.message.translocated" : "install.move.message.volume"
+            return CaptureAlert.Content(
+                title: Self.text("install.move.title"),
+                message: Self.text(String.LocalizationValue(message)),
+                buttons: [
+                    Self.text("install.move.button.move"), Self.text("install.move.button.keep"),
+                ],
+                style: .informational)
+        case .failed(let failure):
+            return CaptureAlert.Content(
+                title: Self.text("install.move.fail.title"),
+                message: Self.message(for: failure),
+                buttons: [Self.text("alert.button.ok")])
+        case .openFailed(let reason):
+            return CaptureAlert.Content(
+                title: Self.text("install.move.fail.open.title"),
+                message: String(format: Self.text("install.move.fail.open"), reason),
+                buttons: [Self.text("alert.button.ok")])
+        }
+    }
+
+    private static func message(for failure: AppInstaller.Failure) -> String {
+        switch failure {
+        case .notWritable:
+            return text("install.move.fail.notWritable")
+        case .newerInstalled(let version):
+            return String(format: text("install.move.fail.newer"), version)
+        case .copyFailed(let reason):
+            return String(format: text("install.move.fail.copy"), reason)
+        case .signatureInvalid:
+            return text("install.move.fail.verify")
+        }
+    }
+
+    private static func text(_ key: String.LocalizationValue) -> String {
+        String(localized: key, bundle: .snapflare)
+    }
+
+    /// Shows the alert and returns the index of the button the user pressed.
+    @MainActor
+    func run() -> Int {
+        content.run()
+    }
+}
