@@ -5,13 +5,17 @@ import Testing
 ///
 /// In the probe, a query of the window server every 10 ms delayed the events of a dragged window
 /// by up to 285 ms. The state of a pin (visible or not, where it is) comes from notifications and
-/// from the state machines, never from asking the window server again and again. The one reader
-/// is `Core/WindowList.swift`, which lists the candidates of window mode once, when a selection
-/// session starts (F-002). This reads the source files, so it proves how the code is written, not
-/// how often something runs; the pins' own code never calls the window server at all.
+/// from the state machines, never from asking the window server again and again. Two files are
+/// allowed to ask it, each for something that is not a pin: `Core/WindowList.swift`, which lists
+/// the candidates of window mode once, when a selection session starts (F-002), and
+/// `Services/SettingsWindowList.swift`, with which the permission guide follows the window of
+/// System Settings while its card is up (F-017, ADR-051): a window of another app, which sends
+/// no notification of where it is. This reads the source files, so it proves how the code is
+/// written, not how often something runs; the pins' own code never calls the window server at
+/// all.
 struct WindowServerQueryTests {
-    /// The one file allowed to ask the window server which windows there are.
-    private static let reader = "Core/WindowList.swift"
+    /// The files allowed to ask the window server which windows there are.
+    private static let readers = ["Core/WindowList.swift", "Services/SettingsWindowList.swift"]
 
     private func packageRoot(file: StaticString = #filePath) -> URL {
         URL(fileURLWithPath: "\(file)")
@@ -30,27 +34,29 @@ struct WindowServerQueryTests {
             .sorted { $0.path < $1.path }
     }
 
-    @Test("Only Core/WindowList.swift asks the window server about windows")
-    func onlyTheWindowListReads() throws {
+    @Test("Only the two window lists ask the window server about windows")
+    func onlyTheWindowListsRead() throws {
         let sources = packageRoot().appendingPathComponent("Sources")
         let files = swiftFiles(under: sources)
         #expect(
             !files.isEmpty, "No Swift files found: the scan would pass without checking anything")
 
         var callers: [String] = []
-        var readerCalls = 0
+        var readerCalls: [String: Int] = [:]
         for file in files {
             let source = try String(contentsOf: file, encoding: .utf8)
             let calls = WindowServerQueryScan.calls(in: source)
-            if file.path.hasSuffix("/" + Self.reader) {
-                readerCalls = calls.count
+            if let reader = Self.readers.first(where: { file.path.hasSuffix("/" + $0) }) {
+                readerCalls[reader] = calls.count
             } else {
                 callers += calls.map { "\(file.lastPathComponent):\($0)" }
             }
         }
-        #expect(
-            readerCalls > 0,
-            "\(Self.reader) has no call any more: the scan no longer sees what it guards")
+        for reader in Self.readers {
+            #expect(
+                readerCalls[reader, default: 0] > 0,
+                "\(reader) has no call any more: the scan no longer sees what it guards")
+        }
         #expect(
             callers.isEmpty,
             "Do not poll the window server (ADR-022); use a notification or a state machine: \(callers)"
