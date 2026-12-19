@@ -2768,6 +2768,244 @@
         }
       }
     },
+    "install.move.button.keep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Don’t Move"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不移动"
+          }
+        }
+      }
+    },
+    "install.move.button.move" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Applications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移到“应用程序”"
+          }
+        }
+      }
+    },
+    "install.move.fail.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare couldn’t be copied: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能复制 SnapFlare：%@"
+          }
+        }
+      }
+    },
+    "install.move.fail.newer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applications already has a newer SnapFlare (%@). Open that one instead."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“应用程序”里已经有更新的 SnapFlare（%@）。请打开那一份。"
+          }
+        }
+      }
+    },
+    "install.move.fail.notWritable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can’t add items to Applications from here. In Finder, drag SnapFlare into the Applications folder yourself."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有权限往“应用程序”里放东西。请在访达里自己把 SnapFlare 拖进“应用程序”文件夹。"
+          }
+        }
+      }
+    },
+    "install.move.fail.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare was copied to Applications, but the copy couldn’t be opened. Open it from Applications yourself.\n\n%@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare 已经复制到“应用程序”，但没能打开那一份。请在“应用程序”里自己打开它。\n\n%@"
+          }
+        }
+      }
+    },
+    "install.move.fail.open.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare couldn’t be opened"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能打开 SnapFlare"
+          }
+        }
+      }
+    },
+    "install.move.fail.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare couldn’t be moved"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没能移动 SnapFlare"
+          }
+        }
+      }
+    },
+    "install.move.fail.verify" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copy didn’t pass the signature check, so nothing was replaced."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制出来的 SnapFlare 没通过签名检查，没有替换任何东西。"
+          }
+        }
+      }
+    },
+    "install.move.message.translocated" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS is running SnapFlare from a temporary location. Move it to Applications to keep it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系统现在把 SnapFlare 放在一个临时的位置运行。移到“应用程序”之后才能一直用。"
+          }
+        }
+      }
+    },
+    "install.move.message.volume" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare is running from a disk image. When you eject the image, it goes away. Move it to Applications to keep it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare 现在运行在安装镜像里，弹出镜像后它就没了。移到“应用程序”之后才能一直用。"
+          }
+        }
+      }
+    },
+    "install.move.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move SnapFlare to Applications?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "要把 SnapFlare 移到“应用程序”吗？"
+          }
+        }
+      }
+    },
+    "instance.notice.hint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit it first, then open SnapFlare again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请先退出它，再重新打开"
+          }
+        }
+      }
+    },
+    "instance.notice.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another copy of SnapFlare is already running"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已有正在运行的 SnapFlare"
+          }
+        }
+      }
+    },
     "launch.notice.running" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2853,6 +3091,278 @@
         }
       }
     },
+    "permission.guide.a.body.legacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find SnapFlare in the list of “%@”."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“%@”的列表里找到 SnapFlare。"
+          }
+        }
+      }
+    },
+    "permission.guide.a.body.modern" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find SnapFlare in the upper list, not in “%@” below it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在上面的列表里找到 SnapFlare，不是下面的“%@”。"
+          }
+        }
+      }
+    },
+    "permission.guide.a.fallback" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you don’t see this list, open “%@” under Privacy & Security."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果没有直接看到这个列表，请在“隐私与安全性”里找到“%@”。"
+          }
+        }
+      }
+    },
+    "permission.guide.a.note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare needs this permission to take screenshots. macOS may ask for your password or Touch ID."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "截图需要这个权限；系统可能要你输入密码或使用 Touch ID。"
+          }
+        }
+      }
+    },
+    "permission.guide.a.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on the switch for SnapFlare"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 SnapFlare 的开关"
+          }
+        }
+      }
+    },
+    "permission.guide.b.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "After you drop it, check that its switch is on. You can also click + below the list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "松手后看一下它的开关是开着的；也可以点列表下面的 +。"
+          }
+        }
+      }
+    },
+    "permission.guide.b.drag.label" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare icon. Drag it into the list."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare 图标，拖进列表。"
+          }
+        }
+      }
+    },
+    "permission.guide.b.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Drag SnapFlare into the list above"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把 SnapFlare 拖进上面的列表"
+          }
+        }
+      }
+    },
+    "permission.guide.c.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose SnapFlare in Applications, then turn its switch on. macOS may ask for your password or Touch ID."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在“应用程序”里选 SnapFlare，再把它的开关打开；系统可能要你输入密码或使用 Touch ID。"
+          }
+        }
+      }
+    },
+    "permission.guide.c.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click + below the list"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点列表下面的 +"
+          }
+        }
+      }
+    },
+    "permission.guide.close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭"
+          }
+        }
+      }
+    },
+    "permission.guide.d.body" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen SnapFlare and you can take screenshots."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开 SnapFlare 之后就能截图。"
+          }
+        }
+      }
+    },
+    "permission.guide.d.button" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reopen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新打开"
+          }
+        }
+      }
+    },
+    "permission.guide.d.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allowed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已允许"
+          }
+        }
+      }
+    },
+    "permission.guide.link.alreadyOn" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I’ve turned it on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已经打开了"
+          }
+        }
+      }
+    },
+    "permission.guide.link.notListed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "SnapFlare isn’t in the list?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "列表里没有 SnapFlare？"
+          }
+        }
+      }
+    },
     "permission.hint.denied" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2883,6 +3393,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已经允许了？macOS 可能要求你退出并重新打开 SnapFlare，授权才会生效。"
+          }
+        }
+      }
+    },
+    "permission.pane.audioOnly" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System Audio Recording Only"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅系统音频录制"
+          }
+        }
+      }
+    },
+    "permission.pane.screen.legacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen Recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕录制"
+          }
+        }
+      }
+    },
+    "permission.pane.screen.modern" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screen & System Audio Recording"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏幕与系统音频录制"
           }
         }
       }
