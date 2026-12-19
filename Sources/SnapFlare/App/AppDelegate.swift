@@ -9,8 +9,19 @@ import AppKit
 /// closing the last window does not quit it.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// Shared with every scene, so the popover and Settings always agree.
-    let permission = PermissionState()
+    /// The permission guide (F-017): the card that follows the window of System Settings. It is
+    /// asked for by the three ways in: the alert of a capture that has no permission, the
+    /// Permission page of Settings, and the first start that finds the permission missing. What
+    /// writes down that it has appeared is the guide itself, so that a user who met it by one of
+    /// the first two is not met by it again at the next start.
+    private lazy var permissionGuide: PermissionGuideController = {
+        let guide = PermissionGuideController.live()
+        guide.onAppeared = { [preferences] in preferences.markPermissionGuideShown() }
+        return guide
+    }()
+    /// Shared with every scene, so the popover and Settings always agree. Opening System Settings
+    /// from it starts the permission guide, where the app is installed.
+    lazy var permission = PermissionState(guide: .live(permissionGuide))
     /// Read once, now: from then on the app's own values are the truth (F-009).
     private let preferences = AppPreferences()
     /// Where screenshot files go: the saver and the General page both ask it, so they agree.
@@ -140,6 +151,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// The notice that says the app is running (F-015): a start shows it, since there is no icon
     /// and no window to show that it did.
     private lazy var launchNotice = LaunchNoticeController.live()
+    /// The first start that finds the permission missing opens the permission guide of itself,
+    /// when the notice is gone (F-017).
+    private lazy var firstLaunchGuide = FirstLaunchGuide(
+        location: { .of(Bundle.main.bundleURL) }, permission: permission,
+        preferences: preferences)
     /// Opens the Settings window, which the app has no view on screen to start from (F-015,
     /// ADR-049).
     private let settingsOpener = SettingsOpener()
@@ -208,6 +224,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // and a start is for the notice, not for Settings. It is ordered out, not closed, so that
         // the first request for Settings brings up this same window (F-015).
         LaunchWindows.hideOpenedByTheFramework(NSApp.windows)
+        // Before the rest of the start, and so before the notice that says the app is running: an
+        // app that is in a disk image or in a place that macOS has made up asks whether to move
+        // itself to Applications, and when it does, the copy there is the one that runs (F-016).
+        InstallFlow.current().run { [unowned self] outcome in
+            guard outcome == .keepRunning else { return }
+            finishLaunching()
+        }
+    }
+
+    /// The rest of the start, for the copy that goes on running.
+    private func finishLaunching() {
         settingsOpener.start()
         // Opening the app again makes it the front app before it is told so; this remembers the
         // app the user came from, for Settings to give the keyboard back to.
@@ -231,8 +258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let recents = recents
         Task { await recents.load() }
 
-        // The app has no icon and no window: this is how the user knows that it started.
-        launchNotice.show()
+        // The app has no icon and no window: this is how the user knows that it started. When the
+        // notice is gone, the first start that finds the permission missing opens the guide.
+        launchNotice.show(onGone: { [unowned self] in firstLaunchGuide.startIfNeeded() })
     }
 
     /// The user opened the app again, from Spotlight, Finder or the Dock: that is the way to

@@ -13,6 +13,7 @@ final class AppPreferences: @unchecked Sendable {
     static let screenshotFolderKey = "screenshotFolder"
     static let recentRetentionDaysKey = "recentRetentionDays"
     static let quickEditAfterSelectionKey = "quickEditAfterSelection"
+    static let permissionGuideShownKey = "permissionGuideShown"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -36,6 +37,8 @@ final class AppPreferences: @unchecked Sendable {
         var recentRetentionDays: Int
         /// Whether a selected area is edited in place before it is delivered (F-014).
         var quickEditAfterSelection: Bool
+        /// Whether the permission guide has ever appeared (F-017).
+        var permissionGuideShown: Bool
     }
 
     private let defaults: UserDefaults
@@ -51,7 +54,8 @@ final class AppPreferences: @unchecked Sendable {
             initialState: Values(
                 shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults),
                 recentRetentionDays: Self.recentRetentionDays(in: defaults),
-                quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults)))
+                quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults),
+                permissionGuideShown: Self.permissionGuideShown(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -108,6 +112,20 @@ final class AppPreferences: @unchecked Sendable {
         defaults.set(isOn, forKey: Self.quickEditAfterSelectionKey)
     }
 
+    /// Whether the permission guide has appeared on this Mac, once, in any way (F-017). The first
+    /// start that finds the permission missing opens the guide of itself, if it never has; after
+    /// that it is for the user to ask for it. False until `markPermissionGuideShown`.
+    var permissionGuideShown: Bool {
+        values.withLock { $0.permissionGuideShown }
+    }
+
+    /// Writes down that the guide has appeared. Nothing takes it back: to see the guide start by
+    /// itself again, delete the key (`defaults delete`).
+    func markPermissionGuideShown() {
+        values.withLock { $0.permissionGuideShown = true }
+        defaults.set(true, forKey: Self.permissionGuideShownKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -150,6 +168,11 @@ final class AppPreferences: @unchecked Sendable {
     /// off, which is what the user has until they turn it on.
     private static func quickEditAfterSelection(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: quickEditAfterSelectionKey) as? Bool ?? false
+    }
+
+    /// Only a stored Boolean counts, as with the switch above: anything else is not shown yet.
+    private static func permissionGuideShown(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: permissionGuideShownKey) as? Bool ?? false
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {
