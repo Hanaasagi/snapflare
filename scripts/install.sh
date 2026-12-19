@@ -95,7 +95,7 @@ if [[ -n "$OTHER_COPIES" ]]; then
     printf '%s' "$OTHER_COPIES" >&2
 fi
 if [[ -n "$RUNNING_ELSEWHERE" ]]; then
-    echo "warning: SnapFlare is running from a copy other than the one just installed. Quit it (Settings, General, Quit) before you open the installed one:" >&2
+    echo "warning: SnapFlare is running from a copy other than the one just installed. Only one copy runs at a time: if you open the installed one now, it shows a notice and quits. Quit the running copy first (open it again, then Settings, General, Quit), then open the installed one:" >&2
     while IFS= read -r line; do
         [[ -n "$line" ]] || continue
         echo "  ${line#* } (pid ${line%% *})" >&2

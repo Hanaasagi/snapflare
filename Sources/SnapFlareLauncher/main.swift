@@ -1,3 +1,3 @@
 import SnapFlare
 
-SnapFlareApp.main()
+SnapFlareEntry.start()
