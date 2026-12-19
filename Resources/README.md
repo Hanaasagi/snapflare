@@ -16,5 +16,13 @@ Top-level assets for packaging (app icon sources, DMG backgrounds, etc.).
   which builds a temporary environment with Pillow for the run and throws it away. The pictures
   are committed, so building the app does not need it: run it when the drawing changes, and
   commit the new files.
+- `DMG/background@2x.png` is the picture behind the icons in the installer disk image that
+  `make dmg` makes (F-016): 1280 by 800 pixels, which Finder draws at 640 by 400 points. It has an
+  arrow between the two icons and no words, and nothing where Finder draws the icons (the
+  app and the Applications folder). `scripts/make-dmg-background.py` draws it:
+  `uv run scripts/make-dmg-background.py`, which builds a temporary environment with Pillow for
+  the run and throws it away. The picture is committed, so making the image does not need it: run
+  it when the drawing changes, and commit the new file. `DMGBackgroundTests` reads the numbers
+  of it back.
 
 Runtime localizations and target-owned assets live under `Sources/SnapFlare/` when added.

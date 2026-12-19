@@ -3,7 +3,7 @@
 SWIFT_PATHS := Sources Tests
 WARN_FLAGS := -Xswiftc -warnings-as-errors
 
-.PHONY: help build build-release test run app install lint format check clean
+.PHONY: help build build-release test run app install dmg lint format check clean
 
 help:
 	@printf '%s\n' \
@@ -13,6 +13,7 @@ help:
 		'make run           Run SnapFlare' \
 		'make app           Build and sign .build/app/SnapFlare.app' \
 		'make install       Build, sign and copy the app to /Applications (INSTALL_DIR=... changes it)' \
+		'make dmg           Build the release app and make the installer disk image in .build/dmg' \
 		'make lint          Check Swift style without modifying files' \
 		'make format        Format Swift sources in place' \
 		'make check         Run lint, both builds, and tests' \
@@ -39,6 +40,13 @@ app:
 # CONFIG=release selects the release build, as for `make app`.
 install: app
 	scripts/install.sh
+
+# Builds the app (the release configuration unless CONFIG says another), then makes the installer
+# disk image .build/dmg/SnapFlare-<version>.dmg from it and reads the image back (F-016). It needs
+# `uv`, which fetches dmgbuild for the run. Like `make app`, it replaces .build/app.
+dmg:
+	CONFIG="$${CONFIG:-release}" scripts/build.sh
+	scripts/make-dmg.sh
 
 lint:
 	swift format lint --strict --recursive --configuration .swift-format $(SWIFT_PATHS)
