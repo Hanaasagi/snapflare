@@ -35,7 +35,9 @@ open .build/app/SnapFlare.app
 
 SnapFlare has no window when it starts: a short notice at the top of the screen says that it is running, and then the app waits for its shortcuts. Run `open` again (or open SnapFlare from Spotlight or Finder) while it runs to get to Settings.
 
-Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild.
+To keep SnapFlare with your other apps, run `make install`: it builds and signs the app and copies it to `/Applications`, where Spotlight and Finder find it. It replaces the copy that is there, and it stops if that copy is running, so quit SnapFlare first (Settings, General, Quit). `INSTALL_DIR="$HOME/Applications" make install` installs for this user only, and `CONFIG=release make install` installs a release build. It warns about other copies of SnapFlare on the Mac, as macOS may open or list any of them in place of the installed one.
+
+Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild; with the same identity it keeps the permission through an install.
 
 On macOS 26 and later, a build by SwiftPM records the minimum macOS version where Xcode would record the SDK version, and macOS draws such an app in the compatibility look it keeps for older apps: smaller window buttons, a shorter title bar. `SNAPFLARE_LINK_SDK=1 make app` records the SDK the app was built with, so its windows look like those of an app built in Xcode.
 
