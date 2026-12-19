@@ -79,6 +79,35 @@ struct LaunchNoticePanelTests {
         #expect(panel.contentView is NSHostingView<LaunchNoticeView>)
     }
 
+    @Test("a hint under the line makes the notice as wide as the longer of the two")
+    func sizeWithAHint() {
+        let panel = LaunchNoticePanel()
+
+        let plain = panel.size(saying: "SnapFlare is running")
+        let withHint = panel.size(
+            saying: "SnapFlare is running",
+            hint: "A hint that is a good deal longer than the line above it")
+
+        #expect(withHint.width > plain.width)
+        #expect(withHint.height >= LaunchNoticeView.logoSide)
+        #expect(withHint.height < 120)
+    }
+
+    @Test("it shows the hint it is given, and a different hint is a different view")
+    func hintIsShown() {
+        let panel = LaunchNoticePanel()
+        let frame = CGRect(x: 0, y: 0, width: 260, height: 72)
+        defer { panel.orderOut() }
+
+        panel.orderIn(saying: "One", hint: "Two", at: frame, alpha: 0)
+        let first = panel.contentView as? NSHostingView<LaunchNoticeView>
+        #expect(first?.rootView.hint == "Two")
+
+        panel.orderIn(saying: "One", hint: "Three", at: frame, alpha: 0)
+        let second = panel.contentView as? NSHostingView<LaunchNoticeView>
+        #expect(second?.rootView.hint == "Three")
+    }
+
     @Test("when it goes it lets go of what it showed")
     func letsGo() {
         let panel = LaunchNoticePanel()

@@ -49,8 +49,8 @@ struct LaunchNoticeViewTests {
     /// tallest letters to the foot of its lowest: about the height of one line of letters, and
     /// nearly twice that when the text takes a second line, which the row of the logo is high
     /// enough to hold, so that the size of the notice does not tell.
-    private func inkHeight(of text: String) throws -> Double {
-        let host = NSHostingView(rootView: LaunchNoticeView(text: text))
+    private func inkHeight(of text: String, hint: String? = nil) throws -> Double {
+        let host = NSHostingView(rootView: LaunchNoticeView(text: text, hint: hint))
         host.appearance = NSAppearance(named: .aqua)
         host.frame = CGRect(origin: .zero, size: host.fittingSize)
         host.layoutSubtreeIfNeeded()
@@ -100,6 +100,35 @@ struct LaunchNoticeViewTests {
         #expect(size.height >= LaunchNoticeView.logoSide)
         #expect(size.height < 120)
         #expect(size.width > LaunchNoticeView.logoSide * 2)
+        #expect(size.width < LaunchNoticeView.maxTextWidth + 200)
+    }
+
+    private static let hint = "Quit it first, then open SnapFlare again."
+
+    @Test("a hint is a second, smaller line under the first")
+    func hintIsASecondLine() throws {
+        let plain = try inkHeight(of: Self.line)
+        let withHint = try inkHeight(of: Self.line, hint: Self.hint)
+
+        #expect(withHint > plain + 10, "\(withHint) points against \(plain)")
+    }
+
+    @Test("a hint that is too long is cut short on its one line, and does not take a third")
+    func longHintStaysOnOneLine() throws {
+        let short = try inkHeight(of: Self.line, hint: Self.hint)
+        let long = try inkHeight(
+            of: Self.line, hint: String(repeating: "Quit it first. ", count: 30))
+
+        #expect(long <= short + 2, "\(long) points against \(short)")
+    }
+
+    @Test("with a hint it is still not larger than a screen, and not lower than its logo")
+    func sizeWithHint() {
+        let host = NSHostingView(rootView: LaunchNoticeView(text: Self.line, hint: Self.hint))
+        let size = host.fittingSize
+
+        #expect(size.height >= LaunchNoticeView.logoSide)
+        #expect(size.height < 120)
         #expect(size.width < LaunchNoticeView.maxTextWidth + 200)
     }
 

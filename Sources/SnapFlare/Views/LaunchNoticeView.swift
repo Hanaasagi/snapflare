@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// What the notice that says SnapFlare is running shows: the logo and one line. See F-015.
+/// What the notice that says SnapFlare is running shows: the logo and one line (F-015), and
+/// under the line a smaller one when there is something to do about it (F-018).
 ///
 /// The window around it is transparent and gives the shadow; this is a rounded sheet of material
 /// that takes its color from what is behind the window. The logo is drawn as it is, not as a
@@ -8,6 +9,8 @@ import SwiftUI
 struct LaunchNoticeView: View {
     /// The one line, "SnapFlare is running".
     let text: String
+    /// A smaller line under it, in the secondary color; nil for none.
+    var hint: String?
 
     /// The side of the logo.
     static let logoSide: CGFloat = 40
@@ -26,11 +29,20 @@ struct LaunchNoticeView: View {
                 .aspectRatio(contentMode: .fit)
                 .frame(width: Self.logoSide, height: Self.logoSide)
                 .accessibilityHidden(true)
-            Text(text)
-                .font(.system(size: 15, weight: .medium))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(maxWidth: Self.maxTextWidth, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(text)
+                    .font(.system(size: 15, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                if let hint {
+                    Text(hint)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(maxWidth: Self.maxTextWidth, alignment: .leading)
         }
         .padding(.leading, 16)
         .padding(.trailing, 22)
@@ -46,7 +58,7 @@ struct LaunchNoticeView: View {
                 .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(text)
+        .accessibilityLabel(LaunchNoticeText.spoken(text, hint: hint))
     }
 }
 
@@ -87,6 +99,38 @@ private struct NoticeGround: View {
 
 #Preview("Launch notice: dark, Chinese") {
     LaunchNoticeView(text: LaunchNoticeText.running(locale: Locale(identifier: "zh-Hans")))
+        .padding(40)
+        .background(NoticeGround())
+        .environment(\.colorScheme, .dark)
+}
+
+#Preview("Second copy: light, English") {
+    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "en"))
+    LaunchNoticeView(text: lines.title, hint: lines.hint)
+        .padding(40)
+        .background(NoticeGround())
+        .environment(\.colorScheme, .light)
+}
+
+#Preview("Second copy: dark, English") {
+    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "en"))
+    LaunchNoticeView(text: lines.title, hint: lines.hint)
+        .padding(40)
+        .background(NoticeGround())
+        .environment(\.colorScheme, .dark)
+}
+
+#Preview("Second copy: light, Chinese") {
+    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "zh-Hans"))
+    LaunchNoticeView(text: lines.title, hint: lines.hint)
+        .padding(40)
+        .background(NoticeGround())
+        .environment(\.colorScheme, .light)
+}
+
+#Preview("Second copy: dark, Chinese") {
+    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "zh-Hans"))
+    LaunchNoticeView(text: lines.title, hint: lines.hint)
         .padding(40)
         .background(NoticeGround())
         .environment(\.colorScheme, .dark)

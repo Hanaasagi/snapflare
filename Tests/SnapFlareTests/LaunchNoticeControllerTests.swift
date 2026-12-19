@@ -18,13 +18,18 @@ final class FakeLaunchNoticePanel: LaunchNoticePanelDriving {
     private(set) var calls: [Call] = []
     private var pending: [@MainActor () -> Void] = []
 
-    func size(saying text: String) -> CGSize {
-        calls.append(.size(saying: text))
+    func size(saying text: String, hint: String?) -> CGSize {
+        calls.append(.size(saying: Self.said(text, hint)))
         return noticeSize
     }
 
-    func orderIn(saying text: String, at frame: CGRect, alpha: CGFloat) {
-        calls.append(.orderIn(saying: text, frame: frame, alpha: alpha))
+    func orderIn(saying text: String, hint: String?, at frame: CGRect, alpha: CGFloat) {
+        calls.append(.orderIn(saying: Self.said(text, hint), frame: frame, alpha: alpha))
+    }
+
+    /// What the notice says: the line, and the hint on a line of its own under it.
+    private static func said(_ text: String, _ hint: String?) -> String {
+        hint.map { text + "\n" + $0 } ?? text
     }
 
     func fade(to alpha: CGFloat, duration: TimeInterval, completion: (@MainActor () -> Void)?) {
@@ -94,6 +99,8 @@ struct LaunchNoticeControllerTests {
         var mouse = CGPoint(x: 100, y: 100)
         var reduceMotion = false
         var line = "SnapFlare is running"
+        var hint: String?
+        var duration = LaunchNoticeController.duration
         var announced: [String] = []
     }
 
@@ -104,7 +111,8 @@ struct LaunchNoticeControllerTests {
         configure(harness)
         let controller = LaunchNoticeController(
             panel: harness.panel, scheduler: harness.scheduler,
-            text: { harness.line }, displays: { harness.displays }, mouse: { harness.mouse },
+            text: { harness.line }, hint: { harness.hint }, duration: harness.duration,
+            displays: { harness.displays }, mouse: { harness.mouse },
             reduceMotion: { harness.reduceMotion },
             announce: { harness.announced.append($0) })
         return (controller, harness)
@@ -218,6 +226,137 @@ struct LaunchNoticeControllerTests {
         #expect(harness.panel.orderOutCount == 1)
         #expect(!harness.panel.calls.contains(fadeIn))
         #expect(!harness.panel.calls.contains(fadeOut))
+    }
+
+    // MARK: A hint, a longer stay, and being gone
+
+    @Test("a hint goes to the window with the line, and is read out after it")
+    func hint() {
+        let (controller, harness) = make {
+            $0.line = "Another copy of SnapFlare is already running"
+            $0.hint = "Quit it first, then open SnapFlare again."
+        }
+
+        controller.show()
+
+        let said =
+            "Another copy of SnapFlare is already running\nQuit it first, then open SnapFlare again."
+        #expect(harness.panel.calls.contains(.size(saying: said)))
+        #expect(
+            harness.panel.calls.contains(
+                .orderIn(
+                    saying: said, frame: CGRect(x: 590, y: 779, width: 260, height: 72),
+                    alpha: 0)))
+        #expect(
+            harness.announced == [
+                "Another copy of SnapFlare is already running. Quit it first, then open SnapFlare again."
+            ])
+    }
+
+    @Test("the notice of a second copy stays four seconds, longer than the one of a start")
+    func secondCopyStaysFourSeconds() {
+        #expect(LaunchNoticeController.alreadyRunningDuration == 4)
+        #expect(LaunchNoticeController.alreadyRunningDuration > LaunchNoticeController.duration)
+    }
+
+    @Test("the notice of a second copy, as the app builds it, says two lines for four seconds")
+    func secondCopyAsBuilt() {
+        let panel = FakeLaunchNoticePanel()
+        let scheduler = ManualScheduler()
+        let english = Locale(identifier: "en")
+        let controller = LaunchNoticeController.alreadyRunning(
+            panel: panel, scheduler: scheduler, locale: { english },
+            displays: { [Self.main] }, mouse: { CGPoint(x: 100, y: 100) },
+            reduceMotion: { false }, announce: { _ in })
+        var gone = 0
+
+        controller.show { gone += 1 }
+
+        let lines = LaunchNoticeText.alreadyRunning(locale: english)
+        let said = panel.calls.compactMap { call -> String? in
+            if case .orderIn(let said, _, _) = call { return said }
+            return nil
+        }
+        #expect(said == [lines.title + "\n" + lines.hint])
+        scheduler.advance(by: 3.7)
+        #expect(!panel.calls.contains(fadeOut))
+        scheduler.advance(by: 0.05)
+        #expect(panel.calls.last == fadeOut)
+        panel.finishFades()
+        #expect(panel.orderOutCount == 1)
+        #expect(gone == 1)
+    }
+
+    @Test("a notice that is asked to stay four seconds fades out in the last quarter and is gone")
+    func longerStay() {
+        let (controller, harness) = make { $0.duration = 4 }
+        controller.show()
+
+        harness.scheduler.advance(by: 3.7)
+        #expect(!harness.panel.calls.contains(fadeOut))
+
+        harness.scheduler.advance(by: 0.05)
+        #expect(harness.panel.calls.last == fadeOut)
+        #expect(abs(harness.scheduler.now + LaunchNoticeController.fadeOut - 4) < 1e-9)
+        harness.panel.finishFades()
+        #expect(harness.panel.orderOutCount == 1)
+    }
+
+    @Test("it says it is gone when its fade out ends, and not before")
+    func sayingGone() {
+        let (controller, harness) = make()
+        var gone = 0
+
+        controller.show { gone += 1 }
+        harness.scheduler.advance(by: 2.3)
+        #expect(gone == 0)
+        harness.panel.finishFades()
+
+        #expect(gone == 1)
+        #expect(harness.panel.orderOutCount == 1)
+    }
+
+    @Test("with no display it says at once that it is gone, for it never came")
+    func noDisplayIsGone() {
+        let (controller, harness) = make { $0.displays = [] }
+        var gone = 0
+
+        controller.show { gone += 1 }
+
+        #expect(gone == 1)
+        #expect(harness.panel.calls.isEmpty)
+    }
+
+    @Test("with Reduce Motion it says it is gone when it is taken off the screen")
+    func sayingGoneWithReduceMotion() {
+        let (controller, harness) = make { $0.reduceMotion = true }
+        var gone = 0
+
+        controller.show { gone += 1 }
+        harness.scheduler.advance(by: 2.4)
+        #expect(gone == 0)
+        harness.scheduler.advance(by: 0.1)
+
+        #expect(gone == 1)
+    }
+
+    @Test("a notice that a newer one took the place of does not say it is gone")
+    func replacedNoticeIsNotGone() {
+        let (controller, harness) = make()
+        var firstGone = 0
+        var secondGone = 0
+
+        controller.show { firstGone += 1 }
+        harness.scheduler.advance(by: 2.3)
+        controller.show { secondGone += 1 }
+        harness.panel.finishFades()
+        #expect(firstGone == 0)
+        #expect(secondGone == 0)
+
+        harness.scheduler.advance(by: 2.3)
+        harness.panel.finishFades()
+        #expect(firstGone == 0)
+        #expect(secondGone == 1)
     }
 
     // MARK: A second notice
