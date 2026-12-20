@@ -4,8 +4,8 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3 and M10.8):
-/// twenty-four drawings in the asset catalog, found by name, that take the color of the button
+/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8 and M11.3):
+/// twenty-five drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
@@ -14,13 +14,13 @@ import Testing
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The twenty-four pictures of the specification, by name.
+    /// The twenty-five pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
-        "action.smartMosaic", "action.decorate", "action.zoomOut", "action.zoomIn",
-        "action.cancel", "action.confirm", "fill.rectangle.solid", "fill.ellipse.solid",
-        "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
+        "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
+        "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
+        "fill.ellipse.solid", "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -62,7 +62,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the twenty-four pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the twenty-five pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -90,6 +90,7 @@ struct EditorIconTests {
         #expect(EditorIcon.undo.assetName == "action.undo")
         #expect(EditorIcon.redo.assetName == "action.redo")
         #expect(EditorIcon.smartMosaic.assetName == "action.smartMosaic")
+        #expect(EditorIcon.qrCode.assetName == "action.qrCode")
         #expect(EditorIcon.decorate.assetName == "action.decorate")
         #expect(EditorIcon.zoomOut.assetName == "action.zoomOut")
         #expect(EditorIcon.zoomIn.assetName == "action.zoomIn")
@@ -105,7 +106,7 @@ struct EditorIconTests {
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 14)
+        #expect(used.count == EditorTool.allCases.count + 15)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -122,7 +123,7 @@ struct EditorIconTests {
     }
 
     @Test(
-        "The other twenty-three are one drawing in both appearances: the color comes from the button"
+        "The other twenty-four are one drawing in both appearances: the color comes from the button"
     )
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
@@ -160,6 +161,34 @@ struct EditorIconTests {
         for (x, y) in [(5.0, 5.0), (19.0, 19.0), (12.0, 5.0), (5.0, 19.0)] {
             #expect(alpha(confirm, x: x, y: y) < 0.05, "outside the tick at (\(x), \(y))")
         }
+    }
+
+    @Test("The QR picture is the three squares of a code and a small one at the fourth corner")
+    func theQRCodePicture() throws {
+        let qr = try alphas(of: try picture("action.qrCode"), under: .aqua)
+
+        // The line of each big square, in the middle of each side, and its hollow inside.
+        for (x, y) in [
+            (3.0, 6.0), (6.0, 3.0), (9.0, 6.0), (6.0, 9.0),  // top left
+            (15.0, 6.0), (18.0, 3.0), (21.0, 6.0), (18.0, 9.0),  // top right
+            (3.0, 18.0), (6.0, 15.0), (9.0, 18.0), (6.0, 21.0),  // bottom left
+        ] {
+            #expect(alpha(qr, x: x, y: y) > 0.5, "the square at (\(x), \(y))")
+        }
+        for (x, y) in [(6.0, 6.0), (18.0, 6.0), (6.0, 18.0), (18.0, 18.0)] {
+            #expect(alpha(qr, x: x, y: y) < 0.05, "the hollow at (\(x), \(y))")
+        }
+        // The small square at the fourth corner, with a hollow of its own.
+        for (x, y) in [(16.0, 18.0), (20.0, 18.0), (18.0, 16.0), (18.0, 20.0)] {
+            #expect(alpha(qr, x: x, y: y) > 0.5, "the small square at (\(x), \(y))")
+        }
+        // The room between the squares.
+        for (x, y) in [(12.0, 6.0), (6.0, 12.0), (12.0, 12.0), (12.0, 18.0), (18.0, 12.0)] {
+            #expect(alpha(qr, x: x, y: y) < 0.05, "between the squares at (\(x), \(y))")
+        }
+        // As large as the pictures round it, and in the middle of its square.
+        let box = try #require(inkBox(qr), "the QR picture")
+        #expect(same(box, CGRect(x: 2, y: 2, width: 20, height: 20)), "\(box)")
     }
 
     /// The smallest box, in units of the drawing, that holds every pixel of `alphas` over

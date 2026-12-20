@@ -44,6 +44,17 @@ enum PreviewEditor {
         CGRect(x: 120, y: 60 + 70 * CGFloat($0), width: 240, height: 22)
     }
 
+    /// A link and a text as QR codes on an image of 800 × 500 points, for the previews of the
+    /// bars, where what counts is that there are codes.
+    static let sampleQRCodes: [QRCode] = [
+        QRCode(
+            payload: QRPayload(decoded: "https://example.com/hello"),
+            rect: CGRect(x: 120, y: 80, width: 110, height: 110)),
+        QRCode(
+            payload: QRPayload(decoded: "Hello, SnapFlare!"),
+            rect: CGRect(x: 420, y: 260, width: 110, height: 110)),
+    ]
+
     /// The automatic mosaic of a state, for a preview of its button, its veil or its note. The
     /// detector never answers, so that the detection of one that `detecting` has begun goes on for
     /// as long as the preview is looked at; unless `finding` says what it finds, rects of the
@@ -63,6 +74,21 @@ enum PreviewEditor {
             })
         if detecting { auto.buttonTapped() }
         return auto
+    }
+
+    /// The QR codes of a picture, for a preview of their button, their badges or their cards: a
+    /// search that is over and found `codes`, which are shown when `isOn`; or, with `searching`,
+    /// one that never ends, as the one that has just begun.
+    static func qr(_ codes: [QRCode] = [], isOn: Bool = false, searching: Bool = false)
+        -> QRCodeScan
+    {
+        guard searching else { return QRCodeScan(found: codes, isOn: isOn) }
+        let scan = QRCodeScan(detect: {
+            try? await Task.sleep(for: .seconds(3600))
+            return []
+        })
+        scan.start()
+        return scan
     }
 
     /// A state with `strokes` drawn, then `undone` of them undone.

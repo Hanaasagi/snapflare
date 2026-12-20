@@ -1,11 +1,11 @@
 import SwiftUI
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1 to M10.3): one for each tool,
-/// for undo and redo, for the automatic mosaic, for the decoration, for each step of the zoom,
-/// and for the two buttons that end a crop. The attribute card has six more (M10.8): the solid
-/// partners of the outline of a rectangle and an ellipse and of the T of the text tool, the two
-/// effects of the mosaic, and the dim of the spotlight, so that it needs no word to say what a
-/// control is for.
+/// for undo and redo, for the automatic mosaic, for the QR codes (M11.3), for the decoration, for
+/// each step of the zoom, and for the two buttons that end a crop. The attribute card has six
+/// more (M10.8): the solid partners of the outline of a rectangle and an ellipse and of the T of
+/// the text tool, the two effects of the mosaic, and the dim of the spotlight, so that it needs
+/// no word to say what a control is for.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -17,6 +17,9 @@ enum EditorIcon: Hashable, Sendable {
     case undo
     case redo
     case smartMosaic
+    /// The QR codes of the picture (F-019, M11.3): three squares of a code, and a small one for
+    /// the one it has at its fourth corner. The same picture is on the badges over the codes.
+    case qrCode
     /// The decoration of the picture: a frame round a smaller one (M10.3).
     case decorate
     case zoomOut
@@ -52,6 +55,7 @@ enum EditorIcon: Hashable, Sendable {
         case .undo: "action.undo"
         case .redo: "action.redo"
         case .smartMosaic: "action.smartMosaic"
+        case .qrCode: "action.qrCode"
         case .decorate: "action.decorate"
         case .zoomOut: "action.zoomOut"
         case .zoomIn: "action.zoomIn"
@@ -69,7 +73,10 @@ enum EditorIcon: Hashable, Sendable {
     /// Every picture the bars use.
     static var all: [EditorIcon] {
         EditorTool.allCases.map(EditorIcon.tool)
-            + [.undo, .redo, .smartMosaic, .decorate, .zoomOut, .zoomIn, .cancel, .confirm]
+            + [
+                .undo, .redo, .smartMosaic, .qrCode, .decorate, .zoomOut, .zoomIn, .cancel,
+                .confirm,
+            ]
             + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
     }
 }
