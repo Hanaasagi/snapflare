@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import ScreenCaptureKit
 import Testing
 import os
 
@@ -54,6 +55,14 @@ private final class Gate: Sendable {
 }
 
 private struct SomeFailure: Error {}
+
+/// What ScreenCaptureKit throws when macOS does not allow the capture, as the app gets it:
+/// error -3801, "The user declined TCC for application, window, display capture".
+private let refusal = NSError(
+    domain: SCStreamErrorDomain, code: -3801,
+    userInfo: [
+        NSLocalizedDescriptionKey: "The user declined TCC for application, window, display capture"
+    ])
 
 private struct NumberedFailure: Error {
     let number: Int
@@ -143,6 +152,9 @@ private final class Harness {
     /// The screenshots handed to the clipboard, in order.
     private(set) var copiedShots: [Shot] = []
     var userOpensSettings = false
+    /// The permission guide that opening System Settings starts, for a test that looks for it.
+    /// None by default: with one, a lack of the permission would ask for it a second time.
+    var guide: PermissionGuideLink?
     /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
     var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
     /// Runs while a drag failure alert is "on screen".
@@ -226,7 +238,7 @@ private final class Harness {
         let saveStep = saveStep
         let keptForDisplaysLock = keptForDisplaysLock
         let coordinator = CaptureCoordinator(
-            permission: PermissionState(permission: permission.permission),
+            permission: PermissionState(permission: permission.permission, guide: guide),
             engine: CaptureEngine(
                 prewarm: {},
                 captureDisplay: { id, kept in
@@ -596,6 +608,57 @@ struct CaptureCoordinatorTests {
         harness.permission.setGranted(true)
         await coordinator.captureFullScreen()
         #expect(harness.log.count("capture(1)") == 2)
+    }
+
+    @Test("a capture that macOS refuses is a lack of the permission: the user is guided")
+    func captureRefused() async {
+        let harness = Harness()
+        harness.capture = { _ in throw refusal }
+
+        await harness.makeCoordinator().captureFullScreen()
+
+        // The alert of a capture that finds the permission missing, and not the alert of a
+        // failure that says what the system said in its own words.
+        #expect(harness.log.all == ["alert.permission"])
+        #expect(harness.permission.requests == 1)
+        #expect(harness.permission.settingsOpened == 0)
+        #expect(harness.copiedShots.isEmpty)
+    }
+
+    @Test("choosing System Settings in the alert after a refused capture opens it, with the guide")
+    func refusedCaptureOpensSettings() async {
+        let harness = Harness()
+        harness.userOpensSettings = true
+        let log = harness.log
+        // The permission was read as there, which is why the capture was tried.
+        harness.guide = PermissionGuideLink(isAvailable: { true }, begin: { log.add("guide") })
+        harness.capture = { _ in throw refusal }
+
+        await harness.makeCoordinator().captureFullScreen()
+
+        #expect(harness.log.all == ["alert.permission", "guide"])
+        #expect(harness.permission.settingsOpened == 1)
+    }
+
+    @Test("an error of another kind is still a failure, and no guide starts")
+    func otherErrorsAreFailures() async {
+        let harness = Harness()
+        harness.userOpensSettings = true
+        let log = harness.log
+        harness.guide = PermissionGuideLink(isAvailable: { true }, begin: { log.add("guide") })
+        // The same number in another domain, and another error of the same domain.
+        for error in [
+            NSError(domain: NSCocoaErrorDomain, code: -3801),
+            NSError(domain: SCStreamErrorDomain, code: -3802),
+        ] {
+            harness.capture = { _ in throw error }
+            await harness.makeCoordinator().captureFullScreen()
+        }
+
+        #expect(harness.log.count("alert.permission") == 0)
+        #expect(harness.log.all.count == 2)
+        #expect(harness.log.all.allSatisfy { $0.hasPrefix("alert.failure") })
+        #expect(harness.permission.settingsOpened == 0)
     }
 
     @Test("a failed capture is reported and leaves the clipboard alone")
@@ -1447,6 +1510,20 @@ struct SelectionCaptureTests {
         #expect(harness.copiedShots.isEmpty)
     }
 
+    @Test("a window that macOS refuses to capture is a lack of the permission: the user is guided")
+    func windowCaptureRefused() async {
+        let harness = Harness()
+        let candidate = finder
+        harness.selection = { _, _, _ in .window(candidate) }
+        harness.captureWindow = { _ in throw refusal }
+
+        await harness.makeCoordinator().captureWindow()
+
+        #expect(steps(harness).last == "alert.permission")
+        #expect(!harness.log.all.contains { $0.hasPrefix("alert.failure") })
+        #expect(harness.copiedShots.isEmpty)
+    }
+
     @Test("a window whose copy fails is reported, and nothing is shown or recorded")
     func windowCopyFails() async {
         let harness = Harness()
@@ -1629,6 +1706,21 @@ struct SelectionCaptureTests {
         #expect(harness.selections.isEmpty)
         #expect(harness.copiedShots.isEmpty)
         #expect(steps(harness).last == "alert.failure(SomeFailure())")
+    }
+
+    @Test(
+        "a picture that macOS refuses is a lack of the permission: the user is guided, and no session starts",
+        arguments: [SelectionModel.Mode.region, .window])
+    func freezeRefused(mode: SelectionModel.Mode) async {
+        let harness = Harness()
+        harness.capture = { _ in throw refusal }
+
+        await start(mode, harness.makeCoordinator())
+
+        #expect(harness.selections.isEmpty)
+        #expect(steps(harness).last == "alert.permission")
+        #expect(!harness.log.all.contains { $0.hasPrefix("alert.failure") })
+        #expect(harness.permission.requests == 1)
     }
 
     @Test(
@@ -2055,6 +2147,18 @@ struct ScrollCaptureTests {
         #expect(harness.copiedShots.isEmpty)
         #expect(harness.thumbnails.isEmpty)
         #expect(harness.recorded.isEmpty)
+    }
+
+    @Test("a scrolling capture that macOS refuses is a lack of the permission: the user is guided")
+    func refusedScroll() async {
+        let harness = makeHarness()
+        harness.scrolling = { _ in .failed(refusal) }
+
+        await harness.makeCoordinator().captureScroll()
+
+        #expect(harness.logWithPins.all.suffix(2) == ["restorePins", "alert.permission"])
+        #expect(!harness.log.all.contains { $0.hasPrefix("alert.failure") })
+        #expect(harness.copiedShots.isEmpty)
     }
 
     @Test("an error of the system is reported as it is")

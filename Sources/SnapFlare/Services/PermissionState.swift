@@ -57,9 +57,13 @@ final class PermissionState: ObservableObject {
     /// card beside the window. The order is the one that works: the list has the app when the
     /// window opens. With the permission there, or where the guide may not start, it only opens
     /// System Settings.
-    func openSystemSettings() {
+    ///
+    /// - Parameter afterRefusal: The ask comes from a capture that macOS refused. The permission
+    ///   is missing then, though the reading says it is there (`PermissionRefusal`), so it is
+    ///   taken as missing, and the guide starts.
+    func openSystemSettings(afterRefusal: Bool = false) {
         refresh()
-        if status != .granted, let guide, guide.isAvailable() {
+        if status != .granted || afterRefusal, let guide, guide.isAvailable() {
             requestAccess()
             permission.openSystemSettings()
             guide.begin()

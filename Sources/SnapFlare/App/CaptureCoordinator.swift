@@ -253,7 +253,7 @@ final class CaptureCoordinator {
                     """)
             #endif
         } catch {
-            presenter.showFailure(error)
+            reportCaptureFailure(error)
         }
     }
 
@@ -356,7 +356,7 @@ final class CaptureCoordinator {
                 frozen = try await freezeDisplays(keeping: kept)
             } catch {
                 presenter.restorePins()
-                presenter.showFailure(error)
+                reportCaptureFailure(error)
                 return
             }
             let frozenAt = clock.now
@@ -397,7 +397,7 @@ final class CaptureCoordinator {
                 return
             case .failed(let error):
                 presenter.restorePins()
-                presenter.showFailure(error)
+                reportCaptureFailure(error)
                 return
             case .finished(let capture):
                 presenter.restorePins()
@@ -528,7 +528,7 @@ final class CaptureCoordinator {
                     """)
             #endif
         } catch {
-            presenter.showFailure(error)
+            reportCaptureFailure(error)
         }
     }
 
@@ -636,15 +636,32 @@ final class CaptureCoordinator {
         // Never trust an earlier "granted": macOS can take the permission back while we run.
         permission.refresh()
         guard permission.status == .granted else {
-            // The first time this shows the system prompt. Afterwards macOS stays silent, which
-            // is why the alert below always follows.
-            permission.requestAccess()
-            if presenter.showPermissionNeeded() {
-                permission.openSystemSettings()
-            }
+            guideToPermission()
             return false
         }
         return true
+    }
+
+    /// Tells the user that the permission is missing, and leads them to System Settings, and to
+    /// the guide there, when they choose to go.
+    private func guideToPermission(afterRefusal: Bool = false) {
+        // The first time this shows the system prompt. Afterwards macOS stays silent, which is
+        // why the alert below always follows.
+        permission.requestAccess()
+        if presenter.showPermissionNeeded() {
+            permission.openSystemSettings(afterRefusal: afterRefusal)
+        }
+    }
+
+    /// Tells the user that a capture failed. A capture that macOS refused did not fail: the
+    /// permission that was read as there is not, and the user is guided to it like one who has
+    /// none (`PermissionRefusal`), and not given the words of the system.
+    private func reportCaptureFailure(_ error: Error) {
+        if PermissionRefusal.isRefusal(error) {
+            guideToPermission(afterRefusal: true)
+        } else {
+            presenter.showFailure(error)
+        }
     }
 
     /// Puts `shot` on the clipboard, shows its thumbnail on display `displayID`, and records it.

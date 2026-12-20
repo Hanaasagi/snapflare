@@ -127,6 +127,41 @@ struct PermissionGuideEntryTests {
         #expect(log.all == ["request", "open", "begin", "request", "open", "begin"])
     }
 
+    @Test("a capture that macOS refused starts the guide, though the permission was read as there")
+    func refusedWhileReadAsGranted() {
+        let log = EntryLog()
+        let double = LoggedPermission(log: log, granted: true)
+        let state = PermissionState(permission: double.permission, guide: link(log: log))
+
+        state.openSystemSettings(afterRefusal: true)
+
+        // Same order as with the permission missing.
+        #expect(log.all == ["request", "open", "begin"])
+    }
+
+    @Test("after a refusal, where the guide may not start, System Settings opens alone")
+    func refusedWhereNoGuide() {
+        let log = EntryLog()
+        let double = LoggedPermission(log: log, granted: true)
+        let state = PermissionState(
+            permission: double.permission, guide: link(log: log, available: false))
+
+        state.openSystemSettings(afterRefusal: true)
+
+        #expect(log.all == ["open"])
+    }
+
+    @Test("after a refusal, with no guide at all, System Settings opens alone")
+    func refusedWithNoGuide() {
+        let log = EntryLog()
+        let double = LoggedPermission(log: log, granted: true)
+        let state = PermissionState(permission: double.permission)
+
+        state.openSystemSettings(afterRefusal: true)
+
+        #expect(log.all == ["open"])
+    }
+
     @Test("the Request Permission button asks for the permission and starts no guide")
     func requestButton() {
         let log = EntryLog()
