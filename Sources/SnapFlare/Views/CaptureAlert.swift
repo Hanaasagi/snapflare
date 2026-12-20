@@ -3,7 +3,8 @@ import AppKit
 /// The alerts of the capture flow.
 ///
 /// `content` is plain text so it can be tested; `run()` puts it on screen. Alerts are system
-/// dialogs on purpose: they are one-off interactions, and the capture path itself stays fast.
+/// dialogs on purpose, except the one that says Screen Recording is needed (`centersIcon`):
+/// they are one-off interactions, and the capture path itself stays fast.
 enum CaptureAlert {
     struct Content: Equatable {
         let title: String
