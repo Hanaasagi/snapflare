@@ -120,6 +120,10 @@ final class QuickEditController {
     /// window, the whole of it.
     let shot: Shot
     let state: EditorState
+    /// The QR codes of the picture that is edited (F-019, M11.3): the button of the bar and the
+    /// badges that the layer puts over the picture go by it. The selection is the part of the
+    /// picture that is kept: a code that it cuts is not one of the codes of the editing.
+    let qr: QRCodeScan
 
     /// Where the picture is on the display, in its points with the origin at its top left: all of
     /// the display for its own picture, and for the picture of a window the place it is shown at.
@@ -141,6 +145,9 @@ final class QuickEditController {
     var onFinish: (@MainActor (QuickEditResult) -> Void)?
     /// Whether an input method is composing in the text view, which then has every key.
     var isComposing: () -> Bool = { false }
+    /// What Esc does before anything else: takes down the card of a QR code that was kept up, and
+    /// says whether it did, in which case the key is spent. The layer puts the card there.
+    var dismissCard: () -> Bool = { false }
 
     /// The selection, in the points of the picture, y down, on the pixels of the picture.
     private(set) var region: CGRect
@@ -207,11 +214,14 @@ final class QuickEditController {
     ///     when nil.
     ///   - state: The state of the editor on the picture; made here by default, a test or a
     ///     preview puts in one that has things on it.
+    ///   - qr: The QR codes of the picture, searched for from the moment the editing begins and
+    ///     for as long as it lasts. The default has none to look for.
     ///   - scheduler: Gives the turn of the main loop that follows a change of the state.
     init(
         display: DisplayInfo, shot: Shot, region: CGRect, visibleFrame: CGRect,
         memory: EditorStyleMemory?, pictureFrame: CGRect? = nil, displayScale: CGFloat? = nil,
-        state: EditorState? = nil, scheduler: any Scheduler = MainScheduler()
+        state: EditorState? = nil, qr: QRCodeScan = QRCodeScan(),
+        scheduler: any Scheduler = MainScheduler()
     ) {
         self.display = display
         self.shot = shot
@@ -235,6 +245,9 @@ final class QuickEditController {
                 imageSize: shot.pointSize, viewport: shot.pointSize, pixelScale: shot.scale,
                 memory: memory)
         self.state = state
+        self.qr = qr
+        qr.setRegion(self.region)
+        qr.start()
         // One point of the picture is one point of the screen: the picture of the display is
         // what is on it, where it was. The picture of a window that is shown smaller is edited at
         // the scale it is shown at, so that what is marks on the screen has the size it should.
@@ -293,6 +306,10 @@ final class QuickEditController {
 
     // MARK: Points of the picture and points of the display
 
+    /// The part of the display that the bar and the cards are kept in: what is free of the menu
+    /// bar and the Dock, in the points of the display with the origin at its top left.
+    var visibleArea: CGRect { visible }
+
     /// A point of the display, where the mouse is, as the point of the picture that is under it.
     /// The same point for the picture of the display, which is shown where it was.
     private func inPicture(_ point: CGPoint) -> CGPoint {
@@ -301,7 +318,7 @@ final class QuickEditController {
     }
 
     /// A rectangle of the picture as it is on the display.
-    private func onDisplay(_ rect: CGRect) -> CGRect {
+    func onDisplay(_ rect: CGRect) -> CGRect {
         CGRect(
             x: pictureFrame.minX + rect.minX * zoom, y: pictureFrame.minY + rect.minY * zoom,
             width: rect.width * zoom, height: rect.height * zoom)
@@ -375,6 +392,7 @@ final class QuickEditController {
         let aligned = CropGeometry.aligned(proposed, scale: shot.scale, within: pictureBounds)
         guard aligned != region else { return }
         region = aligned
+        qr.setRegion(aligned)
         layoutChanged.send()
     }
 
@@ -660,11 +678,13 @@ final class QuickEditController {
 
     // MARK: Ending
 
-    /// Esc: ends the typing of a text, or puts what the mouse is doing back as it was, or else
-    /// gives the screenshot up.
+    /// Esc: takes down a card that was kept up, or ends the typing of a text, or puts what the
+    /// mouse is doing back as it was, or else gives the screenshot up.
     func escape() {
         guard !isFinished else { return }
-        if let drag = regionDrag {
+        if dismissCard() {
+            return
+        } else if let drag = regionDrag {
             move(to: drag.original)
             endAdjusting()
         } else if isDrawing {
@@ -699,6 +719,8 @@ final class QuickEditController {
         pending?.cancel()
         pending = nil
         subscriptions.removeAll()
+        // What the search of the QR codes finds from now on is of no use to anyone.
+        qr.cancel()
         let deliver = onFinish
         onFinish = nil
         deliver?(result)

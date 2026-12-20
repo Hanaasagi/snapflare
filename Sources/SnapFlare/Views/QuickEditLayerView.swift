@@ -445,7 +445,10 @@ final class QuickEditGripView: NSView {
 ///   the selection, is covered by the picture of the selection;
 /// - the handles of the selection;
 /// - the bar and the card of the attributes, which are SwiftUI in hosting views of their own,
-///   and the handle that the bar is carried by.
+///   and the handle that the bar is carried by;
+/// - the badges of the QR codes of the selection, the line round the one that the pointer is on,
+///   and its card (M11.3): over the bar, so that a card that comes up over it is read. A badge is
+///   not where the bar or the card of the attributes is.
 ///
 /// The views are the panel's, not windows of their own: the bar and the card are clicked in a
 /// panel that is not the front one, without taking the keyboard from the text that is being
@@ -472,6 +475,8 @@ final class QuickEditLayerView: NSView {
     private let bar: QuickEditHostingView<AnyView>
     private let grip = QuickEditGripView(frame: .zero)
     private let card: QuickEditHostingView<AnyView>
+    /// The badges, the line and the card of the QR codes of the picture.
+    let qrOverlay: QRCodeOverlayView
     /// What the card is told of where it is: the edge it has the caret on, and where the tip is.
     /// Read by the tests.
     let cardAppearance = AttributeLayerAppearance()
@@ -493,9 +498,13 @@ final class QuickEditLayerView: NSView {
     ///   - controller: What the mouse and the keyboard are told to.
     ///   - locale: The language of the bar and the card.
     ///   - cursorKeeper: What sets the cursor. A test passes one with its own timer.
+    ///   - qrActions: What Copy and Open do on the card of a QR code. Open ends the editing, since
+    ///     the panel covers the display and the page that opens would be behind it: a test passes
+    ///     its own, which opens nothing.
     init(
         controller: QuickEditController, locale: Locale = .current,
-        cursorKeeper: CursorKeeper = CursorKeeper()
+        cursorKeeper: CursorKeeper = CursorKeeper(),
+        qrActions: QRCodeOverlayView.Actions = .system
     ) {
         self.controller = controller
         self.locale = locale
@@ -506,7 +515,8 @@ final class QuickEditLayerView: NSView {
         bar = QuickEditHostingView(
             rootView: AnyView(
                 QuickEditBar(
-                    state: state, onCancel: { [weak controller] in controller?.cancel() },
+                    state: state, qr: controller.qr,
+                    onCancel: { [weak controller] in controller?.cancel() },
                     onConfirm: { [weak controller] in controller?.confirm() },
                     onToolFrames: { [weak controller] frames in
                         controller?.setToolFrames(frames)
@@ -517,6 +527,15 @@ final class QuickEditLayerView: NSView {
             rootView: AnyView(
                 AttributeLayerContent(state: state, appearance: cardAppearance)
                     .environment(\.locale, locale)))
+        qrOverlay = QRCodeOverlayView(
+            scan: controller.qr,
+            actions: QRCodeOverlayView.Actions(
+                copy: qrActions.copy,
+                open: { [weak controller] url in
+                    qrActions.open(url)
+                    controller?.cancel()
+                }),
+            locale: locale)
         super.init(frame: CGRect(origin: .zero, size: controller.display.frame.size))
 
         // The picture of the display is at the origin of the display, wherever the canvas puts
@@ -531,6 +550,15 @@ final class QuickEditLayerView: NSView {
         addSubview(bar)
         addSubview(grip)
         addSubview(card)
+        qrOverlay.frame = bounds
+        qrOverlay.place = { [weak controller] rect in controller?.onDisplay(rect) ?? .zero }
+        qrOverlay.badgeArea = { [weak controller] in
+            controller.map { $0.onDisplay($0.region) } ?? .zero
+        }
+        qrOverlay.cardArea = { [weak controller] in controller?.visibleArea ?? .zero }
+        qrOverlay.obstacles = { [weak self] in self?.controls ?? [] }
+        addSubview(qrOverlay)
+        controller.dismissCard = { [weak self] in self?.qrOverlay.dismissKeptCard() ?? false }
         bar.wantsLayer = true
         card.wantsLayer = true
         Self.lift(bar)
@@ -670,7 +698,22 @@ final class QuickEditLayerView: NSView {
         } else {
             card.isHidden = true
         }
+        applyQRCodes(for: layout)
         onLayout?(layout)
+    }
+
+    /// The bar, its handle and the card of the attributes, where they are: what a badge is not
+    /// put under.
+    private var controls: [CGRect] {
+        [grip, bar, card].filter { !$0.isHidden }.map(\.frame)
+    }
+
+    /// The badges are shown while the selection is not being changed, which would have them come
+    /// and go with every step; they are put again where the codes are now.
+    private func applyQRCodes(for layout: QuickEditLayout) {
+        qrOverlay.isHidden = layout.isAdjusting
+        if layout.isAdjusting { qrOverlay.hover.dismiss() }
+        qrOverlay.refresh()
     }
 
     /// The picture under the layer puts the size of the selection outside it, above or below, and
@@ -718,6 +761,8 @@ final class QuickEditLayerView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
         guard bounds.contains(local) else { return nil }
+        // The card of a QR code is over the bar, and a badge is where the bar is not.
+        if !qrOverlay.isHidden, let hit = qrOverlay.hitTest(local) { return hit }
         if !grip.isHidden, grip.frame.contains(local) { return grip }
         if !card.isHidden, card.frame.contains(local) { return card.hitTest(local) ?? card }
         if !bar.isHidden, bar.frame.contains(local) { return bar.hitTest(local) ?? bar }
@@ -769,6 +814,7 @@ final class QuickEditLayerView: NSView {
         {
             return cursor
         }
+        if !qrOverlay.isHidden, qrOverlay.covers(point) { return .arrow }
         if !grip.isHidden, grip.frame.contains(point) { return .openHand }
         if !bar.isHidden, bar.frame.contains(point) { return .arrow }
         if !card.isHidden, card.frame.contains(point) { return claimedCursor(at: point) ?? .arrow }
@@ -824,9 +870,11 @@ final class QuickEditLayerView: NSView {
         lastPointer = nil
     }
 
-    /// Whether `point` is on the bar, the handle of the bar or the card.
-    private func isOverControls(_ point: CGPoint) -> Bool {
-        (!grip.isHidden && grip.frame.contains(point))
+    /// Whether `point` is on the bar, the handle of the bar, the card, or a badge or the card of a
+    /// QR code.
+    func isOverControls(_ point: CGPoint) -> Bool {
+        (!qrOverlay.isHidden && qrOverlay.covers(point))
+            || (!grip.isHidden && grip.frame.contains(point))
             || (!bar.isHidden && bar.frame.contains(point))
             || (!card.isHidden && card.frame.contains(point))
     }

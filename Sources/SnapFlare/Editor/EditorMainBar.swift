@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The bar of the editor window (F-005, M10.4): the one bar there is, with the traffic lights of
 /// the window at its left end. After them the zoom, the tools, undo and redo, the automatic
-/// mosaic, and at the right end the two ways to finish.
+/// mosaic and the QR codes, and at the right end the two ways to finish.
 ///
 /// The system draws the traffic lights in the middle of the bar, and the window has no title bar
 /// besides it, so the bar leaves them room: `EditorChrome.leadingInset`. Its height is fixed, so
@@ -15,13 +15,16 @@ import SwiftUI
 /// The button of the automatic mosaic (F-103) is a picture, as the other buttons are: the room on
 /// the bar is for the buttons, and the name of the button is in its tooltip. While it detects,
 /// that button, Save and Copy are dimmed: what the user can do meanwhile is on the picture, in
-/// the capsule, which has the Stop.
+/// the capsule, which has the Stop. The button of the QR codes (F-019, M11.3) is next to it, and
+/// is dimmed while the picture has none in what is kept of it.
 ///
 /// The layer of the attributes (M10.4) points at the button of the tool that is on, so the bar
 /// tells where each of them is (`onToolFrames`).
 struct EditorMainBar: View {
     @ObservedObject var state: EditorState
     @ObservedObject var auto: AutoMosaic
+    /// The QR codes of the picture, whose button is on the bar.
+    @ObservedObject var qr: QRCodeScan
     let chrome: EditorChrome
     let onSave: () -> Void
     let onCopy: () -> Void
@@ -35,12 +38,14 @@ struct EditorMainBar: View {
     static let space = "editor.bar"
 
     init(
-        state: EditorState, auto: AutoMosaic, chrome: EditorChrome = .standard,
+        state: EditorState, auto: AutoMosaic, qr: QRCodeScan = QRCodeScan(),
+        chrome: EditorChrome = .standard,
         onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
         onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
     ) {
         self.state = state
         self.auto = auto
+        self.qr = qr
         self.chrome = chrome
         self.onSave = onSave
         self.onCopy = onCopy
@@ -84,6 +89,7 @@ struct EditorMainBar: View {
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
             AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
+            QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
             Spacer(minLength: 8)
             Button(action: onSave) {
                 Text("editor.action.save", bundle: .snapflare)
@@ -322,4 +328,46 @@ private struct AutoMosaicBars: View {
     AutoMosaicBars(width: narrowest)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
+}
+
+// MARK: Previews of the button of the QR codes
+
+/// The bar in the four states of the button of the QR codes, one under the other: still
+/// searching, no code, codes that can be shown, and codes that are shown.
+private struct QRCodeBars: View {
+    let width: CGFloat
+
+    var body: some View {
+        let state = PreviewEditor.state(strokes: PreviewEditor.sample)
+        let scans = [
+            PreviewEditor.qr(searching: true),
+            PreviewEditor.qr(),
+            PreviewEditor.qr(PreviewEditor.sampleQRCodes),
+            PreviewEditor.qr(PreviewEditor.sampleQRCodes, isOn: true),
+        ]
+        VStack(spacing: 0) {
+            ForEach(scans.indices, id: \.self) { index in
+                EditorMainBar(
+                    state: state, auto: PreviewEditor.auto(for: state), qr: scans[index],
+                    onSave: {}, onCopy: {}
+                )
+                .inWindowBar()
+            }
+        }
+        .frame(width: width)
+    }
+}
+
+#Preview("Main bar: the QR codes, searching, none, found and shown") {
+    QRCodeBars(width: narrowest)
+}
+
+#Preview("Main bar: the QR codes, dark") {
+    QRCodeBars(width: narrowest)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Main bar: the QR codes, Simplified Chinese") {
+    QRCodeBars(width: narrowest)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

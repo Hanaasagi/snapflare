@@ -11,10 +11,10 @@ enum EditorGeometry {
     static let canvasPadding: CGFloat = 24
     /// What the bar needs of the width besides the room the traffic lights have at its left end
     /// (`EditorChrome.leadingInset`): the zoom, ten tools, undo and redo, the automatic mosaic,
-    /// Save and Copy. In English that is 713 points in the tests, which is about 16 more than in
-    /// the application, and 16 points are added to it; Chinese is 10 points narrower. Every button
-    /// that is added to the bar takes 32 points.
-    static let barContentWidth: CGFloat = 729
+    /// the QR codes, Save and Copy. In English that is 745 points in the tests, which is about 16
+    /// more than in the application, and 16 points are added to it; Chinese is 10 points
+    /// narrower. Every button that is added to the bar takes 32 points.
+    static let barContentWidth: CGFloat = 761
     /// The least height the content of the window gets.
     static let minimumContentHeight: CGFloat = 360
 

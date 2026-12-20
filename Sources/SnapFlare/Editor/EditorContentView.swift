@@ -4,8 +4,9 @@ import SwiftUI
 
 /// What fills the content of the editor window (F-005): the bar, and the canvas in its scroll view
 /// under it, with the two buttons of the crop tool over the canvas (M10.2), what the automatic
-/// mosaic shows over it (F-103), and the panel of the decoration, which slides out of the right
-/// edge of the window over the canvas (M10.3).
+/// mosaic shows over it (F-103), the badges of the QR codes of the picture (F-019, M11.3), and the
+/// panel of the decoration, which slides out of the right edge of the window over the canvas
+/// (M10.3).
 ///
 /// The content reaches up to the top of the window (M10.4, ADR-041): the bar is where the title
 /// bar would be, as high as the system made it (`EditorChrome`), with the traffic lights of the
@@ -43,6 +44,12 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     /// The veil, its capsule and the note: over the canvas and nothing else, and not in the way of
     /// the mouse except at the Stop button.
     let overlay: AutoMosaicOverlayView
+    /// The badge on each QR code of the picture while the button of the tool is on, the line round
+    /// the code the pointer is on and the card of the code whose badge it is on: over the canvas
+    /// and nothing else, and not in the way of the mouse except at a badge and at a card. Over the
+    /// veil of the automatic mosaic, which does not dim them, and under the handle and the panel.
+    /// The crop tool shows the picture as it is chosen in, and hides them.
+    let qrOverlay: QRCodeOverlayView
 
     private let state: EditorState
     /// Where the buttons of the tools are in the bar, by tool, as the bar last told.
@@ -82,6 +89,8 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
 
     /// - Parameters:
     ///   - auto: The automatic mosaic of the editor, whose button is on the bar.
+    ///   - qr: The QR codes of the picture, whose button is on the bar and whose badges are over
+    ///     the canvas. A window that was not told of any has none.
     ///   - chrome: How high the bar is, and how much room the traffic lights have in it.
     ///   - onSave: The Save button of the bar.
     ///   - onCopy: The Copy button of the bar.
@@ -92,7 +101,8 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     ///     answers by not sliding.
     @MainActor
     init(
-        shot: Shot, state: EditorState, auto: AutoMosaic, chrome: EditorChrome = .standard,
+        shot: Shot, state: EditorState, auto: AutoMosaic, qr: QRCodeScan = QRCodeScan(),
+        chrome: EditorChrome = .standard,
         onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
         imagePicker: any CustomImagePicking = SystemImagePicker(),
         scheduler: any Scheduler = MainScheduler(),
@@ -111,7 +121,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         self.toolFrames = toolFrames
         mainBar = NSHostingView(
             rootView: EditorMainBar(
-                state: state, auto: auto, chrome: chrome, onSave: onSave, onCopy: onCopy,
+                state: state, auto: auto, qr: qr, chrome: chrome, onSave: onSave, onCopy: onCopy,
                 onToolFrames: { toolFrames.send($0) }))
         // The bar is under the title bar of the window, which would make it a safe area that the
         // bar keeps its buttons out of: the top of every button would not be one (probe).
@@ -150,14 +160,17 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         self.overlay = overlay
         let cropOverlay = EditorCropOverlayView(state: state)
         self.cropOverlay = cropOverlay
+        let qrOverlay = QRCodeOverlayView(scan: qr)
+        self.qrOverlay = qrOverlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
-        // the buttons of the crop, the panel and the handle, so it asks them where they are: there
-        // the pointer is the arrow.
+        // the buttons of the crop, the badges and the card of the QR codes, the panel and the
+        // handle, so it asks them where they are: there the pointer is the arrow.
         scrollView = EditorScrollView(
             canvas: EditorCanvasView(
                 shot: shot, state: state,
                 isCovered: {
                     overlay.capsuleCovers(windowPoint: $0) || cropOverlay.covers(windowPoint: $0)
+                        || qrOverlay.covers(windowPoint: $0)
                         || Self.covers(panel, windowPoint: $0) || handle.covers(windowPoint: $0)
                 }),
             state: state)
@@ -168,7 +181,9 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         //
         // PARKED (handle beside the open panel): the handle was the last, over the panel, as it
         // stood at its side: `[…, overlay, panel, handle]`.
-        for subview in [barDrag, mainBar, scrollView, cropOverlay, overlay, handle, panel] {
+        for subview in [
+            barDrag, mainBar, scrollView, cropOverlay, overlay, qrOverlay, handle, panel,
+        ] {
             subview.translatesAutoresizingMaskIntoConstraints = false
             addSubview(subview)
         }
@@ -201,9 +216,26 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
             overlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
             overlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
             overlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            qrOverlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            qrOverlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            qrOverlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            qrOverlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
         ])
         // The buttons are put by the part of the canvas that can be seen.
         cropOverlay.follow(scrollView)
+        // So are the badges, by where the codes are on the canvas, and by what of it can be seen.
+        qrOverlay.place = { [weak self] rect in
+            guard let self, let canvas = scrollView.documentView else { return .zero }
+            let onCanvas = EditorCanvasGeometry.canvasRect(
+                forImageRect: rect, picture: state.frame)
+            return qrOverlay.convert(onCanvas, from: canvas)
+        }
+        qrOverlay.badgeArea = { [weak self] in
+            guard let self else { return .zero }
+            return qrOverlay.convert(scrollView.contentView.frame, from: scrollView)
+        }
+        qrOverlay.cardArea = { [weak self] in self?.qrCardArea() ?? .zero }
+        qrOverlay.follow(scrollView)
 
         reveal.target = self
         place(panelOut: isPanelOut)
@@ -218,6 +250,15 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         .store(in: &subscriptions)
         state.$tool.dropFirst().removeDuplicates().sink { [weak self] tool in
             self?.toolChanged(to: tool)
+        }
+        .store(in: &subscriptions)
+        // The codes that count are those in what is kept: `@Published` tells before the change,
+        // with the new value. What is on the canvas goes by the state in every other way too (the
+        // crop, the decoration, the zoom), and is put again when the state has changed.
+        state.$crop.removeDuplicates().sink { [weak qr] crop in qr?.setRegion(crop) }
+            .store(in: &subscriptions)
+        state.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.qrOverlay.refresh() }
         }
         .store(in: &subscriptions)
         // A scroller that comes or goes at the right edge, or turns from one kind to the other,
@@ -277,6 +318,19 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
 
     var toolFramesChanged: AnyPublisher<Void, Never> {
         toolFrames.dropFirst().removeDuplicates().map { _ in }.eraseToAnyPublisher()
+    }
+
+    // MARK: The QR codes
+
+    /// Where a card is kept, in the points of the overlay of the codes: in what can be seen of the
+    /// canvas, and not under the panel while that is out.
+    private func qrCardArea() -> CGRect {
+        var area = qrOverlay.convert(scrollView.contentView.frame, from: scrollView)
+        if isPanelOut {
+            let panel = qrOverlay.convert(restingPanelFrame, from: self)
+            area.size.width = max(0, min(area.maxX, panel.minX) - area.minX)
+        }
+        return area
     }
 
     // MARK: The panel
@@ -363,6 +417,9 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     private func toolChanged(to tool: EditorTool) {
         edgeHandle.isHidden = tool == .crop
         reveal.isAvailable = tool != .crop
+        // The badges are not over what the crop tool chooses in, and a card that was kept goes.
+        qrOverlay.isHidden = tool == .crop
+        if tool == .crop { qrOverlay.hover.dismiss() }
     }
 
     // MARK: The scroller

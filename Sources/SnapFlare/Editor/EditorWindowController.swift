@@ -25,6 +25,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     private let window: EditorWindow
     private let session: EditorSession
     private let auto: AutoMosaic
+    /// The QR codes of the picture of this window.
+    private let qr: QRCodeScan
     /// The layer of the attributes above the bar, which goes when the window does.
     private let layer: AttributeLayerController
     private var onClose: (() -> Void)?
@@ -77,6 +79,11 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             state: state,
             detect: { try await SensitiveDetector.live.detect(in: image, scale: scale) })
         self.auto = auto
+        // The QR codes of this window (F-019): they are looked for once, in the picture of the
+        // window as it opens, off the main thread; the button of the tool is there when they are
+        // found.
+        let qr = QRCodeScan.live(image: image, scale: scale)
+        self.qr = qr
         // A session needs the window for its sheets, and the window needs the session for its
         // shortcuts and its close button. The hooks look the window up when they are called.
         self.window = window
@@ -104,7 +111,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             auto: auto)
         self.session = session
         let content = EditorContentView(
-            shot: shot, state: state, auto: auto, chrome: chrome,
+            shot: shot, state: state, auto: auto, qr: qr, chrome: chrome,
             onSave: { session.save() }, onCopy: { session.copy() })
         // The attributes are in a window of their own above the bar, which is told when the card
         // wants another size and when the window or the state change.
@@ -127,6 +134,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.setFrame(frame, display: false)
         window.makeKeyAndOrderFront(nil)
         layer.refresh()
+        qr.start()
         #if DEBUG
             log.info(
                 """
@@ -188,8 +196,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        // The detection of this window is over, and so is the layer above its bar.
+        // The detections of this window are over, and so is the layer above its bar.
         auto.cancel()
+        qr.cancel()
         layer.close()
         window.delegate = nil
         window.commands = nil

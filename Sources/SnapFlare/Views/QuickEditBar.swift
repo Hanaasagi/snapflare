@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 
 /// The bar of the editing of a selection in place (M10.5, F-014, ADR-042): a handle to carry it
-/// by, the tools of the editor, undo and redo, and the two ways to end: ✕ gives the screenshot up
-/// and ✓ keeps it, copies it and saves it, as the screenshot of every other flow is.
+/// by, the tools of the editor, undo and redo, the QR codes (M11.3), and the two ways to end: ✕
+/// gives the screenshot up and ✓ keeps it, copies it and saves it, as the screenshot of every
+/// other flow is.
 ///
 /// It is the editor's bar in little: the same buttons and the same pictures, and a click on the
 /// tool that is on folds and unfolds the card of its attributes, which is a view of its own over
@@ -16,6 +17,8 @@ import SwiftUI
 /// over it (`QuickEditGripView`), which is told where the handle is: `gripFrame`.
 struct QuickEditBar: View {
     @ObservedObject var state: EditorState
+    /// The QR codes of the picture, whose button is on the bar.
+    @ObservedObject var qr: QRCodeScan
     let onCancel: () -> Void
     let onConfirm: () -> Void
     /// Told where the buttons of the tools are, in the coordinates of this view with the origin at
@@ -37,10 +40,12 @@ struct QuickEditBar: View {
     static let gripFrame = CGRect(x: padding, y: 0, width: gripWidth, height: height)
 
     init(
-        state: EditorState, onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void,
+        state: EditorState, qr: QRCodeScan = QRCodeScan(), onCancel: @escaping () -> Void,
+        onConfirm: @escaping () -> Void,
         onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
     ) {
         self.state = state
+        self.qr = qr
         self.onCancel = onCancel
         self.onConfirm = onConfirm
         self.onToolFrames = onToolFrames
@@ -79,6 +84,8 @@ struct QuickEditBar: View {
             ) {
                 state.redo()
             }
+            divider
+            QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
             divider
             BarButton(
                 icon: .cancel, title: "quickEdit.cancel", help: "quickEdit.cancel.help",
@@ -177,4 +184,39 @@ private func bar(_ state: EditorState = PreviewEditor.state()) -> some View {
     bar(PreviewEditor.state(strokes: PreviewEditor.sample, tool: .mosaic))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
         .preferredColorScheme(.dark)
+}
+
+/// The bar in the four states of the button of the QR codes, one under the other: still
+/// searching, no code, codes that can be shown, and codes that are shown.
+private struct QRCodeBars: View {
+    var body: some View {
+        let state = PreviewEditor.state(strokes: PreviewEditor.sample)
+        let scans = [
+            PreviewEditor.qr(searching: true),
+            PreviewEditor.qr(),
+            PreviewEditor.qr(PreviewEditor.sampleQRCodes),
+            PreviewEditor.qr(PreviewEditor.sampleQRCodes, isOn: true),
+        ]
+        VStack(spacing: 0) {
+            ForEach(scans.indices, id: \.self) { index in
+                Backdrop {
+                    QuickEditBar(state: state, qr: scans[index], onCancel: {}, onConfirm: {})
+                }
+            }
+        }
+    }
+}
+
+#Preview("Quick edit bar: the QR codes, searching, none, found and shown") {
+    QRCodeBars()
+}
+
+#Preview("Quick edit bar: the QR codes, dark") {
+    QRCodeBars()
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Quick edit bar: the QR codes, Simplified Chinese") {
+    QRCodeBars()
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

@@ -1,0 +1,373 @@
+import AppKit
+import Combine
+import Testing
+
+@testable import SnapFlare
+
+/// The QR codes in the editing of a selection in place (F-019, M11.3), with synthesized events on
+/// a view that is in no window: that a badge is on a code of the selection and only of it, that it
+/// goes while the selection is changed, that it is not under the bar, that Open ends the editing and
+/// Esc takes a kept card down before it ends anything. How the card looks over the picture of a
+/// screen, and the real pointer, are for the L4 steps.
+@MainActor
+@Suite("QRCodeQuickEdit")
+struct QRCodeQuickEditTests {
+    /// A display of 1000 × 700 points, with the origin of its own: not that of the global space.
+    private let display = DisplayInfo(
+        id: 7, frame: CGRect(x: -1000, y: 50, width: 1000, height: 700))
+    private let selection = CGRect(x: 300, y: 200, width: 400, height: 300)
+    private let barSize = CGSize(width: 480, height: 52)
+
+    private let inside = QRCode(
+        payload: QRPayload(decoded: "https://example.com"),
+        rect: CGRect(x: 350, y: 250, width: 100, height: 100))
+    private let outside = QRCode(
+        payload: QRPayload(decoded: "Hello, SnapFlare!"),
+        rect: CGRect(x: 50, y: 50, width: 100, height: 100))
+
+    @MainActor
+    private final class Log {
+        var copied: [String] = []
+        var opened: [URL] = []
+        var results: [QuickEditResult] = []
+    }
+
+    @MainActor
+    private struct Rig {
+        let controller: QuickEditController
+        let view: QuickEditLayerView
+        let scan: QRCodeScan
+        let log: Log
+        let applied: AppliedCursors
+
+        var overlay: QRCodeOverlayView { view.qrOverlay }
+        var shown: [QRBadgeView] { overlay.badges.filter { !$0.isHidden } }
+    }
+
+    private func make(
+        _ codes: [QRCode], isOn: Bool = true, region: CGRect? = nil,
+        window: (size: CGSize, shown: CGRect)? = nil, tool: EditorTool? = nil
+    ) -> Rig {
+        let log = Log()
+        let scan = QRCodeScan(found: codes, isOn: isOn)
+        let shot =
+            window.map {
+                Shot(
+                    image: TestImages.redBlue(
+                        width: Int($0.size.width * 2), height: Int($0.size.height * 2)), scale: 2)
+            } ?? Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2)
+        let controller = QuickEditController(
+            display: display, shot: shot,
+            region: region ?? window.map { CGRect(origin: .zero, size: $0.size) } ?? selection,
+            visibleFrame: CGRect(x: 0, y: 33, width: 1000, height: 667), memory: nil,
+            pictureFrame: window?.shown, qr: scan, scheduler: ManualScheduler())
+        // A tool that has attributes has a card, where the button of the tool is.
+        if let tool { controller.state.selectTool(tool) }
+        let applied = AppliedCursors()
+        let view = QuickEditLayerView(
+            controller: controller, locale: Locale(identifier: "en"),
+            cursorKeeper: CursorKeeper(apply: applied.apply, repeater: FakeRepeater().repeater),
+            qrActions: .init(
+                copy: { log.copied.append($0) }, open: { log.opened.append($0) }))
+        controller.setBarSize(barSize)
+        if tool != nil {
+            controller.setToolFrames([
+                .select: CGRect(x: 44, y: 8, width: 32, height: 36),
+                .arrow: CGRect(x: 80, y: 8, width: 32, height: 36),
+                .rectangle: CGRect(x: 116, y: 8, width: 32, height: 36),
+            ])
+        }
+        controller.setCardSize(CGSize(width: 260, height: 120))
+        controller.onFinish = { log.results.append($0) }
+        return Rig(controller: controller, view: view, scan: scan, log: log, applied: applied)
+    }
+
+    private func mouse(_ type: NSEvent.EventType, at point: CGPoint, in view: NSView) -> NSEvent {
+        NSEvent.mouseEvent(
+            with: type, location: view.convert(point, to: nil), modifierFlags: [], timestamp: 0,
+            windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+    }
+
+    // MARK: The controller
+
+    @Test("the scan of the editing is told the selection from the start, and as it changes")
+    func regionFollowsTheSelection() {
+        let rig = make([inside, outside])
+        #expect(rig.scan.region == selection)
+
+        rig.controller.state.selectTool(.select)
+        // The arrow keys move the selection by a point, which is a change of what is kept.
+        let right = EditorKeyEvent(keyCode: 124, characters: "", modifiers: [])
+        #expect(rig.controller.handle(right))
+
+        #expect(rig.scan.region == rig.controller.region)
+        #expect(rig.scan.region != selection)
+    }
+
+    @Test("the search is ended with the editing, and what it found after is thrown away")
+    func finishEndsTheSearch() async {
+        let started = Started()
+        let scan = QRCodeScan(detect: {
+            await started.wait()
+            return []
+        })
+        let controller = QuickEditController(
+            display: display,
+            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2),
+            region: selection, visibleFrame: CGRect(x: 0, y: 33, width: 1000, height: 667),
+            memory: nil, qr: scan, scheduler: ManualScheduler())
+        // The search began with the editing.
+        #expect(scan.isScanning)
+
+        controller.cancel()
+
+        #expect(!scan.isScanning)
+        await started.release()
+    }
+
+    /// A gate that the search waits at, so that the test says when it is over.
+    private actor Started {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private var released = false
+
+        func wait() async {
+            if released { return }
+            await withCheckedContinuation { continuation = $0 }
+        }
+
+        func release() {
+            released = true
+            continuation?.resume()
+            continuation = nil
+        }
+    }
+
+    // MARK: The layer
+
+    @Test("the overlay of the codes is the last view of the layer, over the bar and the card")
+    func overlayIsOnTop() {
+        let rig = make([inside])
+
+        #expect(rig.view.subviews.last === rig.overlay)
+        #expect(rig.overlay.frame == rig.view.bounds)
+    }
+
+    @Test("the button is shown on the bar of the editing")
+    func buttonIsOnTheBar() {
+        let rig = make([inside])
+
+        // The bar is SwiftUI in a hosting view; what it holds is for `QuickEditBarTests`. The
+        // scan it is given is the editing's own.
+        #expect(rig.controller.qr === rig.scan)
+        #expect(rig.scan.buttonState == .showing(1))
+    }
+
+    @Test(
+        "a code in the selection has a badge, in the middle of it on the display; one outside has none"
+    )
+    func badgeOnACodeOfTheSelection() {
+        let rig = make([inside, outside])
+
+        #expect(rig.shown.count == 1)
+        // The middle of (350, 250, 100, 100) is (400, 300).
+        #expect(rig.shown[0].frame == CGRect(x: 386, y: 286, width: 28, height: 28))
+    }
+
+    @Test("a code that the selection cuts has no badge")
+    func cutCode() {
+        let rig = make([inside], region: CGRect(x: 400, y: 200, width: 300, height: 300))
+
+        #expect(rig.shown.isEmpty)
+        #expect(rig.scan.buttonState == .empty)
+    }
+
+    @Test(
+        "the badges are not shown while the selection is changed, nor a card that was kept, and the badges are when it is let go of"
+    )
+    func hiddenWhileAdjusting() {
+        let rig = make([inside])
+        #expect(!rig.overlay.isHidden)
+        rig.shown[0].onPress?()
+        #expect(rig.overlay.card != nil)
+
+        // The bottom edge of the selection, in the middle of it.
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: CGPoint(x: 500, y: 500), in: rig.view))
+        rig.view.mouseDragged(
+            with: mouse(.leftMouseDragged, at: CGPoint(x: 500, y: 520), in: rig.view))
+        #expect(rig.controller.isAdjusting)
+        #expect(rig.overlay.isHidden)
+        #expect(rig.overlay.hover.shown == nil)
+
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: 500, y: 520), in: rig.view))
+        #expect(!rig.controller.isAdjusting)
+        #expect(!rig.overlay.isHidden)
+        #expect(rig.shown.count == 1)
+        // The card did not wait, with the badges hidden, to come back.
+        #expect(rig.overlay.card == nil)
+    }
+
+    @Test("a badge is where the picture of a window is shown, which can be smaller than it is")
+    func windowPicture() {
+        let rig = make(
+            [
+                QRCode(
+                    payload: QRPayload(decoded: "x"),
+                    rect: CGRect(x: 200, y: 100, width: 200, height: 200))
+            ],
+            window: (
+                CGSize(width: 600, height: 400), CGRect(x: 100, y: 120, width: 300, height: 200)
+            ))
+
+        // Shown at half: the middle of the code is (300, 200) in the picture, and on the display
+        // (100 + 150, 120 + 100) = (250, 220).
+        #expect(rig.shown.count == 1)
+        #expect(rig.shown[0].frame.midX == 250)
+        #expect(rig.shown[0].frame.midY == 220)
+    }
+
+    @Test("a badge is not put under the bar")
+    func notUnderTheBar() throws {
+        // All of the display is the selection, so the bar is in it, at the bottom.
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let bar = try #require(make([inside], region: whole).controller.layout.bar)
+        // A small code in the middle of the bar. It is in the picture, so the selection does not
+        // cut it: it is the bar that is over it.
+        let under = QRCode(
+            payload: QRPayload(decoded: "under"),
+            rect: CGRect(x: bar.midX - 20, y: bar.midY - 20, width: 40, height: 40))
+        #expect(QRCodeGeometry.isKept(under.rect, in: whole))
+
+        let rig = make([inside, under], region: whole)
+
+        // The one that is in the clear has its badge; the one that the bar is over does not.
+        let badges = rig.overlay.badges
+        try #require(badges.count == 2)
+        #expect(!badges[0].isHidden)
+        #expect(badges[1].isHidden)
+    }
+
+    @Test("a badge is not put under the card of the attributes of the tool either")
+    func notUnderTheCard() throws {
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let card = try #require(
+            make([inside], region: whole, tool: .rectangle).controller.layout.card
+        ).frame
+        let under = QRCode(
+            payload: QRPayload(decoded: "under"),
+            rect: CGRect(x: card.midX - 20, y: card.midY - 20, width: 40, height: 40))
+        #expect(QRCodeGeometry.isKept(under.rect, in: whole))
+
+        let rig = make([inside, under], region: whole, tool: .rectangle)
+
+        let badges = rig.overlay.badges
+        try #require(badges.count == 2)
+        #expect(!badges[0].isHidden)
+        #expect(badges[1].isHidden)
+    }
+
+    @Test("a code that sticks out of the selection by a hair has its badge kept in the selection")
+    func badgeKeptInTheSelection() {
+        // 0.9 points over the left edge of the selection, which is let through as kept.
+        let edge = QRCode(
+            payload: QRPayload(decoded: "edge"),
+            rect: CGRect(x: 299.1, y: 250, width: 100, height: 100))
+        let rig = make([edge])
+
+        #expect(rig.shown.count == 1)
+        // The middle of the part that is in the selection is 349.55, and of the code, 349.1.
+        #expect(rig.shown[0].frame.minX == 336)
+    }
+
+    // MARK: The mouse
+
+    @Test("a badge takes the mouse; the rest of the display is the layer's, as it was")
+    func hitTest() {
+        let rig = make([inside])
+
+        #expect(rig.view.hitTest(CGPoint(x: 400, y: 300)) === rig.shown[0])
+        #expect(rig.view.hitTest(CGPoint(x: 360, y: 260)) === rig.view)
+        #expect(rig.view.hitTest(CGPoint(x: 900, y: 100)) === rig.view)
+    }
+
+    @Test("the pointer is the arrow over a badge")
+    func arrowOverABadge() {
+        let rig = make([inside])
+        rig.controller.state.selectTool(.pen)
+
+        rig.view.mouseMoved(with: mouse(.mouseMoved, at: CGPoint(x: 400, y: 300), in: rig.view))
+        #expect(rig.applied.all.last === NSCursor.arrow)
+
+        rig.view.mouseMoved(with: mouse(.mouseMoved, at: CGPoint(x: 370, y: 270), in: rig.view))
+        #expect(rig.applied.all.last !== NSCursor.arrow)
+    }
+
+    @Test("a badge is a control: what is under it is not what the mouse is on")
+    func badgeIsAControl() {
+        let rig = make([inside])
+
+        #expect(rig.view.isOverControls(CGPoint(x: 400, y: 300)))
+        #expect(!rig.view.isOverControls(CGPoint(x: 360, y: 260)))
+    }
+
+    @Test("a press on a badge is not a drawing: the layer is not told of the mouse")
+    func pressOnABadge() {
+        let rig = make([inside])
+        rig.controller.state.selectTool(.pen)
+        let before = rig.controller.state.annotations.count
+
+        let hit = rig.view.hitTest(CGPoint(x: 400, y: 300))
+        hit?.mouseDown(with: mouse(.leftMouseDown, at: CGPoint(x: 400, y: 300), in: rig.view))
+        hit?.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: 400, y: 300), in: rig.view))
+
+        #expect(rig.controller.state.annotations.count == before)
+        #expect(rig.overlay.hover.isPinned)
+        #expect(rig.overlay.card != nil)
+    }
+
+    // MARK: Open, and Esc
+
+    @Test("Open opens the page and ends the editing: the panel covers the display")
+    func openEndsTheEditing() throws {
+        let rig = make([inside])
+        rig.shown[0].onPress?()
+
+        rig.overlay.open(inside)
+
+        #expect(rig.log.opened == [try #require(URL(string: "https://example.com"))])
+        #expect(rig.log.results == [.cancelled])
+        #expect(rig.controller.isFinished)
+    }
+
+    @Test("Copy leaves the editing as it is")
+    func copyKeepsTheEditing() {
+        let rig = make([inside])
+
+        rig.overlay.copy(inside)
+
+        #expect(rig.log.copied == ["https://example.com"])
+        #expect(rig.log.results.isEmpty)
+    }
+
+    @Test("Esc takes down a card that was kept before it ends anything, and ends the editing after")
+    func escapeTakesTheCardFirst() {
+        let rig = make([inside])
+        rig.shown[0].onPress?()
+        #expect(rig.overlay.card != nil)
+
+        rig.controller.escape()
+        #expect(rig.overlay.card == nil)
+        #expect(rig.log.results.isEmpty)
+
+        rig.controller.escape()
+        #expect(rig.log.results == [.cancelled])
+    }
+
+    @Test("Esc is the editing's own while no card is kept")
+    func escapeWithNoCard() {
+        let rig = make([inside])
+
+        rig.controller.escape()
+
+        #expect(rig.log.results == [.cancelled])
+    }
+}

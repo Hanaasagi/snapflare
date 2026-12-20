@@ -319,7 +319,8 @@ final class SelectionSession {
         let controller = QuickEditController(
             display: display.info, shot: display.shot,
             region: SelectionGeometry.imageRect(of: rect, in: display.frame),
-            visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory)
+            visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory,
+            qr: QRCodeScan.live(image: display.shot.image, scale: display.shot.scale))
         controller.onFinish = { [weak self] result in
             self?.editingFinished(result, on: display.info)
         }
@@ -340,7 +341,8 @@ final class SelectionSession {
         let controller = QuickEditController(
             display: display.info, shot: shot, region: CGRect(origin: .zero, size: shot.pointSize),
             visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory,
-            pictureFrame: frame, displayScale: display.scale)
+            pictureFrame: frame, displayScale: display.scale,
+            qr: QRCodeScan.live(image: shot.image, scale: shot.scale))
         controller.onFinish = { [weak self] result in
             self?.editingFinished(result, on: display.info)
         }

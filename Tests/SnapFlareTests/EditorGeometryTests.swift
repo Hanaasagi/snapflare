@@ -21,10 +21,10 @@ struct EditorGeometryTests {
     /// The table "尺寸（开窗规则的数据）" of F-005, row by row.
     private static let table: [Row] = [
         Row(
-            image: CGSize(width: 160, height: 100), content: CGSize(width: 814, height: 360),
+            image: CGSize(width: 160, height: 100), content: CGSize(width: 846, height: 360),
             scale: 1),
         Row(
-            image: CGSize(width: 480, height: 300), content: CGSize(width: 814, height: 400),
+            image: CGSize(width: 480, height: 300), content: CGSize(width: 846, height: 400),
             scale: 1),
         Row(
             image: CGSize(width: 800, height: 500), content: CGSize(width: 848, height: 600),
@@ -42,7 +42,7 @@ struct EditorGeometryTests {
             image: CGSize(width: 3008, height: 1692), content: CGSize(width: 1323, height: 830),
             scale: 0.4329),
         Row(
-            image: CGSize(width: 600, height: 6000), content: CGSize(width: 814, height: 830),
+            image: CGSize(width: 600, height: 6000), content: CGSize(width: 846, height: 830),
             scale: 0.1286),
         Row(
             image: CGSize(width: 6000, height: 400), content: CGSize(width: 1323, height: 500),
@@ -68,9 +68,9 @@ struct EditorGeometryTests {
         #expect(scale * (row.image.height + 48) <= viewport.height)
     }
 
-    @Test("the narrowest window is 814 points wide: the bar, and the room for the lights")
+    @Test("the narrowest window is 846 points wide: the bar, and the room for the lights")
     func narrowestWindow() {
-        #expect(EditorGeometry.minimumContentSize == CGSize(width: 814, height: 360))
+        #expect(EditorGeometry.minimumContentSize == CGSize(width: 846, height: 360))
     }
 
     @Test("the narrowest window is wider by what the lights take, whatever the system gives")
@@ -103,7 +103,7 @@ struct EditorGeometryTests {
         let content = EditorGeometry.contentSize(
             forImage: CGSize(width: 2000, height: 1000), in: tiny, chrome: chrome)
         #expect(content == EditorGeometry.minimumContentSize)
-        #expect(content == CGSize(width: 814, height: 360))
+        #expect(content == CGSize(width: 846, height: 360))
     }
 
     @Test("90% of a visible area that is not whole points is rounded down")
