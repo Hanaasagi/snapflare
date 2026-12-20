@@ -13,7 +13,7 @@ points because the file says it is a 2x picture (144 dots per inch). The window 
 icons and their names are Finder's, and where they are is in the .DS_Store that scripts/dmg-settings.py
 makes, so this picture is only what is behind them. A hand-drawn ink arrow runs from the place of the
 app (x = 170 points) to the place of the Applications folder (x = 470 points), with a spark above its
-head that nods at the name, and faint corner marks like those of a viewfinder.
+head that nods at the name. There is nothing else on the paper: no mark in the corners, no frame.
 
 The ground is light on purpose. With a picture behind them, Finder draws the names of the icons in
 black, and it cannot be told otherwise, so a dark ground would lose them.
@@ -42,7 +42,6 @@ DPI = 144.018  # a 2x picture: Finder reads 5670 pixels to the meter as "shown a
 PAPER_TOP = (255, 255, 255)
 PAPER_BOTTOM = (240, 242, 245)  # #F0F2F5
 INK = (43, 43, 45)  # #2B2B2D, the color of the lines of the logo
-MARK = (201, 204, 211)  # #C9CCD3
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "Resources" / "DMG" / "background@2x.png"
@@ -59,10 +58,6 @@ HEAD_WIDTH = 4.4
 
 # The sparks above the head, as (center x, center y, reach) in points.
 SPARKS = [(338.0, 146.0, 10.5), (359.0, 156.0, 5.5)]
-
-CORNER_INSET = 19.0
-CORNER_LENGTH = 19.0
-CORNER_WIDTH = 1.0
 
 
 def lerp(a: float, b: float, t: float) -> float:
@@ -167,27 +162,10 @@ def draw_spark(draw: ImageDraw.ImageDraw, x: float, y: float, reach: float, scal
     draw.polygon(outline, fill=INK)
 
 
-def draw_corners(draw: ImageDraw.ImageDraw, scale: float) -> None:
-    """Four marks like those of a viewfinder, one in each corner."""
-    for right in (False, True):
-        for bottom in (False, True):
-            x = (WIDTH_PT - CORNER_INSET) if right else CORNER_INSET
-            y = (HEIGHT_PT - CORNER_INSET) if bottom else CORNER_INSET
-            dx = -CORNER_LENGTH if right else CORNER_LENGTH
-            dy = -CORNER_LENGTH if bottom else CORNER_LENGTH
-            for end in ((x + dx, y), (x, y + dy)):
-                draw.line(
-                    [(x * scale, y * scale), (end[0] * scale, end[1] * scale)],
-                    fill=MARK,
-                    width=round(CORNER_WIDTH * scale),
-                )
-
-
 def main() -> int:
     big = SCALE * SUPERSAMPLE
     layer = Image.new("RGBA", (WIDTH_PT * big, HEIGHT_PT * big), (0, 0, 0, 0))
     draw = ImageDraw.Draw(layer)
-    draw_corners(draw, big)
     draw_arrow(draw, big)
     for x, y, reach in SPARKS:
         draw_spark(draw, x, y, reach, big)

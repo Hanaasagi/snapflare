@@ -154,6 +154,32 @@ struct DMGBackgroundTests {
         #expect(inked == 0, "\(inked) dark pixels on the places of the icons")
     }
 
+    @Test("the margins are bare paper: no mark in a corner, however faint, no frame")
+    func marginsAreBare() throws {
+        let picture = try picture()
+        let scale = Self.scale
+
+        // The paper has one color along a row, and so has all of the picture outside the box of
+        // the arrow and its sparks. The marks that were in the corners of an earlier picture were
+        // light gray, too light for `nothingToRead` to see.
+        let box = (250 * scale)..<(380 * scale)
+        let rows = (135 * scale)..<(210 * scale)
+        var marked = 0
+        var first = "none"
+        for y in 0..<picture.height {
+            let paper = picture.color(x: 0, y: y)
+            for x in 0..<picture.width {
+                if box.contains(x) && rows.contains(y) { continue }
+                if picture.color(x: x, y: y) != paper {
+                    if marked == 0 { first = "(\(x), \(y))" }
+                    marked += 1
+                }
+            }
+        }
+
+        #expect(marked == 0, "\(marked) pixels are not paper, the first at \(first)")
+    }
+
     @Test("there are no words: nothing is dark but the arrow and its sparks")
     func nothingToRead() throws {
         let picture = try picture()
