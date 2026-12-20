@@ -2984,7 +2984,24 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "请先退出它，再重新打开"
+            "value" : "请退出后再重新打开"
+          }
+        }
+      }
+    },
+    "instance.notice.hint.pid" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quit it first, then open SnapFlare again (pid: %lld)."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请退出后再重新打开 (pid: %lld)"
           }
         }
       }

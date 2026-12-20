@@ -35,7 +35,7 @@ open .build/app/SnapFlare.app
 
 SnapFlare has no window when it starts: a short notice at the top of the screen says that it is running, and then the app waits for its shortcuts. Run `open` again (or open SnapFlare from Spotlight or Finder) while it runs to get to Settings.
 
-Only one SnapFlare runs at a time, whichever copy it is. A second copy that is started while one runs shows a notice for about four seconds, "Another copy of SnapFlare is already running" and what to do about it, and then quits; it does not take over the shortcuts. To run another copy, quit the first one (Settings, General, Quit SnapFlare) and open the other.
+Only one SnapFlare runs at a time, whichever copy it is. A second copy that is started while one runs shows a notice for about four seconds, "Another copy of SnapFlare is already running" and what to do about it (with the process number of the copy that runs, "pid: 4321", when it is known), and then quits; it does not take over the shortcuts. To run another copy, quit the first one (Settings, General, Quit SnapFlare) and open the other.
 
 To keep SnapFlare with your other apps, run `make install`: it builds and signs the app and copies it to `/Applications`, where Spotlight and Finder find it. It replaces the copy that is there, and it stops if that copy is running, so quit SnapFlare first (Settings, General, Quit). `INSTALL_DIR="$HOME/Applications" make install` installs for this user only, and `CONFIG=release make install` installs a release build. It warns about other copies of SnapFlare on the Mac, as macOS may open or list any of them in place of the installed one.
 

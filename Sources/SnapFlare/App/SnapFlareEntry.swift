@@ -35,7 +35,7 @@ public enum SnapFlareEntry {
                 #if DEBUG
                     log.info("another copy of the app runs; giving way")
                 #endif
-                InstanceNoticeApp.run()
+                InstanceNoticeApp.run(holder: InstanceLock.holder(at: InstanceLock.liveFile))
             }
         }
     }

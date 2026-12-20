@@ -128,9 +128,11 @@ final class LaunchNoticeController {
     }
 
     /// The controller of a second copy of the app, which says that another one is running and
-    /// what to do about it (F-018), for `alreadyRunningDuration` seconds. Every part is the
-    /// system's, unless a test gives its own.
+    /// what to do about it (F-018), for `alreadyRunningDuration` seconds, with the number of the
+    /// process of the copy that runs when `holder` is known. Every part is the system's, unless a
+    /// test gives its own.
     static func alreadyRunning(
+        holder: Int32? = nil,
         panel: any LaunchNoticePanelDriving = LaunchNoticePanel(),
         scheduler: any Scheduler = MainScheduler(),
         locale: @escaping @MainActor () -> Locale = { .current },
@@ -143,8 +145,8 @@ final class LaunchNoticeController {
     ) -> LaunchNoticeController {
         LaunchNoticeController(
             panel: panel, scheduler: scheduler,
-            text: { LaunchNoticeText.alreadyRunning(locale: locale()).title },
-            hint: { LaunchNoticeText.alreadyRunning(locale: locale()).hint },
+            text: { LaunchNoticeText.alreadyRunning(locale: locale(), holder: holder).title },
+            hint: { LaunchNoticeText.alreadyRunning(locale: locale(), holder: holder).hint },
             duration: alreadyRunningDuration,
             displays: displays, mouse: mouse, reduceMotion: reduceMotion, announce: announce)
     }

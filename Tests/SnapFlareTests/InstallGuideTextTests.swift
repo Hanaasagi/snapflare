@@ -17,6 +17,7 @@ struct InstallGuideTextTests {
     private static let keys: [(key: String, arguments: Int)] = [
         ("instance.notice.title", 0),
         ("instance.notice.hint", 0),
+        ("instance.notice.hint.pid", 0),
         ("install.move.title", 0),
         ("install.move.message.volume", 0),
         ("install.move.message.translocated", 0),
@@ -65,6 +66,15 @@ struct InstallGuideTextTests {
                 #expect(
                     found == arguments, "\(key) has \(found) of %@, the code gives \(arguments)")
             }
+        }
+    }
+
+    @Test("the hint with a process number takes the number once, as a number")
+    func processNumber() {
+        for locale in [Self.english, Self.chinese] {
+            let text = RecentsText.string("instance.notice.hint.pid", locale: locale)
+            let found = text.components(separatedBy: "%lld").count - 1
+            #expect(found == 1, "\(locale.identifier): \(text)")
         }
     }
 

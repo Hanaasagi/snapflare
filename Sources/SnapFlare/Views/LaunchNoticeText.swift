@@ -18,12 +18,22 @@ enum LaunchNoticeText {
     }
 
     /// "Another copy of SnapFlare is already running" and "Quit it first, then open SnapFlare
-    /// again.": what a second copy says, a line each. The title must not be the line of
-    /// `running`, which says the app that was just opened is the one that runs.
-    static func alreadyRunning(locale: Locale) -> Lines {
+    /// again (pid: 4321).": what a second copy says, a line each, where 4321 is the number of the
+    /// process of the copy that runs, `holder`, for a user who has to find it. The title must not
+    /// be the line of `running`, which says the app that was just opened is the one that runs.
+    static func alreadyRunning(locale: Locale, holder: Int32? = nil) -> Lines {
         Lines(
             title: RecentsText.string("instance.notice.title", locale: locale),
-            hint: RecentsText.string("instance.notice.hint", locale: locale))
+            hint: hint(locale: locale, holder: holder))
+    }
+
+    /// What to do about the copy that runs: with its process number when it is known, without it
+    /// when it is not.
+    private static func hint(locale: Locale, holder: Int32?) -> String {
+        guard let holder else { return RecentsText.string("instance.notice.hint", locale: locale) }
+        let format = RecentsText.string("instance.notice.hint.pid", locale: locale)
+        // Without the locale: a process number is not a quantity, and 4321 is not "4,321".
+        return String(format: format, Int64(holder))
     }
 
     /// What VoiceOver is told: the line, and the hint after it when there is one.

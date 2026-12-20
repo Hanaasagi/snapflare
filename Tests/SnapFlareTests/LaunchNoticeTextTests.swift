@@ -47,7 +47,45 @@ struct LaunchNoticeTextTests {
         let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "zh-Hans"))
 
         #expect(lines.title == "已有正在运行的 SnapFlare")
-        #expect(lines.hint == "请先退出它，再重新打开")
+        #expect(lines.hint == "请退出后再重新打开")
+    }
+
+    @Test("when it knows which process runs, a second copy says its number, in English")
+    func namesTheRunningCopyEnglish() {
+        let lines = LaunchNoticeText.alreadyRunning(
+            locale: Locale(identifier: "en"), holder: 4321)
+
+        #expect(lines.title == "Another copy of SnapFlare is already running")
+        #expect(lines.hint == "Quit it first, then open SnapFlare again (pid: 4321).")
+    }
+
+    @Test("when it knows which process runs, a second copy says its number, in Chinese")
+    func namesTheRunningCopyChinese() {
+        let lines = LaunchNoticeText.alreadyRunning(
+            locale: Locale(identifier: "zh-Hans"), holder: 4321)
+
+        #expect(lines.title == "已有正在运行的 SnapFlare")
+        #expect(lines.hint == "请退出后再重新打开 (pid: 4321)")
+    }
+
+    @Test("the number is written as it is, with no separator in it, in every language")
+    func numberIsPlain() {
+        for language in ["en", "zh-Hans", "fr"] {
+            let lines = LaunchNoticeText.alreadyRunning(
+                locale: Locale(identifier: language), holder: 1_234_567)
+            #expect(lines.hint.contains("(pid: 1234567)"), "\(language): \(lines.hint)")
+        }
+    }
+
+    @Test("without a number there is no pid in the hint, and a number of none is not written")
+    func noNumberNoPid() {
+        for language in ["en", "zh-Hans"] {
+            let locale = Locale(identifier: language)
+            #expect(!LaunchNoticeText.alreadyRunning(locale: locale).hint.contains("pid"))
+            #expect(
+                LaunchNoticeText.alreadyRunning(locale: locale, holder: nil)
+                    == LaunchNoticeText.alreadyRunning(locale: locale))
+        }
     }
 
     @Test("a language the app has no translation for gets the English of a second copy")
@@ -61,10 +99,12 @@ struct LaunchNoticeTextTests {
     func alreadyRunningLines() {
         for language in ["en", "zh-Hans"] {
             let locale = Locale(identifier: language)
-            let lines = LaunchNoticeText.alreadyRunning(locale: locale)
-            #expect(!lines.title.contains("\n"), "\(language)")
-            #expect(!lines.hint.contains("\n"), "\(language)")
-            #expect(lines.title != LaunchNoticeText.running(locale: locale), "\(language)")
+            for holder in [nil, Int32(4321)] {
+                let lines = LaunchNoticeText.alreadyRunning(locale: locale, holder: holder)
+                #expect(!lines.title.contains("\n"), "\(language)")
+                #expect(!lines.hint.contains("\n"), "\(language)")
+                #expect(lines.title != LaunchNoticeText.running(locale: locale), "\(language)")
+            }
         }
     }
 

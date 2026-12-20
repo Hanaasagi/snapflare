@@ -287,6 +287,26 @@ struct LaunchNoticeControllerTests {
         #expect(gone == 1)
     }
 
+    @Test("the notice of a second copy that knows the process that runs says its number")
+    func secondCopyNamesTheCopyThatRuns() {
+        let panel = FakeLaunchNoticePanel()
+        let english = Locale(identifier: "en")
+        let controller = LaunchNoticeController.alreadyRunning(
+            holder: 4321, panel: panel, scheduler: ManualScheduler(), locale: { english },
+            displays: { [Self.main] }, mouse: { CGPoint(x: 100, y: 100) },
+            reduceMotion: { false }, announce: { _ in })
+
+        controller.show()
+
+        let lines = LaunchNoticeText.alreadyRunning(locale: english, holder: 4321)
+        let said = panel.calls.compactMap { call -> String? in
+            if case .orderIn(let said, _, _) = call { return said }
+            return nil
+        }
+        #expect(said == [lines.title + "\n" + lines.hint])
+        #expect(lines.hint.contains("(pid: 4321)"))
+    }
+
     @Test("a notice that is asked to stay four seconds fades out in the last quarter and is gone")
     func longerStay() {
         let (controller, harness) = make { $0.duration = 4 }

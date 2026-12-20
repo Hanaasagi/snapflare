@@ -147,19 +147,22 @@ struct InstanceLockTests {
 
     // MARK: Other processes
 
-    /// A process that takes the lock on `file`, says so, and then waits. Nil when it could not.
-    private func holder(of file: URL) throws -> Process? {
+    /// A process that takes the lock on `file`, says so, and then waits. With `writesItsNumber` it
+    /// writes its process number into the file first, as the app does. Nil when it could not.
+    private func holder(of file: URL, writesItsNumber: Bool = false) throws -> Process? {
         let script = """
             use Fcntl qw(:flock);
             open(my $handle, '>>', $ARGV[0]) or exit 2;
             flock($handle, LOCK_EX | LOCK_NB) or exit 3;
+            select((select($handle), $| = 1)[0]);
+            if ($ARGV[1]) { truncate($handle, 0); print $handle "$$\\n"; }
             $| = 1;
             print "locked\\n";
             sleep 60;
             """
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
-        process.arguments = ["-e", script, file.path]
+        process.arguments = ["-e", script, file.path, writesItsNumber ? "1" : ""]
         let output = Pipe()
         process.standardOutput = output
         try process.run()
@@ -203,6 +206,158 @@ struct InstanceLockTests {
         process.waitUntilExit()
 
         #expect(waitForTheLock(at: file) != nil)
+    }
+
+    // MARK: Who holds it
+
+    /// The number of a process that has ended, so that nothing runs under it.
+    private func numberOfAFinishedProcess() throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/true")
+        try process.run()
+        process.waitUntilExit()
+        return process.processIdentifier
+    }
+
+    private func write(_ text: String, to file: URL) throws {
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try text.write(to: file, atomically: false, encoding: .utf8)
+    }
+
+    @Test("the process that takes the lock writes its number into the file")
+    func ownerIsWritten() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+
+        let lock = acquired(InstanceLock.attempt(at: file))
+
+        #expect(InstanceLock.holder(at: file) == getpid())
+        #expect(try String(contentsOf: file, encoding: .utf8) == "\(getpid())\n")
+        withExtendedLifetime(lock) {}
+    }
+
+    @Test("a number that an earlier holder left behind is written over, not added to")
+    func earlierNumberIsReplaced() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        try write("987654321987654321\n", to: file)
+
+        let lock = acquired(InstanceLock.attempt(at: file))
+
+        #expect(try String(contentsOf: file, encoding: .utf8) == "\(getpid())\n")
+        withExtendedLifetime(lock) {}
+    }
+
+    @Test("a try that finds the lock taken does not write into the file of the holder")
+    func busyTryDoesNotWrite() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        let first = acquired(InstanceLock.attempt(at: file))
+        try write("marker\n", to: file)
+
+        #expect(isBusy(InstanceLock.attempt(at: file)))
+
+        #expect(try String(contentsOf: file, encoding: .utf8) == "marker\n")
+        withExtendedLifetime(first) {}
+    }
+
+    @Test("a second copy names the process that holds the lock, as that process wrote itself")
+    func namesTheHolderOfAnotherProcess() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let process = try #require(
+            try holder(of: file, writesItsNumber: true), "the other process did not get the lock")
+        defer { if process.isRunning { process.terminate() } }
+
+        #expect(isBusy(InstanceLock.attempt(at: file)))
+        #expect(InstanceLock.holder(at: file) == process.processIdentifier)
+    }
+
+    @Test("a holder that did not write its number is named by none")
+    func holderThatWroteNothing() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+
+        let process = try #require(try holder(of: file), "the other process did not get the lock")
+        defer { if process.isRunning { process.terminate() } }
+
+        #expect(isBusy(InstanceLock.attempt(at: file)))
+        #expect(InstanceLock.holder(at: file) == nil)
+    }
+
+    @Test("a file that says nothing that is a process number names nobody")
+    func unusableFiles() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        #expect(InstanceLock.holder(at: file, isRunning: { _ in true }) == nil)
+
+        let texts = [
+            "", "\n", "abc\n", "12 34\n", "1e3\n", "-5\n", "0\n", "99999999999999999999\n",
+        ]
+        for text in texts {
+            try write(text, to: file)
+            #expect(
+                InstanceLock.holder(at: file, isRunning: { _ in true }) == nil,
+                "\(text.debugDescription)")
+        }
+    }
+
+    @Test("a number with a line break after it, or spaces around it, is read")
+    func readsPlainNumbers() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+
+        for text in ["4321", "4321\n", " 4321 \n"] {
+            try write(text, to: file)
+            #expect(
+                InstanceLock.holder(at: file, isRunning: { _ in true }) == 4321,
+                "\(text.debugDescription)")
+        }
+    }
+
+    @Test("a process runs when it is there, whoever it belongs to, and does not when it has ended")
+    func processCheck() throws {
+        #expect(InstanceLock.processIsRunning(getpid()))
+        // launchd belongs to root: this process may not signal it, and it runs.
+        #expect(InstanceLock.processIsRunning(1))
+        #expect(!InstanceLock.processIsRunning(try numberOfAFinishedProcess()))
+    }
+
+    @Test("a number is named only if a process runs under it")
+    func onlyOfARunningProcess() throws {
+        let folder = try TemporaryFolder()
+        defer { folder.remove() }
+        let file = file(in: folder)
+        var asked: [Int32] = []
+
+        try write("4321\n", to: file)
+        let holder = InstanceLock.holder(
+            at: file,
+            isRunning: {
+                asked.append($0)
+                return false
+            })
+        #expect(holder == nil)
+        #expect(asked == [4321])
+
+        // With the real check: this process, and one that has ended.
+        try write("\(getpid())\n", to: file)
+        #expect(InstanceLock.holder(at: file) == getpid())
+        try write("\(try numberOfAFinishedProcess())\n", to: file)
+        #expect(InstanceLock.holder(at: file) == nil)
     }
 
     @Test("a process this one starts does not keep the lock when this one lets go of it")

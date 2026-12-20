@@ -105,7 +105,8 @@ private struct NoticeGround: View {
 }
 
 #Preview("Second copy: light, English") {
-    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "en"))
+    let lines = LaunchNoticeText.alreadyRunning(
+        locale: Locale(identifier: "en"), holder: 4321)
     LaunchNoticeView(text: lines.title, hint: lines.hint)
         .padding(40)
         .background(NoticeGround())
@@ -113,7 +114,8 @@ private struct NoticeGround: View {
 }
 
 #Preview("Second copy: dark, English") {
-    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "en"))
+    let lines = LaunchNoticeText.alreadyRunning(
+        locale: Locale(identifier: "en"), holder: 4321)
     LaunchNoticeView(text: lines.title, hint: lines.hint)
         .padding(40)
         .background(NoticeGround())
@@ -121,7 +123,8 @@ private struct NoticeGround: View {
 }
 
 #Preview("Second copy: light, Chinese") {
-    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "zh-Hans"))
+    let lines = LaunchNoticeText.alreadyRunning(
+        locale: Locale(identifier: "zh-Hans"), holder: 4321)
     LaunchNoticeView(text: lines.title, hint: lines.hint)
         .padding(40)
         .background(NoticeGround())
@@ -129,7 +132,8 @@ private struct NoticeGround: View {
 }
 
 #Preview("Second copy: dark, Chinese") {
-    let lines = LaunchNoticeText.alreadyRunning(locale: Locale(identifier: "zh-Hans"))
+    let lines = LaunchNoticeText.alreadyRunning(
+        locale: Locale(identifier: "zh-Hans"), holder: 4321)
     LaunchNoticeView(text: lines.title, hint: lines.hint)
         .padding(40)
         .background(NoticeGround())
