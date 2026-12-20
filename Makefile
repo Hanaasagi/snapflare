@@ -2,22 +2,27 @@
 
 SWIFT_PATHS := Sources Tests
 WARN_FLAGS := -Xswiftc -warnings-as-errors
+# The bundle identifier of the app that `make app` builds (Resources/Info.plist).
+BUNDLE_ID := io.github.hanaasagi.snapflare
 
-.PHONY: help build build-release test run app install dmg lint format check clean
+.PHONY: help build build-release test run app install dmg lint format check clean \
+	reset-permission reset-guide
 
 help:
 	@printf '%s\n' \
-		'make build         Build (warnings = errors)' \
-		'make build-release Build the release configuration (warnings = errors)' \
-		'make test          Run all tests (warnings = errors)' \
-		'make run           Run SnapFlare' \
-		'make app           Build and sign .build/app/SnapFlare.app' \
-		'make install       Build, sign and copy the app to /Applications (INSTALL_DIR=... changes it)' \
-		'make dmg           Build the release app and make the installer disk image in .build/dmg' \
-		'make lint          Check Swift style without modifying files' \
-		'make format        Format Swift sources in place' \
-		'make check         Run lint, both builds, and tests' \
-		'make clean         Remove SwiftPM build artifacts'
+		'make build            Build (warnings = errors)' \
+		'make build-release    Build the release configuration (warnings = errors)' \
+		'make test             Run all tests (warnings = errors)' \
+		'make run              Run SnapFlare' \
+		'make app              Build and sign .build/app/SnapFlare.app' \
+		'make install          Build, sign and copy the app to /Applications (INSTALL_DIR=... changes it)' \
+		'make dmg              Build the release app and make the installer disk image in .build/dmg' \
+		'make lint             Check Swift style without modifying files' \
+		'make format           Format Swift sources in place' \
+		'make check            Run lint, both builds, and tests' \
+		'make clean            Remove SwiftPM build artifacts' \
+		'make reset-permission Take the Screen Recording permission back from the app (tccutil)' \
+		'make reset-guide      Make the app forget it showed the permission guide (defaults delete)'
 
 build:
 	swift build $(WARN_FLAGS)
@@ -58,3 +63,17 @@ check: lint build build-release test
 
 clean:
 	swift package clean
+
+# For trying the first run again on this Mac (F-017). Both change what this Mac keeps for the app
+# that `make app` builds, and nothing else; quit SnapFlare first, and run both with
+# `make reset-permission reset-guide`.
+#
+# Takes the Screen Recording permission back: SnapFlare is off the list in System Settings, and
+# asks again as it did the first time.
+reset-permission:
+	tccutil reset ScreenCapture $(BUNDLE_ID)
+
+# Makes the app forget that it showed the permission guide, so that the guide opens by itself at
+# the next start. There is nothing to forget until the guide has been shown once.
+reset-guide:
+	defaults delete $(BUNDLE_ID) permissionGuideShown || echo 'permissionGuideShown was not set: nothing to forget'
