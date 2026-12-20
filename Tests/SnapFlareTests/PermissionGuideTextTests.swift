@@ -27,8 +27,7 @@ struct PermissionGuideTextTests {
                     let card = PermissionGuideText.card(for: step, version: version, locale: locale)
                     let all =
                         [card.title, card.body, card.closeLabel]
-                        + [card.note, card.fallback, card.notListedLink, card.dragLabel]
-                        .compactMap { $0 }
+                        + [card.fallback, card.notListedLink, card.dragLabel].compactMap { $0 }
                     for line in all {
                         #expect(!line.isEmpty, "\(step) \(locale.identifier)")
                         #expect(!line.contains("%@"), "\(step) \(locale.identifier): \(line)")
@@ -38,21 +37,48 @@ struct PermissionGuideTextTests {
         }
     }
 
-    @Test("A says to turn the switch on, in the words of the version of macOS")
+    @Test("A says to turn the switch on and where to find it, in the words of the version of macOS")
     func stateA() {
-        for locale in Self.locales {
-            let audioOnly = text("permission.pane.audioOnly", locale: locale)
-            let legacyName = text("permission.pane.screen.legacy", locale: locale)
-            let modern = PermissionGuideText.card(
-                for: .turnOn, version: Self.modern, locale: locale)
-            #expect(modern.title == text("permission.guide.a.title", locale: locale))
-            // From macOS 15 the guide points away from the second list, by its name.
-            #expect(modern.body.contains(audioOnly))
-            let legacy = PermissionGuideText.card(
-                for: .turnOn, version: Self.legacy, locale: locale)
-            #expect(legacy.body.contains(legacyName))
-            #expect(!legacy.body.contains(audioOnly))
-            #expect(legacy.note == text("permission.guide.a.note", locale: locale))
+        let english = Self.english
+        let chinese = Self.chinese
+        let modern = PermissionGuideText.card(for: .turnOn, version: Self.modern, locale: english)
+        #expect(modern.title == "Turn on the switch for SnapFlare")
+        // From macOS 15 there are two lists, and the card says which one by where it is.
+        #expect(modern.body == "Find SnapFlare in the list above.")
+        let legacy = PermissionGuideText.card(for: .turnOn, version: Self.legacy, locale: english)
+        #expect(legacy.body == "Find SnapFlare in the “Screen Recording” list.")
+        let modernZh = PermissionGuideText.card(
+            for: .turnOn, version: Self.modern, locale: chinese)
+        #expect(modernZh.title == "打开 SnapFlare 的开关")
+        #expect(modernZh.body == "在上面的列表里找到 SnapFlare。")
+        let legacyZh = PermissionGuideText.card(
+            for: .turnOn, version: Self.legacy, locale: chinese)
+        #expect(legacyZh.body == "在“屏幕录制”的列表里找到 SnapFlare。")
+    }
+
+    @Test("the cards say what to do, and nothing of what not to do or of what macOS asks itself")
+    func saysWhatToDo() {
+        // Said before, and taken out: the name of the list that is not the one (it differs from
+        // one macOS to the next), the line about the permission being needed, the line about the
+        // password of macOS, and the line that asked the user to look after the drop.
+        let leftOut = [
+            "not in", "Audio Recording Only", "仅系统", "不是", "needs this permission",
+            "需要这个权限", "password", "密码", "Touch ID", "After you drop", "松手",
+        ]
+        for version in Self.versions {
+            for locale in Self.locales {
+                for step in Self.steps {
+                    let card = PermissionGuideText.card(for: step, version: version, locale: locale)
+                    let said = [card.title, card.body, card.fallback].compactMap { $0 }
+                    for line in said {
+                        for words in leftOut {
+                            #expect(
+                                !line.contains(words),
+                                "\(step) \(locale.identifier): “\(line)” has “\(words)”")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -120,9 +146,31 @@ struct PermissionGuideTextTests {
     func statesBAndC() {
         let b = PermissionGuideText.card(for: .drag, version: Self.modern, locale: Self.english)
         #expect(b.title == "Drag SnapFlare into the list above")
+        #expect(b.body == "Or click + below the list and choose SnapFlare.")
         let c = PermissionGuideText.card(
             for: .clickPlus, version: Self.afterDrag, locale: Self.english)
         #expect(c.title == "Click + below the list")
+        #expect(c.body == "Choose SnapFlare in Applications.")
+        let bZh = PermissionGuideText.card(for: .drag, version: Self.modern, locale: Self.chinese)
+        #expect(bZh.title == "把 SnapFlare 拖进上面的列表")
+        #expect(bZh.body == "也可以点列表下面的 +，选择 SnapFlare。")
+        let cZh = PermissionGuideText.card(
+            for: .clickPlus, version: Self.afterDrag, locale: Self.chinese)
+        #expect(cZh.title == "点列表下面的 +")
+        #expect(cZh.body == "在“应用程序”里选择 SnapFlare。")
+    }
+
+    @Test("the line for a deep link that did not arrive says where to open the list")
+    func fallbackWords() {
+        let after = PermissionGuideText.card(
+            for: .turnOn, version: Self.afterDrag, locale: Self.english)
+        #expect(
+            after.fallback
+                == "Don’t see this list? Open “Screen & System Audio Recording” under Privacy & Security."
+        )
+        let afterZh = PermissionGuideText.card(
+            for: .turnOn, version: Self.afterDrag, locale: Self.chinese)
+        #expect(afterZh.fallback == "没有看到这个列表？在“隐私与安全性”里打开“屏幕与系统音频录制”。")
     }
 
     @Test("the card has a label for the button that closes it")

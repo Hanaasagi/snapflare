@@ -3097,7 +3097,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Find SnapFlare in the list of “%@”."
+            "value" : "Find SnapFlare in the “%@” list."
           }
         },
         "zh-Hans" : {
@@ -3114,13 +3114,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Find SnapFlare in the upper list, not in “%@” below it."
+            "value" : "Find SnapFlare in the list above."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在上面的列表里找到 SnapFlare，不是下面的“%@”。"
+            "value" : "在上面的列表里找到 SnapFlare。"
           }
         }
       }
@@ -3131,30 +3131,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "If you don’t see this list, open “%@” under Privacy & Security."
+            "value" : "Don’t see this list? Open “%@” under Privacy & Security."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果没有直接看到这个列表，请在“隐私与安全性”里找到“%@”。"
-          }
-        }
-      }
-    },
-    "permission.guide.a.note" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "SnapFlare needs this permission to take screenshots. macOS may ask for your password or Touch ID."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "截图需要这个权限；系统可能要你输入密码或使用 Touch ID。"
+            "value" : "没有看到这个列表？在“隐私与安全性”里打开“%@”。"
           }
         }
       }
@@ -3182,13 +3165,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After you drop it, check that its switch is on. You can also click + below the list."
+            "value" : "Or click + below the list and choose SnapFlare."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "松手后看一下它的开关是开着的；也可以点列表下面的 +。"
+            "value" : "也可以点列表下面的 +，选择 SnapFlare。"
           }
         }
       }
@@ -3233,13 +3216,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose SnapFlare in Applications, then turn its switch on. macOS may ask for your password or Touch ID."
+            "value" : "Choose SnapFlare in Applications."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在“应用程序”里选 SnapFlare，再把它的开关打开；系统可能要你输入密码或使用 Touch ID。"
+            "value" : "在“应用程序”里选择 SnapFlare。"
           }
         }
       }
@@ -3325,23 +3308,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已经允许了？macOS 可能要求你退出并重新打开 SnapFlare，授权才会生效。"
-          }
-        }
-      }
-    },
-    "permission.pane.audioOnly" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "System Audio Recording Only"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "仅系统音频录制"
           }
         }
       }

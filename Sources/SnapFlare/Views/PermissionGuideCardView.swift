@@ -131,10 +131,27 @@ struct GuideCardShape: Shape {
     }
 }
 
-/// What is written on the card, laid out at the width of the card and as high as it needs: the
-/// title, the sentence that says what to do, what the state needs, and the links or the button.
-/// How high that is depends on the words, and `PermissionGuideCardMetrics` asks.
+/// What is on the card, laid out at the width of the card and as high as it needs: the icon of the
+/// app at the left, the same in every state, at its right the title, the sentence that says what
+/// to do, and what the state needs, a line of where to look or a link, and at the right edge the
+/// button that closes the card. The three are on one middle line, so the icon and the button are
+/// in the middle of the card however many words there are. How high the card is depends on the
+/// words, and `PermissionGuideCardMetrics` asks.
+///
+/// Every state is the same card: the icon is where the eye starts and says whose card it is, and
+/// only the words change when the user goes from A to B or to C. In B the icon is the one that is
+/// dragged into the list; in A and C it is only a picture.
 struct PermissionGuideCardContent: View {
+    /// The side of the icon, which is the side of the picture that follows the pointer in B.
+    static let iconSide = GuideDragIconView.dragImageSide
+    static let leadingPadding: CGFloat = 14
+    /// Between the icon and the words. The icon has room of its own around the picture.
+    static let iconSpacing: CGFloat = 10
+    /// Between the words and the button that closes the card.
+    static let closeSpacing: CGFloat = 6
+    static let trailingPadding: CGFloat = 10
+    static let verticalPadding: CGFloat = 12
+
     let step: PermissionGuideModel.Step
     let card: PermissionGuideText.Card
     let appURL: URL
@@ -142,64 +159,142 @@ struct PermissionGuideCardContent: View {
     var actions = PermissionGuideActions()
 
     var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            if step == .drag, let label = card.dragLabel {
-                GuideDragIcon(
-                    appURL: appURL, icon: icon, label: label, onDragBegan: actions.dragBegan,
-                    onDragEnded: actions.dragEnded
-                )
-                .frame(
-                    width: GuideDragIconView.dragImageSide, height: GuideDragIconView.dragImageSide)
-            }
-            VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .center, spacing: 0) {
+            appIcon
+                .padding(.trailing, Self.iconSpacing)
+            VStack(alignment: .leading, spacing: 3) {
                 Text(card.title)
                     .font(.system(size: 14, weight: .semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Text(card.body)
                     .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if let note = card.note {
-                    Text(note)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 if let fallback = card.fallback {
                     Text(fallback)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 3)
                 }
                 if let link = card.notListedLink {
-                    linkButton(link, action: actions.notListed)
-                        .padding(.top, 2)
+                    GuideLink(title: link, action: actions.notListed)
+                        .padding(.top, 5)
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            GuideCloseButton(label: card.closeLabel, action: actions.close)
+                .padding(.leading, Self.closeSpacing)
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 36)
-        .padding(.vertical, 12)
+        .padding(.leading, Self.leadingPadding)
+        .padding(.trailing, Self.trailingPadding)
+        .padding(.vertical, Self.verticalPadding)
         .frame(width: PermissionGuideGeometry.cardWidth, alignment: .topLeading)
-        .overlay(alignment: .topTrailing) {
-            Button(action: actions.close) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 20, height: 20)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(card.closeLabel)
-            .padding(8)
-        }
     }
 
-    private func linkButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(title, action: action)
-            .buttonStyle(.plain)
+    @ViewBuilder
+    private var appIcon: some View {
+        if step == .drag, let label = card.dragLabel {
+            GuideDraggableIcon(
+                appURL: appURL, icon: icon, label: label, actions: actions)
+        } else {
+            Image(nsImage: icon)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: Self.iconSide, height: Self.iconSide)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+// MARK: What the pointer does on the card
+
+// The pointer itself does not change over any of these: the card belongs to an app that is not in
+// front, System Settings is, and the system lets only the app in front change the pointer
+// (ADR-017, ADR-023). What the card can do is look different while the pointer is over a thing
+// that does something, and each of these does, so that the user can tell it from the words.
+
+/// The look of a link: the color of a link, and an underline while the pointer is on it.
+struct GuideLinkLabel: View {
+    let title: String
+    var isHovering = false
+
+    var body: some View {
+        Text(title)
             .font(.system(size: 12))
+            .underline(isHovering)
             .foregroundStyle(Color.accentColor)
+    }
+}
+
+/// A line of text that does something when it is clicked.
+private struct GuideLink: View {
+    let title: String
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            GuideLinkLabel(title: title, isHovering: isHovering)
+        }
+        .buttonStyle(.plain)
+        .background(GuideHoverTracker { isHovering = $0 })
+    }
+}
+
+/// The look of the button that closes the card: a cross, on a round plate while the pointer is on
+/// it.
+struct GuideCloseLabel: View {
+    var isHovering = false
+
+    var body: some View {
+        Image(systemName: "xmark")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(isHovering ? .primary : .secondary)
+            .frame(width: 20, height: 20)
+            .background(Circle().fill(Color.primary.opacity(isHovering ? 0.12 : 0)))
+            .contentShape(Circle())
+    }
+}
+
+private struct GuideCloseButton: View {
+    let label: String
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            GuideCloseLabel(isHovering: isHovering)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .background(GuideHoverTracker { isHovering = $0 })
+    }
+}
+
+/// The icon that is dragged into the list in B, with a plate behind it while the pointer is on it,
+/// as on a thing that can be picked up.
+private struct GuideDraggableIcon: View {
+    let appURL: URL
+    let icon: NSImage
+    let label: String
+    let actions: PermissionGuideActions
+    @State private var isHovering = false
+    private let side = PermissionGuideCardContent.iconSide
+
+    var body: some View {
+        GuideDragIcon(
+            appURL: appURL, icon: icon, label: label, onDragBegan: actions.dragBegan,
+            onDragEnded: actions.dragEnded
+        )
+        .frame(width: side, height: side)
+        .background {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color.primary.opacity(isHovering ? 0.1 : 0))
+                .padding(-3)
+        }
+        .background(GuideHoverTracker { isHovering = $0 })
     }
 }
 
@@ -401,4 +496,26 @@ private let previewAfterDrag = PermissionGuideVersion(majorVersion: 27, minorVer
 #Preview("C plus, left: light, English") {
     guidePreview(
         .clickPlus, version: previewAfterDrag, language: "en", placement: .left, scheme: .light)
+}
+
+/// What the close button and the link look like at rest, and with the pointer on them.
+private struct GuideHoverSamples: View {
+    var body: some View {
+        HStack(spacing: 24) {
+            GuideCloseLabel()
+            GuideCloseLabel(isHovering: true)
+            GuideLinkLabel(title: "SnapFlare isn’t in the list?")
+            GuideLinkLabel(title: "SnapFlare isn’t in the list?", isHovering: true)
+        }
+        .padding(24)
+        .background(.background)
+    }
+}
+
+#Preview("Hover: the close button and the link, light") {
+    GuideHoverSamples().environment(\.colorScheme, .light)
+}
+
+#Preview("Hover: the close button and the link, dark") {
+    GuideHoverSamples().environment(\.colorScheme, .dark)
 }

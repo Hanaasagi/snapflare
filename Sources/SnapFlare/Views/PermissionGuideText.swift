@@ -7,10 +7,8 @@ enum PermissionGuideText {
     /// Everything the card says in one state. A field the state does not have is nil.
     struct Card: Equatable {
         let title: String
-        /// The sentence under the title: what to do.
+        /// The sentence under the title: what to do, and where.
         let body: String
-        /// A smaller line under it, in A: why the permission, and that macOS may ask for a password.
-        let note: String?
         /// A line for macOS 27.3 and later, in A: where to look when the list is not there.
         let fallback: String?
         /// The link that says SnapFlare is not in the list (A only).
@@ -40,14 +38,14 @@ enum PermissionGuideText {
         let close = text("permission.guide.close")
         switch step {
         case .turnOn:
+            // From macOS 15 the pane has two lists, and the card says which one by where it is;
+            // before, it has the one, and the card says by its name.
             let body =
                 version.hasAudioOnlyList
-                ? text("permission.guide.a.body.modern", text("permission.pane.audioOnly"))
-                : text(
-                    "permission.guide.a.body.legacy", text("permission.pane.screen.legacy"))
+                ? text("permission.guide.a.body.modern")
+                : text("permission.guide.a.body.legacy", text("permission.pane.screen.legacy"))
             return Card(
                 title: text("permission.guide.a.title"), body: body,
-                note: text("permission.guide.a.note"),
                 fallback: version.addsFallbackNote
                     ? text(
                         "permission.guide.a.fallback", paneName(version: version, locale: locale))
@@ -57,12 +55,12 @@ enum PermissionGuideText {
         case .drag:
             return Card(
                 title: text("permission.guide.b.title"), body: text("permission.guide.b.body"),
-                note: nil, fallback: nil, notListedLink: nil,
+                fallback: nil, notListedLink: nil,
                 dragLabel: text("permission.guide.b.drag.label"), closeLabel: close)
         case .clickPlus:
             return Card(
                 title: text("permission.guide.c.title"), body: text("permission.guide.c.body"),
-                note: nil, fallback: nil, notListedLink: nil, dragLabel: nil, closeLabel: close)
+                fallback: nil, notListedLink: nil, dragLabel: nil, closeLabel: close)
         }
     }
 }
