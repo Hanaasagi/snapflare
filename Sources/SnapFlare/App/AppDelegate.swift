@@ -152,7 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// and no window to show that it did.
     private lazy var launchNotice = LaunchNoticeController.live()
     /// The first start that finds the permission missing opens the permission guide of itself,
-    /// when the notice is gone (F-017).
+    /// as soon as the start is done: the notice is a line that passes, and the guide does not wait
+    /// for it to go (F-017).
     private lazy var firstLaunchGuide = FirstLaunchGuide(
         location: { .of(Bundle.main.bundleURL) }, permission: permission,
         preferences: preferences)
@@ -258,9 +259,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let recents = recents
         Task { await recents.load() }
 
-        // The app has no icon and no window: this is how the user knows that it started. When the
-        // notice is gone, the first start that finds the permission missing opens the guide.
-        launchNotice.show(onGone: { [unowned self] in firstLaunchGuide.startIfNeeded() })
+        // The app has no icon and no window: this is how the user knows that it started. The first
+        // start that finds the permission missing opens the guide at once, with the notice still
+        // up: waiting for the notice to go, only to open System Settings, made that feel late
+        // (F-017).
+        launchNotice.show()
+        firstLaunchGuide.startIfNeeded()
     }
 
     /// The user opened the app again, from Spotlight, Finder or the Dock: that is the way to

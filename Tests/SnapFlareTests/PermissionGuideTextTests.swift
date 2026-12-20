@@ -13,7 +13,7 @@ struct PermissionGuideTextTests {
     private static let modern = PermissionGuideVersion(majorVersion: 26, minorVersion: 6)
     private static let afterDrag = PermissionGuideVersion(majorVersion: 27, minorVersion: 3)
     private static let versions = [legacy, modern, afterDrag]
-    private static let steps: [PermissionGuideModel.Step] = [.turnOn, .drag, .clickPlus, .allowed]
+    private static let steps: [PermissionGuideModel.Step] = [.turnOn, .drag, .clickPlus]
 
     private func text(_ key: String, locale: Locale) -> String {
         RecentsText.string(key, locale: locale)
@@ -27,10 +27,8 @@ struct PermissionGuideTextTests {
                     let card = PermissionGuideText.card(for: step, version: version, locale: locale)
                     let all =
                         [card.title, card.body, card.closeLabel]
-                        + [
-                            card.note, card.fallback, card.notListedLink, card.alreadyOnLink,
-                            card.dragLabel, card.reopenButton,
-                        ].compactMap { $0 }
+                        + [card.note, card.fallback, card.notListedLink, card.dragLabel]
+                        .compactMap { $0 }
                     for line in all {
                         #expect(!line.isEmpty, "\(step) \(locale.identifier)")
                         #expect(!line.contains("%@"), "\(step) \(locale.identifier): \(line)")
@@ -58,25 +56,16 @@ struct PermissionGuideTextTests {
         }
     }
 
-    @Test("A has both links, and no other state has the one that says the app is not listed")
+    @Test("A has the link that says the app is not listed, and no other state has it")
     func links() {
         for version in Self.versions {
             let a = PermissionGuideText.card(for: .turnOn, version: version, locale: Self.english)
             #expect(a.notListedLink == "SnapFlare isn’t in the list?")
-            #expect(a.alreadyOnLink == "I’ve turned it on")
-            for step in [PermissionGuideModel.Step.drag, .clickPlus, .allowed] {
+            for step in [PermissionGuideModel.Step.drag, .clickPlus] {
                 let card = PermissionGuideText.card(
                     for: step, version: version, locale: Self.english)
                 #expect(card.notListedLink == nil, "\(step)")
             }
-            for step in [PermissionGuideModel.Step.drag, .clickPlus] {
-                let card = PermissionGuideText.card(
-                    for: step, version: version, locale: Self.english)
-                #expect(card.alreadyOnLink == "I’ve turned it on", "\(step)")
-            }
-            #expect(
-                PermissionGuideText.card(for: .allowed, version: version, locale: Self.english)
-                    .alreadyOnLink == nil)
         }
     }
 
@@ -92,7 +81,7 @@ struct PermissionGuideTextTests {
                     PermissionGuideText.card(for: .turnOn, version: version, locale: locale)
                         .fallback == nil)
             }
-            for step in [PermissionGuideModel.Step.drag, .clickPlus, .allowed] {
+            for step in [PermissionGuideModel.Step.drag, .clickPlus] {
                 #expect(
                     PermissionGuideText.card(for: step, version: Self.afterDrag, locale: locale)
                         .fallback == nil)
@@ -116,26 +105,14 @@ struct PermissionGuideTextTests {
                 == "屏幕录制")
     }
 
-    @Test("B has the label of the icon that is dragged, and C and D do not")
+    @Test("B has the label of the icon that is dragged, and A and C do not")
     func dragLabel() {
         let b = PermissionGuideText.card(for: .drag, version: Self.modern, locale: Self.english)
         #expect(b.dragLabel == "SnapFlare icon. Drag it into the list.")
-        for step in [PermissionGuideModel.Step.turnOn, .clickPlus, .allowed] {
+        for step in [PermissionGuideModel.Step.turnOn, .clickPlus] {
             #expect(
                 PermissionGuideText.card(for: step, version: Self.modern, locale: Self.english)
                     .dragLabel == nil, "\(step)")
-        }
-    }
-
-    @Test("D has the button that reopens the app, and no other state has")
-    func reopenButton() {
-        let d = PermissionGuideText.card(for: .allowed, version: Self.modern, locale: Self.english)
-        #expect(d.reopenButton == "Reopen")
-        #expect(d.title == "Allowed")
-        for step in [PermissionGuideModel.Step.turnOn, .drag, .clickPlus] {
-            #expect(
-                PermissionGuideText.card(for: step, version: Self.modern, locale: Self.english)
-                    .reopenButton == nil, "\(step)")
         }
     }
 

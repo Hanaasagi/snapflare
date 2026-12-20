@@ -16,9 +16,10 @@ extension PermissionGuideLink {
 /// The third way into the permission guide: the first start that finds the permission missing
 /// opens it of itself (F-017).
 ///
-/// It is asked once the notice that says the app is running is gone, so that the two are not on
-/// screen together (F-015). It starts the guide as the user does when they ask for System
-/// Settings: that asks for the permission, opens System Settings and puts the card beside it.
+/// It is asked as soon as the start is done, while the notice that says the app is running is
+/// still up: the notice only passes, and System Settings does not wait for it (F-015). It starts
+/// the guide as the user does when they ask for System Settings: that asks for the permission,
+/// opens System Settings and puts the card beside it.
 @MainActor
 struct FirstLaunchGuide {
     let location: @MainActor () -> InstallLocation

@@ -68,7 +68,6 @@ final class GuideHarness {
     let asker = ScriptedAsker()
     private(set) var panels: [FakeGuidePanel] = []
     private(set) var announcements: [String] = []
-    private(set) var reopened = 0
     private(set) var appeared = 0
     var now: TimeInterval = 1_000
     let controller: PermissionGuideController
@@ -98,7 +97,6 @@ final class GuideHarness {
                 return panel
             },
             ask: { [asker] in await asker.ask() },
-            reopen: { harness?.reopened += 1 },
             announce: { harness?.announcements.append($0) },
             appURL: URL(fileURLWithPath: "/Applications/SnapFlare.app"), icon: NSImage())
         controller = PermissionGuideController(environment: environment)
@@ -405,7 +403,7 @@ struct PermissionGuideControllerTests {
         #expect(expectedFrame(step: .drag) != expectedFrame(step: .turnOn))
     }
 
-    @Test("a drop of the icon that does not turn the switch on does not take the card to D")
+    @Test("a drop of the icon that does not turn the switch on does not end the guide")
     func dropIsNotAllowance() async throws {
         let harness = GuideHarness()
         harness.controller.begin()
@@ -423,6 +421,8 @@ struct PermissionGuideControllerTests {
         await settle()
         #expect(harness.controller.step == .drag)
         #expect(panel.state.step == .drag)
+        #expect(harness.controller.isActive)
+        #expect(harness.controller.lastEnding == nil)
     }
 
     @Test("the pointer goes through the card while the icon is dragged, and comes back after")
@@ -442,7 +442,7 @@ struct PermissionGuideControllerTests {
 
     // MARK: The permission
 
-    @Test("the permission is asked for every 1.5 seconds, and a yes takes the card to D")
+    @Test("the permission is asked for every 1.5 seconds, and a yes ends the guide")
     func polling() async throws {
         let harness = GuideHarness()
         harness.controller.begin()
@@ -453,25 +453,40 @@ struct PermissionGuideControllerTests {
         #expect(harness.asker.asked == 1)
         harness.asker.answer(false)
         await settle()
+        #expect(harness.controller.isActive)
         #expect(harness.controller.step == .turnOn)
         harness.scheduler.advance(by: 1.5)
         await settle(until: { harness.asker.asked == 2 })
         harness.asker.answer(true)
-        await settle(until: { harness.controller.step == .allowed })
-        #expect(harness.controller.step == .allowed)
-        #expect(try #require(harness.panel).state.card.title == "Allowed")
-        // No more questions, but the card still follows the window and is still on screen.
-        #expect(harness.scheduler.pending == 1)
-        #expect(harness.controller.isActive)
-        harness.windows.show(.sample(x: 296, y: 362))
-        harness.frame()
-        if case .move = try #require(harness.panel).events.last {
-        } else {
-            Issue.record("the card did not follow the window in D")
-        }
+        await settle(until: { !harness.controller.isActive })
+        #expect(!harness.controller.isActive)
+        #expect(harness.controller.lastEnding == .allowed)
     }
 
-    @Test("a drop that is followed by a yes goes to D")
+    @Test("when the permission is there the card goes, and nothing is followed or asked any more")
+    func allowedTakesTheCardAway() async throws {
+        let harness = GuideHarness()
+        harness.controller.begin()
+        harness.windows.show(.sample())
+        harness.frame()
+        let panel = try #require(harness.panel)
+        harness.scheduler.advance(by: 1.5)
+        await settle(until: { harness.asker.asked == 1 })
+        harness.asker.answer(true)
+        await settle(until: { !harness.controller.isActive })
+        // The card says nothing of its own: macOS asks the user to quit and reopen the app, and
+        // a second card beside its alert would be a second question.
+        #expect(panel.events.last == .hide)
+        #expect(!harness.controller.isCardVisible)
+        #expect(!harness.ticker.isRunning)
+        #expect(harness.scheduler.pending == 0)
+        #expect(harness.panels.count == 1)
+        harness.scheduler.advance(by: 10)
+        await settle()
+        #expect(harness.asker.asked == 1)
+    }
+
+    @Test("a drop that is followed by a yes ends the guide")
     func dropThenYes() async throws {
         let harness = GuideHarness()
         harness.controller.begin()
@@ -485,22 +500,43 @@ struct PermissionGuideControllerTests {
         harness.scheduler.advance(by: 1.5)
         await settle(until: { harness.asker.asked == 1 })
         harness.asker.answer(true)
-        await settle(until: { harness.controller.step == .allowed })
-        #expect(harness.controller.step == .allowed)
+        await settle(until: { !harness.controller.isActive })
+        #expect(harness.controller.lastEnding == .allowed)
+        #expect(panel.events.last == .hide)
     }
 
-    @Test("the user says the switch is on, and the card goes to D and stops asking")
-    func alreadyOn() async throws {
+    @Test("a yes that comes before the card was on screen ends the guide, and the card never comes")
+    func allowedBeforeTheCard() async throws {
+        let harness = GuideHarness()
+        harness.controller.begin()
+        harness.scheduler.advance(by: 1.5)
+        await settle(until: { harness.asker.asked == 1 })
+        harness.asker.answer(true)
+        await settle(until: { !harness.controller.isActive })
+        #expect(harness.controller.lastEnding == .allowed)
+        harness.windows.show(.sample())
+        harness.frame()
+        #expect(harness.panels.isEmpty)
+        #expect(harness.appeared == 0)
+    }
+
+    @Test("beginning again after the permission was there starts a new guide")
+    func beginAfterAllowed() async throws {
         let harness = GuideHarness()
         harness.controller.begin()
         harness.windows.show(.sample())
         harness.frame()
-        try #require(harness.panel).actions.alreadyOn()
-        #expect(harness.controller.step == .allowed)
-        harness.scheduler.advance(by: 10)
-        await settle()
-        #expect(harness.asker.asked == 0)
-        #expect(harness.scheduler.pending == 1)
+        harness.scheduler.advance(by: 1.5)
+        await settle(until: { harness.asker.asked == 1 })
+        harness.asker.answer(true)
+        await settle(until: { !harness.controller.isActive })
+        harness.controller.begin()
+        #expect(harness.controller.isActive)
+        #expect(harness.controller.lastEnding == nil)
+        #expect(harness.controller.step == .turnOn)
+        harness.frame()
+        #expect(harness.panels.count == 2)
+        #expect(harness.controller.isCardVisible)
     }
 
     @Test("an answer that comes after the guide ended changes nothing")
@@ -516,22 +552,9 @@ struct PermissionGuideControllerTests {
         let events = panel.events.count
         harness.asker.answer(true)
         await settle()
-        #expect(harness.controller.step != .allowed)
+        #expect(harness.controller.lastEnding == .closed)
         #expect(panel.events.count == events)
         #expect(!harness.controller.isActive)
-    }
-
-    @Test("the button of D reopens the app")
-    func reopen() throws {
-        let harness = GuideHarness()
-        harness.controller.begin()
-        harness.windows.show(.sample())
-        harness.frame()
-        let panel = try #require(harness.panel)
-        #expect(harness.reopened == 0)
-        panel.actions.alreadyOn()
-        panel.actions.reopen()
-        #expect(harness.reopened == 1)
     }
 
     // MARK: The order of the windows

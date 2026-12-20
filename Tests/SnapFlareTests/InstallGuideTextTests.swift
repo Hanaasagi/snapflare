@@ -38,15 +38,11 @@ struct InstallGuideTextTests {
         ("permission.guide.a.note", 0),
         ("permission.guide.a.fallback", 1),
         ("permission.guide.link.notListed", 0),
-        ("permission.guide.link.alreadyOn", 0),
         ("permission.guide.b.title", 0),
         ("permission.guide.b.body", 0),
         ("permission.guide.b.drag.label", 0),
         ("permission.guide.c.title", 0),
         ("permission.guide.c.body", 0),
-        ("permission.guide.d.title", 0),
-        ("permission.guide.d.body", 0),
-        ("permission.guide.d.button", 0),
         ("permission.guide.close", 0),
     ]
 

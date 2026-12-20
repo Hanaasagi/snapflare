@@ -1,9 +1,13 @@
 import Foundation
 
-/// The four states of the card of the permission guide, and what moves it from one to the next
-/// (F-017). The card starts at A and says to turn the switch on; the user who does not find
-/// the app in the list is sent to the drag (B) or to the plus button (C), by the system; and
-/// whoever gets the permission, in whatever way, ends at D, which says to reopen the app.
+/// The three states of the card of the permission guide, and what moves it from one to the next
+/// (F-017). The card starts at A and says to turn the switch on; the user who does not find the
+/// app in the list is sent to the drag (B) or to the plus button (C), by the system.
+///
+/// There is no state for the permission being there. That ends the guide
+/// (`PermissionGuideController`), and what is left to say, that the app has to be opened again
+/// before it can capture, macOS says itself, in an alert of its own, as soon as the switch is on:
+/// a card of ours beside that alert would be a second question about the same thing.
 struct PermissionGuideModel: Equatable {
     enum Step: Equatable {
         /// A: turn on the switch of SnapFlare in the list. Where the card starts.
@@ -12,8 +16,6 @@ struct PermissionGuideModel: Equatable {
         case drag
         /// C: click the plus button below the list, and choose SnapFlare.
         case clickPlus
-        /// D: the permission is there; reopen SnapFlare to use it.
-        case allowed
     }
 
     private(set) var step: Step = .turnOn
@@ -23,30 +25,15 @@ struct PermissionGuideModel: Equatable {
         self.version = version
     }
 
-    /// The user says that SnapFlare is not in the list. From A only: it is where that is said.
+    /// The user says that SnapFlare is not in the list: the card goes from A to B or to C, as the
+    /// version says. It is said on A, the link is on no other card, and said again it changes
+    /// nothing: B stays B and C stays C, for the version is the same.
     mutating func userFoundNothing() {
-        guard step == .turnOn else { return }
         step = version.offersDrag ? .drag : .clickPlus
-    }
-
-    /// The permission is there: a fresh process of the app read it (`granted`), or the user said
-    /// so. The card does not go back from D, and a reading that says there is none changes
-    /// nothing: a drop into the list that did not turn the switch on is not an allowance.
-    mutating func permissionReading(granted: Bool) {
-        guard granted else { return }
-        step = .allowed
-    }
-
-    /// The user says that the switch is on, before anything read it.
-    mutating func userTurnedItOn() {
-        step = .allowed
     }
 
     /// The guide is begun again while the card is up: the card goes back to A.
     mutating func startOver() {
         step = .turnOn
     }
-
-    /// Whether the guide still waits for the permission, which is when it asks for it.
-    var isWaiting: Bool { step != .allowed }
 }

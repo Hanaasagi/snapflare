@@ -34,8 +34,6 @@ final class PermissionGuideCardState: ObservableObject {
 struct PermissionGuideActions {
     var close: () -> Void = {}
     var notListed: () -> Void = {}
-    var alreadyOn: () -> Void = {}
-    var reopen: () -> Void = {}
     var dragBegan: () -> Void = {}
     var dragEnded: () -> Void = {}
 }
@@ -172,20 +170,10 @@ struct PermissionGuideCardContent: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                HStack(spacing: 14) {
-                    if let link = card.notListedLink {
-                        linkButton(link, action: actions.notListed)
-                    }
-                    if let link = card.alreadyOnLink {
-                        linkButton(link, action: actions.alreadyOn)
-                    }
-                    if let title = card.reopenButton {
-                        Button(title, action: actions.reopen)
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                    }
+                if let link = card.notListedLink {
+                    linkButton(link, action: actions.notListed)
+                        .padding(.top, 2)
                 }
-                .padding(.top, 2)
             }
             Spacer(minLength: 0)
         }
@@ -413,14 +401,4 @@ private let previewAfterDrag = PermissionGuideVersion(majorVersion: 27, minorVer
 #Preview("C plus, left: light, English") {
     guidePreview(
         .clickPlus, version: previewAfterDrag, language: "en", placement: .left, scheme: .light)
-}
-
-#Preview("D allowed, below: light, English") {
-    guidePreview(
-        .allowed, version: previewModern, language: "en", placement: .below, scheme: .light)
-}
-
-#Preview("D allowed, inside: dark, Chinese") {
-    guidePreview(
-        .allowed, version: previewModern, language: "zh-Hans", placement: .inside, scheme: .dark)
 }

@@ -13,8 +13,13 @@ import AppKit
 ///
 /// One guide at a time: `begin` while the guide is up takes the card back to its first state and
 /// lines it up again. It runs only while the card exists, and stops at once when the user closes
-/// it, when System Settings quits, when no window of System Settings turned up, and after
-/// fifteen minutes. A card that has been closed does not come back until `begin` is called again.
+/// it, when the permission is there, when System Settings quits, when no window of System
+/// Settings turned up, and after fifteen minutes. A card that has been closed does not come back
+/// until `begin` is called again.
+///
+/// The permission being there ends the guide and says nothing: macOS itself asks the user to quit
+/// and reopen the app, at the moment the switch goes on, and a card of ours beside that alert
+/// would leave the user to choose between two answers to one question.
 @MainActor
 final class PermissionGuideController {
     /// What the controller needs of the system.
@@ -37,8 +42,6 @@ final class PermissionGuideController {
                 any PermissionGuidePanelDriving
         /// Asks whether the permission is there, in a process of its own (`PermissionPolling`).
         var ask: @MainActor () async -> Bool
-        /// Opens SnapFlare again and quits this one; the user asked for it in D.
-        var reopen: @MainActor () -> Void
         var announce: @MainActor (String) -> Void
         var appURL: URL
         var icon: NSImage
@@ -48,6 +51,8 @@ final class PermissionGuideController {
     enum Ending: Equatable {
         /// The user closed the card.
         case closed
+        /// A process of the app that has just started read the permission as there.
+        case allowed
         /// The tracker ended it: no window, System Settings quit, or the time was up.
         case tracker(PermissionGuideTracker.CloseReason)
         /// `end()` was called.
@@ -236,11 +241,10 @@ final class PermissionGuideController {
         state.card = card
     }
 
-    /// A process of the app that has just started read the permission as there.
+    /// A process of the app that has just started read the permission as there: the guide has
+    /// done what it is for, and the card goes without a word (see the top of the class).
     private func permissionIsThere() {
-        guard isActive else { return }
-        model.permissionReading(granted: true)
-        syncCard()
+        finish(.allowed)
     }
 
     private lazy var actions = PermissionGuideActions(
@@ -249,21 +253,13 @@ final class PermissionGuideController {
             self?.model.userFoundNothing()
             self?.syncCard()
         },
-        alreadyOn: { [weak self] in
-            guard let self else { return }
-            model.userTurnedItOn()
-            polling?.stop()
-            syncCard()
-        },
-        reopen: { [weak self] in self?.environment.reopen() },
         dragBegan: { [weak self] in self?.panel?.setMouseThrough(true) },
         dragEnded: { [weak self] in self?.panel?.setMouseThrough(false) })
 }
 
 extension PermissionGuideController {
     /// The controller of the app: the real window server, display link, clock, displays and
-    /// child process. SnapFlare is reopened with `--wait-for-lock`, so that the new process
-    /// waits for this one to quit (F-018), and this one quits when macOS has opened it.
+    /// child process.
     static func live() -> PermissionGuideController {
         let controller = PermissionGuideController(
             environment: Environment(
@@ -282,13 +278,6 @@ extension PermissionGuideController {
                     PermissionGuidePanel(state: state, actions: actions)
                 },
                 ask: { await PreflightChild.askForThisApp() },
-                reopen: {
-                    Relauncher.live.launch(
-                        Bundle.main.bundleURL, [LaunchArguments.waitForLock]
-                    ) { error in
-                        if error == nil { NSApp.terminate(nil) }
-                    }
-                },
                 announce: { line in
                     NSAccessibility.post(
                         element: NSApp as Any, notification: .announcementRequested,

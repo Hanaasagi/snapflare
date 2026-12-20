@@ -11,7 +11,7 @@ struct PermissionGuideCardViewTests {
     private static let chinese = Locale(identifier: "zh-Hans")
     private static let modern = PermissionGuideVersion(majorVersion: 26, minorVersion: 6)
     private static let afterDrag = PermissionGuideVersion(majorVersion: 27, minorVersion: 3)
-    private static let steps: [PermissionGuideModel.Step] = [.turnOn, .drag, .clickPlus, .allowed]
+    private static let steps: [PermissionGuideModel.Step] = [.turnOn, .drag, .clickPlus]
 
     private func size(
         _ step: PermissionGuideModel.Step, _ version: PermissionGuideVersion, _ locale: Locale

@@ -15,12 +15,8 @@ enum PermissionGuideText {
         let fallback: String?
         /// The link that says SnapFlare is not in the list (A only).
         let notListedLink: String?
-        /// The link that says the switch is on (A, B and C).
-        let alreadyOnLink: String?
         /// What VoiceOver says of the icon that is dragged (B only).
         let dragLabel: String?
-        /// The button that reopens SnapFlare (D only).
-        let reopenButton: String?
         /// What VoiceOver says of the button that closes the card.
         let closeLabel: String
     }
@@ -56,27 +52,17 @@ enum PermissionGuideText {
                     ? text(
                         "permission.guide.a.fallback", paneName(version: version, locale: locale))
                     : nil,
-                notListedLink: text("permission.guide.link.notListed"),
-                alreadyOnLink: text("permission.guide.link.alreadyOn"), dragLabel: nil,
-                reopenButton: nil, closeLabel: close)
+                notListedLink: text("permission.guide.link.notListed"), dragLabel: nil,
+                closeLabel: close)
         case .drag:
             return Card(
                 title: text("permission.guide.b.title"), body: text("permission.guide.b.body"),
                 note: nil, fallback: nil, notListedLink: nil,
-                alreadyOnLink: text("permission.guide.link.alreadyOn"),
-                dragLabel: text("permission.guide.b.drag.label"), reopenButton: nil,
-                closeLabel: close)
+                dragLabel: text("permission.guide.b.drag.label"), closeLabel: close)
         case .clickPlus:
             return Card(
                 title: text("permission.guide.c.title"), body: text("permission.guide.c.body"),
-                note: nil, fallback: nil, notListedLink: nil,
-                alreadyOnLink: text("permission.guide.link.alreadyOn"), dragLabel: nil,
-                reopenButton: nil, closeLabel: close)
-        case .allowed:
-            return Card(
-                title: text("permission.guide.d.title"), body: text("permission.guide.d.body"),
-                note: nil, fallback: nil, notListedLink: nil, alreadyOnLink: nil, dragLabel: nil,
-                reopenButton: text("permission.guide.d.button"), closeLabel: close)
+                note: nil, fallback: nil, notListedLink: nil, dragLabel: nil, closeLabel: close)
         }
     }
 }
