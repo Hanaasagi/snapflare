@@ -81,9 +81,10 @@ final class QRCodeOverlayView: NSView {
     /// One badge for each code that is shown, and the ones that are hidden: those whose codes are
     /// not to be seen now. Kept, so that a badge is not made again each time the codes change.
     private(set) var badges: [QRBadgeView] = []
-    /// The card that is up, and which code it is of.
+    /// The card that is up, and which code it is of, and which of the codes that is.
     private(set) var card: QRCardHostingView<AnyView>?
-    private(set) var cardIndex: Int?
+    private var cardOf: (index: Int, code: QRCode)?
+    var cardIndex: Int? { cardOf?.index }
     private var cardModel: QRCardModel?
     private var subscriptions: Set<AnyCancellable> = []
     private var followers: Set<AnyCancellable> = []
@@ -190,6 +191,7 @@ final class QRCodeOverlayView: NSView {
 
         let codes = scan.isOn ? scan.visibleCodes : []
         hover.codesChanged(count: codes.count)
+        dismissCardOfAnotherCode(among: codes)
         let area = badgeArea()
         let covered = obstacles()
         let placed = codes.map { place($0.rect) }
@@ -242,9 +244,22 @@ final class QRCodeOverlayView: NSView {
         outline.isHidden = false
     }
 
+    /// A card is of the code that it was made for. When the codes change so that another code is
+    /// at its number (a crop that took its code away and left a different one in its place), the
+    /// card goes, instead of telling what another code says under the badge of this one.
+    private func dismissCardOfAnotherCode(among codes: [QRCode]) {
+        guard let index = hover.shown, let cardOf, cardOf.index == index else { return }
+        // There is no code at that number when `first` is nil, and then it is not the card's.
+        if codes.dropFirst(index).first != cardOf.code { hover.dismiss() }
+    }
+
     private func placeCard(codes: [QRCode], frames: [CGRect?]) {
         guard let index = hover.shown, index < codes.count, let badge = frames[index] else {
             removeCard()
+            // A card is up while its badge is shown. When the badge is not (a control is over it,
+            // or it is out of view), the card goes for good: it is not kept to come back with the
+            // badge, unseen, with Esc spent on it.
+            if hover.shown != nil { hover.dismiss() }
             return
         }
         if cardIndex != index || card == nil {
@@ -277,7 +292,7 @@ final class QRCodeOverlayView: NSView {
         addSubview(host)
         card = host
         cardModel = model
-        cardIndex = index
+        cardOf = (index, code)
     }
 
     /// The card of the code at `index`, of `count`, with `model` to hold what it keeps: what it
@@ -316,7 +331,7 @@ final class QRCodeOverlayView: NSView {
         card?.removeFromSuperview()
         card = nil
         cardModel = nil
-        cardIndex = nil
+        cardOf = nil
     }
 
     /// A shadow under the card, which follows what the card shows.

@@ -337,6 +337,102 @@ struct QRCodeOverlayTests {
         #expect(rig.shown.isEmpty)
     }
 
+    @Test("a card is of one code: when that code goes and another is at its number, the card goes")
+    func cardDoesNotPassToAnotherCode() {
+        for kept in [false, true] {
+            let rig = make([link, note])
+            if kept {
+                rig.overlay.badges[0].onPress?()
+            } else {
+                rig.hoverUntilTheCardIsUp(0)
+            }
+            #expect(rig.overlay.cardIndex == 0)
+
+            // Only the second code is in the kept part now. It is the first of the codes that are
+            // shown, which is where the first code was: the card must not say what it says.
+            rig.scan.setRegion(CGRect(x: 350, y: 0, width: 450, height: 600))
+
+            #expect(rig.scan.visibleCodes == [note])
+            #expect(rig.overlay.card == nil, "kept: \(kept)")
+            #expect(rig.overlay.cardIndex == nil)
+            #expect(rig.hover.shown == nil)
+            #expect(!rig.hover.isPinned)
+            #expect(rig.overlay.outline.isHidden)
+            #expect(!rig.overlay.dismissKeptCard(), "Esc is not spent on a card that is not up")
+        }
+    }
+
+    @Test("a card whose code is still where it was stays, whatever else the kept part cuts")
+    func cardStaysWithItsCode() {
+        let rig = make([link, note])
+        rig.overlay.badges[0].onPress?()
+
+        // The second code goes: the first is the same, at the same number.
+        rig.scan.setRegion(CGRect(x: 0, y: 0, width: 300, height: 300))
+
+        #expect(rig.scan.visibleCodes == [link])
+        #expect(rig.overlay.cardIndex == 0)
+        #expect(rig.hover.isPinned)
+    }
+
+    @Test("the card of the second code stays when the view is put in order again")
+    func cardOfTheSecondCodeStays() {
+        let rig = make([link, note])
+        rig.overlay.badges[1].onPress?()
+        #expect(rig.overlay.cardIndex == 1)
+
+        rig.overlay.refresh()
+        rig.overlay.refresh()
+
+        #expect(rig.overlay.cardIndex == 1)
+        #expect(rig.hover.shown == 1)
+        #expect(rig.hover.isPinned)
+    }
+
+    @Test("a card goes when its badge is not shown, and is not there when the badge is again")
+    func cardGoesWithItsBadge() {
+        let rig = make([link, note])
+        let window = offscreenWindow()
+        window.contentView = rig.overlay
+        defer { window.contentView = nil }
+        rig.overlay.badges[0].onPress?()
+        #expect(rig.overlay.card != nil)
+        #expect(rig.overlay.isWatching)
+
+        // A control comes over the badge.
+        rig.overlay.obstacles = { [CGRect(x: 140, y: 140, width: 40, height: 40)] }
+        rig.overlay.refresh()
+
+        #expect(rig.overlay.badges[0].isHidden)
+        #expect(rig.overlay.card == nil)
+        #expect(rig.hover.shown == nil)
+        #expect(!rig.hover.isPinned)
+        #expect(!rig.overlay.isWatching, "nothing is kept, so nothing is watched")
+        #expect(!rig.overlay.dismissKeptCard(), "Esc is not spent on a card that nobody sees")
+
+        // The control goes: the badge is back, and the card is not.
+        rig.overlay.obstacles = { [] }
+        rig.overlay.refresh()
+        #expect(!rig.overlay.badges[0].isHidden)
+        #expect(rig.overlay.card == nil)
+    }
+
+    @Test("a card goes when what can be seen of the picture moves off its code")
+    func cardGoesWhenItsCodeIsOutOfView() {
+        let rig = make([link, note])
+        rig.hoverUntilTheCardIsUp(0)
+        #expect(rig.overlay.card != nil)
+
+        // Only the second code is in view now.
+        rig.overlay.badgeArea = { CGRect(x: 300, y: 0, width: 500, height: 600) }
+        rig.overlay.refresh()
+
+        #expect(rig.overlay.badges[0].isHidden)
+        #expect(rig.overlay.card == nil)
+        #expect(rig.hover.shown == nil)
+        #expect(rig.overlay.outline.isHidden)
+    }
+
     // MARK: Copy and Open
 
     @Test("the card of a code says which of the codes it is, and its buttons do what they say")
