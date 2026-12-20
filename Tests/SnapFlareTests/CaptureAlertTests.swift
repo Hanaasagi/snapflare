@@ -34,6 +34,63 @@ struct CaptureAlertTests {
             ])
     }
 
+    @Test("the permission alert has the icon of the app at the top, in the middle")
+    func permissionNeededIconInTheMiddle() {
+        #expect(CaptureAlert.permissionNeeded.content.centersIcon)
+    }
+
+    @Test("the permission alert can be written in another language, as a preview shows it")
+    func permissionInAnotherLanguage() {
+        let chinese = CaptureAlert.permissionContent(locale: Locale(identifier: "zh-Hans"))
+        let english = CaptureAlert.permissionContent(locale: Locale(identifier: "en"))
+
+        func hasHan(_ text: String) -> Bool {
+            text.unicodeScalars.contains { (0x4E00...0x9FFF).contains($0.value) }
+        }
+        for content in [chinese, english] {
+            expectResolved(content)
+            #expect(content.centersIcon)
+            #expect(content.buttons.count == 2)
+        }
+        #expect(
+            hasHan(chinese.title) && hasHan(chinese.message) && chinese.buttons.allSatisfy(hasHan))
+        #expect(!hasHan(english.title) && !hasHan(english.message))
+        #expect(english.buttons.allSatisfy { !hasHan($0) })
+    }
+
+    @Test("every other alert is the system's, with its icon at the left: they were not asked for")
+    func otherAlertsAreTheSystems() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+        let folder = URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true)
+        let failure = SaveFailure(folder: folder, underlying: CocoaError(.fileWriteOutOfSpace))
+        let alerts: [CaptureAlert] = [
+            .captureFailed(CaptureEngine.Failure.displayNotFound), .saveFailed(failure),
+            .dragFailed(Boom()), .recentFailed(Boom()), .recentCopyFailed(Boom()),
+            .trashFailed(file: folder, error: Boom()), .renderFailed, .editorSaveFailed(failure),
+            .editFailed(Boom()), .recentPinFailed(Boom()), .shortenRetention(days: 3, count: 5),
+            .clearRecents(count: 5), .hotKeyUnavailable(.fullScreen),
+            .hotKeyTakenBySystem(.fullScreen),
+        ]
+
+        for alert in alerts {
+            #expect(!alert.content.centersIcon, "\(alert)")
+        }
+    }
+
+    @Test("the first button is the default one, and with two or more the last one cancels")
+    func buttonRoles() {
+        let one = CaptureAlert.Content(title: "T", message: "M", buttons: ["OK"])
+        let two = CaptureAlert.Content(title: "T", message: "M", buttons: ["Open", "Cancel"])
+        let three = CaptureAlert.Content(title: "T", message: "M", buttons: ["A", "B", "Cancel"])
+
+        #expect([one, two, three].allSatisfy { $0.defaultButton == 0 })
+        #expect(one.cancelButton == nil)
+        #expect(two.cancelButton == 1)
+        #expect(three.cancelButton == 2)
+    }
+
     @Test("a missing display gets its own explanation")
     func displayGone() {
         let content = CaptureAlert.captureFailed(CaptureEngine.Failure.displayNotFound).content

@@ -21,6 +21,18 @@ struct InstallAlertTests {
         }
     }
 
+    @Test("the alerts of the move are the system's, with the icon at the left")
+    func systemAlerts() {
+        let alerts: [InstallAlert] = [
+            .askToMove(.mountedReadOnly), .askToMove(.translocated),
+            .failed(.notWritable), .openFailed(reason: "boom"),
+        ]
+
+        for alert in alerts {
+            #expect(!alert.content.centersIcon, "\(alert)")
+        }
+    }
+
     @Test("from an image, the question says the image will go away, and offers to move first")
     func askFromAnImage() {
         let content = InstallAlert.askToMove(.mountedReadOnly).content

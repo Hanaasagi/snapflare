@@ -12,6 +12,19 @@ enum CaptureAlert {
         let buttons: [String]
         /// A warning shows the app icon with a sign on it, a question or an explanation does not.
         var style: NSAlert.Style = .warning
+        /// Whether the app icon is at the top, in the middle, in a window of our own
+        /// (`IconAlertPanel`), instead of at the top left, in the system's alert. macOS 26 has no
+        /// setting to move the icon of its alert. Only the alert that says Screen Recording is
+        /// needed has it; `style` is not used for it.
+        var centersIcon = false
+
+        /// The index of the button that Return presses: the first one.
+        var defaultButton: Int { 0 }
+
+        /// The index of the button that Escape presses: with two buttons or more the last one,
+        /// which cancels. Escape does not find it by its title, which is localized. With one
+        /// button there is none.
+        var cancelButton: Int? { buttons.count > 1 ? buttons.count - 1 : nil }
     }
 
     /// A capture was attempted without Screen Recording access.
@@ -56,14 +69,7 @@ enum CaptureAlert {
     var content: Content {
         switch self {
         case .permissionNeeded:
-            return Content(
-                title: Self.text("alert.permission.title"),
-                message: Self.text("permission.hint.denied") + "\n\n"
-                    + Self.text("permission.hint.restart"),
-                buttons: [
-                    Self.text("permission.action.openSettings"), Self.text("alert.button.cancel"),
-                ]
-            )
+            return Self.permissionContent()
         case .captureFailed(let error):
             return Self.failureContent(for: error)
         case .saveFailed(let failure):
@@ -157,6 +163,20 @@ enum CaptureAlert {
         }
     }
 
+    /// What the alert that says Screen Recording is needed says, with its icon in the middle. The
+    /// words are the user's language, or those of `locale` for a preview.
+    static func permissionContent(locale: Locale? = nil) -> Content {
+        func text(_ key: String.LocalizationValue) -> String {
+            guard let locale else { return Self.text(key) }
+            return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
+        }
+        return Content(
+            title: text("alert.permission.title"),
+            message: text("permission.hint.denied") + "\n\n" + text("permission.hint.restart"),
+            buttons: [text("permission.action.openSettings"), text("alert.button.cancel")],
+            centersIcon: true)
+    }
+
     private static func failureContent(for error: Error) -> Content {
         let ok = [text("alert.button.ok")]
         if error as? CaptureEngine.Failure == .displayNotFound {
@@ -220,9 +240,11 @@ extension CaptureAlert {
 
 extension CaptureAlert.Content {
     /// Shows the alert and returns the index of the button the user pressed. The alerts of the
-    /// install flow (`InstallAlert`) are shown the same way.
+    /// install flow (`InstallAlert`) are shown the same way. A system alert, unless the content
+    /// asks for the icon in the middle (`centersIcon`).
     @MainActor
     func run() -> Int {
+        if centersIcon { return IconAlertPanel.run(self) }
         let alert = NSAlert()
         alert.alertStyle = style
         alert.messageText = title
@@ -230,10 +252,8 @@ extension CaptureAlert.Content {
         for button in buttons {
             alert.addButton(withTitle: button)
         }
-        // With two buttons the last one cancels. Escape does not find it by its title, which is
-        // localized.
-        if buttons.count > 1, let cancel = alert.buttons.last {
-            cancel.keyEquivalent = "\u{1b}"
+        if let cancel = cancelButton {
+            alert.buttons[cancel].keyEquivalent = "\u{1b}"
         }
         // A menu bar app is not active when a hot key fires, and nothing else brings the alert up.
         NSApplication.shared.activate()
