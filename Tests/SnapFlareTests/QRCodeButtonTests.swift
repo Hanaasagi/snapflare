@@ -127,11 +127,62 @@ struct QRCodeButtonTests {
         .background(Color(white: 1))
     }
 
-    @Test("on the editor's bar the button is next to the automatic mosaic, after it, a gap away")
+    /// Where the buttons of the tools are on a bar, in the coordinates of the bar: it tells when it
+    /// is laid out, in a window that is out of sight.
+    private func toolFrames(
+        of bar: (@escaping ([EditorTool: CGRect]) -> Void) -> some View
+    ) -> [EditorTool: CGRect] {
+        let told = ToolFramesBox()
+        let host = NSHostingView(rootView: bar { told.frames = $0 })
+        let window = NSWindow(
+            contentRect: CGRect(x: -30000, y: -30000, width: 900, height: 80),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        for _ in 0..<20 where told.frames.isEmpty {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        return told.frames
+    }
+
+    @Test("on the editor's bar the button is right of the mosaic tool, with no divider")
     func onTheMainBar() throws {
         let state = PreviewEditor.state()
+        let quiet = QRCodeScan()
+        let shown = QRCodeScan(found: codes(2), isOn: true)
+        let frames = toolFrames { told in
+            EditorMainBar(
+                state: state, auto: AutoMosaic(state: state, detect: { [] }), qr: quiet,
+                onSave: {}, onCopy: {}, onToolFrames: told)
+        }
+        let mosaic = try #require(frames[.mosaic])
+        let crop = try #require(frames[.crop])
+
+        // Between the two buttons there is room for one, a gap of 4 on each side of it, and for
+        // no divider.
+        #expect(abs(crop.minX - mosaic.maxX - (4 + 28 + 4)) < 0.5, "\(mosaic) \(crop)")
+
+        // What is drawn when the codes are shown is in that room, and is in no other place.
+        let rest = try #require(RenderedImage(mainBar(quiet, state: state)))
+        let pressed = try #require(RenderedImage(mainBar(shown, state: state)))
+        let whole = CGRect(x: 0, y: 0, width: rest.width, height: rest.height)
+        let cell = rest.changedRuns(from: pressed, in: whole)
+
+        #expect(cell.count == 1, "\(cell)")
+        guard let run = cell.first else { return }
+        #expect(
+            Double(run.lowerBound) >= mosaic.maxX + 4 - 1
+                && Double(run.upperBound) <= crop.minX - 4 + 1, "\(run) \(mosaic) \(crop)")
+        #expect(run.count >= 24, "\(run)")
+    }
+
+    @Test("the automatic mosaic is the last button of the editor's bar before Save, as it was")
+    func autoMosaicIsStillLast() throws {
+        let state = PreviewEditor.state()
         let idle = AutoMosaic(state: state, detect: { [] })
-        // A detection that does not end: the button of the automatic mosaic is dimmed.
         let detecting = PreviewEditor.auto(for: state, detecting: true)
         defer { detecting.cancel() }
         let quiet = QRCodeScan()
@@ -144,16 +195,14 @@ struct QRCodeButtonTests {
         // Save and Copy are dimmed as well while it detects: they are at the right end.
         let beforeThem = CGRect(x: 0, y: 0, width: rest.width - 140, height: rest.height)
 
-        let mosaicCell = rest.changedRuns(from: busy, in: beforeThem)
+        let autoCell = rest.changedRuns(from: busy, in: beforeThem)
         let qrCell = rest.changedRuns(from: pressed, in: whole)
-
-        #expect(mosaicCell.count == 1, "\(mosaicCell)")
+        #expect(autoCell.count == 1, "\(autoCell)")
         #expect(qrCell.count == 1, "\(qrCell)")
-        guard let first = mosaicCell.first, let second = qrCell.first else { return }
-        // The pictures are in the middle of their cells, which are 28 wide with 4 between them.
-        let step =
-            Double(second.lowerBound + second.upperBound - first.lowerBound - first.upperBound) / 2
-        #expect(abs(step - 32) <= 2, "\(first) \(second)")
+        guard let auto = autoCell.first, let qr = qrCell.first else { return }
+
+        // The button of the codes is on the tools' side of the bar, far left of the other.
+        #expect(qr.upperBound < auto.lowerBound, "\(qr) \(auto)")
     }
 
     @Test("the editor's bar is as wide whatever the state of the button, and as high")
@@ -177,8 +226,14 @@ struct QRCodeButtonTests {
             .background(Color(white: 1))
     }
 
-    @Test("on the bar of the editing in place it is after undo and redo, before the ✕ and the ✓")
+    @Test("on the bar of the editing in place it is right of the mosaic tool, with no divider")
     func onTheQuickEditBar() throws {
+        let state = PreviewEditor.state()
+        let frames = toolFrames { told in
+            QuickEditBar(
+                state: state, qr: QRCodeScan(), onCancel: {}, onConfirm: {}, onToolFrames: told)
+        }
+        let mosaic = try #require(frames[.mosaic])
         let quiet = try #require(RenderedImage(quickBar(QRCodeScan())))
         let shown = try #require(
             RenderedImage(quickBar(QRCodeScan(found: codes(2), isOn: true))))
@@ -188,11 +243,18 @@ struct QRCodeButtonTests {
 
         #expect(cell.count == 1, "\(cell)")
         guard let run = cell.first else { return }
-        // From the right: 8 of room, the ✓ and the ✕ of 28 with a gap of 4, a gap of 4, a divider
-        // of 13 with a gap of 4. The cell is 28 wide, and what is changed is inside it.
-        let right = quiet.width - 8 - 28 - 4 - 28 - 4 - 13 - 4
-        #expect(run.lowerBound >= right - 28 - 1 && run.upperBound <= right + 1, "\(run)")
+        // A gap of 4 after the mosaic tool, and the button of 28 in it; what is changed is inside.
+        #expect(
+            Double(run.lowerBound) >= mosaic.maxX + 4 - 1
+                && Double(run.upperBound) <= mosaic.maxX + 4 + 28 + 1, "\(run) \(mosaic)")
         #expect(run.count >= 24, "\(run)")
+
+        // After it come a divider, undo and redo, a divider, the ✕ and the ✓: from the right
+        // edge, 8 of room, 28, 4, 28, 4, a divider of 13 with a gap of 4, 28, 4, 28, 4, and a
+        // divider of 13 with a gap of 4. That is where the button ends, and a divider between it
+        // and the mosaic tool would move the mosaic tool left.
+        let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
+        #expect(abs(Double(end) - (mosaic.maxX + 4 + 28)) <= 1, "\(end) \(mosaic)")
     }
 
     @Test("the bar of the editing in place is as high whatever the state of the button")
@@ -205,4 +267,10 @@ struct QRCodeButtonTests {
             #expect(heights.first == 40)
         }
     }
+}
+
+/// Where a bar has told that the buttons of its tools are.
+@MainActor
+private final class ToolFramesBox {
+    var frames: [EditorTool: CGRect] = [:]
 }

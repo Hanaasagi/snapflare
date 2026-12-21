@@ -2,9 +2,9 @@ import AppKit
 import SwiftUI
 
 /// The bar of the editing of a selection in place (M10.5, F-014, ADR-042): a handle to carry it
-/// by, the tools of the editor, undo and redo, the QR codes (M11.3), and the two ways to end: ✕
-/// gives the screenshot up and ✓ keeps it, copies it and saves it, as the screenshot of every
-/// other flow is.
+/// by, the tools of the editor with the button of the QR codes (M11.3) right of the mosaic tool,
+/// undo and redo, and the two ways to end: ✕ gives the screenshot up and ✓ keeps it, copies it
+/// and saves it, as the screenshot of every other flow is.
 ///
 /// It is the editor's bar in little: the same buttons and the same pictures, and a click on the
 /// tool that is on folds and unfolds the card of its attributes, which is a view of its own over
@@ -70,6 +70,9 @@ struct QuickEditBar: View {
                     state.pressTool(tool)
                 }
                 .background(ToolFrameReporter(tool: tool, space: Self.space))
+                if tool == .mosaic {
+                    QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
+                }
             }
             divider
             BarButton(
@@ -84,8 +87,6 @@ struct QuickEditBar: View {
             ) {
                 state.redo()
             }
-            divider
-            QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
             divider
             BarButton(
                 icon: .cancel, title: "quickEdit.cancel", help: "quickEdit.cancel.help",

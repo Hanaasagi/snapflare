@@ -1,8 +1,9 @@
 import SwiftUI
 
 /// The bar of the editor window (F-005, M10.4): the one bar there is, with the traffic lights of
-/// the window at its left end. After them the zoom, the tools, undo and redo, the automatic
-/// mosaic and the QR codes, and at the right end the two ways to finish.
+/// the window at its left end. After them the zoom, the tools with the button of the QR codes
+/// among them, right of the mosaic tool, undo and redo, the automatic mosaic, and at the right end
+/// the two ways to finish.
 ///
 /// The system draws the traffic lights in the middle of the bar, and the window has no title bar
 /// besides it, so the bar leaves them room: `EditorChrome.leadingInset`. Its height is fixed, so
@@ -15,8 +16,9 @@ import SwiftUI
 /// The button of the automatic mosaic (F-103) is a picture, as the other buttons are: the room on
 /// the bar is for the buttons, and the name of the button is in its tooltip. While it detects,
 /// that button, Save and Copy are dimmed: what the user can do meanwhile is on the picture, in
-/// the capsule, which has the Stop. The button of the QR codes (F-019, M11.3) is next to it, and
-/// is dimmed while the picture has none in what is kept of it.
+/// the capsule, which has the Stop. The button of the QR codes (F-019, M11.3) is right of the
+/// mosaic tool, with no divider between them, as the codes are marked on the picture as a mosaic
+/// is, and is dimmed while the picture has none in what is kept of it.
 ///
 /// The layer of the attributes (M10.4) points at the button of the tool that is on, so the bar
 /// tells where each of them is (`onToolFrames`).
@@ -73,6 +75,9 @@ struct EditorMainBar: View {
                     state.pressTool(tool)
                 }
                 .background(ToolFrameReporter(tool: tool))
+                if tool == .mosaic {
+                    QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
+                }
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
             BarButton(
@@ -89,7 +94,6 @@ struct EditorMainBar: View {
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
             AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
-            QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
             Spacer(minLength: 8)
             Button(action: onSave) {
                 Text("editor.action.save", bundle: .snapflare)
