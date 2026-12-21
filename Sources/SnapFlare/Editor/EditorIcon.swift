@@ -5,7 +5,8 @@ import SwiftUI
 /// each step of the zoom, and for the two buttons that end a crop. The attribute card has six
 /// more (M10.8): the solid partners of the outline of a rectangle and an ellipse and of the T of
 /// the text tool, the two effects of the mosaic, and the dim of the spotlight, so that it needs
-/// no word to say what a control is for.
+/// no word to say what a control is for. The card of a QR code has three (M11.3): copy, open the
+/// address, and the chevron that shows all of a long content or less of it.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -45,6 +46,15 @@ enum EditorIcon: Hashable, Sendable {
     /// A circle with its right half solid: how dark the spotlight makes what is outside it
     /// (M10.8).
     case dim
+    /// Copy what a QR code says (M11.3): two squares, one behind the other.
+    case copy
+    /// Open the address of a QR code (M11.3): a box with an arrow that leaves it at a corner. It
+    /// is as large as the copy picture and has the same line, so that the two buttons of a card
+    /// read as a pair.
+    case openLink
+    /// The chevron of a card (M11.3): it points down where a long content is folded, and is turned
+    /// round where all of it is shown.
+    case chevronDown
 
     /// How large a picture is on a button, in points. The button is a little larger.
     static let size: CGFloat = 18
@@ -69,6 +79,9 @@ enum EditorIcon: Hashable, Sendable {
         case .pixelate: "effect.pixelate"
         case .blur: "effect.blur"
         case .dim: "attr.dim"
+        case .copy: "action.copy"
+        case .openLink: "action.openLink"
+        case .chevronDown: "action.chevronDown"
         }
     }
 
@@ -80,6 +93,7 @@ enum EditorIcon: Hashable, Sendable {
                 .confirm,
             ]
             + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
+            + [.copy, .openLink, .chevronDown]
     }
 }
 

@@ -5,22 +5,23 @@ import Testing
 @testable import SnapFlare
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8 and M11.3):
-/// twenty-five drawings in the asset catalog, found by name, that take the color of the button
+/// twenty-eight drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
 /// the attribute card are pairs: the solid shapes as large as their outlines, and the T on the box
-/// the T of the text tool.
+/// the T of the text tool; and, on the card of a QR code, that copy and open are the same size.
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The twenty-five pictures of the specification, by name.
+    /// The twenty-eight pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
         "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
         "fill.ellipse.solid", "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
+        "action.copy", "action.openLink", "action.chevronDown",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -62,7 +63,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the twenty-five pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the twenty-eight pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -102,11 +103,14 @@ struct EditorIconTests {
         #expect(EditorIcon.pixelate.assetName == "effect.pixelate")
         #expect(EditorIcon.blur.assetName == "effect.blur")
         #expect(EditorIcon.dim.assetName == "attr.dim")
+        #expect(EditorIcon.copy.assetName == "action.copy")
+        #expect(EditorIcon.openLink.assetName == "action.openLink")
+        #expect(EditorIcon.chevronDown.assetName == "action.chevronDown")
 
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 15)
+        #expect(used.count == EditorTool.allCases.count + 18)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -123,7 +127,7 @@ struct EditorIconTests {
     }
 
     @Test(
-        "The other twenty-four are one drawing in both appearances: the color comes from the button"
+        "The other twenty-seven are one drawing in both appearances: the color comes from the button"
     )
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
@@ -202,6 +206,69 @@ struct EditorIconTests {
         // As large as the pictures round it, and in the middle of its square.
         let box = try #require(inkBox(qr), "the QR picture")
         #expect(same(box, CGRect(x: 2, y: 2, width: 20, height: 20)), "\(box)")
+    }
+
+    @Test("The copy picture is two squares, one behind the other, as large as the open one")
+    func theCopyPicture() throws {
+        let copy = try alphas(of: try picture("action.copy"), under: .aqua)
+
+        // The square in front: a line in the middle of each side, and nothing inside.
+        for (x, y) in [(9.0, 15.0), (15.0, 9.0), (21.0, 15.0), (15.0, 21.0)] {
+            #expect(alpha(copy, x: x, y: y) > 0.5, "the front square at (\(x), \(y))")
+        }
+        #expect(alpha(copy, x: 15, y: 15) < 0.05, "inside the front square")
+        // The square behind it: the top and the left side, which are all that is not hidden, and
+        // the stem and the foot that meet the front square.
+        for (x, y) in [(9.0, 3.0), (3.0, 9.0), (15.0, 7.0), (7.5, 15.0)] {
+            #expect(alpha(copy, x: x, y: y) > 0.5, "the square behind at (\(x), \(y))")
+        }
+        // It has no sides where the front square is, and nothing inside.
+        for (x, y) in [(7.0, 8.0), (12.0, 12.0), (22.5, 2.0), (1.0, 23.0)] {
+            #expect(alpha(copy, x: x, y: y) < 0.05, "not drawn at (\(x), \(y))")
+        }
+        let box = try #require(inkBox(copy), "the copy picture")
+        #expect(same(box, CGRect(x: 2, y: 2, width: 20, height: 20)), "\(box)")
+    }
+
+    @Test("The open picture is a box that is open at its corner, with an arrow that leaves by it")
+    func theOpenPicture() throws {
+        let open = try alphas(of: try picture("action.openLink"), under: .aqua)
+
+        // The box: the left side, the bottom, the end of the right side and of the top, which are
+        // as far as the arrow lets them go.
+        for (x, y) in [(3.0, 12.0), (12.0, 21.0), (21.0, 15.5), (8.0, 3.0)] {
+            #expect(alpha(open, x: x, y: y) > 0.5, "the box at (\(x), \(y))")
+        }
+        // The arrow: its head is the corner of two lines, and its shaft runs into the box.
+        for (x, y) in [(18.0, 3.0), (21.0, 6.0), (21.0, 3.0), (16.0, 8.0), (12.0, 12.0)] {
+            #expect(alpha(open, x: x, y: y) > 0.5, "the arrow at (\(x), \(y))")
+        }
+        // The room that the arrow takes out of the box, and the inside of it.
+        for (x, y) in [(13.0, 3.0), (21.0, 11.0), (8.0, 16.0), (6.0, 12.0)] {
+            #expect(alpha(open, x: x, y: y) < 0.05, "not drawn at (\(x), \(y))")
+        }
+        let box = try #require(inkBox(open), "the open picture")
+        #expect(same(box, CGRect(x: 2, y: 2, width: 20, height: 20)), "\(box)")
+
+        // Copy and open are two buttons side by side on a card: they are one size.
+        let copy = try #require(inkBox(try alphas(of: try picture("action.copy"), under: .aqua)))
+        #expect(same(copy, box), "copy is \(copy) and open \(box)")
+    }
+
+    @Test("The chevron is a V, a line thick, with round ends: wider than high")
+    func theChevronPicture() throws {
+        let chevron = try alphas(of: try picture("action.chevronDown"), under: .aqua)
+
+        // The two ends, the middle of each arm, and the point.
+        for (x, y) in [(6.0, 9.0), (18.0, 9.0), (9.0, 12.0), (15.0, 12.0), (12.0, 15.0)] {
+            #expect(alpha(chevron, x: x, y: y) > 0.5, "the chevron at (\(x), \(y))")
+        }
+        // Not between the arms, and not under the point.
+        for (x, y) in [(12.0, 9.0), (12.0, 5.0), (12.0, 19.0), (3.0, 15.0)] {
+            #expect(alpha(chevron, x: x, y: y) < 0.05, "not drawn at (\(x), \(y))")
+        }
+        let box = try #require(inkBox(chevron), "the chevron")
+        #expect(same(box, CGRect(x: 5, y: 8, width: 14, height: 8)), "\(box)")
     }
 
     /// The smallest box, in units of the drawing, that holds every pixel of `alphas` over
