@@ -19,18 +19,44 @@ struct QRBadgeTests {
 
     // MARK: The face
 
-    @Test("it is blue, lighter at the top than at the bottom")
+    @Test("it is a circle: the corners of its square are the picture's, and the edge is round")
+    func circle() throws {
+        let image = try #require(render())
+
+        // The four corners of the square are outside the circle, and are not covered; the shadow,
+        // which falls below, is a little on the lower two.
+        for (column, row) in [(1, 1), (26, 1)] {
+            let pixel = image.pixel(column: bleed + column, row: bleed + row)
+            #expect(pixel.red > 235 && pixel.green > 235 && pixel.blue > 235, "\(column), \(row)")
+        }
+        for (column, row) in [(1, 26), (26, 26)] {
+            let pixel = image.pixel(column: bleed + column, row: bleed + row)
+            #expect(pixel.red > 215 && pixel.green > 215 && pixel.blue > 215, "\(column), \(row)")
+        }
+        // The middle of each side is the white ring of the circle, which is covered.
+        for (column, row) in [(14, 0), (14, 27), (0, 14), (27, 14)] {
+            let pixel = image.pixel(column: bleed + column, row: bleed + row)
+            #expect(pixel.red > 200 && pixel.green > 200, "the ring at \(column), \(row)")
+        }
+        // On the diagonal, 13 points from the middle, a circle of 14 is at its ring; a square
+        // with round corners is still in its blue.
+        let diagonal = image.pixel(column: bleed + 23, row: bleed + 23)
+        #expect(diagonal.red > 200 && diagonal.green > 200 && diagonal.blue > 200)
+    }
+
+    @Test("it is one flat blue, as deep at the top as at the bottom")
     func blue() throws {
         let image = try #require(render())
-        let top = image.pixel(column: bleed + 14, row: bleed + 3)
-        let bottom = image.pixel(column: bleed + 14, row: bleed + 25)
+        let top = image.pixel(column: bleed + 14, row: bleed + 4)
+        let bottom = image.pixel(column: bleed + 14, row: bleed + 24)
 
         for pixel in [top, bottom] {
             #expect(pixel.alpha == 255)
             #expect(Int(pixel.blue) > Int(pixel.red) + 100)
             #expect(pixel.blue > 200)
         }
-        #expect(Int(top.red) > Int(bottom.red) + 30)
+        #expect(abs(Int(top.red) - Int(bottom.red)) <= 6)
+        #expect(abs(Int(top.green) - Int(bottom.green)) <= 6)
     }
 
     @Test("the blue is the same in the dark appearance, since it lies on a screenshot")
@@ -39,17 +65,18 @@ struct QRBadgeTests {
         let dark = try #require(render(scheme: .dark))
 
         let frame = CGRect(x: bleed, y: bleed, width: 28, height: 28)
-        // The white behind it is not the point: the square is.
-        #expect(light.differences(from: dark, in: frame.insetBy(dx: 2, dy: 2), tolerance: 12) == 0)
+        // The white behind it is not the point: the circle is.
+        #expect(light.differences(from: dark, in: frame.insetBy(dx: 4, dy: 4), tolerance: 12) == 0)
     }
 
-    @Test("a white edge round the square parts it from the code under it")
-    func whiteEdge() throws {
+    @Test("a white ring round the circle parts it from the code under it")
+    func whiteRing() throws {
         let image = try #require(render())
-        let edge = image.pixel(column: bleed + 14, row: bleed)
-
-        #expect(edge.red > 200 && edge.green > 200 && edge.blue > 220)
-        // And the blue is inside it.
+        // At the top of the circle, the two points of the ring, and then the blue.
+        for row in [bleed, bleed + 1] {
+            let ring = image.pixel(column: bleed + 14, row: row)
+            #expect(ring.red > 200 && ring.green > 200 && ring.blue > 220, "row \(row)")
+        }
         let inside = image.pixel(column: bleed + 14, row: bleed + 3)
         #expect(Int(inside.blue) > Int(inside.red) + 100)
     }
@@ -58,7 +85,7 @@ struct QRBadgeTests {
     func glyph() throws {
         let image = try #require(render())
         var white = 0
-        // The picture is 60% of the square, in the middle of it, and the blue is all round.
+        // The picture is 58% of the square, in the middle of it, and the blue is all round.
         for row in (bleed + 6)...(bleed + 21) {
             for column in (bleed + 6)...(bleed + 21) {
                 let pixel = image.pixel(column: column, row: row)
@@ -66,11 +93,13 @@ struct QRBadgeTests {
             }
         }
 
-        #expect(white > 20)
-        // Not in the part of the square that is between the picture and the edge.
-        for row in (bleed + 3)...(bleed + 24) {
+        // The picture is 17 points here, with a line of a point and a half: a rendering at one
+        // pixel to the point leaves it some twenty pixels that are fully white.
+        #expect(white > 15)
+        // Not in the part of the circle that is between the picture and the ring.
+        for row in (bleed + 9)...(bleed + 18) {
             let pixel = image.pixel(column: bleed + 3, row: row)
-            #expect(Int(pixel.blue) > Int(pixel.red) + 60)
+            #expect(Int(pixel.blue) > Int(pixel.red) + 60, "row \(row)")
         }
     }
 

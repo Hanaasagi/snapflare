@@ -1,16 +1,13 @@
 import AppKit
 import SwiftUI
 
-/// The blue of the QR code tool (F-019, M11.3): the badge over a code, the outline round the code
-/// the pointer is on, and the accent of its card. It is the same in the light and the dark
-/// appearance and whatever the accent color of the system is: the badges lie on a screenshot, not
-/// on the chrome of the window, and are one thing to look for there.
+/// The blue of the QR code tool (F-019, M11.3): the badge over a code, and the accent of its card.
+/// It is the same in the light and the dark appearance and whatever the accent color of the system
+/// is: the badges lie on a screenshot, not on the chrome of the window, and are one thing to look
+/// for there.
 enum QRCodePalette {
-    /// The top of the badge: a clear blue.
-    static let top = Color(red: 0.36, green: 0.67, blue: 1.0)
-    /// The bottom of the badge: a deep one, which a white picture reads well on.
-    static let bottom = Color(red: 0.03, green: 0.42, blue: 0.98)
-    /// The blue of a line: the outline, the buttons of the card that ask to be pressed.
+    /// The blue of a line: the badge, the outline round a code (parked), the buttons of the card
+    /// that ask to be pressed.
     static let line = Color(red: 0.08, green: 0.48, blue: 1.0)
 
     /// The same blue for AppKit, with `alpha`.
@@ -19,32 +16,34 @@ enum QRCodePalette {
     }
 }
 
-/// How a badge looks, drawn: a rounded square with a blue that goes from clear to deep, the QR
-/// picture of the button of the bars on it in white, a white edge that parts it from the modules
-/// of the code it is on, and a shadow that lifts it off the picture. With the pointer on it, it is
-/// a little larger and lighter.
+/// How a badge looks, drawn: a round marker of one flat blue, the QR picture of the button of the
+/// bars on it in white, a white ring that parts it from the modules of the code it is on, and a
+/// shadow that lifts it off the picture. With the pointer on it, it is a little larger and
+/// lighter.
 ///
-/// The shadow and the larger size are outside the square, so the view that draws it is larger
-/// than the badge by `bleed` on every side, and is not the badge's: the badge is the square.
+/// It was a rounded square with a gradient, which read as the icon of an application laid on the
+/// code; a circle is what a mark on a picture is, and says "there is something here" and no more.
+///
+/// The shadow and the larger size are outside the circle, so the view that draws it is larger
+/// than the badge by `bleed` on every side, and is not the badge's: the badge is the circle's
+/// square.
 struct QRBadgeFace: View {
     var side: CGFloat = QRCodeGeometry.badgeSide
     var isHovered = false
 
     /// How far past the square the shadow and the growth of a hovered badge reach.
     static let bleed: CGFloat = 12
+    /// How thick the white ring is.
+    static let ringWidth: CGFloat = 2
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: side * 0.3, style: .continuous)
         ZStack {
-            shape.fill(
-                LinearGradient(
-                    colors: [QRCodePalette.top, QRCodePalette.bottom], startPoint: .top,
-                    endPoint: .bottom))
-            if isHovered { shape.fill(Color.white.opacity(0.14)) }
-            shape.strokeBorder(Color.white.opacity(0.95), lineWidth: 1.5)
-            EditorIconView(icon: .qrCode, size: (side * 0.6).rounded())
+            Circle().fill(QRCodePalette.line)
+            if isHovered { Circle().fill(Color.white.opacity(0.16)) }
+            Circle().strokeBorder(Color.white, lineWidth: Self.ringWidth)
+            EditorIconView(icon: .qrCode, size: (side * 0.58).rounded())
                 .foregroundStyle(.white)
         }
         .frame(width: side, height: side)
@@ -167,7 +166,7 @@ final class QRBadgeView: NSView {
 // MARK: Previews
 
 /// The badge on a code: a code of a screenshot is a white square with a dark pattern, here a
-/// stand-in for one, so that the white edge and the shadow of the badge are seen where they matter.
+/// stand-in for one, so that the white ring and the shadow of the badge are seen where they matter.
 struct CodeStandIn: View {
     var side: CGFloat = 120
 
