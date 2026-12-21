@@ -664,7 +664,7 @@ struct QRCodeOverlayTests {
         #expect(rig.log.opened == [try #require(URL(string: "https://example.com"))])
     }
 
-    @Test("Copy puts all that a code says on the pasteboard, a link as well as a text")
+    @Test("Copy hands all that a code says to what copies, a link as well as a text")
     func copy() {
         let rig = make([link, note, blank])
 

@@ -24,7 +24,7 @@ struct QRCodeHoverTests {
         hover.badgeEntered(0)
         #expect(hover.hovered == 0)
         #expect(hover.shown == nil)
-        // The outline is on the code at once; the card is not.
+        // What the parked outline would be round is the code at once; the card is not.
         #expect(hover.outlined == 0)
         clock.advance(by: QRCodeHover.showDelay - 0.01)
         #expect(hover.shown == nil)
@@ -57,7 +57,7 @@ struct QRCodeHoverTests {
 
         hover.badgeExited(0)
         #expect(hover.hovered == nil)
-        // The outline stays on the code that the card is of.
+        // What the parked outline would be round stays the code that the card is of.
         #expect(hover.outlined == 0)
         clock.advance(by: QRCodeHover.hideDelay - 0.01)
         #expect(hover.shown == 0)

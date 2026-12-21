@@ -172,7 +172,7 @@ struct QRCodeButtonTests {
         let cell = rest.changedRuns(from: pressed, in: whole)
 
         #expect(cell.count == 1, "\(cell)")
-        guard let run = cell.first else { return }
+        let run = try #require(cell.first)
         #expect(
             Double(run.lowerBound) >= mosaic.maxX + 4 - 1
                 && Double(run.upperBound) <= crop.minX - 4 + 1, "\(run) \(mosaic) \(crop)")
@@ -199,7 +199,8 @@ struct QRCodeButtonTests {
         let qrCell = rest.changedRuns(from: pressed, in: whole)
         #expect(autoCell.count == 1, "\(autoCell)")
         #expect(qrCell.count == 1, "\(qrCell)")
-        guard let auto = autoCell.first, let qr = qrCell.first else { return }
+        let auto = try #require(autoCell.first)
+        let qr = try #require(qrCell.first)
 
         // The button of the codes is on the tools' side of the bar, far left of the other.
         #expect(qr.upperBound < auto.lowerBound, "\(qr) \(auto)")
@@ -242,7 +243,7 @@ struct QRCodeButtonTests {
         let cell = quiet.changedRuns(from: shown, in: whole)
 
         #expect(cell.count == 1, "\(cell)")
-        guard let run = cell.first else { return }
+        let run = try #require(cell.first)
         // A gap of 4 after the mosaic tool, and the button of 28 in it; what is changed is inside.
         #expect(
             Double(run.lowerBound) >= mosaic.maxX + 4 - 1

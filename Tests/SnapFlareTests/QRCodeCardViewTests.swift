@@ -623,7 +623,10 @@ struct QRCodeCardViewTests {
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                     clickCount: 1, pressure: 1)
             }
-            guard let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) else { return }
+            guard let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) else {
+                Issue.record("a press at \(point) could not be made")
+                return
+            }
 
             nonisolated(unsafe) let release = up
             let rescue = Timer(timeInterval: 5, repeats: false) { _ in
