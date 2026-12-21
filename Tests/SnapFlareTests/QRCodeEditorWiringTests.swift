@@ -25,7 +25,8 @@ struct QRCodeEditorWiringTests {
 
     private func make(
         _ codes: [QRCode], isOn: Bool = true, image: CGSize = CGSize(width: 800, height: 500),
-        content: CGSize = CGSize(width: 848, height: 600), panelOpen: Bool = false
+        content: CGSize = CGSize(width: 848, height: 600), panelOpen: Bool = false,
+        scheduler: any Scheduler = MainScheduler()
     ) -> Rig {
         let state = EditorState(
             imageSize: image,
@@ -38,7 +39,7 @@ struct QRCodeEditorWiringTests {
         let scan = QRCodeScan(found: codes, isOn: isOn)
         let view = EditorContentView(
             shot: shot, state: state, auto: AutoMosaic(state: state, detect: { [] }), qr: scan,
-            onSave: {}, onCopy: {})
+            onSave: {}, onCopy: {}, scheduler: scheduler)
         view.frame = CGRect(origin: .zero, size: content)
         view.layoutSubtreeIfNeeded()
         return Rig(view: view, state: state, scan: scan)
@@ -304,5 +305,127 @@ struct QRCodeEditorWiringTests {
         // Beside it, on the picture, the pen has its own.
         let beside = try moved(to: CGPoint(x: badge.frame.maxX + 60, y: badge.frame.midY))
         #expect(layer.cursor(for: beside) != .arrow)
+    }
+
+    // MARK: A press on the card, with events that go the whole way
+
+    /// A text that is long enough for its card to grow when it is shown all.
+    private let long = QRCode(
+        payload: QRPayload(
+            decoded: String(repeating: "SnapFlare finds the QR codes in a screenshot. ", count: 12)),
+        rect: CGRect(x: 100, y: 100, width: 120, height: 120))
+
+    /// The editor in a window that is out of sight, so that what is pressed goes where the system
+    /// takes it: to what is hit, and up the chain of responders from there, with the monitors of
+    /// the application looking on.
+    private func inAWindow(_ rig: Rig) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: -30_000, y: -30_000, width: 848, height: 600),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = rig.view
+        window.orderFrontRegardless()
+        settle(rig)
+        return window
+    }
+
+    /// Lets the views that are SwiftUI have their sizes, and the overlay work what they are out.
+    private func settle(_ rig: Rig) {
+        for _ in 0..<6 {
+            rig.view.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.03))
+        }
+    }
+
+    /// A press, a drag or a release at `point` of the overlay.
+    private func send(
+        _ type: NSEvent.EventType, at point: CGPoint, in rig: Rig, of window: NSWindow
+    ) {
+        let event = NSEvent.mouseEvent(
+            with: type, location: rig.view.qrOverlay.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        if let event {
+            NSApp.sendEvent(event)
+        } else {
+            Issue.record("a mouse event at \(point) could not be made")
+        }
+    }
+
+    /// The card of the first code, up from the pointer's staying on its badge, and shown all.
+    private func shownCard(
+        of rig: Rig, clock: ManualScheduler
+    ) throws -> (card: NSView, folded: CGRect) {
+        let overlay = rig.view.qrOverlay
+        overlay.badges[0].onHover?(true)
+        clock.advance(by: QRCodeHover.showDelay + 0.01)
+        settle(rig)
+        let card = try #require(overlay.card)
+        let folded = card.frame
+        try #require(overlay.cardModel).isExpanded = true
+        settle(rig)
+        return (card, folded)
+    }
+
+    @Test("every spot of a card that is shown all is the card's, and the canvas gets none")
+    func shownCardTakesItsWholeArea() throws {
+        let clock = ManualScheduler()
+        let rig = make([long], scheduler: clock)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        let overlay = rig.view.qrOverlay
+        let (card, folded) = try shownCard(of: rig, clock: clock)
+        let shown = card.frame
+        #expect(shown.height > folded.height, "it has grown: \(folded) \(shown)")
+
+        // A press on the words is taken by the text of SwiftUI, which then waits for the mouse in
+        // a loop of its own and does not come back to a test: so the spots are asked for, and not
+        // pressed. What is under a spot is what a press on it reaches.
+        for column in 0..<8 {
+            for row in 0..<12 {
+                let spot = CGPoint(
+                    x: shown.minX + shown.width * (CGFloat(column) + 0.5) / 8,
+                    y: shown.minY + shown.height * (CGFloat(row) + 0.5) / 12)
+                let asked = rig.view.superview.map { overlay.convert(spot, to: $0) } ?? spot
+                let hit = rig.view.hitTest(asked)
+                #expect(
+                    hit != nil && hit?.isDescendant(of: card) == true,
+                    "the card is not what is under \(spot): \(String(describing: hit))")
+            }
+        }
+    }
+
+    @Test("a press on the card where no button is keeps it, and draws nothing on the canvas")
+    func pressOnTheCard() throws {
+        for tool in [EditorTool.pen, .arrow, .rectangle, .select] {
+            let clock = ManualScheduler()
+            let rig = make([long], scheduler: clock)
+            rig.state.selectTool(tool)
+            let window = inAWindow(rig)
+            defer { window.orderOut(nil) }
+            let overlay = rig.view.qrOverlay
+            let (card, _) = try shownCard(of: rig, clock: clock)
+            #expect(!overlay.hover.isPinned, "up from hovering only: \(tool)")
+            let frame = card.frame
+            // A spot where there is no button and no word: a little under the card's top edge.
+            let spot = CGPoint(x: frame.midX, y: frame.minY + 3)
+            let drag = CGPoint(x: spot.x + 40, y: spot.y + 30)
+
+            send(.leftMouseDown, at: spot, in: rig, of: window)
+            send(.leftMouseDragged, at: drag, in: rig, of: window)
+            send(.leftMouseUp, at: drag, in: rig, of: window)
+            settle(rig)
+
+            #expect(rig.state.annotations.isEmpty, "nothing was drawn: \(tool)")
+            #expect(rig.state.draft == nil, "\(tool)")
+            #expect(overlay.hover.isPinned, "the press keeps the card: \(tool)")
+            // The pointer goes, and the time for a card to go passes: this one was pressed.
+            overlay.hover.cardExited()
+            overlay.hover.badgeExited(0)
+            clock.advance(by: QRCodeHover.hideDelay + 5)
+            #expect(overlay.card === card, "the card is still up: \(tool)")
+            #expect(card.frame == frame, "and has not moved by itself: \(tool)")
+        }
     }
 }

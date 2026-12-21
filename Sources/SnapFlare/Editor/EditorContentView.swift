@@ -96,7 +96,8 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     ///   - onCopy: The Copy button of the bar.
     ///   - imagePicker: Where the user picks the picture of a custom background: the open panel
     ///     of the system, or a stand-in in a test.
-    ///   - scheduler: What the delays of the handle's and the panel's coming and going are told by.
+    ///   - scheduler: What the delays of the handle's and the panel's coming and going, and of the
+    ///     QR cards', are told by.
     ///   - reduceMotion: Whether the user asked the system for less motion, which the panel
     ///     answers by not sliding.
     @MainActor
@@ -160,7 +161,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         self.overlay = overlay
         let cropOverlay = EditorCropOverlayView(state: state)
         self.cropOverlay = cropOverlay
-        let qrOverlay = QRCodeOverlayView(scan: qr)
+        let qrOverlay = QRCodeOverlayView(scan: qr, scheduler: scheduler)
         self.qrOverlay = qrOverlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
         // the buttons of the crop, the badges and the card of the QR codes, the panel and the
