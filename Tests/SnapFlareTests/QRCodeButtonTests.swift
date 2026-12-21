@@ -7,7 +7,9 @@ import Testing
 /// The button of the QR code tool (F-019, M11.3), measured and drawn in no window: how big it is
 /// in each of its states, that it looks pressed when the codes are shown, that it is dimmed while
 /// it cannot be used, and where it is on the two bars. What it says is tested with the texts
-/// (`QRCodeText`), how it looks is for its Previews, and the click on it for the L4 steps of F-019.
+/// (`QRCodeText`) and how it looks is for its Previews. A click on it is sent to the editor's bar
+/// in a window that is out of sight; on the bar of the editing in place it is for the L4 steps of
+/// F-019, since the border that is drawn over that bar takes a click that is sent like this.
 @MainActor
 @Suite("QRCodeButton")
 struct QRCodeButtonTests {
@@ -127,25 +129,40 @@ struct QRCodeButtonTests {
         .background(Color(white: 1))
     }
 
-    /// Where the buttons of the tools are on a bar, in the coordinates of the bar: it tells when it
-    /// is laid out, in a window that is out of sight.
-    private func toolFrames(
+    /// A bar in a window that is out of sight, laid out: it tells where the buttons of its tools
+    /// are, in its own coordinates, when it is.
+    private struct Bench {
+        let host: NSHostingView<AnyView>
+        let window: NSWindow
+        let frames: [EditorTool: CGRect]
+    }
+
+    private func bench(
         of bar: (@escaping ([EditorTool: CGRect]) -> Void) -> some View
-    ) -> [EditorTool: CGRect] {
+    ) -> Bench {
+        _ = NSApplication.shared
         let told = ToolFramesBox()
-        let host = NSHostingView(rootView: bar { told.frames = $0 })
+        let host = NSHostingView(rootView: AnyView(bar { told.frames = $0 }))
         let window = NSWindow(
             contentRect: CGRect(x: -30000, y: -30000, width: 900, height: 80),
             styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.orderFrontRegardless()
-        defer { window.orderOut(nil) }
         for _ in 0..<20 where told.frames.isEmpty {
             host.layoutSubtreeIfNeeded()
             RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
         }
-        return told.frames
+        return Bench(host: host, window: window, frames: told.frames)
+    }
+
+    /// Where the buttons of the tools are on a bar, in the coordinates of the bar.
+    private func toolFrames(
+        of bar: (@escaping ([EditorTool: CGRect]) -> Void) -> some View
+    ) -> [EditorTool: CGRect] {
+        let bench = bench(of: bar)
+        defer { bench.window.orderOut(nil) }
+        return bench.frames
     }
 
     @Test("on the editor's bar the button is right of the mosaic tool, with no divider")
@@ -256,6 +273,47 @@ struct QRCodeButtonTests {
         // and the mosaic tool would move the mosaic tool left.
         let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
         #expect(abs(Double(end) - (mosaic.maxX + 4 + 28)) <= 1, "\(end) \(mosaic)")
+    }
+
+    /// A click on the button of the codes of a bar, which is in the room right of the mosaic tool,
+    /// with the events of the system: to the view that is hit, and the button of SwiftUI in it.
+    private func clickTheButton(
+        of bar: (@escaping ([EditorTool: CGRect]) -> Void) -> some View
+    ) throws {
+        let bench = bench(of: bar)
+        defer { bench.window.orderOut(nil) }
+        let mosaic = try #require(bench.frames[.mosaic])
+        let spot = bench.host.convert(CGPoint(x: mosaic.maxX + 4 + 14, y: mosaic.midY), to: nil)
+
+        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+            let event = try #require(
+                NSEvent.mouseEvent(
+                    with: type, location: spot, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: bench.window.windowNumber, context: nil, eventNumber: 0,
+                    clickCount: 1, pressure: 1))
+            NSApp.sendEvent(event)
+            for _ in 0..<3 {
+                bench.host.layoutSubtreeIfNeeded()
+                RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+            }
+        }
+    }
+
+    @Test("a click on the button on the editor's bar shows the codes, and another takes them away")
+    func clickOnTheMainBar() throws {
+        let state = PreviewEditor.state()
+        let scan = QRCodeScan(found: codes(2), isOn: false)
+        let bar = { (told: @escaping ([EditorTool: CGRect]) -> Void) in
+            EditorMainBar(
+                state: state, auto: AutoMosaic(state: state, detect: { [] }), qr: scan,
+                onSave: {}, onCopy: {}, onToolFrames: told)
+        }
+
+        try clickTheButton(of: bar)
+        #expect(scan.isOn, "the first click shows them")
+        try clickTheButton(of: bar)
+        #expect(!scan.isOn, "the second takes them away")
     }
 
     @Test("the bar of the editing in place is as high whatever the state of the button")
