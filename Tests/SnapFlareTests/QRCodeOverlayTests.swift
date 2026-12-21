@@ -187,20 +187,32 @@ struct QRCodeOverlayTests {
 
     // MARK: The line and the card
 
-    @Test("the pointer on a badge outlines its code, and leaving takes the outline away")
-    func outline() {
+    @Test("the pointer on a badge puts no line and no tint on its code: only badges and the card")
+    func noOutline() {
         let rig = make([link, note])
-        #expect(rig.overlay.outline.isHidden)
+        // PARKED (outline round the code under the pointer): the owner found a mask and a border
+        // on the code in the way of looking at it, so the overlay holds the badges and the card,
+        // and nothing else, in every state of the pointer.
+        func others() -> [NSView] {
+            rig.overlay.subviews.filter { view in
+                view !== rig.overlay.card && !rig.overlay.badges.contains { $0 === view }
+            }
+        }
+        #expect(others().isEmpty, "at rest")
 
         rig.overlay.badges[1].onHover?(true)
-        #expect(!rig.overlay.outline.isHidden)
-        #expect(rig.overlay.outline.frame == QRCodeGeometry.outlineFrame(forCode: note.rect))
+        #expect(others().isEmpty, "the pointer on a badge")
         #expect(rig.overlay.badges[1].isHovered)
         #expect(!rig.overlay.badges[0].isHovered)
 
+        rig.clock.advance(by: QRCodeHover.showDelay + 0.01)
+        #expect(rig.overlay.card != nil)
+        #expect(others().isEmpty, "with the card up")
+        #expect(!rig.overlay.subviews.contains { $0 is QRCodeOutlineView })
+
         rig.overlay.badges[1].onHover?(false)
         rig.clock.advance(by: QRCodeHover.hideDelay + 0.01)
-        #expect(rig.overlay.outline.isHidden)
+        #expect(others().isEmpty, "after it")
         #expect(!rig.overlay.badges[1].isHovered)
     }
 
@@ -250,7 +262,6 @@ struct QRCodeOverlayTests {
 
         #expect(rig.overlay.card == nil)
         #expect(rig.overlay.cardIndex == nil)
-        #expect(rig.overlay.outline.isHidden)
     }
 
     @Test("the pointer on the card keeps it up")
@@ -294,10 +305,9 @@ struct QRCodeOverlayTests {
         rig.overlay.badges[0].onHover?(false)
         rig.clock.advance(by: 10)
         #expect(rig.overlay.card != nil)
-        // The pointer on another badge does not move the card, nor its outline.
+        // The pointer on another badge does not move the card.
         rig.overlay.badges[1].onHover?(true)
         #expect(rig.overlay.cardIndex == 0)
-        #expect(rig.overlay.outline.frame == QRCodeGeometry.outlineFrame(forCode: link.rect))
 
         #expect(rig.overlay.dismissKeptCard())
         #expect(rig.overlay.card == nil)
@@ -322,7 +332,6 @@ struct QRCodeOverlayTests {
         rig.scan.setRegion(CGRect(x: 0, y: 0, width: 300, height: 300))
 
         #expect(rig.overlay.card == nil)
-        #expect(rig.overlay.outline.isHidden)
         #expect(rig.hover.shown == nil)
     }
 
@@ -357,7 +366,6 @@ struct QRCodeOverlayTests {
             #expect(rig.overlay.cardIndex == nil)
             #expect(rig.hover.shown == nil)
             #expect(!rig.hover.isPinned)
-            #expect(rig.overlay.outline.isHidden)
             #expect(!rig.overlay.dismissKeptCard(), "Esc is not spent on a card that is not up")
         }
     }
@@ -430,7 +438,6 @@ struct QRCodeOverlayTests {
         #expect(rig.overlay.badges[0].isHidden)
         #expect(rig.overlay.card == nil)
         #expect(rig.hover.shown == nil)
-        #expect(rig.overlay.outline.isHidden)
     }
 
     // MARK: Copy and Open

@@ -38,7 +38,8 @@ final class QRCodeHover: ObservableObject {
 
     /// The code that has the outline round it: the one the pointer is on, else the one that has
     /// the card. A card that was kept is about its own code, and the outline stays on that one
-    /// while the pointer goes over the badges of the others.
+    /// while the pointer goes over the badges of the others. (PARKED, outline round the code under
+    /// the pointer: nothing draws the outline now, see `QRCodeOutlineView`.)
     var outlined: Int? { isPinned ? shown : (hovered ?? shown) }
 
     // MARK: What the pointer does

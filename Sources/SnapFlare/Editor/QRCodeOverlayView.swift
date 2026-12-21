@@ -5,6 +5,11 @@ import SwiftUI
 /// The line round the code the pointer is on (F-019, M11.3): a blue edge a few points outside the
 /// code, and a light tint inside it, so that with several codes in the picture it is clear which
 /// one the card is about. It takes no mouse.
+///
+/// PARKED (outline round the code under the pointer): nothing shows it. The owner found, at the
+/// acceptance of M11.3, that a mask and a border on the code get in the way of looking at it. The
+/// overlay has the places where it was put, commented out, and `QRCodeGeometry.outlineFrame` and
+/// `QRCodeHover.outlined` say where and for which code, for the day it is wanted again.
 final class QRCodeOutlineView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -26,8 +31,9 @@ final class QRCodeOutlineView: NSView {
 }
 
 /// What is put over a picture that has QR codes in it (F-019, M11.3): a badge on each of the codes
-/// that are in the part of the picture that is kept, while the button of the tool is on; the line
-/// round the code that the pointer is on; and the card of the code whose badge the pointer is on.
+/// that are in the part of the picture that is kept, while the button of the tool is on, and the
+/// card of the code whose badge the pointer is on. The code itself has nothing over it: no line and
+/// no tint (see `QRCodeOutlineView`).
 ///
 /// One view for both places the tool is in: the editor, where it lies over the scroll view, and
 /// the editing in place, where it lies over the display. Where a code is, and what can be seen of
@@ -76,8 +82,10 @@ final class QRCodeOverlayView: NSView {
     private let actions: Actions
     private let locale: Locale
     private let scheduler: any Scheduler
-    /// The line round the code that the pointer is on.
-    let outline = QRCodeOutlineView(frame: .zero)
+    // PARKED (outline round the code under the pointer): the line round the code that the pointer
+    // is on.
+    //
+    // let outline = QRCodeOutlineView(frame: .zero)
     /// One badge for each code that is shown, and the ones that are hidden: those whose codes are
     /// not to be seen now. Kept, so that a badge is not made again each time the codes change.
     private(set) var badges: [QRBadgeView] = []
@@ -112,7 +120,7 @@ final class QRCodeOverlayView: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
-        addSubview(outline)
+        // PARKED (outline round the code under the pointer): addSubview(outline)
 
         scan.changed
             .sink { [weak self] in
@@ -171,8 +179,8 @@ final class QRCodeOverlayView: NSView {
 
     // MARK: Where everything is
 
-    /// Puts the badges, the outline and the card where the codes are now, and takes away what the
-    /// codes do not call for.
+    /// Puts the badges and the card where the codes are now, and takes away what the codes do not
+    /// call for.
     func refresh() {
         // What is done here can make the hover model say something (a card whose code has gone),
         // which comes back here; it is done once more when this is over.
@@ -214,7 +222,8 @@ final class QRCodeOverlayView: NSView {
                 label: QRCodeText.badgeLabel(index: index + 1, of: codes.count, locale: locale),
                 hint: QRCodeText.badgeHint(locale: locale))
         }
-        placeOutline(placed: placed, frames: frames)
+        // PARKED (outline round the code under the pointer): placeOutline(placed: placed,
+        // frames: frames)
         placeCard(codes: codes, frames: frames)
         updateMonitor()
     }
@@ -235,14 +244,17 @@ final class QRCodeOverlayView: NSView {
         addSubview(badge)
     }
 
-    private func placeOutline(placed: [CGRect], frames: [CGRect?]) {
-        guard let index = hover.outlined, index < placed.count, frames[index] != nil else {
-            outline.isHidden = true
-            return
-        }
-        outline.frame = QRCodeGeometry.outlineFrame(forCode: placed[index])
-        outline.isHidden = false
-    }
+    // PARKED (outline round the code under the pointer): the outline was put on the code that
+    // `hover.outlined` names, when that code has its badge shown, and hidden otherwise.
+    //
+    // private func placeOutline(placed: [CGRect], frames: [CGRect?]) {
+    //     guard let index = hover.outlined, index < placed.count, frames[index] != nil else {
+    //         outline.isHidden = true
+    //         return
+    //     }
+    //     outline.frame = QRCodeGeometry.outlineFrame(forCode: placed[index])
+    //     outline.isHidden = false
+    // }
 
     /// A card is of the code that it was made for. When the codes change so that another code is
     /// at its number (a crop that took its code away and left a different one in its place), the

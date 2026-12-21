@@ -43,7 +43,8 @@ enum QRCodeGeometry {
     }
 
     /// The outline that shows which code a badge is on, while the pointer is on the badge: the
-    /// code, and a little more.
+    /// code, and a little more. (PARKED, outline round the code under the pointer: nothing draws
+    /// it now, see `QRCodeOutlineView`.)
     static func outlineFrame(forCode code: CGRect) -> CGRect {
         code.insetBy(dx: -outlineOutset, dy: -outlineOutset)
     }
