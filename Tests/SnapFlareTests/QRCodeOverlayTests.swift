@@ -582,6 +582,41 @@ struct QRCodeOverlayTests {
         #expect(!rig.hover.isPinned)
     }
 
+    /// A view that notes the mouse events that come up to it.
+    private final class MouseSpy: NSView {
+        var received: [NSEvent.EventType] = []
+
+        override func mouseDown(with event: NSEvent) { received.append(event.type) }
+        override func mouseDragged(with event: NSEvent) { received.append(event.type) }
+        override func mouseUp(with event: NSEvent) { received.append(event.type) }
+        override func rightMouseDown(with event: NSEvent) { received.append(event.type) }
+        override func rightMouseDragged(with event: NSEvent) { received.append(event.type) }
+        override func rightMouseUp(with event: NSEvent) { received.append(event.type) }
+        override func otherMouseDown(with event: NSEvent) { received.append(event.type) }
+        override func otherMouseDragged(with event: NSEvent) { received.append(event.type) }
+        override func otherMouseUp(with event: NSEvent) { received.append(event.type) }
+    }
+
+    @Test("a press that nothing on the card took is not passed on to what the overlay lies on")
+    func overlayTakesWhatNobodyDid() {
+        let rig = make([link])
+        let below = MouseSpy(frame: area)
+        below.addSubview(rig.overlay)
+        let spot = CGPoint(x: 400, y: 300)
+
+        rig.overlay.mouseDown(with: mouse(.leftMouseDown, at: spot, in: rig.overlay))
+        rig.overlay.mouseDragged(with: mouse(.leftMouseDragged, at: spot, in: rig.overlay))
+        rig.overlay.mouseUp(with: mouse(.leftMouseUp, at: spot, in: rig.overlay))
+        rig.overlay.rightMouseDown(with: mouse(.rightMouseDown, at: spot, in: rig.overlay))
+        rig.overlay.rightMouseDragged(with: mouse(.rightMouseDragged, at: spot, in: rig.overlay))
+        rig.overlay.rightMouseUp(with: mouse(.rightMouseUp, at: spot, in: rig.overlay))
+        rig.overlay.otherMouseDown(with: mouse(.otherMouseDown, at: spot, in: rig.overlay))
+        rig.overlay.otherMouseDragged(with: mouse(.otherMouseDragged, at: spot, in: rig.overlay))
+        rig.overlay.otherMouseUp(with: mouse(.otherMouseUp, at: spot, in: rig.overlay))
+
+        #expect(below.received.isEmpty, "\(below.received)")
+    }
+
     @Test("the wheel over a badge goes on to the scroll view")
     func wheel() throws {
         let rig = make([link])
@@ -677,21 +712,22 @@ struct QRCodeOverlayTests {
         return window
     }
 
-    @Test("clicks and keys are watched only while a card is kept, and only in a window")
-    func watchedOnlyWhileAKeptCardIsInAWindow() {
+    @Test("clicks and keys are watched while a card is up, and only in a window")
+    func watchedWhileACardIsUpInAWindow() {
         let rig = make([link])
         rig.overlay.badges[0].onPress?()
-        #expect(!rig.overlay.isWatching, "a card is kept, but the view is in no window")
+        #expect(!rig.overlay.isWatching, "a card is up, but the view is in no window")
         rig.hover.dismiss()
 
         let window = offscreenWindow()
         window.contentView = rig.overlay
         defer { window.contentView = nil }
-        #expect(!rig.overlay.isWatching)
+        #expect(!rig.overlay.isWatching, "no card is up")
 
         rig.hoverUntilTheCardIsUp(0)
         #expect(rig.overlay.card != nil)
-        #expect(!rig.overlay.isWatching, "a card that is only hovered is not watched")
+        #expect(!rig.hover.isPinned)
+        #expect(rig.overlay.isWatching, "a card that is only hovered is watched: a press keeps it")
 
         rig.overlay.badges[0].onPress?()
         #expect(rig.hover.isPinned)
@@ -699,6 +735,72 @@ struct QRCodeOverlayTests {
 
         rig.hover.dismiss()
         #expect(!rig.overlay.isWatching)
+    }
+
+    @Test("a press on a card that is up only from hovering keeps it, and goes on to the card")
+    func pressOnAHoveredCard() throws {
+        let rig = make([link])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        #expect(!rig.hover.isPinned)
+
+        let onCard = mouse(
+            .leftMouseDown, at: CGPoint(x: card.frame.midX, y: card.frame.midY), in: rig.overlay)
+        #expect(rig.overlay.watched(onCard) === onCard)
+
+        #expect(rig.hover.isPinned)
+        #expect(rig.overlay.card != nil)
+        // The pointer going off it, and the time going, take nothing down now.
+        rig.hover.cardExited()
+        rig.clock.advance(by: 10)
+        #expect(rig.overlay.card != nil)
+    }
+
+    @Test("a press of the other buttons on the card keeps it as it is, and takes nothing down")
+    func rightPressOnTheCard() throws {
+        let rig = make([link])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        let spot = CGPoint(x: card.frame.midX, y: card.frame.midY)
+
+        let right = mouse(.rightMouseDown, at: spot, in: rig.overlay)
+        #expect(rig.overlay.watched(right) === right)
+
+        #expect(!rig.hover.isPinned)
+        #expect(rig.overlay.card != nil)
+    }
+
+    @Test("a press elsewhere takes down a card that a press kept, and not one that is hovered")
+    func pressElsewhere() throws {
+        let rig = make([link])
+        rig.hoverUntilTheCardIsUp(0)
+        let elsewhere = mouse(.leftMouseDown, at: CGPoint(x: 700, y: 500), in: rig.overlay)
+
+        #expect(rig.overlay.watched(elsewhere) === elsewhere)
+        #expect(rig.overlay.card != nil, "it was only hovered")
+
+        let card = try #require(rig.overlay.card)
+        let onCard = mouse(
+            .leftMouseDown, at: CGPoint(x: card.frame.midX, y: card.frame.midY), in: rig.overlay)
+        _ = rig.overlay.watched(onCard)
+        #expect(rig.hover.isPinned)
+
+        #expect(rig.overlay.watched(elsewhere) === elsewhere)
+        #expect(rig.overlay.card == nil, "a press on it kept it, and one elsewhere takes it down")
+    }
+
+    @Test("Esc is the card's only when the card was kept, and a hovered card leaves it alone")
+    func escapeOnAHoveredCard() throws {
+        let rig = make([link])
+        rig.hoverUntilTheCardIsUp(0)
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                isARepeat: false, keyCode: 53))
+
+        #expect(rig.overlay.watched(escape) === escape)
+        #expect(rig.overlay.card != nil)
     }
 
     @Test("a click in another window is a click elsewhere, wherever it is in that window")

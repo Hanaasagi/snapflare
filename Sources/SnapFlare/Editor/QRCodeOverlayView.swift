@@ -380,9 +380,34 @@ final class QRCodeOverlayView: NSView {
 
     /// The same for a point of this view.
     func covers(_ point: CGPoint) -> Bool {
-        if let card, !card.isHidden, card.frame.contains(point) { return true }
-        return badges.contains { !$0.isHidden && $0.frame.contains(point) }
+        isOnCard(point) || badges.contains { !$0.isHidden && $0.frame.contains(point) }
     }
+
+    /// Whether the card is up at `point`, which is a point of this view.
+    private func isOnCard(_ point: CGPoint) -> Bool {
+        guard let card, !card.isHidden else { return false }
+        return card.frame.contains(point)
+    }
+
+    // MARK: What nobody on the card took
+
+    // What of the mouse comes up to the overlay was not taken by a badge or by a button of the
+    // card: a press on the padding of the card or on its text, a drag that began on a badge. It
+    // is not for the picture under the overlay either. A press that went on from the card to the
+    // tool under it drew with the tool, carried the selection of the editing in place and took
+    // its bar away while the button was down, and moved the selection by the shake of the hand.
+    // So the overlay ends it here, as a badge ends the press on it, and does not call `super`,
+    // which would pass it up the chain of responders.
+
+    override func mouseDown(with event: NSEvent) {}
+    override func mouseDragged(with event: NSEvent) {}
+    override func mouseUp(with event: NSEvent) {}
+    override func rightMouseDown(with event: NSEvent) {}
+    override func rightMouseDragged(with event: NSEvent) {}
+    override func rightMouseUp(with event: NSEvent) {}
+    override func otherMouseDown(with event: NSEvent) {}
+    override func otherMouseDragged(with event: NSEvent) {}
+    override func otherMouseUp(with event: NSEvent) {}
 
     /// Takes down a card that a press kept up, and says whether there was one: Esc is spent on it
     /// when there was, and does what it does otherwise when there was not.
@@ -403,10 +428,12 @@ final class QRCodeOverlayView: NSView {
 
     // MARK: Keeping the card
 
-    /// While a card is kept up (a press put it so), a click anywhere else and Escape take it
-    /// away, as they do for a popover. Nothing is watched otherwise.
+    /// While a card is up in a window, the presses and Escape are watched: a press on the card
+    /// keeps it up, which a press on its badge does too; and while it is kept, a click anywhere
+    /// else and Escape take it away, as they do for a popover. Nothing is watched while there is
+    /// no card, or when the view is in no window.
     private func updateMonitor() {
-        let wanted = hover.isPinned && window != nil
+        let wanted = hover.shown != nil && window != nil
         if wanted, monitor == nil {
             monitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.leftMouseDown, .rightMouseDown, .keyDown]
@@ -419,18 +446,29 @@ final class QRCodeOverlayView: NSView {
         }
     }
 
-    /// What the monitor does with an event: Escape is the card's, and a click that is not on a
-    /// badge or on the card ends it, and goes on to whatever it was for.
+    /// What the monitor does with an event. A left press on the card keeps it, and goes on to
+    /// what it was for (a button of the card). While the card is kept, Escape is the card's and is
+    /// not passed on, and a click that is not on a badge or on the card ends it and goes on to
+    /// whatever it was for. A card that is only hovered is left to the pointer: it goes when the
+    /// pointer has left it, and Escape and the clicks elsewhere are not its.
     func watched(_ event: NSEvent) -> NSEvent? {
-        guard hover.isPinned else { return event }
+        guard hover.shown != nil else { return event }
         switch event.type {
-        case .keyDown where event.keyCode == 53:
+        case .keyDown where event.keyCode == 53 && hover.isPinned:
             hover.dismiss()
             return nil
         case .leftMouseDown, .rightMouseDown:
             // A click in another window of the app is a click elsewhere too.
-            let isOnIt = event.window === window && covers(windowPoint: event.locationInWindow)
-            if !isOnIt { hover.dismiss() }
+            guard event.window === window else {
+                if hover.isPinned { hover.dismiss() }
+                return event
+            }
+            let spot = convert(event.locationInWindow, from: nil)
+            if isOnCard(spot) {
+                if event.type == .leftMouseDown { hover.cardPressed() }
+            } else if !covers(spot), hover.isPinned {
+                hover.dismiss()
+            }
             return event
         default:
             return event

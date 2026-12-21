@@ -39,6 +39,8 @@ struct QRCodeQuickEditTests {
         let scan: QRCodeScan
         let log: Log
         let applied: AppliedCursors
+        /// What times the card: when it comes, when it goes.
+        let clock: ManualScheduler
 
         var overlay: QRCodeOverlayView { view.qrOverlay }
         var shown: [QRBadgeView] { overlay.badges.filter { !$0.isHidden } }
@@ -64,11 +66,13 @@ struct QRCodeQuickEditTests {
         // A tool that has attributes has a card, where the button of the tool is.
         if let tool { controller.state.selectTool(tool) }
         let applied = AppliedCursors()
+        let clock = ManualScheduler()
         let view = QuickEditLayerView(
             controller: controller, locale: Locale(identifier: "en"),
             cursorKeeper: CursorKeeper(apply: applied.apply, repeater: FakeRepeater().repeater),
             qrActions: .init(
-                copy: { log.copied.append($0) }, open: { log.opened.append($0) }))
+                copy: { log.copied.append($0) }, open: { log.opened.append($0) }),
+            qrScheduler: clock)
         controller.setBarSize(barSize)
         if tool != nil {
             controller.setToolFrames([
@@ -79,7 +83,9 @@ struct QRCodeQuickEditTests {
         }
         controller.setCardSize(CGSize(width: 260, height: 120))
         controller.onFinish = { log.results.append($0) }
-        return Rig(controller: controller, view: view, scan: scan, log: log, applied: applied)
+        return Rig(
+            controller: controller, view: view, scan: scan, log: log, applied: applied,
+            clock: clock)
     }
 
     private func mouse(_ type: NSEvent.EventType, at point: CGPoint, in view: NSView) -> NSEvent {
@@ -322,6 +328,192 @@ struct QRCodeQuickEditTests {
         #expect(rig.controller.state.annotations.count == before)
         #expect(rig.overlay.hover.isPinned)
         #expect(rig.overlay.card != nil)
+    }
+
+    // MARK: A press on the card, with events that go the whole way
+
+    /// The layer in a window that is out of sight, so that what is pressed goes where the system
+    /// takes it: to what is hit, and up the chain of responders from there, with the monitors of
+    /// the application looking on.
+    private func inAWindow(_ rig: Rig) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: -30_000, y: -30_000, width: 1000, height: 700),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = rig.view
+        window.orderFrontRegardless()
+        settle(rig)
+        return window
+    }
+
+    /// Lets the views that are SwiftUI have their sizes, and the layer work what they are out.
+    private func settle(_ rig: Rig, for seconds: TimeInterval = 0.03) {
+        for _ in 0..<6 {
+            rig.view.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: seconds))
+        }
+    }
+
+    private func send(
+        _ type: NSEvent.EventType, at point: CGPoint, in rig: Rig, of window: NSWindow
+    ) {
+        let event = NSEvent.mouseEvent(
+            with: type, location: rig.view.convert(point, to: nil), modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+        if let event { NSApp.sendEvent(event) }
+    }
+
+    /// A spot of the card where there is no button: a little under the middle of its top edge.
+    private func blankSpot(of card: NSView) -> CGPoint {
+        CGPoint(x: card.frame.midX, y: card.frame.minY + 3)
+    }
+
+    @Test("a press on the card where no button is neither draws nor carries, and the bar stays")
+    func pressOnTheCardIsNotAPressOnThePicture() throws {
+        for tool in [EditorTool.pen, .arrow, .rectangle, .select] {
+            let rig = make([inside], tool: tool)
+            let window = inAWindow(rig)
+            defer { window.orderOut(nil) }
+            rig.overlay.hover.badgePressed(0)
+            settle(rig)
+            let card = try #require(rig.overlay.card, "\(tool)")
+            let spot = blankSpot(of: card)
+            #expect(rig.view.hitTest(spot) != nil)
+            #expect(rig.view.hitTest(spot) !== rig.view, "the card is what is under \(spot)")
+            let before = rig.controller.region
+            let frame = card.frame
+
+            send(.leftMouseDown, at: spot, in: rig, of: window)
+            #expect(!rig.controller.isDragging, "pressed: \(tool)")
+            #expect(rig.controller.layout.bar != nil, "the bar stays: \(tool)")
+            #expect(!rig.overlay.isHidden, "\(tool)")
+
+            send(.leftMouseDragged, at: CGPoint(x: spot.x + 3, y: spot.y + 2), in: rig, of: window)
+            send(.leftMouseUp, at: CGPoint(x: spot.x + 3, y: spot.y + 2), in: rig, of: window)
+            settle(rig)
+
+            #expect(rig.controller.region == before, "the selection did not move: \(tool)")
+            #expect(rig.controller.state.annotations.isEmpty, "\(tool)")
+            #expect(rig.controller.state.draft == nil, "\(tool)")
+            #expect(rig.overlay.card != nil, "the card is still up: \(tool)")
+            #expect(rig.overlay.card?.frame == frame, "and has not moved by itself: \(tool)")
+            #expect(rig.log.results.isEmpty, "\(tool)")
+        }
+    }
+
+    @Test("the right button on the card does not give the editing up, and keeps the card")
+    func rightPressOnTheCard() throws {
+        let rig = make([inside], tool: .pen)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.overlay.hover.badgePressed(0)
+        settle(rig)
+        let card = try #require(rig.overlay.card)
+        let spot = blankSpot(of: card)
+
+        send(.rightMouseDown, at: spot, in: rig, of: window)
+        send(.rightMouseUp, at: spot, in: rig, of: window)
+
+        #expect(rig.log.results.isEmpty)
+        #expect(rig.overlay.card != nil)
+        #expect(rig.controller.layout.bar != nil)
+    }
+
+    @Test("a press on a card that is up from hovering only keeps it up, wherever the pointer goes")
+    func pressKeepsAHoveredCard() throws {
+        let rig = make([inside], tool: .pen)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        // The pointer stays on the badge for the moment that brings the card up.
+        rig.overlay.hover.badgeEntered(0)
+        rig.clock.advance(by: QRCodeHover.showDelay + 0.01)
+        settle(rig)
+        let card = try #require(rig.overlay.card)
+        #expect(!rig.overlay.hover.isPinned)
+
+        send(.leftMouseDown, at: blankSpot(of: card), in: rig, of: window)
+        send(.leftMouseUp, at: blankSpot(of: card), in: rig, of: window)
+        #expect(rig.overlay.hover.isPinned)
+
+        // The pointer leaves the card and the badge, and the time for the card to go passes.
+        rig.overlay.hover.cardExited()
+        rig.overlay.hover.badgeExited(0)
+        rig.clock.advance(by: QRCodeHover.hideDelay + 5)
+        #expect(rig.overlay.card != nil)
+        #expect(rig.controller.layout.bar != nil)
+    }
+
+    @Test("a press outside takes the card that was kept down, and the press is the picture's")
+    func pressOutsideTakesTheCardDown() throws {
+        let rig = make([inside], tool: .rectangle)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.overlay.hover.badgePressed(0)
+        settle(rig)
+        #expect(rig.overlay.card != nil)
+
+        // Inside the selection and clear of the badge and the card.
+        let spot = CGPoint(x: 650, y: 230)
+        send(.leftMouseDown, at: spot, in: rig, of: window)
+        #expect(rig.overlay.card == nil)
+        #expect(rig.controller.isDragging, "the press went on to the rectangle tool")
+        send(.leftMouseUp, at: spot, in: rig, of: window)
+    }
+
+    // MARK: A press on the bar and on the card of the attributes
+
+    @Test("a press that comes up from the bar, where no button took it, is not the picture's")
+    func pressFromTheBar() throws {
+        // All of the display is the selection, so the bar is over the picture that is pressed.
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let rig = make([], region: whole, tool: .pen)
+        let bar = try #require(rig.controller.layout.bar)
+        let spot = CGPoint(x: bar.maxX - 3, y: bar.midY)
+        #expect(rig.view.isOverControls(spot))
+
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: spot, in: rig.view))
+        let moved = CGPoint(x: spot.x - 40, y: spot.y - 30)
+        rig.view.mouseDragged(with: mouse(.leftMouseDragged, at: moved, in: rig.view))
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: moved, in: rig.view))
+
+        #expect(!rig.controller.isDragging)
+        #expect(rig.controller.state.annotations.isEmpty)
+        #expect(rig.controller.state.draft == nil)
+        #expect(rig.controller.region == whole)
+    }
+
+    @Test("nor is one that comes up from the card of the attributes")
+    func pressFromTheAttributeCard() throws {
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let rig = make([], region: whole, tool: .rectangle)
+        let card = try #require(rig.controller.layout.card?.frame)
+        let spot = CGPoint(x: card.minX + 3, y: card.midY)
+        #expect(rig.view.isOverControls(spot))
+
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: spot, in: rig.view))
+        rig.view.mouseDragged(
+            with: mouse(.leftMouseDragged, at: CGPoint(x: spot.x - 40, y: spot.y), in: rig.view))
+        rig.view.mouseUp(
+            with: mouse(.leftMouseUp, at: CGPoint(x: spot.x - 40, y: spot.y), in: rig.view))
+
+        #expect(!rig.controller.isDragging)
+        #expect(rig.controller.state.annotations.isEmpty)
+        #expect(rig.controller.region == whole)
+    }
+
+    @Test("a press on the picture goes on as before, and so does what follows it")
+    func pressOnThePicture() {
+        let rig = make([], tool: .rectangle)
+
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: CGPoint(x: 400, y: 300), in: rig.view))
+        #expect(rig.controller.isDragging)
+        rig.view.mouseDragged(
+            with: mouse(.leftMouseDragged, at: CGPoint(x: 500, y: 380), in: rig.view))
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: CGPoint(x: 500, y: 380), in: rig.view))
+
+        #expect(rig.controller.state.annotations.count == 1)
     }
 
     // MARK: Open, and Esc

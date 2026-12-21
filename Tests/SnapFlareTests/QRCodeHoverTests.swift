@@ -228,6 +228,75 @@ struct QRCodeHoverTests {
         #expect(hover.isPinned)
     }
 
+    @Test("a press on a card that is up only from hovering keeps it, as one on its badge does")
+    func pressOnTheCardKeepsIt() {
+        let (hover, clock) = make()
+        hover.badgeEntered(0)
+        clock.advance(by: afterShow)
+        hover.cardEntered()
+        #expect(!hover.isPinned)
+
+        hover.cardPressed()
+
+        #expect(hover.shown == 0)
+        #expect(hover.isPinned)
+        // The pointer going away, or the card moving from under it, does not take it down.
+        hover.cardExited()
+        hover.badgeExited(0)
+        clock.advance(by: 5)
+        #expect(hover.shown == 0)
+        #expect(hover.isPinned)
+    }
+
+    @Test("a press on the card stops the card that was about to go")
+    func pressStopsTheGoing() {
+        let (hover, clock) = make()
+        hover.badgeEntered(0)
+        clock.advance(by: afterShow)
+        hover.badgeExited(0)
+        #expect(clock.pending == 1)
+
+        hover.cardPressed()
+        clock.advance(by: 5)
+
+        #expect(hover.shown == 0)
+        #expect(clock.pending == 0)
+    }
+
+    @Test("a press on the card when none is up is nothing")
+    func pressOnTheCardWithNoCard() {
+        let (hover, clock) = make()
+        var told = 0
+        let subscription = hover.changed.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        hover.cardPressed()
+        // A card that was about to come is not brought up by a press on a card that is not there.
+        hover.badgeEntered(0)
+        hover.cardPressed()
+        #expect(hover.shown == nil)
+        #expect(!hover.isPinned)
+        clock.advance(by: afterShow)
+        #expect(hover.shown == 0)
+        #expect(!hover.isPinned)
+        #expect(told == 2)
+    }
+
+    @Test("a press on the card of a card that is kept already changes nothing and tells nothing")
+    func pressOnAKeptCard() {
+        let (hover, _) = make()
+        hover.badgePressed(1)
+        var told = 0
+        let subscription = hover.changed.sink { told += 1 }
+        defer { subscription.cancel() }
+
+        hover.cardPressed()
+
+        #expect(hover.shown == 1)
+        #expect(hover.isPinned)
+        #expect(told == 0)
+    }
+
     @Test("a hovered badge while a card is kept does not move it")
     func hoverDoesNotMoveAKeptCard() {
         let (hover, clock) = make()

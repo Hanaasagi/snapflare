@@ -82,6 +82,17 @@ final class QRCodeHover: ObservableObject {
         scheduleHide()
     }
 
+    /// A press on the card: it stays up, as it does after a press on its badge, whatever the
+    /// pointer does next, and whatever becomes of the room it is in: it is not taken down by a
+    /// card that grew from under the pointer. A press on a card that is not up is nothing.
+    func cardPressed() {
+        changing {
+            guard shown != nil else { return }
+            cancelPending()
+            isPinned = true
+        }
+    }
+
     /// A press on a badge: its card stays up, or, when it stayed already, goes.
     func badgePressed(_ index: Int) {
         changing {

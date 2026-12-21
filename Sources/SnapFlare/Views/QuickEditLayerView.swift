@@ -493,6 +493,9 @@ final class QuickEditLayerView: NSView {
     private var subscriptions: Set<AnyCancellable> = []
     /// Whether `settle` is waiting for the main loop (`settleSoon`).
     private var isSettling = false
+    /// Whether the press that is going on came up to the layer from the bar, the handle or a card
+    /// that is over the picture: it is not told to the controller, nor is what follows it.
+    private var pressIsOnControls = false
 
     /// - Parameters:
     ///   - controller: What the mouse and the keyboard are told to.
@@ -501,10 +504,13 @@ final class QuickEditLayerView: NSView {
     ///   - qrActions: What Copy and Open do on the card of a QR code. Open ends the editing, since
     ///     the panel covers the display and the page that opens would be behind it: a test passes
     ///     its own, which opens nothing.
+    ///   - qrScheduler: What times the card of a QR code: when it comes, when it goes. A test
+    ///     passes a clock that it moves by hand.
     init(
         controller: QuickEditController, locale: Locale = .current,
         cursorKeeper: CursorKeeper = CursorKeeper(),
-        qrActions: QRCodeOverlayView.Actions = .system
+        qrActions: QRCodeOverlayView.Actions = .system,
+        qrScheduler: any Scheduler = MainScheduler()
     ) {
         self.controller = controller
         self.locale = locale
@@ -535,7 +541,7 @@ final class QuickEditLayerView: NSView {
                     qrActions.open(url)
                     controller?.cancel()
                 }),
-            locale: locale)
+            locale: locale, scheduler: qrScheduler)
         super.init(frame: CGRect(origin: .zero, size: controller.display.frame.size))
 
         // The picture of the display is at the origin of the display, wherever the canvas puts
@@ -880,6 +886,13 @@ final class QuickEditLayerView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // A press that no button of the bar or of a card took comes up the chain of responders to
+        // here, from the view that was hit. It is not a press on the picture that the controls
+        // are over: it would draw, carry the selection or pull its edge under the bar, and the bar
+        // goes while that is done. The drag and the release that follow are not the picture's
+        // either.
+        pressIsOnControls = isOverControls(point(of: event))
+        if pressIsOnControls { return }
         // A click with Control held is a right click, which gives up.
         if event.modifierFlags.contains(.control) {
             controller.cancel()
@@ -892,6 +905,7 @@ final class QuickEditLayerView: NSView {
     }
 
     override func mouseDragged(with event: NSEvent) {
+        if pressIsOnControls { return }
         controller.pointerDragged(
             to: point(of: event), constrained: event.modifierFlags.contains(.shift),
             centered: event.modifierFlags.contains(.option))
@@ -899,6 +913,10 @@ final class QuickEditLayerView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        if pressIsOnControls {
+            pressIsOnControls = false
+            return
+        }
         controller.pointerUp(
             at: point(of: event), constrained: event.modifierFlags.contains(.shift),
             centered: event.modifierFlags.contains(.option))
