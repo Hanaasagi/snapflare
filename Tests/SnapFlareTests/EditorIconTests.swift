@@ -163,28 +163,41 @@ struct EditorIconTests {
         }
     }
 
-    @Test("The QR picture is the three squares of a code and a small one at the fourth corner")
+    @Test("The QR picture is a code: a big square with its dot, small squares, a bar and two dots")
     func theQRCodePicture() throws {
         let qr = try alphas(of: try picture("action.qrCode"), under: .aqua)
 
-        // The line of each big square, in the middle of each side, and its hollow inside.
+        // The big square at the top left: its line in the middle of each side, the dot at its
+        // heart, and the room between the two.
+        for (x, y) in [(3.0, 7.5), (7.5, 3.0), (12.0, 7.5), (7.5, 12.0), (7.5, 7.5)] {
+            #expect(alpha(qr, x: x, y: y) > 0.5, "the big square at (\(x), \(y))")
+        }
+        for (x, y) in [(5.0, 7.5), (7.5, 5.0), (10.0, 7.5), (7.5, 10.0)] {
+            #expect(alpha(qr, x: x, y: y) < 0.05, "the room round the dot at (\(x), \(y))")
+        }
+        // The three small squares, at the other three corners: a line on each side and a hollow
+        // that is as small as the bar is thick.
+        for (left, top) in [(17.0, 3.0), (3.0, 17.0), (17.0, 17.0)] {
+            for (x, y) in [
+                (left, top + 2), (left + 2, top), (left + 4, top + 2), (left + 2, top + 4),
+            ] {
+                #expect(alpha(qr, x: x, y: y) > 0.5, "the small square at (\(x), \(y))")
+            }
+            #expect(
+                alpha(qr, x: left + 2, y: top + 2) < 0.05,
+                "the hollow of the small square at (\(left), \(top))")
+        }
+        // The bar under the small square at the top right, and the two dots between the squares
+        // at the bottom.
+        for (x, y) in [(17.5, 12.0), (19.0, 12.0), (20.5, 12.0), (12.0, 17.0), (12.0, 21.0)] {
+            #expect(alpha(qr, x: x, y: y) > 0.5, "the bar and the dots at (\(x), \(y))")
+        }
+        // The room between the parts: the dots are two, and not a line.
         for (x, y) in [
-            (3.0, 6.0), (6.0, 3.0), (9.0, 6.0), (6.0, 9.0),  // top left
-            (15.0, 6.0), (18.0, 3.0), (21.0, 6.0), (18.0, 9.0),  // top right
-            (3.0, 18.0), (6.0, 15.0), (9.0, 18.0), (6.0, 21.0),  // bottom left
+            (14.5, 5.0), (14.5, 12.0), (19.0, 9.5), (12.0, 14.5), (12.0, 19.0), (9.5, 19.0),
+            (14.5, 19.0),
         ] {
-            #expect(alpha(qr, x: x, y: y) > 0.5, "the square at (\(x), \(y))")
-        }
-        for (x, y) in [(6.0, 6.0), (18.0, 6.0), (6.0, 18.0), (18.0, 18.0)] {
-            #expect(alpha(qr, x: x, y: y) < 0.05, "the hollow at (\(x), \(y))")
-        }
-        // The small square at the fourth corner, with a hollow of its own.
-        for (x, y) in [(16.0, 18.0), (20.0, 18.0), (18.0, 16.0), (18.0, 20.0)] {
-            #expect(alpha(qr, x: x, y: y) > 0.5, "the small square at (\(x), \(y))")
-        }
-        // The room between the squares.
-        for (x, y) in [(12.0, 6.0), (6.0, 12.0), (12.0, 12.0), (12.0, 18.0), (18.0, 12.0)] {
-            #expect(alpha(qr, x: x, y: y) < 0.05, "between the squares at (\(x), \(y))")
+            #expect(alpha(qr, x: x, y: y) < 0.05, "between the parts at (\(x), \(y))")
         }
         // As large as the pictures round it, and in the middle of its square.
         let box = try #require(inkBox(qr), "the QR picture")

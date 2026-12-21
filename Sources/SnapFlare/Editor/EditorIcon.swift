@@ -17,8 +17,10 @@ enum EditorIcon: Hashable, Sendable {
     case undo
     case redo
     case smartMosaic
-    /// The QR codes of the picture (F-019, M11.3): three squares of a code, and a small one for
-    /// the one it has at its fourth corner. The same picture is on the badges over the codes.
+    /// The QR codes of the picture (F-019, M11.3): the big square of a code with its dot, a small
+    /// one at each of two other corners and at the third, a bar and two dots between them. It is
+    /// drawn after the picture that the owner chose for it, on the grid of the others (a line of
+    /// 2 units, round ends), and is the same picture as on the badges over the codes.
     case qrCode
     /// The decoration of the picture: a frame round a smaller one (M10.3).
     case decorate
