@@ -42,7 +42,8 @@ final class QRCodeOutlineView: NSView {
 /// through everywhere but on the badges and the card, so the picture keeps every other click.
 ///
 /// A badge is as large at every zoom (`QRCodeGeometry`), and is not cut by the edge of the
-/// picture; the card is kept inside `cardArea`, under its badge or over it. The pointer on a badge
+/// picture; the card is kept inside `cardArea`, under its badge or over it, and stays on the side
+/// it first had while it grows or folds, as far as there is room there. The pointer on a badge
 /// brings the card up after a moment, and the pointer on the card keeps it (`QRCodeHover`).
 @MainActor
 final class QRCodeOverlayView: NSView {
@@ -93,8 +94,13 @@ final class QRCodeOverlayView: NSView {
     private(set) var card: QRCardHostingView<AnyView>?
     private var cardOf: (index: Int, code: QRCode)?
     var cardIndex: Int? { cardOf?.index }
-    private var cardModel: QRCardModel?
+    /// What the card keeps: whether it is shown all, and how much room it has.
+    private(set) var cardModel: QRCardModel?
+    /// Which side of its badge the card is on, once it has been put: it stays there while it fits.
+    private var cardSide: QRCodeGeometry.CardSide?
     private var subscriptions: Set<AnyCancellable> = []
+    /// What the card that is up is listened to by: it goes with the card.
+    private var cardSubscriptions: Set<AnyCancellable> = []
     private var followers: Set<AnyCancellable> = []
     private var monitor: Any?
     /// Whether clicks and keys are watched: while a card is kept up, and only in a window.
@@ -277,10 +283,19 @@ final class QRCodeOverlayView: NSView {
         if cardIndex != index || card == nil {
             makeCard(for: codes[index], index: index, of: codes.count)
         }
-        guard let card else { return }
-        let size = card.fittingSize
-        let frame = QRCodeGeometry.cardFrame(size: size, badge: badge, within: cardArea())
-        if card.frame != frame { card.frame = frame }
+        guard let card, let model = cardModel else { return }
+        // The card is put on the side of its badge that it is on, as long as it fits there: it
+        // is told how much room that side has, and says how large it is then. A card that moved
+        // to the other side when it grew went away from the pointer that was on it.
+        let placement = QRCodeGeometry.cardPlacement(
+            badge: badge, within: cardArea(), keeping: cardSide
+        ) { room in
+            if model.availableHeight != room { model.availableHeight = room }
+            card.layoutSubtreeIfNeeded()
+            return card.fittingSize
+        }
+        cardSide = placement.side
+        if card.frame != placement.frame { card.frame = placement.frame }
         card.isHidden = false
     }
 
@@ -301,6 +316,16 @@ final class QRCodeOverlayView: NSView {
             }
         }
         host.onSizeChange = { [weak self] in self?.needsLayout = true }
+        // SwiftUI tells through the hosting view that the card has another size, but not always
+        // (a window that no screen shows does not), and a card that is not placed again keeps
+        // the size it had. So the card is placed again when it is shown all or folded: this is
+        // the only thing that changes its size, besides the room it is given.
+        model.$isExpanded
+            .dropFirst()
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.needsLayout = true }
+            }
+            .store(in: &cardSubscriptions)
         addSubview(host)
         card = host
         cardModel = model
@@ -340,10 +365,15 @@ final class QRCodeOverlayView: NSView {
     }
 
     private func removeCard() {
+        cardSubscriptions.removeAll()
+        // A card that has gone tells nothing: it may be kept alive a while by what SwiftUI holds.
+        card?.onSizeChange = nil
+        card?.onHover = nil
         card?.removeFromSuperview()
         card = nil
         cardModel = nil
         cardOf = nil
+        cardSide = nil
     }
 
     /// A shadow under the card, which follows what the card shows.

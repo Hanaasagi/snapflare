@@ -62,6 +62,23 @@ struct QRCodeOverlayTests {
         return Rig(overlay: overlay, scan: scan, clock: clock, log: log)
     }
 
+    /// The overlay as the content of a window that is far from any screen, which has had the turns
+    /// of the run loop that SwiftUI wants; in such a window `needsLayout` is what it says.
+    private func inAWindow(_ rig: Rig) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(x: -30_000, y: -30_000, width: 800, height: 600),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = rig.overlay
+        window.orderFrontRegardless()
+        for _ in 0..<4 {
+            rig.overlay.layoutSubtreeIfNeeded()
+            RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.02))
+        }
+        return window
+    }
+
     // MARK: Badges
 
     @Test("each code has a badge in the middle of it, as large as a button of the bars")
@@ -231,7 +248,9 @@ struct QRCodeOverlayTests {
         let badge = rig.overlay.badges[1].frame
         #expect(
             card.frame
-                == QRCodeGeometry.cardFrame(size: card.fittingSize, badge: badge, within: area))
+                == QRCodeGeometry.cardPlacement(
+                    badge: badge, within: area, size: { _ in card.fittingSize }
+                ).frame)
         // There is room under the badge, so the card is under it.
         #expect(card.frame.minY == badge.maxY + QRCodeGeometry.cardGap)
         #expect(card.superview === rig.overlay)
@@ -247,6 +266,187 @@ struct QRCodeOverlayTests {
 
         let card = try #require(rig.overlay.card)
         #expect(room.contains(card.frame))
+    }
+
+    // MARK: Which side of its badge the card is on
+
+    /// A text that is long, so that its card has a chevron and can be shown all.
+    private var longText: String {
+        (1...60).map { "Line \($0) of a long text that a QR code can hold." }.joined(
+            separator: "\n")
+    }
+
+    /// A code with a long text, and the badge of it at `y`, in the middle of it across: (386, y).
+    private func tall(badgeAt y: CGFloat) -> QRCode {
+        QRCode(
+            payload: QRPayload(decoded: longText),
+            rect: CGRect(x: 350, y: y - 36, width: 100, height: 100))
+    }
+
+    @Test("a card that is shown all grows down, as far as there is room, and is not put over")
+    func growingCardStaysUnder() throws {
+        // The badge is at 356 to 384: under it there are 200 points, and over it 340.
+        let rig = make([tall(badgeAt: 356)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        let badge = rig.overlay.badges[0].frame
+        let top = badge.maxY + QRCodeGeometry.cardGap
+        #expect(badge == CGRect(x: 386, y: 356, width: 28, height: 28))
+        #expect(card.frame.minY == top)
+        #expect(card.frame.height == QRCodeCardView.foldedHeight(lines: 2))
+
+        try #require(rig.overlay.cardModel).isExpanded = true
+        rig.overlay.refresh()
+
+        #expect(card.frame.minY == top, "it grew down, from where it was")
+        #expect(card.frame.maxY == 592, "as far as the room goes: the margin of the area")
+        #expect(rig.overlay.cardModel?.availableHeight == 200)
+    }
+
+    @Test("a card that is over its badge stays over it when it is shown all")
+    func growingCardStaysOver() throws {
+        // The badge is at 500 to 528: under it there are 56 points, and over it 484.
+        let rig = make([tall(badgeAt: 500)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        let badge = rig.overlay.badges[0].frame
+        #expect(card.frame.maxY == badge.minY - QRCodeGeometry.cardGap, "over, to begin with")
+
+        try #require(rig.overlay.cardModel).isExpanded = true
+        rig.overlay.refresh()
+
+        #expect(card.frame.maxY == badge.minY - QRCodeGeometry.cardGap, "and it grew upward")
+        #expect(card.frame.height == QRCodeCardView.chrome + QRCodeCardView.maxContentHeight)
+    }
+
+    @Test("a card that is folded again goes back to the size it was, on the side it was on")
+    func foldingKeepsTheSide() throws {
+        let rig = make([tall(badgeAt: 356)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        let folded = card.frame
+        let model = try #require(rig.overlay.cardModel)
+
+        model.isExpanded = true
+        rig.overlay.refresh()
+        model.isExpanded = false
+        rig.overlay.refresh()
+
+        #expect(card.frame == folded)
+    }
+
+    @Test("a card that is shown all or folded has the overlay place it again, as it must")
+    func cardAsksToBePlacedAgain() throws {
+        // SwiftUI says that the card has another size through its hosting view, but not always
+        // (in a window that is shown it does, in one that no screen shows it does not), and a
+        // card that is not placed again is left at the size it had: so the card has itself
+        // placed again, whatever SwiftUI says.
+        let rig = make([tall(badgeAt: 356)])
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.hoverUntilTheCardIsUp(0)
+        let model = try #require(rig.overlay.cardModel)
+        try #require(rig.overlay.card).onSizeChange = nil
+        rig.overlay.layoutSubtreeIfNeeded()
+        rig.overlay.needsLayout = false
+
+        model.isExpanded = true
+        #expect(rig.overlay.needsLayout, "shown all")
+
+        rig.overlay.layoutSubtreeIfNeeded()
+        rig.overlay.needsLayout = false
+        model.isExpanded = false
+        #expect(rig.overlay.needsLayout, "folded")
+    }
+
+    @Test("a card that has gone does not have the overlay place anything")
+    func goneCardAsksForNothing() throws {
+        let rig = make([tall(badgeAt: 356)])
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.hoverUntilTheCardIsUp(0)
+        let model = try #require(rig.overlay.cardModel)
+        let host = try #require(rig.overlay.card)
+        rig.hover.dismiss()
+        #expect(rig.overlay.card == nil)
+        rig.overlay.layoutSubtreeIfNeeded()
+        rig.overlay.needsLayout = false
+
+        model.isExpanded = true
+        host.invalidateIntrinsicContentSize()
+
+        #expect(!rig.overlay.needsLayout)
+    }
+
+    @Test("the card is told how much room it has on its side, which is what it grows into")
+    func cardIsToldItsRoom() throws {
+        let rig = make([tall(badgeAt: 356), tall(badgeAt: 500)])
+        let near = rig.overlay.badges[0].frame
+        let low = rig.overlay.badges[1].frame
+
+        rig.hoverUntilTheCardIsUp(0)
+        #expect(
+            rig.overlay.cardModel?.availableHeight
+                == QRCodeGeometry.cardRoom(on: .under, badge: near, within: area))
+        rig.hover.dismiss()
+
+        rig.hoverUntilTheCardIsUp(1)
+        #expect(
+            rig.overlay.cardModel?.availableHeight
+                == QRCodeGeometry.cardRoom(on: .over, badge: low, within: area))
+    }
+
+    @Test("the side of a card is decided again for the card of another code")
+    func sideIsDecidedAgain() throws {
+        let rig = make([tall(badgeAt: 100), tall(badgeAt: 500)])
+        rig.hoverUntilTheCardIsUp(1)
+        let first = try #require(rig.overlay.card)
+        let low = rig.overlay.badges[1].frame
+        #expect(first.frame.maxY == low.minY - QRCodeGeometry.cardGap, "over, where it is low")
+        rig.overlay.badges[1].onHover?(false)
+        rig.clock.advance(by: QRCodeHover.hideDelay + 0.01)
+        #expect(rig.overlay.card == nil)
+
+        rig.hoverUntilTheCardIsUp(0)
+
+        let second = try #require(rig.overlay.card)
+        let high = rig.overlay.badges[0].frame
+        #expect(second.frame.minY == high.maxY + QRCodeGeometry.cardGap, "under, where it is high")
+    }
+
+    @Test("a card whose badge moves to where there is no room under it goes over the badge")
+    func cardMovesWithItsBadge() throws {
+        let rig = make([tall(badgeAt: 356)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        #expect(card.frame.minY > rig.overlay.badges[0].frame.maxY)
+
+        // 150 points down: 50 are left under the badge, and the card is 60 high.
+        rig.overlay.place = { $0.offsetBy(dx: 0, dy: 150) }
+        rig.overlay.refresh()
+
+        let badge = rig.overlay.badges[0].frame
+        #expect(badge.minY == 506)
+        #expect(card.frame.maxY == badge.minY - QRCodeGeometry.cardGap)
+    }
+
+    @Test("a card in a room that gets smaller holds less of its content, and keeps its side")
+    func smallerRoomShrinksTheCard() throws {
+        let rig = make([tall(badgeAt: 356)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        try #require(rig.overlay.cardModel).isExpanded = true
+        rig.overlay.refresh()
+        #expect(card.frame.height == 200)
+        let top = card.frame.minY
+
+        // The area ends at 500: under the badge there are 100 points between 392 and 492.
+        rig.overlay.cardArea = { CGRect(x: 0, y: 0, width: 800, height: 500) }
+        rig.overlay.refresh()
+
+        #expect(card.frame.minY == top)
+        #expect(card.frame.height == 100)
+        #expect(rig.overlay.cardModel?.availableHeight == 100)
     }
 
     @Test("the card goes a moment after the pointer has left the badge, and not before")

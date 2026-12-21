@@ -24,6 +24,16 @@ struct QRCodeQuickEditTests {
     private let outside = QRCode(
         payload: QRPayload(decoded: "Hello, SnapFlare!"),
         rect: CGRect(x: 50, y: 50, width: 100, height: 100))
+    /// A text of many lines in the same place as `inside`: its card has a chevron.
+    private let note = QRCode(
+        payload: QRPayload(
+            decoded: (1...40).map { "Line \($0) of a long text." }.joined(separator: "\n")),
+        rect: CGRect(x: 350, y: 250, width: 100, height: 100))
+    /// The same near the lower edge of the selection: under its badge there is little room.
+    private let lowNote = QRCode(
+        payload: QRPayload(
+            decoded: (1...40).map { "Line \($0) of a long text." }.joined(separator: "\n")),
+        rect: CGRect(x: 350, y: 395, width: 100, height: 100))
 
     @MainActor
     private final class Log {
@@ -403,6 +413,126 @@ struct QRCodeQuickEditTests {
             #expect(rig.overlay.card?.frame == frame, "and has not moved by itself: \(tool)")
             #expect(rig.log.results.isEmpty, "\(tool)")
         }
+    }
+
+    /// The middle of the chevron of the card of a text that is folded, where a press shows all of
+    /// it: before the line, which is before the one button there is.
+    private func chevronSpot(of card: NSView) -> CGPoint {
+        let side = QRCodeCardView.buttonSide
+        let inset =
+            QRCodeCardView.width - QRCodeCardView.trailing - side - QRCodeCardView.dividerSpace
+            - side / 2
+        return CGPoint(
+            x: card.frame.minX + inset, y: card.frame.minY + QRCodeCardView.rowInset + side / 2)
+    }
+
+    @Test("the chevron of the card shows all of it where it is, and the bar and the selection stay")
+    func chevronPress() throws {
+        for tool in [EditorTool.pen, .rectangle, .select] {
+            let rig = make([note], tool: tool)
+            let window = inAWindow(rig)
+            defer { window.orderOut(nil) }
+            rig.overlay.hover.badgePressed(0)
+            settle(rig)
+            let card = try #require(rig.overlay.card, "\(tool)")
+            let folded = card.frame
+            let before = rig.controller.region
+
+            send(.leftMouseDown, at: chevronSpot(of: card), in: rig, of: window)
+            send(.leftMouseUp, at: chevronSpot(of: card), in: rig, of: window)
+            settle(rig)
+
+            #expect(rig.overlay.cardModel?.isExpanded == true, "unfolded: \(tool)")
+            #expect(rig.overlay.card === card, "the same card, not another: \(tool)")
+            #expect(card.frame.minY == folded.minY, "it grew from where it was: \(tool)")
+            #expect(card.frame.height > folded.height, "\(tool)")
+            #expect(rig.controller.layout.bar != nil, "the bar stays: \(tool)")
+            #expect(!rig.overlay.isHidden, "\(tool)")
+            #expect(!rig.controller.isDragging, "\(tool)")
+            #expect(rig.controller.region == before, "the selection did not move: \(tool)")
+            #expect(rig.log.results.isEmpty, "\(tool)")
+        }
+    }
+
+    @Test("a press on the chevron of a card that is up from hovering keeps it, and unfolds it")
+    func chevronPressOnAHoveredCard() throws {
+        let rig = make([note], tool: .pen)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.overlay.hover.badgeEntered(0)
+        rig.clock.advance(by: QRCodeHover.showDelay + 0.01)
+        settle(rig)
+        let card = try #require(rig.overlay.card)
+        #expect(!rig.overlay.hover.isPinned)
+
+        send(.leftMouseDown, at: chevronSpot(of: card), in: rig, of: window)
+        send(.leftMouseUp, at: chevronSpot(of: card), in: rig, of: window)
+        settle(rig)
+        #expect(rig.overlay.cardModel?.isExpanded == true)
+        #expect(rig.overlay.hover.isPinned)
+
+        // The pointer leaves, and the time for the card to go passes: it was pressed, it is kept.
+        rig.overlay.hover.cardExited()
+        rig.overlay.hover.badgeExited(0)
+        rig.clock.advance(by: QRCodeHover.hideDelay + 5)
+        #expect(rig.overlay.card === card)
+        #expect(rig.controller.layout.bar != nil)
+    }
+
+    @Test("every spot of a card that is shown all is the card's, and the picture gets none")
+    func shownCardTakesItsWholeArea() throws {
+        // A press on the words is taken by the text of SwiftUI, which then waits for the mouse in
+        // a loop of its own and does not come back to a test: so the spots are asked for, and not
+        // pressed. What is under a spot is what a press on it reaches.
+        for tool in [EditorTool.pen, .rectangle, .select] {
+            let rig = make([note], tool: tool)
+            let window = inAWindow(rig)
+            defer { window.orderOut(nil) }
+            rig.overlay.hover.badgePressed(0)
+            settle(rig)
+            let card = try #require(rig.overlay.card, "\(tool)")
+            try #require(rig.overlay.cardModel).isExpanded = true
+            settle(rig)
+            let shown = card.frame
+            #expect(shown.height > 100, "shown all: \(tool)")
+
+            for column in 0..<8 {
+                for row in 0..<12 {
+                    let spot = CGPoint(
+                        x: shown.minX + shown.width * (CGFloat(column) + 0.5) / 8,
+                        y: shown.minY + shown.height * (CGFloat(row) + 0.5) / 12)
+                    let asked = rig.view.superview.map { rig.view.convert(spot, to: $0) } ?? spot
+                    let hit = rig.view.hitTest(asked)
+                    #expect(
+                        hit != nil && hit !== rig.view && hit?.isDescendant(of: card) == true,
+                        "the card is not what is under \(spot): \(tool)")
+                }
+            }
+        }
+    }
+
+    @Test("a card near the lower edge is shown all under its badge, within the room it has")
+    func cardNearTheEdgeStaysUnder() throws {
+        let rig = make([lowNote], tool: .pen)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.overlay.hover.badgePressed(0)
+        settle(rig)
+        let card = try #require(rig.overlay.card)
+        let badge = rig.overlay.badges[0].frame
+        #expect(card.frame.minY == badge.maxY + QRCodeGeometry.cardGap, "under it, to begin with")
+
+        send(.leftMouseDown, at: chevronSpot(of: card), in: rig, of: window)
+        send(.leftMouseUp, at: chevronSpot(of: card), in: rig, of: window)
+        settle(rig)
+
+        let area = rig.controller.visibleArea.insetBy(dx: 8, dy: 8)
+        #expect(rig.overlay.cardModel?.isExpanded == true)
+        #expect(card.frame.minY == badge.maxY + QRCodeGeometry.cardGap, "still under it")
+        #expect(area.contains(card.frame), "\(card.frame) is not in \(area)")
+        #expect(card.frame.maxY == area.maxY, "and as far down as the room goes")
+        #expect(rig.overlay.card === card)
+        #expect(rig.controller.layout.bar != nil)
     }
 
     @Test("the right button on the card does not give the editing up, and keeps the card")
