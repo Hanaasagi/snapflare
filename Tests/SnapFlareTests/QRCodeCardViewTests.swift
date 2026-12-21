@@ -308,13 +308,14 @@ struct QRCodeCardViewTests {
     }
 
     /// How many pixels of `box` in `image`, which is counted from the top left, are not those of
-    /// `icon` drawn alone at `size` in a button of the same box, as the card draws it.
+    /// `icon` drawn alone at `size`, in `tint`, in a button of the same box, as the card draws it.
     private func unlike(
-        _ icon: EditorIcon, size: CGFloat, in image: RenderedImage, at box: CGRect
+        _ icon: EditorIcon, size: CGFloat, in image: RenderedImage, at box: CGRect,
+        tint: Color = .primary
     ) -> Int? {
         guard
             let alone = RenderedImage(
-                EditorIconView(icon: icon, size: size).foregroundStyle(Color.primary)
+                EditorIconView(icon: icon, size: size).foregroundStyle(tint)
                     .frame(width: box.width, height: box.height).background(Color.white))
         else { return nil }
         var count = 0
@@ -534,6 +535,12 @@ struct QRCodeCardViewTests {
 
         #expect(greens(before) == 0)
         #expect(greens(after) > 8)
+        // What is green is the check, and not the picture of Copy that has gone green.
+        #expect(unlike(.copy, size: 16, in: before, at: box) == 0, "Copy before")
+        #expect(unlike(.confirm, size: 16, in: after, at: box, tint: .green) == 0, "the check")
+        #expect(
+            (unlike(.copy, size: 16, in: after, at: box, tint: .green) ?? 0) > 20,
+            "not Copy, even in green")
     }
 
     @Test("a folded text has the edges of two sheets under it, and no other card has")
