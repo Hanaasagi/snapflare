@@ -296,7 +296,6 @@ final class QRCodeOverlayView: NSView {
         }
         cardSide = placement.side
         if card.frame != placement.frame { card.frame = placement.frame }
-        card.isHidden = false
     }
 
     private func makeCard(for code: QRCode, index: Int, of count: Int) {
@@ -391,7 +390,7 @@ final class QRCodeOverlayView: NSView {
     /// the picture.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = superview.map { convert(point, from: $0) } ?? point
-        if let card, !card.isHidden, card.frame.contains(local) {
+        if let card, card.frame.contains(local) {
             return card.hitTest(local) ?? card
         }
         for badge in badges.reversed() where !badge.isHidden && badge.frame.contains(local) {
@@ -415,7 +414,7 @@ final class QRCodeOverlayView: NSView {
 
     /// Whether the card is up at `point`, which is a point of this view.
     private func isOnCard(_ point: CGPoint) -> Bool {
-        guard let card, !card.isHidden else { return false }
+        guard let card else { return false }
         return card.frame.contains(point)
     }
 
