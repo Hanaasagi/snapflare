@@ -376,6 +376,9 @@ struct QRCodeOverlayTests {
         host.invalidateIntrinsicContentSize()
 
         #expect(!rig.overlay.needsLayout)
+        // Nor does it tell where the pointer is: a view that SwiftUI still holds is not heard.
+        #expect(host.onSizeChange == nil)
+        #expect(host.onHover == nil)
     }
 
     @Test("the card is told how much room it has on its side, which is what it grows into")

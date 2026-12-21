@@ -635,6 +635,25 @@ struct QRCodeQuickEditTests {
         #expect(rig.controller.region == whole)
     }
 
+    @Test("what follows a press on the bar does not set the cursor of the picture it goes over")
+    func pressFromTheBarLeavesTheCursor() throws {
+        let whole = CGRect(x: 0, y: 0, width: 1000, height: 700)
+        let rig = make([], region: whole, tool: .pen)
+        let bar = try #require(rig.controller.layout.bar)
+        let spot = CGPoint(x: bar.maxX - 3, y: bar.midY)
+        rig.view.mouseDown(with: mouse(.leftMouseDown, at: spot, in: rig.view))
+        let before = rig.applied.all.count
+
+        // Over the picture under the bar the cursor would be the pen's, if this were a drag of
+        // the picture, and it is not: it began on the bar.
+        let over = CGPoint(x: spot.x - 40, y: spot.y + 300)
+        rig.view.mouseDragged(with: mouse(.leftMouseDragged, at: over, in: rig.view))
+        #expect(rig.applied.all.count == before, "the drag")
+
+        rig.view.mouseUp(with: mouse(.leftMouseUp, at: over, in: rig.view))
+        #expect(rig.applied.all.count == before, "the release")
+    }
+
     @Test("a press on the picture goes on as before, and so does what follows it")
     func pressOnThePicture() {
         let rig = make([], tool: .rectangle)

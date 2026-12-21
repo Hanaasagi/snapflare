@@ -58,6 +58,17 @@ struct QRCodeCardViewTests {
         #expect(QRCodeCardView.actions(for: QRPayload(decoded: "  \n ")).isEmpty)
     }
 
+    @Test("the chevron says what it does: Show All on a folded card, Show Less on one shown all")
+    func chevronTitle() {
+        let english = Locale(identifier: "en")
+        let chinese = Locale(identifier: "zh-Hans")
+
+        #expect(QRCodeCardView.chevronTitle(unfolded: false, locale: english) == "Show All")
+        #expect(QRCodeCardView.chevronTitle(unfolded: true, locale: english) == "Show Less")
+        #expect(QRCodeCardView.chevronTitle(unfolded: false, locale: chinese) == "展开")
+        #expect(QRCodeCardView.chevronTitle(unfolded: true, locale: chinese) == "收起")
+    }
+
     @Test("a card says which code it is of only when there are several")
     func position() {
         #expect(QRCodeCardView.position(ofCode: 0, in: 1) == nil)
@@ -161,6 +172,39 @@ struct QRCodeCardViewTests {
         #expect(size(longAddress, room: 10).height == 38)
     }
 
+    @Test("a card in a room that is taller than it is stays as high as it is, and does not fill it")
+    func roomDoesNotStretchTheCard() {
+        for expanded in [false, true] {
+            let model = QRCardModel(scheduler: ManualScheduler())
+            model.isExpanded = expanded
+            let controller = NSHostingController(
+                rootView: QRCodeCardView(payload: QRPayload(decoded: threeLines), model: model))
+
+            // 900 points are offered, and the part that scrolls would take 220 of them.
+            let asked = controller.sizeThatFits(in: CGSize(width: 300, height: 900))
+
+            #expect(asked.height == size(threeLines, expanded: expanded).height, "\(expanded)")
+        }
+    }
+
+    @Test("the note of a code that is not read has a sign before it, and room between them")
+    func unreadableHasASign() throws {
+        let image = try #require(render(nil))
+
+        func inked(_ columns: Range<Int>) -> Bool {
+            columns.contains { column in
+                (0..<image.height).contains { row in
+                    let pixel = image.pixel(column: column, row: row)
+                    return Int(pixel.red) + Int(pixel.green) + Int(pixel.blue) < 600
+                }
+            }
+        }
+        // The sign is a triangle at the left edge, then there is room, and then the words.
+        #expect(inked(14..<24), "the sign")
+        #expect(!inked(29..<34), "the room between the sign and the words")
+        #expect(inked(40..<60), "the words")
+    }
+
     @Test("a code that is not read has a card with a note, of about a row, and no buttons")
     func unreadableSize() {
         let card = size(nil)
@@ -253,12 +297,59 @@ struct QRCodeCardViewTests {
         #expect(boxes.copy.width == QRCodeCardView.buttonSide)
         // The pictures are as large as each other, give or take a pixel of the edge...
         #expect(abs(copy.width - open.width) <= 1 && abs(copy.height - open.height) <= 1)
-        // ... as large as the drawing is: 20 of the 24 units of 16 points...
-        #expect(abs(copy.width - 20.0 / 24 * QRCodeCardView.iconSize) <= 1.5, "\(copy)")
+        // ... as large as the drawing is: 20 of the 24 units of 16 points (the size that the
+        // bars give a picture is written out here, not read from the card)...
+        #expect(abs(copy.width - 20.0 / 24 * 16) <= 1.5, "\(copy)")
+        #expect(abs(open.width - 20.0 / 24 * 16) <= 1.5, "\(open)")
         // ... and each is in the middle of its button.
         for (box, picture) in [(boxes.copy, copy), (boxes.open, open)] {
             #expect(abs(picture.midX - box.midX) <= 1 && abs(picture.midY - box.midY) <= 1)
         }
+    }
+
+    /// How many pixels of `box` in `image`, which is counted from the top left, are not those of
+    /// `icon` drawn alone at `size` in a button of the same box, as the card draws it.
+    private func unlike(
+        _ icon: EditorIcon, size: CGFloat, in image: RenderedImage, at box: CGRect
+    ) -> Int? {
+        guard
+            let alone = RenderedImage(
+                EditorIconView(icon: icon, size: size).foregroundStyle(Color.primary)
+                    .frame(width: box.width, height: box.height).background(Color.white))
+        else { return nil }
+        var count = 0
+        for row in 0..<Int(box.height) {
+            for column in 0..<Int(box.width) {
+                let mine = image.pixel(column: Int(box.minX) + column, row: Int(box.minY) + row)
+                let theirs = alone.pixel(column: column, row: row)
+                let off = [
+                    Int(mine.red) - Int(theirs.red), Int(mine.green) - Int(theirs.green),
+                    Int(mine.blue) - Int(theirs.blue),
+                ]
+                if off.contains(where: { abs($0) > 24 }) { count += 1 }
+            }
+        }
+        return count
+    }
+
+    @Test("each button has the picture of its own, drawn as it is drawn alone")
+    func buttonsHaveTheirOwnPictures() throws {
+        let link = try #require(render("https://example.com"))
+        let copy = buttonBox(1)
+        let open = buttonBox(0)
+
+        #expect(unlike(.copy, size: 16, in: link, at: copy) == 0, "Copy")
+        #expect(unlike(.openLink, size: 16, in: link, at: open) == 0, "Open")
+        // The two pictures can be told apart here: the one of the other button is not it.
+        #expect((unlike(.copy, size: 16, in: link, at: open) ?? 0) > 20, "Open is not Copy")
+        #expect((unlike(.openLink, size: 16, in: link, at: copy) ?? 0) > 20, "Copy is not Open")
+    }
+
+    @Test("a chevron has the picture of a chevron, and points down on a card that is folded")
+    func chevronHasItsPicture() throws {
+        let folded = try #require(render(longAddress))
+
+        #expect(unlike(.chevronDown, size: 14, in: folded, at: chevronBox(buttons: 2)) == 0)
     }
 
     @Test("the chevron is in the middle of a button as the others are, and as the picture says")
@@ -269,8 +360,9 @@ struct QRCodeCardViewTests {
         let ink = try #require(ink(of: image, in: chevron))
 
         #expect(abs(ink.midX - chevron.midX) <= 1 && abs(ink.midY - chevron.midY) <= 1)
-        // A chevron is wider than it is high: 14 by 8 units of 14 points.
+        // A chevron is wider than it is high: 14 by 8 units of 24, at 14 points.
         #expect(ink.width > ink.height)
+        #expect(abs(ink.width - 14.0 / 24 * 14) <= 1.5, "\(ink)")
     }
 
     /// Whether `column` has a dark pixel in `rows`.
@@ -279,6 +371,15 @@ struct QRCodeCardViewTests {
             let pixel = image.pixel(column: column, row: row)
             return Int(pixel.red) + Int(pixel.green) + Int(pixel.blue) < 420
         }
+    }
+
+    @Test("a card that is not folded has no chevron: there is nothing more to show")
+    func noChevronOnACardThatIsWhole() throws {
+        let link = try #require(render("https://example.com"))
+        let text = try #require(render("Hello, SnapFlare!"))
+
+        #expect(ink(of: link, in: chevronBox(buttons: 2)) == nil, "a link")
+        #expect(ink(of: text, in: chevronBox(buttons: 1)) == nil, "a text")
     }
 
     @Test("the chevron points down on a card that is folded, and up on one that is shown all")
@@ -318,6 +419,41 @@ struct QRCodeCardViewTests {
         #expect(host < 70, "the host is dark: \(host)")
         #expect(rest > host + 30, "the rest is lighter: \(rest) over \(host)")
         #expect(scheme > host + 30, "so is the scheme: \(scheme) over \(host)")
+    }
+
+    /// The first and the last of the columns of `columns`, in which `image` has a pixel darker
+    /// than `level` in `rows`: how far the words that are that dark go.
+    private func darkExtent(
+        _ image: RenderedImage, columns: Range<Int>, rows: Range<Int>, below level: Int = 100
+    ) -> ClosedRange<Int>? {
+        let dark = columns.filter { column in
+            rows.contains { Int(image.pixel(column: column, row: $0).red) < level }
+        }
+        guard let first = dark.first, let last = dark.last else { return nil }
+        return first...last
+    }
+
+    @Test("the host of an address is set in a heavier weight than the words round it")
+    func hostIsSemibold() throws {
+        let image = try #require(render("https://mmmmmmmmmm/p"))
+        // The host is the only part of the words that is as dark as that: the rest is lighter.
+        let shown = try #require(darkExtent(image, columns: 0..<200, rows: 8..<30))
+
+        func alone(_ weight: Font.Weight) throws -> Int {
+            let image = try #require(
+                RenderedImage(
+                    Text(verbatim: "mmmmmmmmmm")
+                        .font(.system(size: QRCodeCardView.fontSize, weight: weight))
+                        .foregroundStyle(Color.primary).padding(6).background(Color.white)))
+            return try #require(
+                darkExtent(image, columns: 0..<image.width, rows: 0..<image.height)
+            ).count
+        }
+        let semibold = try alone(.semibold)
+        let regular = try alone(.regular)
+
+        #expect(semibold >= regular + 4, "the weights can be told apart: \(semibold), \(regular)")
+        #expect(abs(shown.count - semibold) <= 1, "the host is \(shown.count) wide")
     }
 
     @Test("an address that is no more than its host is all in one color, as a text is")
@@ -474,16 +610,31 @@ struct QRCodeCardViewTests {
 
         /// A press and a release of the left button at `point`, which is of the card, from its
         /// top left.
+        ///
+        /// A press on text that can be selected does not return before the button is up, and a
+        /// test cannot lift it while it is inside the press: a timer posts the release, so that
+        /// a press that missed its button is a test that fails, not one that never ends.
         func click(at point: CGPoint) {
-            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                let event = NSEvent.mouseEvent(
-                    with: type, location: content.convert(point, to: nil), modifierFlags: [],
+            let location = content.convert(point, to: nil)
+            func mouse(_ type: NSEvent.EventType) -> NSEvent? {
+                NSEvent.mouseEvent(
+                    with: type, location: location, modifierFlags: [],
                     timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                     clickCount: 1, pressure: 1)
-                if let event { NSApp.sendEvent(event) }
-                settle()
             }
+            guard let down = mouse(.leftMouseDown), let up = mouse(.leftMouseUp) else { return }
+
+            nonisolated(unsafe) let release = up
+            let rescue = Timer(timeInterval: 5, repeats: false) { _ in
+                MainActor.assumeIsolated { NSApp.postEvent(release, atStart: true) }
+            }
+            RunLoop.current.add(rescue, forMode: .common)
+            NSApp.sendEvent(down)
+            rescue.invalidate()
+            settle()
+            NSApp.sendEvent(up)
+            settle()
         }
     }
 
@@ -527,6 +678,35 @@ struct QRCodeCardViewTests {
         #expect(stage.pressed.copied == 1 && stage.pressed.opened == 0)
         stage.click(at: middle(of: buttonBox(0)))
         #expect(stage.pressed.copied == 1 && stage.pressed.opened == 1)
+    }
+
+    @Test("the last button ends 6 points from the end of the row, and a press past that is nothing")
+    func lastButtonEndsSixPointsFromTheEnd() {
+        let stage = stage(longAddress)
+        defer { stage.window.orderOut(nil) }
+
+        // The row is 300 points wide and Open is the last button: it is 266 to 294, 5 points
+        // below the top and 28 high.
+        stage.click(at: CGPoint(x: 292, y: 19))
+        #expect(stage.pressed.opened == 1, "two points inside the end of Open")
+
+        stage.click(at: CGPoint(x: 296, y: 19))
+        #expect(stage.pressed.opened == 1, "two points past it is the room at the end of the row")
+        #expect(stage.pressed.copied == 0)
+    }
+
+    @Test("the line before the buttons has 9 points to itself, which are not the chevron's")
+    func chevronEndsNinePointsBeforeTheButtons() {
+        let stage = stage(longAddress)
+        defer { stage.window.orderOut(nil) }
+
+        // The buttons begin at 238, and the 9 points before them, 229 to 238, are the line's.
+        stage.click(at: CGPoint(x: 232, y: 19))
+        #expect(!stage.model.isExpanded, "the room of the line is not a button")
+
+        // The chevron is 28 points wide and ends where that room begins: 201 to 229.
+        stage.click(at: CGPoint(x: 226, y: 19))
+        #expect(stage.model.isExpanded)
     }
 
     @Test("a text has one button, and it is Copy: where Open is for a link there is nothing")

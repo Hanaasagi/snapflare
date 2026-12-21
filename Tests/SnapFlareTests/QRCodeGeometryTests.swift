@@ -352,6 +352,23 @@ struct QRCodeGeometryTests {
         #expect(placement.frame.maxY == badge.minY - 8)
     }
 
+    @Test("a card that fits as it is on the other side goes there, and is not cut to a larger room")
+    func fitsWholeOnTheSideThatHasLess() {
+        // Under the badge there are 456 points and over it 84. With 456 the card asks for 500,
+        // which it does not have; with 84 it asks for 60, which it does.
+        let badge = CGRect(x: 386, y: 100, width: 28, height: 28)
+        let asks: (CGFloat) -> CGSize = { room in CGSize(width: 300, height: room >= 400 ? 500 : 60)
+        }
+
+        let placement = QRCodeGeometry.cardPlacement(
+            badge: badge, within: bounds, keeping: .under, size: asks)
+
+        #expect(QRCodeGeometry.cardRoom(on: .under, badge: badge, within: bounds) == 456)
+        #expect(QRCodeGeometry.cardRoom(on: .over, badge: badge, within: bounds) == 84)
+        #expect(placement.side == .over)
+        #expect(placement.frame == CGRect(x: 250, y: 32, width: 300, height: 60))
+    }
+
     @Test("the kept side is asked first, and the other one only if the card does not fit there")
     func asksTheKeptSideFirst() {
         let low = CGRect(x: 386, y: 500, width: 28, height: 28)

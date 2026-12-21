@@ -42,6 +42,13 @@ struct QRBadgeTests {
         // with round corners is still in its blue.
         let diagonal = image.pixel(column: bleed + 23, row: bleed + 23)
         #expect(diagonal.red > 200 && diagonal.green > 200 && diagonal.blue > 200)
+        // Past the edge of the circle, 10.5 points from the middle each way, which is 14.8 from
+        // it, a square with corners of 8 points would still be in its blue, and so be the badge
+        // of the first of the pictures that was tried: the picture shows through here.
+        for (column, row) in [(3, 3), (24, 3)] {
+            let pixel = image.pixel(column: bleed + column, row: bleed + row)
+            #expect(pixel.red > 225 && pixel.green > 225 && pixel.blue > 225, "\(column), \(row)")
+        }
     }
 
     @Test("it is one flat blue, as deep at the top as at the bottom")
@@ -79,6 +86,28 @@ struct QRBadgeTests {
         }
         let inside = image.pixel(column: bleed + 14, row: bleed + 3)
         #expect(Int(inside.blue) > Int(inside.red) + 100)
+    }
+
+    @Test("the picture on it is the one of the button, and no other")
+    func theButtonsPicture() throws {
+        let badge = try #require(render())
+        let side = QRCodeGeometry.badgeSide
+        let reference = try #require(
+            RenderedImage(
+                ZStack {
+                    QRCodePalette.line
+                    EditorIconView(icon: .qrCode, size: (side * 0.58).rounded())
+                        .foregroundStyle(.white)
+                }
+                .frame(width: side, height: side)
+                .padding(QRBadgeFace.bleed)
+                .background(Color.white),
+                colorScheme: .light))
+
+        // The middle of the circle is blue all round the picture: the same as the picture of the
+        // button, drawn alone on the blue.
+        let middle = CGRect(x: bleed + 6, y: bleed + 6, width: 16, height: 16)
+        #expect(badge.differences(from: reference, in: middle, tolerance: 24) == 0)
     }
 
     @Test("the picture of the QR tool is on it, in white")
