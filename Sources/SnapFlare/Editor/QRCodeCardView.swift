@@ -278,11 +278,15 @@ struct QRCodeCardView: View {
         }
     }
 
+    /// What the chevron says, in its help and to VoiceOver: what pressing it does.
+    static func chevronTitle(unfolded: Bool, locale: Locale) -> String {
+        unfolded ? QRCodeText.collapse(locale: locale) : QRCodeText.expand(locale: locale)
+    }
+
     /// The chevron that folds and unfolds a long content: it points down where there is more, and
     /// up where all of it is shown.
     private func chevron(unfolded: Bool) -> some View {
-        let title =
-            unfolded ? QRCodeText.collapse(locale: locale) : QRCodeText.expand(locale: locale)
+        let title = Self.chevronTitle(unfolded: unfolded, locale: locale)
         return Button {
             model.toggleExpanded()
         } label: {
