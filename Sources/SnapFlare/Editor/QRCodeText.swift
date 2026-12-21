@@ -102,8 +102,8 @@ enum QRCodeText {
 
     // MARK: The card
 
-    /// The small caption over the words of the card, and what VoiceOver says before them: what
-    /// kind of thing the code holds. Nil for a code that holds nothing that can be read.
+    /// What kind of thing the code holds, which VoiceOver says of the card before the words. Nil
+    /// for a code that holds nothing that can be read.
     static func kind(
         of payload: QRPayload, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String? {

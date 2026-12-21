@@ -380,8 +380,10 @@ struct QRCodeQuickEditTests {
             settle(rig)
             let card = try #require(rig.overlay.card, "\(tool)")
             let spot = blankSpot(of: card)
-            #expect(rig.view.hitTest(spot) != nil)
-            #expect(rig.view.hitTest(spot) !== rig.view, "the card is what is under \(spot)")
+            // A view is asked in the points of its superview, which is the window's in here.
+            let asked = rig.view.superview.map { rig.view.convert(spot, to: $0) } ?? spot
+            #expect(rig.view.hitTest(asked) != nil)
+            #expect(rig.view.hitTest(asked) !== rig.view, "the card is what is under \(spot)")
             let before = rig.controller.region
             let frame = card.frame
 

@@ -2,17 +2,21 @@ import AppKit
 import SwiftUI
 
 /// What the card of a code keeps while it is up (F-019, M11.3): whether all of a long content is
-/// shown, and whether Copy was just pressed. A new card, for another code, starts as a card
-/// starts: folded, with nothing copied.
+/// shown, whether Copy was just pressed, and how much room the card has. A new card, for another
+/// code, starts as a card starts: folded, with nothing copied.
 @MainActor
 final class QRCardModel: ObservableObject {
-    /// How long "Copied" stays on the button.
+    /// How long the check mark stays on the button of Copy.
     static let copiedDuration: TimeInterval = 1.6
 
     /// Whether all of the content is shown, in a part of the card that scrolls if it is long.
     @Published var isExpanded = false
     /// Whether Copy was pressed a moment ago.
     @Published private(set) var didCopy = false
+    /// How high the card can be, in points: the room there is on the side of its badge that it is
+    /// on. The part of a card that shows all of a long content is no higher than leaves the card
+    /// within it, and scrolls past that. Nothing says until the overlay has put the card.
+    @Published var availableHeight: CGFloat = .infinity
 
     private let scheduler: any Scheduler
     private var resetting: ScheduledWork?
@@ -40,17 +44,20 @@ final class QRCardModel: ObservableObject {
 /// can be copied and opened in the browser; a text can be copied, and that is all. It comes up
 /// when the pointer is on the badge of the code.
 ///
-/// The words are set apart as an address is read: the host, which is where the link goes, is
-/// dark and heavy, and the rest of it is gray. A content that is long shows its start (and, for an
-/// address, its end, with the host whole) in at most four lines; "Show All" opens all of it in a
-/// part that scrolls, which can be selected. The buttons are at the side, in one row, so that the
-/// card is as high as the words and no higher.
+/// It is a row: the words at the left, and at the right the buttons, after a thin line. Every card
+/// is as wide as the others, and a short content makes a card of one row. A content that is more
+/// than a row is folded: an address to one line and a text to two, with an ellipsis where the line
+/// ends, and a chevron before the line that unfolds it, in a part that scrolls if it is long and
+/// can be selected. A text that is folded has the edges of two more sheets under it, as a pile of
+/// pages has.
 ///
-/// The card is glass on macOS 26 and later, the material of the notice before it, with a hairline
-/// on its edge, as the cards of the app are.
+/// The card is an opaque sheet, as the bars and the card of the attributes are, with the same
+/// hairline: white in the light appearance, and the color of a window in the dark one. It was glass
+/// at first, and the words on it could not be read over a picture that was not quiet.
 struct QRCodeCardView: View {
     let payload: QRPayload
-    /// Which of the codes this is when the picture has several: from 1.
+    /// Which of the codes this is when the picture has several: from 1. The card does not show it:
+    /// it is under the badge of the code it is of. VoiceOver says it.
     var position: Position?
     @ObservedObject var model: QRCardModel
     var onCopy: () -> Void = {}
@@ -67,11 +74,6 @@ struct QRCodeCardView: View {
         count > 1 ? Position(index: index + 1, count: count) : nil
     }
 
-    /// What the card says of which code it is, as it is read: "2 / 3".
-    static func numbers(of position: Position) -> String {
-        "\(position.index) / \(position.count)"
-    }
-
     /// What can be done with what a code says: a link is copied and opened, a text is copied,
     /// and nothing is done with a code that says nothing that can be read.
     enum Action: Hashable {
@@ -86,232 +88,275 @@ struct QRCodeCardView: View {
         return actions
     }
 
-    /// The narrowest and the widest the card is: a short content makes a small card, and a long
-    /// one wraps.
-    static let minWidth: CGFloat = 200
-    static let maxWidth: CGFloat = 360
-    /// The most room the whole content takes in the card before it scrolls.
+    // MARK: Measures
+
+    /// How wide a card is: the same for every content, so that the cards of a picture are one
+    /// shape, and wide enough for a line of an address.
+    static let width: CGFloat = 300
+    static let cornerRadius: CGFloat = 12
+    /// The size of the words, and the height of a line of them, which the folding counts by.
+    static let fontSize: CGFloat = 13
+    static let lineHeight: CGFloat = 16
+    /// The side of a button, as large as a button of the bars is high, and of its picture.
+    static let buttonSide: CGFloat = 28
+    static let iconSize: CGFloat = 16
+    static let chevronSize: CGFloat = 14
+    /// The room that the line between the words and the buttons takes: the line, a point, and
+    /// four points at each side of it.
+    static let dividerSpace: CGFloat = 9
+    /// The room above and below a row, and at its sides.
+    static let rowInset: CGFloat = 5
+    static let leading: CGFloat = 12
+    static let trailing: CGFloat = 6
+    /// The room round the words so that a line of them is as high as a button: the first line
+    /// is in the middle of the first button.
+    static var textInset: CGFloat { (buttonSide - lineHeight) / 2 }
+    /// What a card is higher than the words in it: the room round them.
+    static var chrome: CGFloat { 2 * rowInset + 2 * textInset }
+    /// How high the part that shows all of the words is at most, before it scrolls.
     static let maxContentHeight: CGFloat = 220
-    static let cornerRadius: CGFloat = 14
+    /// How far the sheets under a folded text peek out under it.
+    static let stackDepth: CGFloat = 6
+
+    /// How high the part that shows all of the words is when the card has `room`: no more than
+    /// `maxContentHeight`, less where there is less room, and never less than two lines, which is
+    /// what is worth a part that scrolls.
+    static func contentLimit(room: CGFloat) -> CGFloat {
+        min(maxContentHeight, max(2 * lineHeight, room - chrome))
+    }
+
+    /// How high a card is that shows `lines` lines of words folded: a content is shown as it is
+    /// when it is not higher than that, and is folded when it is.
+    static func foldedHeight(lines: Int) -> CGFloat {
+        let words = max(buttonSide, CGFloat(lines) * lineHeight + 2 * textInset)
+        return words + 2 * rowInset + (lines > 1 ? stackDepth : 0)
+    }
+
+    // MARK: The card
 
     @Environment(\.locale) private var locale
+    @Environment(\.colorScheme) private var colorScheme
 
     private var words: QRCardText? { QRCardText(payload) }
 
+    /// How the words and the buttons are set. The words are shown as they are when they are no
+    /// more than a folded card is high, and the card has no chevron then.
+    private enum Layout {
+        case whole
+        case folded
+        case unfolded
+    }
+
     var body: some View {
-        HuggingWidth(minWidth: Self.minWidth, maxWidth: Self.maxWidth) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    caption
-                    content
-                    if let words, words.isShortened { toggle }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if hasActions {
-                    Divider().padding(.vertical, 2)
-                    actions
-                }
-            }
-            .padding(.leading, 14)
-            .padding(.trailing, hasActions ? 8 : 14)
-            .padding(.vertical, 10)
+        content
+            .frame(width: Self.width)
+            // As high as it is, whatever it is offered: the part that scrolls takes the room that
+            // it is given, and a card in a room that is taller than it is would be as tall.
             .fixedSize(horizontal: false, vertical: true)
-        }
-        .background { QRCardBackground(cornerRadius: Self.cornerRadius) }
-        .overlay {
-            // A hairline that is dark on a light picture and light on a dark one.
-            RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5)
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    // MARK: The words
-
-    /// What kind of thing the code holds, small and gray over the words, with which code it is
-    /// when there are several. A code that holds nothing that can be read has none.
-    @ViewBuilder
-    private var caption: some View {
-        if let kind = QRCodeText.kind(of: payload, locale: locale) {
-            HStack(spacing: 5) {
-                Image(systemName: payload.url == nil ? "text.alignleft" : "link")
-                    .font(.system(size: 10, weight: .semibold))
-                Text(verbatim: kind)
-                    .font(.system(size: 11, weight: .semibold))
-                if let position {
-                    Spacer(minLength: 8)
-                    Text(verbatim: Self.numbers(of: position))
-                        .font(.system(size: 11).monospacedDigit())
-                }
-            }
-            .foregroundStyle(.secondary)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: captionLabel(kind)))
-        }
-    }
-
-    private func captionLabel(_ kind: String) -> String {
-        guard let position else { return kind }
-        return QRCodeText.badgeLabel(index: position.index, of: position.count, locale: locale)
-            + ", " + kind
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(
+                Text(verbatim: Self.label(for: payload, position: position, locale: locale)))
     }
 
     @ViewBuilder
     private var content: some View {
         if let words {
             if model.isExpanded {
-                // All of it, in a part that is as high as the words are, up to a limit, and that
-                // scrolls past it.
-                ScrollView(.vertical) {
-                    text(words.full)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(maxHeight: Self.maxContentHeight)
-                .textSelection(.enabled)
-                .accessibilityLabel(Text(verbatim: words.string))
+                card(words, layout: .unfolded)
             } else {
-                text(words.collapsed)
-                    .lineLimit(QRCardText.collapsedLines)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(Text(verbatim: words.string))
+                // Folded is when the words do not fit in a folded card: the layout says, at the
+                // width that the card has, and not a count of letters.
+                ViewThatFits(in: .vertical) {
+                    card(words, layout: .whole)
+                    card(words, layout: .folded)
+                }
+                .frame(maxHeight: Self.foldedHeight(lines: words.foldedLines))
             }
         } else {
-            Label {
-                Text(verbatim: QRCodeText.unreadable(locale: locale))
-                    .font(.system(size: 13))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } icon: {
-                Image(systemName: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
-            }
+            unreadable
         }
     }
 
-    /// The pieces of an address or a text as one `Text`, each in its own weight and color.
-    private func text(_ pieces: [QRCardText.Piece]) -> Text {
+    private func card(_ words: QRCardText, layout: Layout) -> some View {
+        // Only a text has sheets under it. An address is read for one line, and is the same
+        // height folded or not.
+        let stacked = layout == .folded && words.foldedLines > 1
+        return row(words, layout: layout)
+            .background { sheet }
+            .background(alignment: .bottom) { if stacked { sheets } }
+            .padding(.bottom, stacked ? Self.stackDepth : 0)
+    }
+
+    private func row(_ words: QRCardText, layout: Layout) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            wordsView(words, layout: layout)
+                .accessibilityLabel(Text(verbatim: words.string))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, Self.textInset)
+            controls(layout: layout)
+        }
+        .padding(.vertical, Self.rowInset)
+        .padding(.leading, Self.leading)
+        .padding(.trailing, Self.trailing)
+    }
+
+    // MARK: The words
+
+    @ViewBuilder
+    private func wordsView(_ words: QRCardText, layout: Layout) -> some View {
+        let text = styled(words.full)
+        switch layout {
+        case .whole:
+            text.fixedSize(horizontal: false, vertical: true)
+        case .folded:
+            text.lineLimit(words.foldedLines)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: true)
+        case .unfolded:
+            // All of it, in a part that is as high as the words are, up to a limit, and that
+            // scrolls past it.
+            ScrollView(.vertical) {
+                text.fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: Self.contentLimit(room: model.availableHeight))
+            .textSelection(.enabled)
+        }
+    }
+
+    /// The pieces of an address or a text as one `Text`, each in its own weight and color: the
+    /// host of an address is heavy, where it goes is what is read first.
+    private func styled(_ pieces: [QRCardText.Piece]) -> Text {
         pieces.reduce(Text(verbatim: "")) { whole, piece in
-            switch piece.role {
-            case .host:
-                whole
-                    + Text(verbatim: piece.text).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-            case .scheme, .rest:
-                whole
-                    + Text(verbatim: piece.text).font(.system(size: 13))
-                    .foregroundStyle(Color.secondary)
-            case .plain:
-                whole
-                    + Text(verbatim: piece.text).font(.system(size: 13))
-                    .foregroundStyle(Color.primary)
-            }
+            let font = Font.system(
+                size: Self.fontSize, weight: piece.role == .host ? .semibold : .regular)
+            let color: Color =
+                switch piece.role {
+                case .host, .plain: Color.primary
+                case .scheme, .rest: Color.primary.opacity(0.7)
+                }
+            return whole + Text(verbatim: piece.text).font(font).foregroundStyle(color)
         }
     }
 
-    private var toggle: some View {
-        Button {
-            model.toggleExpanded()
-        } label: {
-            Text(
-                verbatim: model.isExpanded
-                    ? QRCodeText.collapse(locale: locale) : QRCodeText.expand(locale: locale)
-            )
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(QRCodePalette.line)
+    private var unreadable: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.secondary)
+            Text(verbatim: QRCodeText.unreadable(locale: locale))
+                .font(.system(size: Self.fontSize))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(.isButton)
+        .padding(.horizontal, Self.leading)
+        .padding(.vertical, Self.rowInset + Self.textInset)
+        .background { sheet }
     }
 
     // MARK: The buttons
 
-    private var hasActions: Bool { !Self.actions(for: payload).isEmpty }
-
-    private var actions: some View {
-        HStack(spacing: 2) {
+    private func controls(layout: Layout) -> some View {
+        HStack(spacing: 0) {
+            if layout != .whole { chevron(unfolded: layout == .unfolded) }
+            divider
             ForEach(Self.actions(for: payload), id: \.self) { action in
                 switch action {
                 case .copy:
-                    cardButton(
-                        symbol: model.didCopy ? "checkmark" : "doc.on.doc",
+                    button(
+                        icon: model.didCopy ? .confirm : .copy,
                         title: model.didCopy
                             ? QRCodeText.copied(locale: locale) : QRCodeText.copy(locale: locale),
                         tint: model.didCopy ? .green : nil, action: onCopy)
                 case .open:
-                    cardButton(
-                        symbol: "arrow.up.right.square", title: QRCodeText.open(locale: locale),
-                        tint: nil, action: onOpen)
+                    button(
+                        icon: .openLink, title: QRCodeText.open(locale: locale), tint: nil,
+                        action: onOpen)
                 }
             }
         }
     }
 
-    private func cardButton(
-        symbol: String, title: String, tint: Color?, action: @escaping () -> Void
-    )
-        -> some View
-    {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(tint ?? Color.primary)
-                .frame(width: 28, height: 24)
+    /// The chevron that folds and unfolds a long content: it points down where there is more, and
+    /// up where all of it is shown.
+    private func chevron(unfolded: Bool) -> some View {
+        let title =
+            unfolded ? QRCodeText.collapse(locale: locale) : QRCodeText.expand(locale: locale)
+        return Button {
+            model.toggleExpanded()
+        } label: {
+            EditorIconView(icon: .chevronDown, size: Self.chevronSize)
+                .rotationEffect(.degrees(unfolded ? 180 : 0))
+                .foregroundStyle(Color.primary)
+                .frame(width: Self.buttonSide, height: Self.buttonSide)
         }
         .buttonStyle(BarButtonStyle(isSelected: false))
         .help(Text(verbatim: title))
         .accessibilityLabel(Text(verbatim: title))
     }
-}
 
-/// A layout of one view that is as wide as the view wants to be, no narrower than `minWidth` and
-/// no wider than `maxWidth`, and as high as the view is at that width: a short content makes a
-/// small card, and a long one wraps. The width of text that has not been given one is the width
-/// of its line, which is why a frame with a minimum and a maximum is not enough: it would clamp
-/// the width after the text was measured, and the height would be that of one line.
-private struct HuggingWidth: Layout {
-    let minWidth: CGFloat
-    let maxWidth: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let view = subviews.first else { return .zero }
-        let width = chosenWidth(proposal, view)
-        let size = view.sizeThatFits(ProposedViewSize(width: width, height: nil))
-        return CGSize(width: width, height: size.height)
+    /// A button of the card: one size for all of them, with the picture of its own centered in it.
+    private func button(
+        icon: EditorIcon, title: String, tint: Color?, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            EditorIconView(icon: icon, size: Self.iconSize)
+                .foregroundStyle(tint ?? Color.primary)
+                .frame(width: Self.buttonSide, height: Self.buttonSide)
+        }
+        .buttonStyle(BarButtonStyle(isSelected: false))
+        .help(Text(verbatim: title))
+        .accessibilityLabel(Text(verbatim: title))
     }
 
-    func placeSubviews(
-        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
-    ) {
-        guard let view = subviews.first else { return }
-        view.place(
-            at: bounds.origin, anchor: .topLeading,
-            proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
+    /// The thin line between the words and the buttons.
+    private var divider: some View {
+        Rectangle()
+            .fill(Color.primary.opacity(0.14))
+            .frame(width: 1, height: 18)
+            .frame(height: Self.buttonSide)
+            .padding(.horizontal, (Self.dividerSpace - 1) / 2)
+            .accessibilityHidden(true)
     }
 
-    private func chosenWidth(_ proposal: ProposedViewSize, _ view: LayoutSubview) -> CGFloat {
-        let natural = view.sizeThatFits(.unspecified).width
-        let wanted = min(proposal.width ?? natural, natural)
-        return min(max(wanted, minWidth), maxWidth)
+    // MARK: The sheet
+
+    /// White in the light appearance. In the dark one the color of the window, which is lighter
+    /// than the color that controls and content have there, so that the card is raised above what
+    /// is under it, as the bars and the card of the attributes are.
+    private var fill: Color {
+        Color(nsColor: colorScheme == .dark ? .windowBackgroundColor : .controlBackgroundColor)
     }
-}
 
-/// The sheet behind the card: glass on macOS 26 and later, the material of the notice before.
-private struct QRCardBackground: View {
-    let cornerRadius: CGFloat
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        #if compiler(>=6.2)
-            if #available(macOS 26.0, *) {
-                Color.clear.glassEffect(.regular, in: shape)
-            } else {
-                shape.fill(.regularMaterial)
+    private var sheet: some View {
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            .fill(fill)
+            .overlay {
+                RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
             }
-        #else
-            shape.fill(.regularMaterial)
-        #endif
+    }
+
+    /// The edges of two more sheets under the card, each a little narrower than the one over it
+    /// and a little lower: the sign that there is more of it than is shown.
+    private var sheets: some View {
+        ZStack {
+            sheet.padding(.horizontal, 12).offset(y: Self.stackDepth)
+            sheet.padding(.horizontal, 6).offset(y: Self.stackDepth / 2)
+        }
+    }
+
+    // MARK: What VoiceOver says
+
+    /// What the card is, for VoiceOver: which of the codes it is when there are several, and what
+    /// kind of thing the code holds.
+    static func label(for payload: QRPayload, position: Position?, locale: Locale) -> String {
+        let kind =
+            QRCodeText.kind(of: payload, locale: locale) ?? QRCodeText.unreadable(locale: locale)
+        guard let position else { return kind }
+        return QRCodeText.badgeLabel(index: position.index, of: position.count, locale: locale)
+            + ", " + kind
     }
 }
 
@@ -354,40 +399,41 @@ final class QRCardHostingView<Content: View>: NSHostingView<Content> {
 
 // MARK: Previews
 
-/// A picture for the card to lie on, so that the glass and the material have something to take
-/// their color from.
+/// A picture for the card to lie on, as the card lies on a screenshot: a page that is light, or
+/// one that is dark, with the shadow that the overlay gives the card.
 private struct CardGround<Content: View>: View {
+    var dark = false
     @ViewBuilder let content: Content
 
     var body: some View {
         content
+            .shadow(color: .black.opacity(0.28), radius: 8, y: 2)
             .padding(40)
-            .background(
-                LinearGradient(
-                    colors: [Color(red: 0.36, green: 0.52, blue: 0.78), Color(white: 0.92)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
+            .background(Color(white: dark ? 0.1 : 0.97))
     }
 }
 
 @MainActor
 private func card(
-    _ text: String, position: QRCodeCardView.Position? = nil, expanded: Bool = false
+    _ text: String?, position: QRCodeCardView.Position? = nil, expanded: Bool = false,
+    dark: Bool = false
 ) -> some View {
     let model = QRCardModel()
     model.isExpanded = expanded
-    return CardGround {
+    return CardGround(dark: dark) {
         QRCodeCardView(payload: QRPayload(decoded: text), position: position, model: model)
     }
+    .preferredColorScheme(dark ? .dark : .light)
 }
 
 @MainActor
-private func copiedCard() -> some View {
+private func copiedCard(dark: Bool = false) -> some View {
     let model = QRCardModel()
     model.copied()
-    return CardGround {
-        QRCodeCardView(
-            payload: QRPayload(decoded: "https://example.com"), model: model)
+    return CardGround(dark: dark) {
+        QRCodeCardView(payload: QRPayload(decoded: "https://example.com"), model: model)
     }
+    .preferredColorScheme(dark ? .dark : .light)
 }
 
 private let longLink =
@@ -398,8 +444,44 @@ private let longLink =
 private let longText = String(
     repeating: "SnapFlare finds the QR codes in a screenshot and lets you read them. ", count: 12)
 
+/// The states of the card side by side, as a link and as a text: short, folded and shown all.
+private struct States: View {
+    var dark = false
+
+    var body: some View {
+        let link = "https://example.com/products/category/subcategory/item-with-a-long-name?x=1"
+        let text = "WIFI:T:WPA;S:Home;P:secret-password;H:false;\nSecond line\nThird line"
+        Grid(alignment: .topLeading, horizontalSpacing: 28, verticalSpacing: 28) {
+            GridRow {
+                card("https://example.com", dark: dark)
+                card("Hello, SnapFlare!", dark: dark)
+            }
+            GridRow {
+                card(link, dark: dark)
+                card(text, dark: dark)
+            }
+            GridRow {
+                card(link, expanded: true, dark: dark)
+                card(text, expanded: true, dark: dark)
+            }
+        }
+    }
+}
+
+#Preview("QR card: short, folded and shown all, a link and a text") {
+    States()
+}
+
+#Preview("QR card: short, folded and shown all, a link and a text, dark") {
+    States(dark: true)
+}
+
 #Preview("QR card: a short link") {
     card("https://example.com")
+}
+
+#Preview("QR card: a short link with a path, the host heavy") {
+    card("https://example.com/path/to/a/page?with=query")
 }
 
 #Preview("QR card: a short text") {
@@ -410,6 +492,10 @@ private let longText = String(
     copiedCard()
 }
 
+#Preview("QR card: a link that was just copied, dark") {
+    copiedCard(dark: true)
+}
+
 #Preview("QR card: a long link, folded") {
     card(longLink)
 }
@@ -418,7 +504,7 @@ private let longText = String(
     card(longLink, expanded: true)
 }
 
-#Preview("QR card: a long text, folded") {
+#Preview("QR card: a long text, folded, with the sheets under it") {
     card(longText)
 }
 
@@ -435,17 +521,19 @@ private let longText = String(
 }
 
 #Preview("QR card: nothing that can be read") {
-    card("")
+    card(nil)
+}
+
+#Preview("QR card: nothing that can be read, dark") {
+    card(nil, dark: true)
 }
 
 #Preview("QR card: a link, dark") {
-    card("https://example.com/path?x=1")
-        .preferredColorScheme(.dark)
+    card("https://example.com/path?x=1", dark: true)
 }
 
 #Preview("QR card: a long link, dark") {
-    card(longLink, position: .init(index: 1, count: 2))
-        .preferredColorScheme(.dark)
+    card(longLink, position: .init(index: 1, count: 2), dark: true)
 }
 
 #Preview("QR card: a link, Simplified Chinese") {
@@ -454,7 +542,6 @@ private let longText = String(
 }
 
 #Preview("QR card: a long Chinese text, Simplified Chinese, dark") {
-    card(String(repeating: "二维码里的内容很长，卡片只显示开头。", count: 14))
+    card(String(repeating: "二维码里的内容很长，卡片只显示开头。", count: 14), dark: true)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
-        .preferredColorScheme(.dark)
 }

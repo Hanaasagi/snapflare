@@ -14,6 +14,15 @@ struct QRCardModelTests {
         #expect(!model.didCopy)
     }
 
+    @Test("a card has all the room there is until it is told how much it has")
+    func startsWithAllTheRoom() {
+        let model = QRCardModel(scheduler: ManualScheduler())
+
+        #expect(model.availableHeight == .infinity)
+        model.availableHeight = 150
+        #expect(model.availableHeight == 150)
+    }
+
     @Test("Show All and Show Less turn the card over")
     func toggle() {
         let model = QRCardModel(scheduler: ManualScheduler())
