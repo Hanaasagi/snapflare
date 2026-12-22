@@ -443,4 +443,102 @@ struct PinGeometryTests {
                 thumbnail: thumbnail, imageSize: CGSize(width: 100, height: 400))
                 == CGRect(x: 1379.75, y: 16, width: 32.5, height: 130))
     }
+
+    // MARK: Arrival
+
+    @Test("a pin that comes in place has exactly the frame it is given, and does not travel")
+    func inPlaceKeepsTheFrame() {
+        let frame = CGRect(x: 412.5, y: 233, width: 301, height: 187)
+
+        let placement = PinGeometry.placement(
+            for: .inPlace(frame), imageSize: CGSize(width: 301, height: 187), pins: [],
+            visibleFrame: Self.visibleFrame)
+
+        #expect(placement.frame == frame)
+        #expect(placement.start == nil)
+    }
+
+    @Test("a pin in place is laid out by nobody: not by other pins, the display, or the sizes")
+    func inPlaceIsNotLaidOut() {
+        // Over another pin, as small as a pin never starts, half off the display and over the menu
+        // bar, as large as the usable area, and larger than the display.
+        let frames = [
+            CGRect(x: 100, y: 100, width: 40, height: 20),
+            CGRect(x: -50, y: 900, width: 400, height: 200),
+            Self.visibleFrame,
+            CGRect(x: 0, y: 0, width: 3000, height: 2000),
+        ]
+        let pins = [CGRect(x: 90, y: 90, width: 300, height: 200)]
+
+        for frame in frames {
+            let placement = PinGeometry.placement(
+                for: .inPlace(frame), imageSize: frame.size, pins: pins,
+                visibleFrame: Self.visibleFrame)
+            #expect(placement.frame == frame, "\(frame)")
+            #expect(placement.start == nil, "\(frame)")
+        }
+    }
+
+    @Test("a pin in place is the frame, though its picture is larger than it is shown")
+    func inPlaceDoesNotLookAtThePicture() {
+        // The picture of a window that is shown at 60%: the pin is as large as it was shown.
+        let shown = CGRect(x: 200, y: 300, width: 600, height: 400)
+
+        let placement = PinGeometry.placement(
+            for: .inPlace(shown), imageSize: CGSize(width: 1000, height: 667), pins: [],
+            visibleFrame: Self.visibleFrame)
+
+        #expect(placement.frame == shown)
+    }
+
+    @Test("a hand-off rests in the first free place, and starts from the shape of the picture")
+    func handOffIsLaidOut() {
+        let thumbnail = CGRect(x: 1296, y: 16, width: 200, height: 130)
+        let image = CGSize(width: 400, height: 260)
+        let size = PinGeometry.initialSize(imageSize: image, usable: Self.usable)
+        let first = PinGeometry.initialFrame(size: size, pins: [], visibleFrame: Self.visibleFrame)
+
+        let alone = PinGeometry.placement(
+            for: .handOff(from: thumbnail), imageSize: image, pins: [],
+            visibleFrame: Self.visibleFrame)
+        let second = PinGeometry.placement(
+            for: .handOff(from: thumbnail), imageSize: image, pins: [first],
+            visibleFrame: Self.visibleFrame)
+
+        #expect(alone.frame == first)
+        #expect(
+            alone.start == PinGeometry.handOffStartFrame(thumbnail: thumbnail, imageSize: image))
+        #expect(
+            second.frame
+                == PinGeometry.initialFrame(
+                    size: size, pins: [first], visibleFrame: Self.visibleFrame))
+        #expect(second.frame != first)
+    }
+
+    @Test("a hand-off that has nowhere to travel to appears where it rests")
+    func handOffThatDoesNotTravel() {
+        let image = CGSize(width: 400, height: 260)
+        let size = PinGeometry.initialSize(imageSize: image, usable: Self.usable)
+        let rests = PinGeometry.initialFrame(size: size, pins: [], visibleFrame: Self.visibleFrame)
+
+        let placement = PinGeometry.placement(
+            for: .handOff(from: rests), imageSize: image, pins: [],
+            visibleFrame: Self.visibleFrame)
+
+        #expect(placement.frame == rests)
+        #expect(placement.start == nil)
+    }
+
+    @Test("a hand-off of a picture that is large is made smaller, as every new pin was")
+    func handOffShrinksALargePicture() {
+        // A whole display of 1470 × 956 points: a pin that comes from a thumbnail is 605 × 393
+        // (40% of the width), not as large as the picture.
+        let thumbnail = CGRect(x: 1296, y: 16, width: 200, height: 130)
+
+        let placement = PinGeometry.placement(
+            for: .handOff(from: thumbnail), imageSize: CGSize(width: 1470, height: 956), pins: [],
+            visibleFrame: Self.visibleFrame)
+
+        #expect(placement.frame.size == CGSize(width: 605, height: 393))
+    }
 }

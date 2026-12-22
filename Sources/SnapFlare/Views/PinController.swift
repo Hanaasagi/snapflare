@@ -16,8 +16,9 @@ final class PinController {
         let png: EncodedPNG
         /// When the screenshot was taken. The dragged file is named after that moment.
         let capturedAt: Date
-        /// Where the thumbnail it comes from rests on screen: the pin slides from there.
-        let thumbnailFrame: CGRect
+        /// How the pin comes onto the screen: from the thumbnail or the tile it was made from, or
+        /// in the place of the selection (M11.4, F-020).
+        let arrival: PinGeometry.Arrival
         /// The display the screenshot was taken from. The pin appears there.
         let displayID: CGDirectDisplayID
         /// Called, on any thread, when a drag could not deliver the file.
@@ -88,8 +89,9 @@ final class PinController {
 
     // MARK: - From outside
 
-    /// Pins the screenshot of `request`: it slides from where its thumbnail is to the first free
-    /// place in the top-right corner of the display.
+    /// Pins the screenshot of `request`. From a thumbnail it slides to the first free place in the
+    /// top-right corner of the display; from a selection it appears where the selection was, as
+    /// large as it was.
     func pin(_ request: Request) {
         let screens = NSScreen.screens
         guard
@@ -97,25 +99,25 @@ final class PinController {
                 ?? screens.first
         else { return }
 
-        let visible = screen.visibleFrame
-        let size = PinGeometry.initialSize(imageSize: request.shot.pointSize, usable: visible.size)
         let others = roster.ids.compactMap { id in
             roster.lifecycle(of: id)?.isCounted == true ? entries[id]?.frameForLayout : nil
         }
-        let frame = PinGeometry.initialFrame(size: size, pins: others, visibleFrame: visible)
-        let start = PinGeometry.handOffStartFrame(
-            thumbnail: request.thumbnailFrame, imageSize: request.shot.pointSize)
-        let animated = PinGeometry.needsHandOffAnimation(from: start, to: frame)
+        let placement = PinGeometry.placement(
+            for: request.arrival, imageSize: request.shot.pointSize, pins: others,
+            visibleFrame: screen.visibleFrame)
+        let frame = placement.frame
+        let start = placement.start
+        let animated = start != nil
 
         let id = roster.add()
         let picture = PinPicture(
             shot: request.shot, png: request.png, capturedAt: request.capturedAt,
-            displaySize: size, backingScale: screen.backingScaleFactor)
+            displaySize: frame.size, backingScale: screen.backingScaleFactor)
         let view = PinContentView(picture: picture) { [self] in
             makePromise(for: picture, onFailure: request.onDragFailure)
         }
         let panel = PinPanel(
-            contentRect: animated ? start : frame, styleMask: [.borderless, .nonactivatingPanel],
+            contentRect: start ?? frame, styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)
         panel.contentView = view
         // The entry keeps the panel alive; closing must not release it again.

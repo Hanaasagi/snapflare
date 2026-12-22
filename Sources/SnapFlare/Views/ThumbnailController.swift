@@ -218,7 +218,7 @@ final class ThumbnailController {
         handOffToPin(
             PinController.Request(
                 shot: request.shot, png: request.png, capturedAt: request.capturedAt,
-                thumbnailFrame: presentation.frame, displayID: request.displayID,
+                arrival: .handOff(from: presentation.frame), displayID: request.displayID,
                 onDragFailure: request.onDragFailure))
     }
 

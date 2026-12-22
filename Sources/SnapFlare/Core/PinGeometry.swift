@@ -188,6 +188,48 @@ enum PinGeometry {
             width: width, height: height)
     }
 
+    // MARK: Arrival
+
+    /// How a new pin comes onto the screen.
+    enum Arrival: Equatable, Sendable {
+        /// From a thumbnail, or a tile of the drawer, that rests at this frame: the pin goes to
+        /// the first free place in the top-right corner of the display, at the size that
+        /// `initialSize` gives it, and slides there from the frame when that is far enough to see.
+        case handOff(from: CGRect)
+        /// Where the selection it was made from was, as large as it was (M11.4, F-020): the pin
+        /// is this frame and nothing else. It is not laid out among the other pins, not kept
+        /// inside the usable area and not made larger or smaller, and nothing moves.
+        case inPlace(CGRect)
+    }
+
+    /// Where a new pin rests, and where its window begins.
+    struct Placement: Equatable {
+        /// Where the pin stays.
+        var frame: CGRect
+        /// Where its window is when it appears, when it has to travel to `frame` from there: nil
+        /// for a pin that simply appears at `frame`.
+        var start: CGRect?
+    }
+
+    /// Where the pin of an `arrival` goes, for a screenshot that is `imageSize` large in points,
+    /// among the `pins` that are on the display already, on a display with `visibleFrame`
+    /// usable. Only a hand-off looks at the three; a pin in place is where it was.
+    static func placement(
+        for arrival: Arrival, imageSize: CGSize, pins: [CGRect], visibleFrame: CGRect
+    ) -> Placement {
+        switch arrival {
+        case .handOff(let thumbnail):
+            let size = initialSize(imageSize: imageSize, usable: visibleFrame.size)
+            let frame = initialFrame(size: size, pins: pins, visibleFrame: visibleFrame)
+            let start = handOffStartFrame(thumbnail: thumbnail, imageSize: imageSize)
+            return Placement(
+                frame: frame,
+                start: needsHandOffAnimation(from: start, to: frame) ? start : nil)
+        case .inPlace(let frame):
+            return Placement(frame: frame, start: nil)
+        }
+    }
+
     // MARK: Move
 
     /// The frame a pin may have on a display with `visibleFrame`, nearest to the wanted `frame`:

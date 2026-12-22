@@ -85,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pinShot: { [unowned self] shot, png, capturedAt, tile in
             PinController.shared.pin(
                 PinController.Request(
-                    shot: shot, png: png, capturedAt: capturedAt, thumbnailFrame: tile,
+                    shot: shot, png: png, capturedAt: capturedAt, arrival: .handOff(from: tile),
                     displayID: Self.displayID(containing: tile),
                     onDragFailure: { [weak self] error in
                         // Reported from the queue that writes the file, or from the main thread.
