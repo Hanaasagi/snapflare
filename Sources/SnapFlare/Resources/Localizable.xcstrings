@@ -426,7 +426,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "无法钉住截图"
+            "value" : "无法将截图固定到屏幕"
           }
         }
       }
@@ -793,7 +793,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "钉在屏幕上（P）"
+            "value" : "固定到屏幕（P）"
           }
         }
       }
@@ -3635,7 +3635,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "拖进别的应用，钉住的图留在这里"
+            "value" : "拖进别的应用，固定的图留在这里"
           }
         }
       }
@@ -3686,7 +3686,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消钉住"
+            "value" : "取消固定"
           }
         }
       }
@@ -3703,7 +3703,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消全部钉住（%d）"
+            "value" : "取消全部固定（%d）"
           }
         }
       }
@@ -3720,7 +3720,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "取消钉住"
+            "value" : "取消固定"
           }
         }
       }
@@ -3976,6 +3976,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移动工具栏"
+          }
+        }
+      }
+    },
+    "quickEdit.pin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pin to Screen"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "固定到屏幕"
           }
         }
       }
@@ -5692,7 +5709,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "钉在屏幕上"
+            "value" : "固定到屏幕"
           }
         }
       }

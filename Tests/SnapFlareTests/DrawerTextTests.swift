@@ -23,7 +23,7 @@ struct DrawerTextTests {
         #expect(DrawerText.copyHelp(locale: english) == "Copy (↩)")
         #expect(DrawerText.copyHelp(locale: chinese) == "复制（↩）")
         #expect(DrawerText.pinHelp(locale: english) == "Pin to Screen (P)")
-        #expect(DrawerText.pinHelp(locale: chinese) == "钉在屏幕上（P）")
+        #expect(DrawerText.pinHelp(locale: chinese) == "固定到屏幕（P）")
         #expect(
             DrawerText.deleteHelp(locale: english)
                 == "Delete (⌫) and move its saved file to the Trash")
@@ -98,7 +98,7 @@ struct DrawerTextTests {
         #expect(DrawerText.actionName(.delete, locale: english) == "Delete")
         #expect(DrawerText.actionName(.body, locale: chinese) == "编辑")
         #expect(DrawerText.actionName(.copy, locale: chinese) == "复制")
-        #expect(DrawerText.actionName(.pin, locale: chinese) == "钉在屏幕上")
+        #expect(DrawerText.actionName(.pin, locale: chinese) == "固定到屏幕")
         #expect(DrawerText.actionName(.delete, locale: chinese) == "删除")
     }
 

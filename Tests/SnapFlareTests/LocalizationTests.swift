@@ -143,6 +143,31 @@ struct LocalizationTests {
         #expect(try placeholders(in: value) != ["%1$lld", "%2$lld", "%3$lld"])
     }
 
+    @Test("in Chinese pinning is called 固定到屏幕 in every place that pins, and nothing says 钉")
+    func pinningHasOneNameInChinese() throws {
+        let catalog = try loadCatalog()
+
+        for (key, entry) in catalog.strings {
+            let value = entry.localizations?["zh-Hans"]?.stringUnit?.value ?? ""
+            #expect(!value.contains("钉"), "\(key) still says 钉: \(value)")
+        }
+        func value(_ key: String, _ language: String) -> String? {
+            catalog.strings[key]?.localizations?[language]?.stringUnit?.value
+        }
+        // The thumbnail, the quick edit bar and the drawer name the same thing the same way.
+        #expect(value("thumbnail.pin", "zh-Hans") == "固定到屏幕")
+        #expect(value("quickEdit.pin", "zh-Hans") == "固定到屏幕")
+        #expect(value("drawer.action.pin.help", "zh-Hans") == "固定到屏幕（P）")
+        #expect(value("thumbnail.pin", "en") == "Pin to Screen")
+        #expect(value("quickEdit.pin", "en") == "Pin to Screen")
+        // The menu of a pin, the tip of its handle and the alert, which F-020 has by name.
+        #expect(value("pin.unpin", "zh-Hans") == "取消固定")
+        #expect(value("pin.menu.unpin", "zh-Hans") == "取消固定")
+        #expect(value("pin.menu.unpinAll", "zh-Hans") == "取消全部固定（%d）")
+        #expect(value("pin.dragOut.help", "zh-Hans") == "拖进别的应用，固定的图留在这里")
+        #expect(value("alert.recentPinFailed.title", "zh-Hans") == "无法将截图固定到屏幕")
+    }
+
     @Test(
         "compiled resource bundle resolves every key in each required language",
         arguments: requiredLanguages)

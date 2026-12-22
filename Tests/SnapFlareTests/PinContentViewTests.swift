@@ -789,7 +789,7 @@ struct PinContentViewTests {
         h.view.locale = Locale(identifier: "zh-Hans")
         #expect(
             h.view.makeMenu().items.map(\.title)
-                == ["复制", "实际大小", "", "取消钉住", "取消全部钉住（3）"])
+                == ["复制", "实际大小", "", "取消固定", "取消全部固定（3）"])
     }
 
     @Test("the items of the menu do what they say")
@@ -848,7 +848,7 @@ struct PinContentViewTests {
             #expect(h.view.toolTip(at: edge) == "", "\(edge)")
         }
         h.view.locale = Locale(identifier: "zh-Hans")
-        #expect(h.view.toolTip(at: unpinButton) == "取消钉住")
+        #expect(h.view.toolTip(at: unpinButton) == "取消固定")
     }
 
     @Test("the cursor is chosen from what is under the pointer, and is a closed hand while moving")

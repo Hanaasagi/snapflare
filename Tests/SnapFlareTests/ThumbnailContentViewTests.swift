@@ -249,7 +249,7 @@ struct ThumbnailContentViewTests {
         #expect(h.view.toolTip(at: closeButtonCenter) == "")
         #expect(h.view.toolTip(at: center) == "")
         h.view.locale = Locale(identifier: "zh-Hans")
-        #expect(h.view.toolTip(at: pinButtonCenter) == "钉在屏幕上")
+        #expect(h.view.toolTip(at: pinButtonCenter) == "固定到屏幕")
     }
 
     @Test("the area around the close button counts as the button")
