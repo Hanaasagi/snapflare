@@ -145,6 +145,10 @@ final class QuickEditController {
     var onFinish: (@MainActor (QuickEditResult) -> Void)?
     /// Whether an input method is composing in the text view, which then has every key.
     var isComposing: () -> Bool = { false }
+    /// Whether a field has the keyboard: the words of a card of a QR code that are selected, which
+    /// ⌘C copies, and not the picture. The keys of editing are the field's then, and the editing
+    /// keeps only the keys that have nothing to do with it: ⌘S, ⌘W, Esc, ↩ and the zoom.
+    var isTypingInField: () -> Bool = { false }
     /// What Esc does before anything else: takes down the card of a QR code that was kept up, and
     /// says whether it did, in which case the key is spent. The layer puts the card there.
     var dismissCard: () -> Bool = { false }
@@ -661,9 +665,12 @@ final class QuickEditController {
 
     /// Moves the selection, which is the box that an arrow key moves when no annotation is
     /// selected, by `delta` points of the picture, on the pixels and never out of the picture. Not
-    /// while a text is typed, which has the arrow keys, or while the mouse is changing anything.
+    /// while a text is typed or words are selected, which have the arrow keys, or while the mouse
+    /// is changing anything.
     private func nudgeSelection(by delta: CGSize) -> Bool {
-        guard !state.isEditingText, !isComposing(), !isDragging, !isDraggingBar, !state.isBusy
+        guard
+            !state.isEditingText, !isComposing(), !isTypingInField(), !isDragging, !isDraggingBar,
+            !state.isBusy
         else { return false }
         move(to: CropGeometry.moved(region, by: delta, within: pictureBounds))
         return true
@@ -673,7 +680,8 @@ final class QuickEditController {
         EditorCommands(
             state: state, hasSheet: { false }, copy: { [weak self] in self?.confirm() },
             save: { [weak self] in self?.confirm() }, close: { [weak self] in self?.cancel() },
-            isComposing: { [weak self] in self?.isComposing() ?? false })
+            isComposing: { [weak self] in self?.isComposing() ?? false },
+            isTypingInField: { [weak self] in self?.isTypingInField() ?? false })
     }
 
     // MARK: Ending

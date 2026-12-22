@@ -483,6 +483,77 @@ struct QuickEditControllerTests {
         #expect(selectedBox.results.isEmpty)
     }
 
+    @Test("⌘C is the text's while the text of a card has the keyboard: it is not ✓")
+    func copyKeyWhileATextOfACardHasTheKeyboard() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.isTypingInField = { true }
+
+        // Not taken: the window leaves the key to the text, which copies what is selected in it.
+        #expect(!controller.handle(key(8, "c", [.command])))
+        #expect(box.results.isEmpty, "the screenshot is not copied, and the editing goes on")
+
+        // The text is let go of, and the key is ✓ again.
+        controller.isTypingInField = { false }
+        #expect(controller.handle(key(8, "c", [.command])))
+        #expect(box.results.count == 1)
+    }
+
+    @Test("the keys of the picture are not taken while a text of a card has the keyboard")
+    func editingKeysWhileATextOfACardHasTheKeyboard() {
+        let controller = make()
+        let box = result(of: controller)
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+        #expect(controller.state.annotations.count == 1)
+        controller.isTypingInField = { true }
+        let region = controller.region
+
+        // Undo, Paste, Delete and the arrow keys are the text's: the drawing stays, the selection
+        // stays where it is.
+        for pressed in [
+            key(6, "z", [.command]), key(9, "v", [.command]), key(51), key(123),
+            key(126, "", [.shift]),
+        ] {
+            #expect(!controller.handle(pressed), "\(pressed)")
+        }
+
+        #expect(controller.state.annotations.count == 1)
+        #expect(controller.region == region)
+        #expect(box.results.isEmpty)
+    }
+
+    @Test("the arrow keys move the selection again when no text has the keyboard")
+    func arrowKeysWhenNoTextHasTheKeyboard() {
+        let controller = make()
+        let before = controller.region
+        controller.isTypingInField = { true }
+        #expect(!controller.handle(key(123)))
+        #expect(controller.region == before)
+
+        controller.isTypingInField = { false }
+        #expect(controller.handle(key(123)))
+        #expect(controller.region == before.offsetBy(dx: -1, dy: 0))
+    }
+
+    @Test("what the window keeps while a text is typed it keeps for a text of a card: ⌘S ⌘W Esc ↩")
+    func windowKeysWhileATextOfACardHasTheKeyboard() {
+        for (pressed, ends) in [
+            (key(1, "s", [.command]), "confirmed"), (key(13, "w", [.command]), "cancelled"),
+            (key(53), "cancelled"), (key(36, "\r"), "confirmed"),
+        ] {
+            let controller = make()
+            let box = result(of: controller)
+            controller.isTypingInField = { true }
+
+            #expect(controller.handle(pressed), "\(pressed)")
+
+            switch (box.results.first, ends) {
+            case (.confirmed?, "confirmed"), (.cancelled?, "cancelled"): break
+            default: Issue.record("\(pressed): \(box.results), not \(ends)")
+            }
+        }
+    }
+
     @Test("⌘S is ✓, and ⌘W is ✕")
     func saveAndCloseKeys() {
         let save = make()

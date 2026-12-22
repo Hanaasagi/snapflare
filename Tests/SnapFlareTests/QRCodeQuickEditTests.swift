@@ -454,6 +454,83 @@ struct QRCodeQuickEditTests {
         }
     }
 
+    /// The text field that SwiftUI puts in `view` for the words that can be selected.
+    private func selectableWords(in view: NSView) -> NSTextField? {
+        if let text = view as? NSTextField { return text }
+        for sub in view.subviews {
+            if let found = selectableWords(in: sub) { return found }
+        }
+        return nil
+    }
+
+    @Test("⌘C with words of the card selected is theirs: it does not end the editing")
+    func copyKeyWithWordsSelected() throws {
+        let rig = make([note], tool: .pen)
+        let window = inAWindow(rig)
+        defer { window.orderOut(nil) }
+        rig.overlay.hover.badgePressed(0)
+        settle(rig)
+        let card = try #require(rig.overlay.card)
+        send(.leftMouseDown, at: chevronSpot(of: card), in: rig, of: window)
+        send(.leftMouseUp, at: chevronSpot(of: card), in: rig, of: window)
+        settle(rig)
+        #expect(rig.overlay.cardModel?.isExpanded == true)
+        let command = EditorKeyEvent(keyCode: 8, characters: "c", modifiers: [.command])
+
+        // Words of the card are selected, and have the keyboard of the window, as a press and a
+        // drag on them give it (which the system does, and is for the L4 steps).
+        let words = try #require(selectableWords(in: card))
+        words.selectText(nil)
+        let editor = try #require(words.currentEditor() as? NSTextView)
+        editor.setSelectedRange(NSRange(location: 0, length: 12))
+        #expect(window.hasFieldEditorFocus)
+
+        // The key is not the editing's: it is left to the words, which the system copies (the
+        // menu), as the right-click menu of the card does.
+        #expect(!rig.controller.handle(command))
+        #expect(rig.log.results.isEmpty, "the screenshot is not copied, and the editing goes on")
+        #expect(!rig.controller.isFinished)
+
+        // The words let go of the keyboard, and the key is ✓ again.
+        #expect(window.makeFirstResponder(nil))
+        #expect(rig.controller.handle(command))
+        #expect(rig.controller.isFinished)
+    }
+
+    @Test("the keyboard is the editing's again when the card that had words selected goes")
+    func keyboardComesBackWhenTheCardGoes() throws {
+        let command = EditorKeyEvent(keyCode: 8, characters: "c", modifiers: [.command])
+        let escape = EditorKeyEvent(keyCode: 53, characters: "", modifiers: [])
+        for way in ["Esc", "Copy"] {
+            let rig = make([note], tool: .pen)
+            let window = inAWindow(rig)
+            defer { window.orderOut(nil) }
+            rig.overlay.hover.badgePressed(0)
+            settle(rig)
+            let card = try #require(rig.overlay.card, "\(way)")
+            send(.leftMouseDown, at: chevronSpot(of: card), in: rig, of: window)
+            send(.leftMouseUp, at: chevronSpot(of: card), in: rig, of: window)
+            settle(rig)
+            let words = try #require(selectableWords(in: card), "\(way)")
+            words.selectText(nil)
+            #expect(window.hasFieldEditorFocus, "the words have the keyboard: \(way)")
+
+            if way == "Esc" {
+                #expect(rig.controller.handle(escape), "\(way)")
+            } else {
+                rig.overlay.copy(note)
+            }
+            settle(rig)
+
+            // The card is gone, and the keyboard is not left in a field that is not there: ⌘C
+            // and the arrow keys would be a field's that nobody can see.
+            #expect(rig.overlay.card == nil, "the card went: \(way)")
+            #expect(!window.hasFieldEditorFocus, "and the keyboard of its words with it: \(way)")
+            #expect(rig.controller.handle(command), "⌘C is ✓ again: \(way)")
+            #expect(rig.controller.isFinished, "\(way)")
+        }
+    }
+
     @Test("a press on the chevron of a card that is up from hovering keeps it, and unfolds it")
     func chevronPressOnAHoveredCard() throws {
         let rig = make([note], tool: .pen)

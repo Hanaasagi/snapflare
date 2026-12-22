@@ -565,6 +565,7 @@ final class QuickEditLayerView: NSView {
         qrOverlay.obstacles = { [weak self] in self?.controls ?? [] }
         addSubview(qrOverlay)
         controller.dismissCard = { [weak self] in self?.qrOverlay.dismissKeptCard() ?? false }
+        controller.isTypingInField = { [weak self] in self?.window?.hasFieldEditorFocus ?? false }
         bar.wantsLayer = true
         card.wantsLayer = true
         Self.lift(bar)

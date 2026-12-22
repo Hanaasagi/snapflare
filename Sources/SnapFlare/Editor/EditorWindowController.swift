@@ -105,9 +105,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 isComposing: { [weak window] in
                     (window?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
                 },
-                isTypingInField: { [weak window] in
-                    (window?.firstResponder as? NSTextView)?.isFieldEditor ?? false
-                }),
+                isTypingInField: { [weak window] in window?.hasFieldEditorFocus ?? false }),
             auto: auto)
         self.session = session
         let content = EditorContentView(

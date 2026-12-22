@@ -621,6 +621,20 @@ struct QRCodeCardViewTests {
             return find(host)
         }
 
+        /// The text field that SwiftUI puts in the card for the words that can be selected, which
+        /// is there once the words are shown all. It is the field that is selected in, and its
+        /// editor is made when it has the keyboard.
+        var selectableWords: NSTextField? {
+            func find(_ view: NSView) -> NSTextField? {
+                if let text = view as? NSTextField { return text }
+                for sub in view.subviews {
+                    if let found = find(sub) { return found }
+                }
+                return nil
+            }
+            return find(host)
+        }
+
         /// A press and a release of the left button at `point`, which is of the card, from its
         /// top left.
         ///
@@ -880,6 +894,31 @@ struct QRCodeCardViewTests {
         let first = try #require(ink(of: image, in: line))
 
         #expect(abs(first.midY / scale - buttonBox(0).midY) <= 3, "\(first)")
+    }
+
+    @Test(
+        "the words of a card that can be selected are selected in a field editor, which is a field")
+    func selectableWordsAreAFieldEditor() throws {
+        for text in [longText, twelveLines] {
+            let stage = stage(text)
+            defer { stage.window.orderOut(nil) }
+            stage.click(at: middle(of: chevronBox(buttons: 1)))
+            #expect(!stage.window.hasFieldEditorFocus, "nothing has the keyboard yet")
+
+            // What the window leaves its shortcuts for is a field editor: the one that the words
+            // are selected in, so that ⌘C copies what is selected in them, and not the picture.
+            // (That a press gives them the keyboard is what the system does, and is for L4.)
+            let words = try #require(stage.selectableWords)
+            #expect(words.isSelectable && !words.isEditable)
+            words.selectText(nil)
+            let editor = try #require(words.currentEditor() as? NSTextView)
+            #expect(editor.isFieldEditor)
+            editor.setSelectedRange(NSRange(location: 0, length: 12))
+
+            #expect(stage.window.hasFieldEditorFocus)
+            #expect(stage.window.firstResponder === editor)
+            #expect(editor.selectedRange().length == 12)
+        }
     }
 
     @Test("a card that is shown all and has room for all of it does not scroll, and has no gutter")

@@ -21,7 +21,9 @@ struct EditorCommands {
     let close: () -> Void
     /// Whether an input method is composing in the text view, which then has every key.
     var isComposing: () -> Bool = { false }
-    /// Whether a field of the panel of the decoration has the keyboard.
+    /// Whether a field has the keyboard (`NSWindow.hasFieldEditorFocus`): a field of the panel of
+    /// the decoration, or the words of the card of a QR code that are selected. The keys of
+    /// editing are the field's then.
     var isTypingInField: () -> Bool = { false }
 
     /// What the window still takes while a text is typed.
