@@ -305,8 +305,9 @@ struct QRCodeOverlayTests {
 
     @Test("a card that is over its badge stays over it when it is shown all")
     func growingCardStaysOver() throws {
-        // The badge is at 500 to 528: under it there are 56 points, and over it 484.
-        let rig = make([tall(badgeAt: 500)])
+        // The badge is at 504 to 532: under it there are 52 points, which are less than a card
+        // that is folded is high (54), and over it 488.
+        let rig = make([tall(badgeAt: 504)])
         rig.hoverUntilTheCardIsUp(0)
         let card = try #require(rig.overlay.card)
         let badge = rig.overlay.badges[0].frame
@@ -383,7 +384,7 @@ struct QRCodeOverlayTests {
 
     @Test("the card is told how much room it has on its side, which is what it grows into")
     func cardIsToldItsRoom() throws {
-        let rig = make([tall(badgeAt: 356), tall(badgeAt: 500)])
+        let rig = make([tall(badgeAt: 356), tall(badgeAt: 504)])
         let near = rig.overlay.badges[0].frame
         let low = rig.overlay.badges[1].frame
 
@@ -401,7 +402,7 @@ struct QRCodeOverlayTests {
 
     @Test("the side of a card is decided again for the card of another code")
     func sideIsDecidedAgain() throws {
-        let rig = make([tall(badgeAt: 100), tall(badgeAt: 500)])
+        let rig = make([tall(badgeAt: 100), tall(badgeAt: 504)])
         rig.hoverUntilTheCardIsUp(1)
         let first = try #require(rig.overlay.card)
         let low = rig.overlay.badges[1].frame

@@ -48,8 +48,8 @@ final class QRCardModel: ObservableObject {
 /// is as wide as the others, and a short content makes a card of one row. A content that is more
 /// than a row is folded: an address to one line and a text to two, with an ellipsis where the line
 /// ends, and a chevron before the line that unfolds it, in a part that scrolls if it is long and
-/// can be selected. A text that is folded has the edges of two more sheets under it, as a pile of
-/// pages has.
+/// can be selected. The card is a single sheet with a single border, whatever it says: a
+/// folded text has nothing under it.
 ///
 /// The card is an opaque sheet, as the bars and the card of the attributes are, with the same
 /// hairline: white in the light appearance, and the color of a window in the dark one. It was glass
@@ -115,8 +115,6 @@ struct QRCodeCardView: View {
     static var chrome: CGFloat { 2 * rowInset + 2 * textInset }
     /// How high the part that shows all of the words is at most, before it scrolls.
     static let maxContentHeight: CGFloat = 220
-    /// How far the sheets under a folded text peek out under it.
-    static let stackDepth: CGFloat = 6
 
     /// How high the part that shows all of the words is when the card has `room`: no more than
     /// `maxContentHeight`, less where there is less room, and never less than two lines, which is
@@ -129,7 +127,7 @@ struct QRCodeCardView: View {
     /// when it is not higher than that, and is folded when it is.
     static func foldedHeight(lines: Int) -> CGFloat {
         let words = max(buttonSide, CGFloat(lines) * lineHeight + 2 * textInset)
-        return words + 2 * rowInset + (lines > 1 ? stackDepth : 0)
+        return words + 2 * rowInset
     }
 
     // MARK: The card
@@ -178,13 +176,8 @@ struct QRCodeCardView: View {
     }
 
     private func card(_ words: QRCardText, layout: Layout) -> some View {
-        // Only a text has sheets under it. An address is read for one line, and is the same
-        // height folded or not.
-        let stacked = layout == .folded && words.foldedLines > 1
-        return row(words, layout: layout)
-            .background { sheet }
-            .background(alignment: .bottom) { if stacked { sheets } }
-            .padding(.bottom, stacked ? Self.stackDepth : 0)
+        row(words, layout: layout)
+            .background { surface }
     }
 
     private func row(_ words: QRCardText, layout: Layout) -> some View {
@@ -252,7 +245,7 @@ struct QRCodeCardView: View {
         }
         .padding(.horizontal, Self.leading)
         .padding(.vertical, Self.rowInset + Self.textInset)
-        .background { sheet }
+        .background { surface }
     }
 
     // MARK: The buttons
@@ -324,7 +317,7 @@ struct QRCodeCardView: View {
             .accessibilityHidden(true)
     }
 
-    // MARK: The sheet
+    // MARK: The surface
 
     /// White in the light appearance. In the dark one the color of the window, which is lighter
     /// than the color that controls and content have there, so that the card is raised above what
@@ -333,22 +326,13 @@ struct QRCodeCardView: View {
         Color(nsColor: colorScheme == .dark ? .windowBackgroundColor : .controlBackgroundColor)
     }
 
-    private var sheet: some View {
+    private var surface: some View {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .fill(fill)
             .overlay {
                 RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                     .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
             }
-    }
-
-    /// The edges of two more sheets under the card, each a little narrower than the one over it
-    /// and a little lower: the sign that there is more of it than is shown.
-    private var sheets: some View {
-        ZStack {
-            sheet.padding(.horizontal, 12).offset(y: Self.stackDepth)
-            sheet.padding(.horizontal, 6).offset(y: Self.stackDepth / 2)
-        }
     }
 
     // MARK: What VoiceOver says
@@ -508,7 +492,7 @@ private struct States: View {
     card(longLink, expanded: true)
 }
 
-#Preview("QR card: a long text, folded, with the sheets under it") {
+#Preview("QR card: a long text, folded") {
     card(longText)
 }
 

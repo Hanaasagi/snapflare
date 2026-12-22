@@ -136,15 +136,15 @@ struct QRCodeCardViewTests {
     @Test("a text of two lines is shown as it is, and one of three is folded to two")
     func textFoldsToTwoLines() {
         #expect(size("one\ntwo").height == 54)
-        // Two lines, and the edges of two sheets under them.
-        #expect(size(threeLines).height == 60)
-        #expect(QRCodeCardView.foldedHeight(lines: 2) == 60)
+        // Two lines, and nothing under them: folded is as high as it is when it is not.
+        #expect(size(threeLines).height == 54)
+        #expect(QRCodeCardView.foldedHeight(lines: 2) == 54)
     }
 
     @Test("a text of one line wraps to two before it is folded, and is folded at the third")
     func wrappedLinesAreCounted() {
         #expect(size(String(repeating: "word ", count: 10)).height == 54)
-        #expect(size(String(repeating: "word ", count: 18)).height == 60)
+        #expect(size(String(repeating: "word ", count: 18)).height == 54)
     }
 
     @Test("a text that is shown all is as high as its lines, up to the limit, and scrolls past it")
@@ -167,7 +167,7 @@ struct QRCodeCardViewTests {
 
     @Test("a content that is shown whole is not changed by the room: it is folded or it is not")
     func roomLeavesTheOthers() {
-        #expect(size(longText, room: 70).height == 60)
+        #expect(size(longText, room: 70).height == 54)
         #expect(size("Hello", room: 10).height == 38)
         #expect(size(longAddress, room: 10).height == 38)
     }
@@ -543,25 +543,25 @@ struct QRCodeCardViewTests {
             "not Copy, even in green")
     }
 
-    @Test("a folded text has the edges of two sheets under it, and no other card has")
-    func sheetsUnderAFoldedText() throws {
-        let folded = try #require(render(longText))
-        let shown = try #require(render("one\ntwo"))
-        let address = try #require(render(longAddress))
-        func edge(_ image: RenderedImage, row: Int) -> Bool {
-            image.pixel(column: 150, row: row).red < 235
-        }
+    @Test("a folded text is one card with one border: nothing of other sheets is under it")
+    func foldedTextIsOneCard() throws {
+        let folded = try #require(render(longText, behind: .red))
+        let shown = try #require(render("one\ntwo", behind: .red))
 
-        #expect(folded.height == 60)
-        // The card is 54 high; its edge is the last row of it, and then the sheets: 3 and 6 lower.
-        #expect(edge(folded, row: 53), "the card")
-        #expect(!edge(folded, row: 54) && !edge(folded, row: 55))
-        #expect(edge(folded, row: 56), "the first sheet")
-        #expect(!edge(folded, row: 57) && !edge(folded, row: 58))
-        #expect(edge(folded, row: 59), "the second sheet")
-        // Not under what is shown as it is, and not under an address: it is not a pile.
-        #expect(shown.height == 54)
-        #expect(address.height == 38)
+        // As high as a text of the same lines that is not folded, and no higher: the last row is
+        // the border of the card, and there is no room under it for another one.
+        #expect(folded.height == shown.height)
+        #expect(folded.height == 54)
+        for image in [folded, shown] {
+            let border = image.pixel(column: 150, row: image.height - 1)
+            #expect(border.red < 235 && border.red > 150, "the border is the last row")
+            // The middle of the bottom edge is the card's own, and the rows above it are the
+            // sheet: no color of the ground comes between a border and the one under it.
+            for row in (image.height - 6)..<(image.height - 1) {
+                let pixel = image.pixel(column: 150, row: row)
+                #expect(pixel.red > 240 && pixel.green > 240, "row \(row) is the sheet")
+            }
+        }
     }
 
     @Test("a code that is not read has a note, with a sign before it")
