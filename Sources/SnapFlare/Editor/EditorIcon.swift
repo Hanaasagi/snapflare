@@ -6,7 +6,8 @@ import SwiftUI
 /// more (M10.8): the solid partners of the outline of a rectangle and an ellipse and of the T of
 /// the text tool, the two effects of the mosaic, and the dim of the spotlight, so that it needs
 /// no word to say what a control is for. The card of a QR code has three (M11.3): copy, open the
-/// address, and the chevron that shows all of a long content or less of it.
+/// address, and the chevron that shows all of a long content or less of it. The bar of the editing
+/// of a selection in place has one more (M11.4): the pin.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -55,6 +56,11 @@ enum EditorIcon: Hashable, Sendable {
     /// The chevron of a card (M11.3): it points down where a long content is folded, and is turned
     /// round where all of it is shown.
     case chevronDown
+    /// Pin the selection to the screen (M11.4, F-020): a pin lying slanted, its cap at the top
+    /// right, a neck, a plate, and the needle at the bottom left. It is the pin of the thumbnail
+    /// and of the drawer, drawn as the other pictures of the bars are: a line of 2 units, round
+    /// ends, and no fill.
+    case pin
 
     /// How large a picture is on a button, in points. The button is a little larger.
     static let size: CGFloat = 18
@@ -82,6 +88,7 @@ enum EditorIcon: Hashable, Sendable {
         case .copy: "action.copy"
         case .openLink: "action.openLink"
         case .chevronDown: "action.chevronDown"
+        case .pin: "action.pin"
         }
     }
 
@@ -93,7 +100,7 @@ enum EditorIcon: Hashable, Sendable {
                 .confirm,
             ]
             + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
-            + [.copy, .openLink, .chevronDown]
+            + [.copy, .openLink, .chevronDown, .pin]
     }
 }
 

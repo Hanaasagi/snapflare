@@ -4,8 +4,8 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8 and M11.3):
-/// twenty-eight drawings in the asset catalog, found by name, that take the color of the button
+/// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8, M11.3 and
+/// M11.4): twenty-nine drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
@@ -14,14 +14,14 @@ import Testing
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The twenty-eight pictures of the specification, by name.
+    /// The twenty-nine pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
         "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
         "fill.ellipse.solid", "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
-        "action.copy", "action.openLink", "action.chevronDown",
+        "action.copy", "action.openLink", "action.chevronDown", "action.pin",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -63,7 +63,7 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
-    @Test("Each of the twenty-eight pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the twenty-nine pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -106,11 +106,12 @@ struct EditorIconTests {
         #expect(EditorIcon.copy.assetName == "action.copy")
         #expect(EditorIcon.openLink.assetName == "action.openLink")
         #expect(EditorIcon.chevronDown.assetName == "action.chevronDown")
+        #expect(EditorIcon.pin.assetName == "action.pin")
 
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 18)
+        #expect(used.count == EditorTool.allCases.count + 19)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }
@@ -127,7 +128,7 @@ struct EditorIconTests {
     }
 
     @Test(
-        "The other twenty-seven are one drawing in both appearances: the color comes from the button"
+        "The other twenty-eight are one drawing in both appearances: the color comes from the button"
     )
     func othersAreTheSameInBothAppearances() throws {
         for name in Self.names where name != "tool.spotlight" {
@@ -269,6 +270,27 @@ struct EditorIconTests {
         }
         let box = try #require(inkBox(chevron), "the chevron")
         #expect(same(box, CGRect(x: 5, y: 8, width: 14, height: 8)), "\(box)")
+    }
+
+    @Test("The pin picture is a pin lying slanted: a cap, a neck, a plate and a needle")
+    func thePinPicture() throws {
+        let pin = try alphas(of: try picture("action.pin"), under: .aqua)
+
+        // The cap at the top right, both edges of the neck, the edge of the plate that flares,
+        // the plate itself, the other end of it, and the needle that leaves it at the bottom left.
+        for (x, y) in [
+            (17.1, 6.9), (12.9, 7.6), (16.4, 11.1), (7.8, 10.2), (9.4, 14.7), (13.8, 16.2),
+            (6.7, 17.3),
+        ] {
+            #expect(alpha(pin, x: x, y: y) > 0.5, "the pin at (\(x), \(y))")
+        }
+        // The hollow of the neck, and the two corners that the pin turns its back on.
+        for (x, y) in [(14.65, 9.35), (5.0, 5.0), (19.0, 19.0)] {
+            #expect(alpha(pin, x: x, y: y) < 0.05, "not drawn at (\(x), \(y))")
+        }
+        // As large as the pictures round it, and in the middle of its square.
+        let box = try #require(inkBox(pin), "the pin picture")
+        #expect(same(box, CGRect(x: 3, y: 3, width: 18, height: 18)), "\(box)")
     }
 
     /// The smallest box, in units of the drawing, that holds every pixel of `alphas` over

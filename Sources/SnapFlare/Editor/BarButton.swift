@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A button with a picture: a tool, undo, redo, a step of the zoom, the ✕ and the ✓ that end the
-/// editing of a selection in place. The picture is all there is to see, so the name is what
+/// A button with a picture: a tool, undo, redo, a step of the zoom, the pin, the ✕ and the ✓ that
+/// end the editing of a selection in place. The picture is all there is to see, so the name is what
 /// VoiceOver says and what the tooltip shows. The pictures are the editor's own (`EditorIcon`),
 /// and they take the color of the button.
 struct BarButton: View {
@@ -89,8 +89,8 @@ struct BarButtonStyle: ButtonStyle {
 
 /// A button at rest, selected, and dimmed, for two of the tools and one of the actions, each with
 /// the name the bar gives it, so the tooltips and VoiceOver in the preview are the real ones. The
-/// last row is the two that end the editing of a selection in place: the ✕, and the ✓ in the
-/// accent color.
+/// last row is the three that end the editing of a selection in place: the pin, the ✕, and the ✓
+/// in the accent color.
 private struct Gallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -98,6 +98,7 @@ private struct Gallery: View {
             row(.tool(.text), title: "editor.tool.text")
             row(.undo, title: "editor.action.undo")
             HStack(spacing: 8) {
+                BarButton(icon: .pin, title: "quickEdit.pin", action: {})
                 BarButton(icon: .cancel, title: "quickEdit.cancel", action: {})
                 BarButton(icon: .confirm, title: "quickEdit.confirm", isProminent: true, action: {})
                 BarButton(
