@@ -161,6 +161,9 @@ private final class Harness {
     var onDragFailureShown: (@MainActor (Error) -> Void)?
     /// What the thumbnail was asked to show, in order.
     private(set) var thumbnails: [ThumbnailController.Request] = []
+    /// What the pins were asked to put on the screen for a selection that was pinned from its
+    /// editing (M11.4), in order.
+    private(set) var pins: [PinController.Request] = []
     /// The screenshots the editor was asked to open, in order.
     private(set) var editedShots: [Shot] = []
     /// What the recent screenshots were handed, in order. Kept out of `log` on purpose: the log
@@ -282,6 +285,10 @@ private final class Harness {
                 showThumbnail: { [unowned self] request in
                     log.add("thumbnail(\(request.displayID))")
                     self.thumbnails.append(request)
+                },
+                pin: { [unowned self] request in
+                    log.add("pin")
+                    self.pins.append(request)
                 },
                 showDragFailure: { [unowned self] error in
                     log.add("alert.dragFailed(\(error))")
@@ -3063,5 +3070,159 @@ struct QuickEditCaptureTests {
         #expect(harness.log.all.contains("alert.failure(displayNotFound)"))
         #expect(harness.copiedShots.isEmpty)
         #expect(harness.thumbnails.isEmpty)
+    }
+
+    // MARK: What the user pinned from the editing (M11.4)
+
+    /// A display of 40 × 20 points at one pixel to the point, red on the left half and blue on
+    /// the right half, which the selection of a pin is made on.
+    private func pinHarness() -> Harness {
+        let harness = makeHarness()
+        harness.displays = [DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 40, height: 20))]
+        harness.capture = { _ in Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1) }
+        return harness
+    }
+
+    @Test("a pinned selection is the cut of the picture with the annotations, put where it was")
+    func pinnedIsPutWhereItWas() async throws {
+        let harness = pinHarness()
+        // The right half, with the annotation on the right half of that, in the points of the
+        // display, which are those of the picture. Where it is on the screen is the business of
+        // the session, which says: the frame is not the selection.
+        let frame = CGRect(x: 120, y: 80, width: 20, height: 20)
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: displays[0].shot,
+                    rect: CGRect(x: 20, y: 0, width: 20, height: 20),
+                    annotations: [Self.fill(from: CGPoint(x: 30, y: 6), to: CGPoint(x: 40, y: 14))],
+                    frame: frame))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let request = try #require(harness.pins.first)
+        #expect(harness.pins.count == 1)
+        #expect(request.arrival == .inPlace(frame))
+        #expect(request.displayID == 1)
+        #expect(request.capturedAt == harness.now)
+        let shot = request.shot
+        #expect(shot.image.width == 20)
+        #expect(shot.image.height == 20)
+        #expect(shot.scale == 1)
+        let pixels = RenderedImage(shot.image)
+        let plain = pixels.pixel(column: 1, row: 10)
+        #expect(plain.blue == 255)
+        #expect(plain.green < 50)
+        let drawn = pixels.pixel(column: 15, row: 10)
+        #expect(drawn.green > 150)
+        #expect(drawn.blue < 150)
+        // What a drag of the pin takes out is the picture that the pin shows.
+        let decoded = try TestPNG.decode(request.png.data())
+        #expect(decoded.width == 20)
+        #expect(decoded.height == 20)
+    }
+
+    @Test("a pin is not a screenshot: nothing is copied, flashed, shown, recorded or saved")
+    func pinnedIsNotAScreenshot() async {
+        let harness = pinHarness()
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: displays[0].shot,
+                    rect: CGRect(x: 0, y: 0, width: 20, height: 20), annotations: [],
+                    frame: CGRect(x: 0, y: 0, width: 20, height: 20)))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let steps = harness.log.all.filter { !$0.hasPrefix("capture(") }
+        #expect(steps == ["windows", "dismissThumbnail", "selection(region)", "pin"])
+        // The pins that stepped aside for the selection are back before the new one is put.
+        let withPins = harness.logWithPins.all.filter { !$0.hasPrefix("capture(") }
+        #expect(
+            withPins == [
+                "windows", "dismissThumbnail", "hidePins", "selection(region)", "restorePins",
+                "pin",
+            ])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.copiedPNGs.isEmpty)
+        #expect(harness.thumbnails.isEmpty)
+        #expect(harness.recorded.isEmpty)
+        #expect(harness.savedPNGs.isEmpty)
+        #expect(harness.editedShots.isEmpty)
+    }
+
+    @Test("a window that was pinned is its own picture, cut and drawn on, put where it was shown")
+    func pinnedWindow() async throws {
+        let harness = makeHarness()
+        harness.windows = [finder]
+        let picture = Self.windowPicture()
+        let frame = CGRect(x: 300, y: 200, width: 30, height: 20)
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: picture,
+                    rect: CGRect(x: 10, y: 0, width: 30, height: 20),
+                    annotations: [Self.fill(from: CGPoint(x: 20, y: 6), to: CGPoint(x: 30, y: 14))],
+                    frame: frame))
+        }
+
+        await harness.makeCoordinator().captureWindow()
+        await harness.settle()
+
+        // The window is not captured again, and the other apps are not waited for: what the user
+        // pinned is the picture that was taken when the window was picked.
+        #expect(!harness.log.all.contains("settle"))
+        #expect(!harness.log.all.contains("captureWindow(77)"))
+        let request = try #require(harness.pins.first)
+        #expect(request.arrival == .inPlace(frame))
+        #expect(request.shot.image.width == 30)
+        #expect(request.shot.image.height == 20)
+        let pixels = RenderedImage(request.shot.image)
+        #expect(pixels.pixel(column: 2, row: 2).blue == 255)
+        #expect(pixels.pixel(column: 15, row: 10).green > 150)
+    }
+
+    @Test("a pinned selection that is not in its picture is reported, and nothing is pinned")
+    func pinnedOutsideItsPicture() async {
+        let harness = pinHarness()
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: displays[0].shot,
+                    rect: CGRect(x: 100, y: 100, width: 10, height: 10), annotations: [],
+                    frame: CGRect(x: 0, y: 0, width: 10, height: 10)))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        #expect(harness.log.all.contains("alert.failure(displayNotFound)"))
+        #expect(harness.pins.isEmpty)
+        #expect(harness.copiedShots.isEmpty)
+    }
+
+    @Test("a drag of a pin that fails is reported as the drag of a thumbnail is")
+    func pinnedDragFailure() async throws {
+        let harness = pinHarness()
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: displays[0].shot,
+                    rect: CGRect(x: 0, y: 0, width: 20, height: 20), annotations: [],
+                    frame: CGRect(x: 0, y: 0, width: 20, height: 20)))
+        }
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+        let request = try #require(harness.pins.first)
+
+        // The file promise reports from the queue that writes the file, not from the main thread.
+        await Task.detached { request.onDragFailure(SomeFailure()) }.value
+        await waitUntil { harness.log.count("alert.dragFailed(SomeFailure())") == 1 }
+
+        #expect(harness.log.count("alert.dragFailed(SomeFailure())") == 1)
     }
 }

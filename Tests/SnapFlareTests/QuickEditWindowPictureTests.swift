@@ -410,4 +410,30 @@ struct QuickEditWindowPictureTests {
         #expect(rect == CGRect(x: 200, y: 100, width: 200, height: 150))
         #expect(annotations.count == 1)
     }
+
+    @Test(
+        "pinning gives the selection in the points of the picture, and where it is shown on the display",
+        arguments: [
+            // At its own size, from (100, 120): the selection moves by that and keeps its size.
+            (
+                CGRect(x: 100, y: 120, width: 600, height: 400),
+                CGRect(x: 200, y: 100, width: 200, height: 150),
+                CGRect(x: 300, y: 220, width: 200, height: 150)
+            ),
+            // At half of it: the selection is half as large on the display, and the half of its
+            // distance from the corner of the picture.
+            (
+                CGRect(x: 100, y: 120, width: 300, height: 200),
+                CGRect(x: 200, y: 100, width: 200, height: 150),
+                CGRect(x: 200, y: 170, width: 100, height: 75)
+            ),
+        ])
+    func pinning(shown: CGRect, region: CGRect, onDisplay: CGRect) throws {
+        let controller = make(shown: shown, region: region)
+        let box = result(of: controller)
+
+        controller.pin()
+
+        #expect(box.results == [.pinned(rect: region, annotations: [], shownAt: onDisplay)])
+    }
 }

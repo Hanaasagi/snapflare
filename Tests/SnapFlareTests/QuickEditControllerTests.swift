@@ -359,6 +359,74 @@ struct QuickEditControllerTests {
         #expect(annotations.isEmpty)
     }
 
+    // MARK: Pinning (M11.4)
+
+    @Test("pinning gives what ✓ gives, and where the selection is shown on the display")
+    func pinning() throws {
+        let controller = make()
+        let box = result(of: controller)
+        drag(controller, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 600, y: 400))
+
+        controller.pin()
+
+        guard case .pinned(let rect, let annotations, let shownAt)? = box.results.first else {
+            Issue.record("no pin: \(box.results)")
+            return
+        }
+        #expect(rect == selection)
+        #expect(annotations.count == 1)
+        // The picture of a display is shown where it was, at 100%: the selection is on the
+        // display where it is in the picture, counted from the top left of the display.
+        #expect(shownAt == selection)
+        #expect(controller.isFinished)
+    }
+
+    @Test("pinning keeps a text that is being typed")
+    func pinningKeepsTheText() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.state.selectTool(.text)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+        controller.pointerUp(at: CGPoint(x: 350, y: 250))
+        controller.state.textChanged(to: "hello")
+
+        controller.pin()
+
+        guard case .pinned(_, let annotations, _)? = box.results.first else {
+            Issue.record("no pin: \(box.results)")
+            return
+        }
+        #expect(annotations.map(\.text) == ["hello"])
+    }
+
+    @Test("pinning waits for the mouse to be let go, as ✓ does")
+    func pinningInTheMiddleOfADrag() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.pointerDown(at: CGPoint(x: 350, y: 250))
+
+        controller.pin()
+        #expect(box.results.isEmpty)
+
+        controller.pointerUp(at: CGPoint(x: 360, y: 260))
+        controller.pin()
+        #expect(box.results.count == 1)
+    }
+
+    @Test("an ending is told once, whichever of ✕, ✓ and the pin comes first")
+    func pinningIsAnEnding() {
+        let controller = make()
+        let box = result(of: controller)
+
+        controller.pin()
+        controller.confirm()
+        controller.cancel()
+        controller.pin()
+
+        #expect(
+            box.results == [.pinned(rect: selection, annotations: [], shownAt: selection)])
+    }
+
     @Test("✕ gives the screenshot up, and an ending is told once")
     func cancelling() {
         let controller = make()

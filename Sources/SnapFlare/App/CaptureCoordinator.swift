@@ -13,6 +13,9 @@ struct CapturePresenter {
     var showSaveFailure: @MainActor (SaveFailure) -> Void
     /// Shows the thumbnail of the screenshot that was just taken.
     var showThumbnail: @MainActor (ThumbnailController.Request) -> Void
+    /// Puts a picture on the screen as a pin at once (M11.4, F-020): a selection that was pinned
+    /// from its editing, which is not a screenshot and has no thumbnail.
+    var pin: @MainActor (PinController.Request) -> Void
     /// Reports that dragging the thumbnail out did not deliver the file.
     var showDragFailure: @MainActor (Error) -> Void
     /// Reports that a screenshot could not be added to the recent screenshots.
@@ -43,6 +46,7 @@ extension CapturePresenter {
         showFailure: { _ = CaptureAlert.captureFailed($0).run() },
         showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() },
         showThumbnail: { ThumbnailController.shared.show($0) },
+        pin: { PinController.shared.pin($0) },
         showDragFailure: { _ = CaptureAlert.dragFailed($0).run() },
         showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
@@ -494,6 +498,32 @@ final class CaptureCoordinator {
                     ).value
                 else { throw CaptureEngine.Failure.windowNotFound }
                 shot = rendered
+            case .pinned(let edit):
+                // Pinned from the editing in place (M11.4, F-020): cut and drawn on as an edited
+                // selection is, and then put on the screen where the selection was. It is not a
+                // screenshot, so nothing of the delivery is done: the clipboard keeps what it
+                // has, and there is no flash, no thumbnail, no recent screenshot and no file.
+                let picture = edit.shot
+                let annotations = edit.annotations
+                let part = edit.rect
+                guard
+                    let rendered = await Task.detached(
+                        priority: .userInitiated,
+                        operation: {
+                            Renderer.render(picture, annotations: annotations, crop: part)
+                        }
+                    ).value
+                else { throw CaptureEngine.Failure.displayNotFound }
+                presenter.pin(
+                    PinController.Request(
+                        shot: rendered, png: EncodedPNG(rendered), capturedAt: now(),
+                        arrival: .inPlace(edit.frame), displayID: edit.display.id,
+                        onDragFailure: { [weak self] error in
+                            // The same as the thumbnail's: reported from the queue that writes
+                            // the file, or from the main thread.
+                            Task { @MainActor in self?.reportDragFailure(error) }
+                        }))
+                return
             case .window(let candidate):
                 // The system captures one window at a time, so a window joined with its title
                 // strip is cut from the frozen picture instead, which shows what the highlight

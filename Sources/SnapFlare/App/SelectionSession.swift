@@ -261,7 +261,7 @@ final class SelectionSession {
         case .window(let candidate):
             pickWindow(candidate, at: click, plan: plan)
             return true
-        case .edited, .editedWindow, .scrollRegion, .cancelled:
+        case .edited, .editedWindow, .pinned, .scrollRegion, .cancelled:
             return false
         }
     }
@@ -322,7 +322,7 @@ final class SelectionSession {
             visibleFrame: visibleFrame(of: display, plan: plan), memory: plan.memory,
             qr: QRCodeScan.live(image: display.shot.image, scale: display.shot.scale))
         controller.onFinish = { [weak self] result in
-            self?.editingFinished(result, on: display.info)
+            self?.editingFinished(result, on: display.info, of: display.shot)
         }
         editing = controller
         surface.beginEditing(controller)
@@ -344,7 +344,7 @@ final class SelectionSession {
             pictureFrame: frame, displayScale: display.scale,
             qr: QRCodeScan.live(image: shot.image, scale: shot.scale))
         controller.onFinish = { [weak self] result in
-            self?.editingFinished(result, on: display.info)
+            self?.editingFinished(result, on: display.info, of: shot)
         }
         pickedWindow = (window, shot, controller.region)
         editing = controller
@@ -373,12 +373,23 @@ final class SelectionSession {
     /// before there was an editing at all. A window that nothing was done to, not drawn on and
     /// not made smaller, is the window that was picked, as it was before there was an editing at
     /// all: the capture of that window alone. A window that was done something to is the picture
-    /// of it that was edited, with the selection and the annotations.
-    private func editingFinished(_ result: QuickEditResult, on display: DisplayInfo) {
+    /// of it that was edited, with the selection and the annotations. A selection that was pinned
+    /// (M11.4) is the picture that was edited, `picture`, with the selection and the annotations,
+    /// and the place where the selection was shown, whatever was done to it: it is not captured
+    /// again, so it is never a region or a window.
+    private func editingFinished(
+        _ result: QuickEditResult, on display: DisplayInfo, of picture: Shot
+    ) {
         editing = nil
         switch result {
         case .cancelled:
             finish(.cancelled)
+        case .pinned(let rect, let annotations, let shownAt):
+            finish(
+                .pinned(
+                    PinnedEdit(
+                        display: display, shot: picture, rect: rect, annotations: annotations,
+                        frame: SelectionGeometry.globalRect(of: shownAt, in: display.frame))))
         case .confirmed(let rect, let annotations):
             if let picked = pickedWindow {
                 if annotations.isEmpty, SelectionGeometry.isSameSelection(rect, picked.start) {

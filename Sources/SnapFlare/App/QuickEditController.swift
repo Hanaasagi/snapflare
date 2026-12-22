@@ -8,6 +8,13 @@ enum QuickEditResult: Equatable, Sendable {
     /// points. The picture is the display's or a window's: the one that asked for the editing
     /// knows which, and what the points are on the screen.
     case confirmed(rect: CGRect, annotations: [Annotation])
+    /// Pin to Screen (M11.4, F-020): the selection stays on the screen where it is, as a pin, and
+    /// nothing is taken of it: it is not a screenshot. `rect` and `annotations` are what
+    /// `confirmed` has, and `shownAt` is where the selection is on the display, in the points of
+    /// the display counted from its top left, at the size it is shown: for the picture of a
+    /// display it is `rect`, and for the picture of a window, which may be shown smaller, it is
+    /// where and as large as the user sees that part of it.
+    case pinned(rect: CGRect, annotations: [Annotation], shownAt: CGRect)
     /// ✕, Esc, or the right button.
     case cancelled
 }
@@ -714,6 +721,15 @@ final class QuickEditController {
         guard !isFinished, !isDragging else { return }
         state.endTextEditing()
         finish(.confirmed(rect: region, annotations: state.annotations))
+    }
+
+    /// Pin to Screen (M11.4, F-020): the selection stays on the screen, where it is and as large
+    /// as it is shown. It ends the editing as ✓ does and is taken at the same moments: the text
+    /// that is being typed is kept, and it waits for the mouse to be let go.
+    func pin() {
+        guard !isFinished, !isDragging else { return }
+        state.endTextEditing()
+        finish(.pinned(rect: region, annotations: state.annotations, shownAt: onDisplay(region)))
     }
 
     /// ✕.

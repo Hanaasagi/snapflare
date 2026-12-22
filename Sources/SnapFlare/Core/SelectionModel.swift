@@ -51,6 +51,33 @@ struct WindowEdit: Equatable, Sendable {
     }
 }
 
+/// A selection that the user pinned to the screen from its editing (M11.4, F-020): the picture
+/// that was edited, the part of it that is kept with what was drawn on it, and the place where the
+/// pin stays, which is where the selection was.
+struct PinnedEdit: Equatable, Sendable {
+    /// The display it was selected on.
+    let display: DisplayInfo
+    /// The picture that was edited: the frozen picture of `display`, or the picture of the window
+    /// that was picked, as it was when the window was picked.
+    let shot: Shot
+    /// The selection: the part of the picture that is kept, in the points of the picture counted
+    /// from its top left, and on its pixels. It is never out of the picture.
+    let rect: CGRect
+    /// What the user drew on the picture, in its points. There may be none: a pin is not a
+    /// capture, so a selection that was not drawn on is a pin all the same.
+    let annotations: [Annotation]
+    /// Where the selection was on the screen, in AppKit's global coordinates and at the size it
+    /// was shown, which is where and how large the pin is.
+    let frame: CGRect
+
+    static func == (lhs: PinnedEdit, rhs: PinnedEdit) -> Bool {
+        // The same picture, not the same pixels: a test compares what it handed in.
+        lhs.display == rhs.display && lhs.shot.image === rhs.shot.image
+            && lhs.shot.scale == rhs.shot.scale && lhs.rect == rhs.rect
+            && lhs.annotations == rhs.annotations && lhs.frame == rhs.frame
+    }
+}
+
 /// How a selection session ended.
 enum SelectionOutcome: Equatable, Sendable {
     /// A rectangle was dragged out on `display`, for a screenshot. `rect` is in global points,
@@ -69,6 +96,10 @@ enum SelectionOutcome: Equatable, Sendable {
     /// the screen that was under it, but the picture of the window itself. A window that nothing
     /// was done to is a `window`, which is captured when the session is over.
     case editedWindow(WindowEdit)
+    /// A selection, of a display or of a window, was pinned to the screen from its editing
+    /// (M11.4, F-020). Nothing is captured for it: it is the picture that was edited, cut and
+    /// drawn on, and it is put where it was.
+    case pinned(PinnedEdit)
     /// A window was clicked.
     case window(WindowCandidate)
     /// The user gave up, or something took the screen away from the session.

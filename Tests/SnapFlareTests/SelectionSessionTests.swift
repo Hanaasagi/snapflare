@@ -1224,6 +1224,100 @@ struct SelectionSessionEditingTests {
         #expect(annotations[0].kind == .arrow)
     }
 
+    @Test("pinning ends the session with the selection pinned where it is on the display")
+    func pinnedInPlace() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        let before = harness.log.entries.count
+
+        editing.pin()
+
+        // Nothing was drawn, and it is still not a region: what is pinned is not captured again.
+        // The selection is at 100 to 300 across and 706 to 856 down the display, where it was
+        // dragged out, and the frame of the pin is that, in the global points.
+        #expect(
+            harness.outcomes == [
+                .pinned(
+                    PinnedEdit(
+                        display: Harness.whole.info, shot: Harness.whole.shot,
+                        rect: CGRect(x: 100, y: 706, width: 200, height: 150), annotations: [],
+                        frame: selected))
+            ])
+        // The session ends as it does for ✓: the front is given back to the app that had it.
+        #expect(
+            Array(harness.log.entries.dropFirst(before)) == [
+                "triggers.stop", "escape.stop", "dismiss", "frontmost", "activate(500)", "finish",
+            ])
+    }
+
+    @Test("pinning with something drawn carries the annotations, in the points of the picture")
+    func pinnedWithAnnotations() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        editing.pointerDown(at: CGPoint(x: 120, y: 730))
+        editing.pointerDragged(to: CGPoint(x: 250, y: 820))
+        editing.pointerUp(at: CGPoint(x: 250, y: 820))
+
+        editing.pin()
+
+        guard case .pinned(let edit)? = harness.outcomes.first else {
+            Issue.record("not a pin: \(harness.outcomes)")
+            return
+        }
+        #expect(edit.display == Harness.whole.info)
+        #expect(edit.shot.image === Harness.whole.shot.image)
+        #expect(edit.rect == CGRect(x: 100, y: 706, width: 200, height: 150))
+        #expect(edit.frame == selected)
+        #expect(edit.annotations.count == 1)
+        let annotation = try #require(edit.annotations.first)
+        #expect(annotation.kind == .arrow)
+        #expect(annotation.start == CGPoint(x: 120, y: 730))
+        #expect(annotation.end == CGPoint(x: 250, y: 820))
+    }
+
+    @Test("pinning after the selection was changed pins the selection as it is now")
+    func pinnedAfterChangingTheSelection() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        // The bottom right corner of the selection, which is at (300, 856), taken in by 50 across
+        // and 50 up.
+        editing.pointerDown(at: CGPoint(x: 300, y: 856))
+        editing.pointerDragged(to: CGPoint(x: 250, y: 806))
+        editing.pointerUp(at: CGPoint(x: 250, y: 806))
+        editing.pin()
+
+        // 150 across and 100 high, from the top left corner it had; from the bottom of the
+        // display, 956 − 706 − 100 = 150 up.
+        #expect(
+            harness.outcomes == [
+                .pinned(
+                    PinnedEdit(
+                        display: Harness.whole.info, shot: Harness.whole.shot,
+                        rect: CGRect(x: 100, y: 706, width: 150, height: 100), annotations: [],
+                        frame: CGRect(x: 100, y: 150, width: 150, height: 100)))
+            ])
+    }
+
+    @Test("a pin that comes after the end of the session is not told")
+    func pinAfterTheEnd() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.cancel()
+        editing.pin()
+
+        #expect(harness.outcomes == [.cancelled])
+    }
+
     @Test("✕ gives the screenshot up")
     func cancelledByTheButton() throws {
         let harness = harness()
@@ -1826,6 +1920,110 @@ struct SelectionSessionEditingTests {
         #expect(abs(editing.pictureFrame.midY - 452) < 0.5)
         // The selection is of the picture, whatever the picture is shown at.
         #expect(editing.region == CGRect(x: 0, y: 0, width: 1600, height: 900))
+    }
+
+    // MARK: What is pinned from the picture of a window (M11.4)
+
+    @Test("pinning a window that nothing was done to gives all its picture, where it is shown")
+    func pinnedUntouchedWindow() async throws {
+        let harness = windowHarness()
+        harness.start()
+        await click(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.pin()
+
+        // Not `.window`, which is the window captured when the session is over: the pin is the
+        // picture that the user sees, and it is where the window is, at the size it is.
+        #expect(
+            harness.outcomes == [
+                .pinned(
+                    PinnedEdit(
+                        display: Harness.whole.info, shot: Self.windowShot,
+                        rect: CGRect(x: 0, y: 0, width: 400, height: 300), annotations: [],
+                        frame: window.frame))
+            ])
+    }
+
+    @Test("pinning a window that was made smaller gives the part that is kept, where it is shown")
+    func pinnedWindowMadeSmaller() async throws {
+        let harness = windowHarness()
+        harness.start()
+        await click(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        // The bottom right corner of the picture, which is at (500, 856) on the display, taken
+        // in by 50 points.
+        editing.pointerDown(at: CGPoint(x: 500, y: 856))
+        editing.pointerDragged(to: CGPoint(x: 450, y: 806))
+        editing.pointerUp(at: CGPoint(x: 450, y: 806))
+        editing.pin()
+
+        // 350 across and 250 high from the top left of the picture, which is at (100, 556) of
+        // the display: from the bottom of it, 956 − 556 − 250 = 150 up.
+        #expect(
+            harness.outcomes == [
+                .pinned(
+                    PinnedEdit(
+                        display: Harness.whole.info, shot: Self.windowShot,
+                        rect: CGRect(x: 0, y: 0, width: 350, height: 250), annotations: [],
+                        frame: CGRect(x: 100, y: 150, width: 350, height: 250)))
+            ])
+    }
+
+    @Test("pinning a window on the second display gives the global points of that display")
+    func pinnedWindowOnTheSecondDisplay() async throws {
+        let shot = Shot(image: TestImages.redBlue(width: 1600, height: 400), scale: 2)
+        let point = CGPoint(x: 1700, y: 150)
+        let harness = windowHarness(
+            candidates: [wide], mouse: point, otherDisplays: [second],
+            plan: plan(windowPicture: { _ in shot }))
+        harness.start()
+        await click(harness, at: point)
+        let editing = try #require(harness.surface.editings.first)
+        #expect(editing.pictureFrame == CGRect(x: 100, y: 224, width: 800, height: 200))
+
+        editing.pin()
+
+        // The picture is at (100, 224) of the display, which is 1000 × 700 points at (1470, 0)
+        // of the space: from the bottom of the display, 700 − 224 − 200 = 276 up.
+        #expect(
+            harness.outcomes == [
+                .pinned(
+                    PinnedEdit(
+                        display: second.info, shot: shot,
+                        rect: CGRect(x: 0, y: 0, width: 800, height: 200), annotations: [],
+                        frame: CGRect(x: 1570, y: 276, width: 800, height: 200)))
+            ])
+    }
+
+    @Test("pinning a window that is shown smaller gives the size it is shown, not the size it is")
+    func pinnedSmallerWindow() async throws {
+        let huge = WindowCandidate(
+            windowID: 3, ownerPID: 500, appName: "Finder",
+            frame: CGRect(x: 0, y: 0, width: 1600, height: 900))
+        let shot = Shot(image: TestImages.redBlue(width: 1600, height: 900), scale: 1)
+        let harness = windowHarness(
+            candidates: [huge], plan: plan(windowPicture: { _ in shot }))
+        harness.start()
+        await click(harness)
+        let editing = try #require(harness.surface.editings.first)
+
+        editing.pin()
+
+        guard case .pinned(let edit)? = harness.outcomes.first else {
+            Issue.record("not a pin: \(harness.outcomes)")
+            return
+        }
+        // What is cut is the whole picture, at its own size: 1600 × 900 points.
+        #expect(edit.rect == CGRect(x: 0, y: 0, width: 1600, height: 900))
+        // What the user sees is 1454 across, and the pin is that: it does not jump.
+        #expect(abs(edit.frame.width - 1454) < 0.5)
+        #expect(abs(edit.frame.height - 900 * 1454 / 1600) < 0.5)
+        #expect(
+            edit.frame
+                == SelectionGeometry.globalRect(
+                    of: editing.pictureFrame, in: Harness.whole.info.frame))
     }
 
     @Test("a window that is partly off the display is moved onto it as little as it takes")
