@@ -21,6 +21,10 @@ struct QRCodeCardViewTests {
             separator: "\n")
     }
     private let threeLines = "one\ntwo\nthree"
+    /// Twelve lines of 16 points: tall, and not as tall as the part that scrolls can be.
+    private var twelveLines: String {
+        (1...12).map { "Line \($0) of the text" }.joined(separator: "\n")
+    }
 
     /// The size the card asks for, which is what the overlay gives it.
     private func size(
@@ -271,17 +275,21 @@ struct QRCodeCardViewTests {
 
     /// The box of the button `place` places in from the end of a row, which is counted from the
     /// top left: 0 is the last, which is Open on the card of a link and Copy on the card of a text.
-    private func buttonBox(_ place: Int, width: CGFloat = QRCodeCardView.width) -> CGRect {
+    /// A card that scrolls has its buttons `gutter` points before the end of the row, for its
+    /// scroller.
+    private func buttonBox(
+        _ place: Int, width: CGFloat = QRCodeCardView.width, gutter: CGFloat = 0
+    ) -> CGRect {
         let side = QRCodeCardView.buttonSide
         return CGRect(
-            x: width - QRCodeCardView.trailing - side * CGFloat(place + 1),
+            x: width - QRCodeCardView.trailing - gutter - side * CGFloat(place + 1),
             y: QRCodeCardView.rowInset, width: side, height: side)
     }
 
     /// The box of the chevron of a card that has `buttons` buttons: before the line, which is
     /// before them.
-    private func chevronBox(buttons: Int) -> CGRect {
-        buttonBox(buttons - 1).offsetBy(
+    private func chevronBox(buttons: Int, gutter: CGFloat = 0) -> CGRect {
+        buttonBox(buttons - 1, gutter: gutter).offsetBy(
             dx: -(QRCodeCardView.buttonSide + QRCodeCardView.dividerSpace), dy: 0)
     }
 
@@ -389,8 +397,12 @@ struct QRCodeCardViewTests {
             let folded = try #require(render(text))
             let shown = try #require(render(text, expanded: true))
             for (image, pointsDown) in [(folded, true), (shown, false)] {
-                // A link has two buttons, and a text has one, which is Copy.
-                let chevron = chevronBox(buttons: text == longAddress ? 2 : 1)
+                // A link has two buttons, and a text has one, which is Copy. The text that is
+                // shown all scrolls, and its buttons are before its scroller.
+                let scrolls = text == longText && !pointsDown
+                let chevron = chevronBox(
+                    buttons: text == longAddress ? 2 : 1,
+                    gutter: scrolls ? QRCodeCardView.scrollerGutter : 0)
                 let box = try #require(ink(of: image, in: chevron), "\(pointsDown)")
                 let middle = Int(box.midX)
                 let top = Int(box.minY)..<Int(box.minY) + 2
@@ -615,6 +627,33 @@ struct QRCodeCardViewTests {
             content.layoutSubtreeIfNeeded()
         }
 
+        /// What the card draws, with the views of AppKit that SwiftUI puts in it: the part that
+        /// scrolls is one, and the words in it are not in what `ImageRenderer` renders. And how
+        /// many pixels there are to a point of the card, which the window of the screen gives.
+        func drawn() -> (image: RenderedImage, scale: CGFloat)? {
+            host.layoutSubtreeIfNeeded()
+            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else {
+                return nil
+            }
+            host.cacheDisplay(in: host.bounds, to: rep)
+            guard let picture = rep.cgImage else { return nil }
+            let image = RenderedImage(picture)
+            return (image, CGFloat(image.width) / host.bounds.width)
+        }
+
+        /// The scroll view that is in the card, if there is one: the part that shows all of a
+        /// content that is more than the card has room for.
+        var scrollView: NSScrollView? {
+            func find(_ view: NSView) -> NSScrollView? {
+                if let scroll = view as? NSScrollView { return scroll }
+                for sub in view.subviews {
+                    if let found = find(sub) { return found }
+                }
+                return nil
+            }
+            return find(host)
+        }
+
         /// A press and a release of the left button at `point`, which is of the card, from its
         /// top left.
         ///
@@ -769,8 +808,146 @@ struct QRCodeCardViewTests {
         #expect(stage.model.isExpanded)
         #expect(stage.host.frame.height > 100)
 
-        stage.click(at: middle(of: buttonBox(0)))
+        // It scrolls, and the buttons are as far from the end as its scroller needs.
+        stage.click(at: middle(of: buttonBox(0, gutter: QRCodeCardView.scrollerGutter)))
         #expect(stage.pressed.copied == 1, "Copy is at the top of a tall card, not in its middle")
+    }
+
+    // MARK: The part that scrolls
+
+    @Test("the scroller of a card that scrolls is at the end of the card, where its edge is")
+    func scrollerIsAtTheEdgeOfTheCard() throws {
+        let stage = stage(longText)
+        defer { stage.window.orderOut(nil) }
+        #expect(stage.scrollView == nil, "a folded card does not scroll")
+
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+        let scroll = try #require(stage.scrollView)
+        let frame = scroll.convert(scroll.bounds, to: stage.content)
+
+        // The part that scrolls begins where the words do and ends where the card does, so that
+        // its scroller is the last thing at the end of the card, and not between the words and
+        // the buttons. The room above and below the words is round it, so that the scroller has
+        // as much room above and below as the words, and clear of the round corners.
+        #expect(frame.minX == QRCodeCardView.leading)
+        #expect(frame.maxX == QRCodeCardView.width)
+        #expect(frame.minY == QRCodeCardView.rowInset + QRCodeCardView.textInset)
+        #expect(frame.height == QRCodeCardView.maxContentHeight)
+        #expect(stage.host.frame.height == QRCodeCardView.chrome + QRCodeCardView.maxContentHeight)
+    }
+
+    @Test("the buttons of a card that scrolls are before its scroller, and clear of the widest one")
+    func buttonsAreClearOfTheScroller() throws {
+        let stage = stage(longText)
+        defer { stage.window.orderOut(nil) }
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+
+        // The room at the end of the buttons holds a scroller of the kind that takes room (the
+        // one of a mouse), so that the scroller of any kind does not cover the last button.
+        let widest = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        #expect(QRCodeCardView.trailing + QRCodeCardView.scrollerGutter >= widest)
+
+        // And it is the buttons that are before it, as drawn: the last of them ends where the
+        // room begins, and nothing of the card is drawn in the room, in the row of the buttons.
+        let (image, scale) = try #require(stage.drawn())
+        func inked(_ frame: CGRect) -> CGRect? {
+            ink(
+                of: image,
+                in: CGRect(
+                    x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale,
+                    height: frame.height * scale))
+        }
+        let last = buttonBox(0, gutter: QRCodeCardView.scrollerGutter)
+        #expect(inked(last) != nil, "Copy is drawn where the room for the scroller begins")
+        // Not the corner of the card, which has its border there, and not the last two points.
+        let room = CGRect(
+            x: last.maxX, y: QRCodeCardView.cornerRadius,
+            width: QRCodeCardView.width - 2 - last.maxX,
+            height: last.maxY - QRCodeCardView.cornerRadius - 2)
+        #expect(QRCodeCardView.width - last.maxX >= widest)
+        #expect(inked(room) == nil, "\(String(describing: inked(room)))")
+
+        stage.click(at: middle(of: buttonBox(0, gutter: QRCodeCardView.scrollerGutter)))
+        #expect(stage.pressed.copied == 1)
+        // The chevron is before the line, and takes the press where it is now.
+        stage.click(at: middle(of: chevronBox(buttons: 1, gutter: QRCodeCardView.scrollerGutter)))
+        #expect(!stage.model.isExpanded, "the chevron folds the card again")
+        #expect(stage.scrollView == nil)
+    }
+
+    @Test("the words of a card that scrolls end before its buttons: nothing runs under them")
+    func wordsStopBeforeTheButtons() throws {
+        let stage = stage(longText)
+        defer { stage.window.orderOut(nil) }
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+        let (image, scale) = try #require(stage.drawn())
+
+        func inked(_ frame: CGRect) -> CGRect? {
+            ink(
+                of: image,
+                in: CGRect(
+                    x: frame.minX * scale, y: frame.minY * scale, width: frame.width * scale,
+                    height: frame.height * scale))
+        }
+        // Under the buttons, from the line before them to the end of the card, there are only
+        // words if they run under the buttons. Not the first row, in which the buttons are.
+        let chevron = chevronBox(buttons: 1, gutter: QRCodeCardView.scrollerGutter)
+        let below = CGRect(
+            x: chevron.minX, y: 40, width: QRCodeCardView.width - chevron.minX, height: 190)
+        #expect(inked(below) == nil, "\(String(describing: inked(below)))")
+        // And there are words where the card has room for them.
+        let words = CGRect(x: QRCodeCardView.leading, y: 40, width: chevron.minX - 24, height: 190)
+        #expect(inked(words) != nil)
+    }
+
+    @Test("the first line of a card that scrolls is in the middle of the first button, as before")
+    func firstLineIsInTheMiddleOfTheButtons() throws {
+        let stage = stage(longText)
+        defer { stage.window.orderOut(nil) }
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+        let (image, scale) = try #require(stage.drawn())
+
+        // The first line is 16 points high, from 11 to 27 (the row inset and the room round
+        // the words); the second one is below it.
+        let line = CGRect(x: 12 * scale, y: 5 * scale, width: 180 * scale, height: 22 * scale)
+        let first = try #require(ink(of: image, in: line))
+
+        #expect(abs(first.midY / scale - buttonBox(0).midY) <= 3, "\(first)")
+    }
+
+    @Test("a card that is shown all and has room for all of it does not scroll, and has no gutter")
+    func aCardThatFitsDoesNotScroll() {
+        let stage = stage(twelveLines)
+        defer { stage.window.orderOut(nil) }
+        let folded = stage.host.frame.height
+
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+
+        #expect(stage.model.isExpanded)
+        #expect(stage.scrollView == nil, "twelve lines are 192 points, and fit")
+        #expect(stage.host.frame.height == QRCodeCardView.chrome + 12 * 16)
+        #expect(stage.host.frame.height > folded)
+        // The buttons did not move: the same press folds the card, and then Copy is pressed.
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+        #expect(!stage.model.isExpanded)
+        stage.click(at: middle(of: buttonBox(0)))
+        #expect(stage.pressed.copied == 1)
+    }
+
+    @Test("a card that has too little room for all of its words scrolls them, and only then")
+    func roomMakesItScroll() {
+        let stage = stage(twelveLines)
+        defer { stage.window.orderOut(nil) }
+        stage.model.availableHeight = 120
+        stage.click(at: middle(of: chevronBox(buttons: 1)))
+
+        #expect(stage.scrollView != nil)
+        #expect(stage.host.frame.height == 120)
+
+        stage.model.availableHeight = .infinity
+        stage.settle()
+        #expect(stage.scrollView == nil)
+        #expect(stage.host.frame.height == QRCodeCardView.chrome + 12 * 16)
     }
 
     @Test("the buttons take the first click: the card is in a window that is not the key one")

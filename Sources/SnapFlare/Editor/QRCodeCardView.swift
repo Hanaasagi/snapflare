@@ -47,9 +47,11 @@ final class QRCardModel: ObservableObject {
 /// It is a row: the words at the left, and at the right the buttons, after a thin line. Every card
 /// is as wide as the others, and a short content makes a card of one row. A content that is more
 /// than a row is folded: an address to one line and a text to two, with an ellipsis where the line
-/// ends, and a chevron before the line that unfolds it, in a part that scrolls if it is long and
-/// can be selected. The card is a single sheet with a single border, whatever it says: a
-/// folded text has nothing under it.
+/// ends, and a chevron before the line that unfolds it. Unfolded, the words can be selected, and
+/// are in a part that scrolls if they are more than the card has room for: the scroller of that
+/// part is at the end of the card, where the edge of a card is, and the buttons are in the first
+/// row, before it, where they were. The card is a single sheet with a single border, whatever it
+/// says: a folded text has nothing under it.
 ///
 /// The card is an opaque sheet, as the bars and the card of the attributes are, with the same
 /// hairline: white in the light appearance, and the color of a window in the dark one. It was glass
@@ -115,6 +117,10 @@ struct QRCodeCardView: View {
     static var chrome: CGFloat { 2 * rowInset + 2 * textInset }
     /// How high the part that shows all of the words is at most, before it scrolls.
     static let maxContentHeight: CGFloat = 220
+    /// The room that a card that scrolls leaves at the end of its row for the scroller, with the
+    /// room at the end that every card has: together they hold a scroller of the kind that takes
+    /// room, the one of a mouse (17 points), so that no scroller covers the last button.
+    static let scrollerGutter: CGFloat = 11
 
     /// How high the part that shows all of the words is when the card has `room`: no more than
     /// `maxContentHeight`, less where there is less room, and never less than two lines, which is
@@ -142,7 +148,12 @@ struct QRCodeCardView: View {
     private enum Layout {
         case whole
         case folded
+        /// All of the words, as high as they are.
         case unfolded
+        /// All of the words, in a part that scrolls: the card has no room for them as they are.
+        case scrolled
+
+        var isShownAll: Bool { self == .unfolded || self == .scrolled }
     }
 
     var body: some View {
@@ -160,7 +171,14 @@ struct QRCodeCardView: View {
     private var content: some View {
         if let words {
             if model.isExpanded {
-                card(words, layout: .unfolded)
+                // As high as the words are, if the card has room for that, and else in a part
+                // that scrolls: the layout says, as for the folding. The buttons are where they
+                // were while the words fit, and make room for the scroller when they do not.
+                ViewThatFits(in: .vertical) {
+                    card(words, layout: .unfolded)
+                    card(words, layout: .scrolled)
+                }
+                .frame(maxHeight: Self.contentLimit(room: model.availableHeight) + Self.chrome)
             } else {
                 // Folded is when the words do not fit in a folded card: the layout says, at the
                 // width that the card has, and not a count of letters.
@@ -180,17 +198,55 @@ struct QRCodeCardView: View {
             .background { surface }
     }
 
+    @ViewBuilder
     private func row(_ words: QRCardText, layout: Layout) -> some View {
-        HStack(alignment: .top, spacing: 0) {
-            wordsView(words, layout: layout)
-                .accessibilityLabel(Text(verbatim: words.string))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, Self.textInset)
-            controls(layout: layout)
+        if layout == .scrolled {
+            scrolledRow(words)
+        } else {
+            HStack(alignment: .top, spacing: 0) {
+                wordsView(words, layout: layout)
+                    .accessibilityLabel(Text(verbatim: words.string))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, Self.textInset)
+                controls(layout: layout)
+            }
+            .padding(.vertical, Self.rowInset)
+            .padding(.leading, Self.leading)
+            .padding(.trailing, Self.trailing)
+        }
+    }
+
+    /// How wide the buttons are with the line before them: the chevron, the line, and a button
+    /// for each thing that can be done with the code.
+    private var controlsWidth: CGFloat {
+        Self.buttonSide * CGFloat(1 + Self.actions(for: payload).count) + Self.dividerSpace
+    }
+
+    /// The row of words that are more than the card has room for. The part that scrolls runs from
+    /// where the words begin to the end of the card, so that its scroller is at the end of the
+    /// card, as the scroller of a card is looked for, with as much room above and below as the
+    /// words have, and clear of the round corners. The buttons are over it in the first row and
+    /// stay there while the words scroll, a gutter before the end for the scroller; the words
+    /// stop before them.
+    private func scrolledRow(_ words: QRCardText) -> some View {
+        ZStack(alignment: .topTrailing) {
+            ScrollView(.vertical) {
+                styled(words.full)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.trailing, controlsWidth + Self.trailing + Self.scrollerGutter)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: Self.contentLimit(room: model.availableHeight))
+            .textSelection(.enabled)
+            .accessibilityLabel(Text(verbatim: words.string))
+            .padding(.vertical, Self.textInset)
+            .padding(.leading, Self.leading)
+
+            controls(layout: .scrolled)
+                .padding(.trailing, Self.trailing + Self.scrollerGutter)
         }
         .padding(.vertical, Self.rowInset)
-        .padding(.leading, Self.leading)
-        .padding(.trailing, Self.trailing)
     }
 
     // MARK: The words
@@ -205,16 +261,11 @@ struct QRCodeCardView: View {
             text.lineLimit(words.foldedLines)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: true)
-        case .unfolded:
-            // All of it, in a part that is as high as the words are, up to a limit, and that
-            // scrolls past it.
-            ScrollView(.vertical) {
-                text.fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: Self.contentLimit(room: model.availableHeight))
-            .textSelection(.enabled)
+        case .unfolded, .scrolled:
+            // All of it, as high as it is, and with words that can be selected. (The card that
+            // has not room for that has them in a part that scrolls: `scrolledRow`.)
+            text.fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         }
     }
 
@@ -252,7 +303,7 @@ struct QRCodeCardView: View {
 
     private func controls(layout: Layout) -> some View {
         HStack(spacing: 0) {
-            if layout != .whole { chevron(unfolded: layout == .unfolded) }
+            if layout != .whole { chevron(unfolded: layout.isShownAll) }
             divider
             ForEach(Self.actions(for: payload), id: \.self) { action in
                 switch action {
@@ -498,6 +549,18 @@ private struct States: View {
 
 #Preview("QR card: a long text, shown all, scrolls") {
     card(longText, expanded: true)
+}
+
+#Preview("QR card: a long text, shown all, scrolls, dark") {
+    card(longText, expanded: true, dark: true)
+}
+
+#Preview("QR card: a text of twelve lines, shown all, does not scroll") {
+    card((1...12).map { "Line \($0) of the text" }.joined(separator: "\n"), expanded: true)
+}
+
+#Preview("QR card: a long text, folded, dark") {
+    card(longText, dark: true)
 }
 
 #Preview("QR card: one of three codes") {
