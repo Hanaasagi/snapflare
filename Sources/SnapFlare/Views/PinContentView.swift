@@ -131,6 +131,16 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
 
     // MARK: Look
 
+    /// The pin has just appeared where the selection was: its border breathes for a few seconds,
+    /// so that the eye finds a pin that is exactly where the picture it was made from was
+    /// (F-020). Whether the system asks for less motion is read now, once.
+    func beginArrival(
+        at moment: Date = Date(),
+        reducesMotion: Bool = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    ) {
+        look.arrival = PinArrival(startedAt: moment, reducesMotion: reducesMotion)
+    }
+
     /// The pin is the source of a drag out: it stays where it is and is faded.
     func setDragSource(_ isSource: Bool) {
         look.isDragSource = isSource

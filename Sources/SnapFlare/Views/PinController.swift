@@ -148,6 +148,9 @@ final class PinController {
         } else {
             view.refreshHover()
         }
+        // A pin that appears where the selection was cannot be told from the picture under it:
+        // its border breathes for a few seconds to say that it is there (F-020).
+        if request.arrival.breathes { view.beginArrival() }
     }
 
     /// Takes every pin out of the way of a selection session, at once: not drawn and not hit.

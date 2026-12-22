@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 /// What a pin looks like: the screenshot, and over it, as a pin is used, the border that shows
-/// where the pin ends, the corner or the edge that lights up where a press would resize it, the
-/// button that unpins it, the handle that drags the picture out, the share of the actual size
-/// while it is resized, and the badge of a drop that was taken (F-105).
+/// where the pin ends, the border that breathes for a few seconds when the pin has just appeared
+/// where the selection was (F-020), the corner or the edge that lights up where a press would
+/// resize it, the button that unpins it, the handle that drags the picture out, the share of the
+/// actual size while it is resized, and the badge of a drop that was taken (F-105).
 ///
 /// It only draws. A pin lives in a panel that never becomes key, where SwiftUI's own hover and
 /// buttons are not dependable, so the mouse belongs to AppKit (`PinContentView`). The controls are
@@ -26,6 +27,7 @@ struct PinView: View {
                 PinBorderLayer(shape: shape, isHovered: look.showsBorder)
                 PinZoneLayer(
                     shape: shape, size: size, zone: look.showsZone ? look.zone : nil)
+                PinArrivalLayer(shape: shape, arrival: look.arrival)
                 PinControlsLayer(size: size, showsControls: look.showsControls)
                 PinPercentLayer(
                     size: size, percent: look.percent, heightPercent: look.heightPercent)
@@ -394,6 +396,52 @@ private let previewSize = CGSize(width: 605, height: 393)
                     look: PinLook(isHovering: true))
             }
         }
+    }
+}
+
+/// A pin with the breathing border at `strength`, as it is at one moment of a breath.
+@MainActor
+private func previewArrival(_ shot: Shot, size: CGSize, strength: Double) -> some View {
+    let shape = RoundedRectangle(
+        cornerRadius: PinAppearance.cornerRadius(for: size), style: .continuous)
+    return ZStack {
+        previewPin(shot, size: size)
+        PinArrivalGlow(shape: shape, strength: strength)
+            .frame(width: size.width, height: size.height)
+            .clipShape(shape)
+    }
+}
+
+#Preview("Arrival: the border from out to the top of a breath, on a desktop picture") {
+    PinPreviewStage {
+        HStack(spacing: 24) {
+            ForEach([0.0, 0.25, 0.6, 1.0], id: \.self) { strength in
+                previewArrival(
+                    previewDisplay, size: CGSize(width: 302, height: 196), strength: strength)
+            }
+        }
+    }
+}
+
+#Preview("Arrival: the border on a white, a black and a picture of the accent color") {
+    PinPreviewStage {
+        HStack(spacing: 24) {
+            previewArrival(
+                PreviewShots.plain(1), size: CGSize(width: 300, height: 200), strength: 1)
+            previewArrival(
+                PreviewShots.plain(0), size: CGSize(width: 300, height: 200), strength: 1)
+            previewArrival(
+                PreviewShots.solid(.controlAccentColor), size: CGSize(width: 300, height: 200),
+                strength: 1)
+        }
+    }
+}
+
+#Preview("Arrival: it breathes three times and goes out; refresh the preview to see it again") {
+    PinPreviewStage {
+        previewPin(
+            previewDisplay, size: previewSize,
+            look: PinLook(arrival: PinArrival(startedAt: Date())))
     }
 }
 

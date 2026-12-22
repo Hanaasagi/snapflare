@@ -185,11 +185,16 @@ enum PreviewShots {
 
     /// A screenshot of one gray: white or black, to try the badge on both.
     static func plain(_ gray: CGFloat) -> Shot {
+        solid(NSColor(srgbRed: gray, green: gray, blue: gray, alpha: 1))
+    }
+
+    /// A screenshot of one color, to try what is drawn over it on a picture of the same color.
+    static func solid(_ color: NSColor) -> Shot {
         let context = CGContext(
             data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        context.setFillColor(CGColor(red: gray, green: gray, blue: gray, alpha: 1))
+        context.setFillColor((color.usingColorSpace(.sRGB) ?? color).cgColor)
         context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
         return Shot(image: context.makeImage()!, scale: 2)
     }

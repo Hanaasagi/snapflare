@@ -200,6 +200,13 @@ enum PinGeometry {
         /// is this frame and nothing else. It is not laid out among the other pins, not kept
         /// inside the usable area and not made larger or smaller, and nothing moves.
         case inPlace(CGRect)
+
+        /// Whether the border of the pin breathes when it appears (F-020): a pin in place is
+        /// exactly where its picture was and hard to see there, and one that came from the
+        /// thumbnail was watched on its way.
+        var breathes: Bool {
+            if case .inPlace = self { true } else { false }
+        }
     }
 
     /// Where a new pin rests, and where its window begins.

@@ -363,4 +363,157 @@ struct PinViewTests {
             }
         }
     }
+
+    // MARK: The breathing border of a pin that arrived
+
+    private func arriving(after elapsed: TimeInterval, reducesMotion: Bool = false) -> PinLook {
+        PinLook(
+            arrival: PinArrival(
+                startedAt: Date().addingTimeInterval(-elapsed), reducesMotion: reducesMotion))
+    }
+
+    /// The middle of each side, one point in: on the border and not in a corner.
+    private let sides = [(1, 100), (298, 100), (150, 1), (150, 198)]
+
+    @Test("at the top of each breath the border of a new pin shows, in each of the three")
+    func arrivalBorderAtThePeaks() {
+        let resting = render(PinLook())
+        for breath in 0..<PinArrivalPulse.breaths {
+            let elapsed = (Double(breath) + 0.5) * PinArrivalPulse.period
+            let bitmap = render(arriving(after: elapsed))
+            for (x, y) in sides {
+                #expect(difference(bitmap, resting, x, y) > 0.5, "breath \(breath) at (\(x), \(y))")
+            }
+        }
+    }
+
+    @Test("the border shows on a picture that is the accent color itself, by its light line")
+    func arrivalBorderOnTheAccentColor() throws {
+        let accent = try #require(NSColor.controlAccentColor.usingColorSpace(.sRGB))
+        let context = try #require(
+            CGContext(
+                data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(accent.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        let shot = Shot(image: try #require(context.makeImage()), scale: 2)
+        let size = CGSize(width: 300, height: 200)
+        func bitmap(_ look: PinLook) -> NSBitmapImageRep {
+            let picture = PinPicture(
+                shot: shot, png: EncodedPNG(shot), capturedAt: Date(), displaySize: size,
+                backingScale: 2)
+            let host = NSHostingView(rootView: PinView(picture: picture, look: look))
+            host.frame = CGRect(origin: .zero, size: size)
+            host.layoutSubtreeIfNeeded()
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil, pixelsWide: 300, pixelsHigh: 200, bitsPerSample: 8,
+                samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                bytesPerRow: 0, bitsPerPixel: 0)!
+            bitmap.size = size
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            return bitmap
+        }
+        let resting = bitmap(PinLook())
+        let peak = bitmap(arriving(after: PinArrivalPulse.period / 2))
+        // The ring is the color of the picture, and the line inside it is not.
+        for (x, y) in [(3, 100), (296, 100), (150, 3), (150, 196)] {
+            #expect(difference(peak, resting, x, y) > 0.5, "(\(x), \(y))")
+        }
+    }
+
+    @Test("the border is drawn along the edge: the middle of the picture is the picture")
+    func arrivalBorderStaysAtTheEdge() {
+        let resting = render(PinLook())
+        let bitmap = render(arriving(after: PinArrivalPulse.period / 2))
+        for (x, y) in [(150, 100), (60, 100), (240, 100), (150, 60), (150, 140)] {
+            #expect(difference(bitmap, resting, x, y) < 0.01, "(\(x), \(y))")
+        }
+    }
+
+    @Test("when the last breath is over the pin is as it is at rest, and stays so")
+    func arrivalIsOver() {
+        let resting = render(PinLook())
+        for elapsed in [PinArrivalPulse.duration() + 0.5, 30] {
+            let bitmap = render(arriving(after: elapsed))
+            for (x, y) in sides + [(150, 100), (2, 2)] {
+                #expect(difference(bitmap, resting, x, y) < 0.01, "\(elapsed) (\(x), \(y))")
+            }
+        }
+    }
+
+    @Test("with Reduce Motion the border has one slow breath and is gone when it is over")
+    func arrivalWithReducedMotion() {
+        let resting = render(PinLook())
+        let peak = render(arriving(after: PinArrivalPulse.reducedPeriod / 2, reducesMotion: true))
+        for (x, y) in sides {
+            #expect(difference(peak, resting, x, y) > 0.5, "(\(x), \(y))")
+        }
+        // Two seconds in, the usual breathing would still be going on; this one is over.
+        let later = render(arriving(after: 2, reducesMotion: true))
+        for (x, y) in sides {
+            #expect(difference(later, resting, x, y) < 0.01, "(\(x), \(y))")
+        }
+        let usual = render(arriving(after: 2))
+        #expect(sides.contains { difference(usual, resting, $0.0, $0.1) > 0.2 })
+    }
+
+    @Test("a pin the pointer is on shows its controls while it breathes, and the picture is left")
+    func controlsStayOnABreathingPin() {
+        let bitmap = render(
+            PinLook(
+                isHovering: true,
+                arrival: PinArrival(
+                    startedAt: Date().addingTimeInterval(-PinArrivalPulse.period / 2))
+            ))
+        // The unpin button and the handle are drawn over the border, so they stay readable.
+        #expect(lightness(bitmap, 280, 11) < 0.5)
+        #expect(lightness(bitmap, 150, 170) < 0.5)
+        #expect(lightness(bitmap, 150, 100) > 0.95)
+    }
+
+    @Test("the breathing border is under the controls: they cover it as they cover the picture")
+    func arrivalIsUnderTheControls() throws {
+        let size = CGSize(width: 300, height: 200)
+        let frame = try #require(PinControls.unpinFrame(in: CGRect(origin: .zero, size: size)))
+        let scale = 4
+        let breathing = PinArrival(
+            startedAt: Date().addingTimeInterval(-PinArrivalPulse.period / 2))
+        let light = renderScaled(PinLook(arrival: breathing), size: size, scale: scale)
+        let both = renderScaled(
+            PinLook(isHovering: true, arrival: breathing), size: size, scale: scale)
+        // Nine points above the middle of the unpin button, which is on the disc and not on the
+        // cross, and is near enough to the edge for the light to reach it.
+        let x = Int(frame.midX) * scale
+        let y = Int(size.height - frame.midY - 9) * scale
+        func colors(_ bitmap: NSBitmapImageRep) throws -> [CGFloat] {
+            let color = try #require(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            return [color.redComponent, color.greenComponent, color.blueComponent]
+        }
+        let lit = try colors(light)
+        let covered = try colors(both)
+        // The disc lets this much of what is under it through: the picture, and the light on it.
+        // With the light over the disc, the light would show in full.
+        let through = 1 - PinAppearance.chromeOpacity
+        #expect(lit.contains { $0 < 0.99 }, "the light does not reach \(lit)")
+        for (under, over) in zip(lit, covered) {
+            #expect(abs(under * through - over) < 0.02, "\(lit) \(covered)")
+        }
+    }
+
+    @Test("the border grows brighter as a breath rises, and fainter as it falls")
+    func arrivalRisesAndFalls() {
+        let resting = render(PinLook())
+        func brightness(at elapsed: TimeInterval) -> CGFloat {
+            difference(render(arriving(after: elapsed)), resting, 1, 100)
+        }
+        let period = PinArrivalPulse.period
+        // The moments keep off the very top of the breath: the view is drawn a moment after the
+        // look was made, and the order of these holds for a delay of up to a tenth of a second.
+        let rising = [0.08, 0.2, 0.3, 0.4].map { brightness(at: $0 * period) }
+        let falling = [0.65, 0.8, 0.92].map { brightness(at: $0 * period) }
+        #expect(zip(rising, rising.dropFirst()).allSatisfy { $0 < $1 }, "\(rising)")
+        #expect(zip(falling, falling.dropFirst()).allSatisfy { $0 > $1 }, "\(falling)")
+        #expect((falling.first ?? 0) < (rising.last ?? 0), "\(falling) \(rising)")
+    }
 }

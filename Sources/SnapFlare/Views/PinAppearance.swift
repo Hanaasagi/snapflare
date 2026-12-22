@@ -20,6 +20,9 @@ struct PinLook: Equatable {
     /// that resizes lights up on the border, for the pointer of an app that is not in front
     /// cannot change into a resize cursor (ADR-023).
     var zone: PinControls.Target?
+    /// Set when the pin appeared where the selection was: its border breathes for a few seconds
+    /// (F-020). It is not the pointer's, so it neither shows the border nor the controls.
+    var arrival: PinArrival?
 
     /// Whether the unpin button and the drag-out handle are drawn.
     var showsControls: Bool {
@@ -78,6 +81,17 @@ enum PinAppearance {
     static func unpinGlyphSize(forDiameter diameter: CGFloat) -> CGFloat {
         diameter > PinControls.compactButtonDiameter ? 16 : 14
     }
+
+    /// The border that breathes on a pin that has just arrived: a ring this thick, in the accent
+    /// color, along the edge, a light line just inside it, and bands that are wider and fainter,
+    /// so that the light fades away into the picture, which a blur would do at the price of
+    /// drawing the whole pin again for each frame.
+    static let arrivalRingWidth: CGFloat = 3
+    static let arrivalLightWidth: CGFloat = 1
+    static let arrivalLightOpacity = 0.9
+    static let arrivalHalo: [(width: CGFloat, opacity: Double)] = [
+        (16, 0.07), (13, 0.09), (10, 0.12), (7.5, 0.16), (5.5, 0.22),
+    ]
 
     /// The radius of the corners of a pin of `size`: 10 points, or half of the shorter side where
     /// a pin is too small for that.

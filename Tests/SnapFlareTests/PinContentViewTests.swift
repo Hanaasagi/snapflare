@@ -1066,4 +1066,38 @@ struct PinContentViewTests {
         h.view.hidePercent()
         #expect(h.view.look.percent == nil)
     }
+
+    // MARK: Arrival
+
+    @Test("a pin that appears where the selection was starts to breathe, from the moment it did")
+    func beginsToBreathe() {
+        let h = harness()
+        #expect(h.view.look.arrival == nil)
+
+        let moment = Date(timeIntervalSinceReferenceDate: 5_000)
+        h.view.beginArrival(at: moment, reducesMotion: false)
+        #expect(h.view.look.arrival == PinArrival(startedAt: moment))
+
+        // Reduce Motion is carried along, so that the view does not ask the system again.
+        h.view.beginArrival(at: moment, reducesMotion: true)
+        #expect(h.view.look.arrival == PinArrival(startedAt: moment, reducesMotion: true))
+    }
+
+    @Test("the pointer coming and going does not end the breathing, and does not start it")
+    func pointerDoesNotTouchIt() {
+        let h = harness()
+        h.world.mouse = NSPoint(x: 500, y: 365)
+        let moment = Date(timeIntervalSinceReferenceDate: 5_000)
+        h.view.beginArrival(at: moment, reducesMotion: false)
+
+        h.view.mouseEntered(with: crossing(.mouseEntered))
+        #expect(h.view.look.isHovering)
+        #expect(h.view.look.arrival?.startedAt == moment)
+        h.view.mouseExited(with: crossing(.mouseExited))
+        #expect(h.view.look.arrival?.startedAt == moment)
+
+        let other = harness()
+        other.view.mouseEntered(with: crossing(.mouseEntered))
+        #expect(other.view.look.arrival == nil)
+    }
 }
