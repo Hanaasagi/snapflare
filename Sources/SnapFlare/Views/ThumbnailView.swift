@@ -37,7 +37,10 @@ struct ThumbnailView: View {
     private static let badgeInset: CGFloat = 6
     /// How dark the badge and the close button are. They have a fixed dark background with white
     /// content, so they read on a white screenshot and on a black one.
-    private static let chromeOpacity = 0.6
+    static let chromeOpacity = 0.6
+    /// How large the pictures on the pin and close buttons are, in points: the pin and the cross
+    /// of the bars (`EditorIcon`), 1.2 points thick, in the 20 point discs.
+    static let glyphSize: CGFloat = 14
 
     let shot: Shot
     /// The cursor is over the thumbnail: the image dims and the buttons show.
@@ -113,8 +116,7 @@ struct ThumbnailView: View {
 
     /// Left of the close button, with the gap `ThumbnailGeometry` has between them.
     private var pinButton: some View {
-        Image(systemName: "pin")
-            .font(.system(size: 10, weight: .semibold))
+        EditorIconView(icon: .pin, size: Self.glyphSize)
             .foregroundStyle(.white)
             .frame(
                 width: ThumbnailGeometry.closeButtonDiameter,
@@ -132,8 +134,7 @@ struct ThumbnailView: View {
     }
 
     private var closeButton: some View {
-        Image(systemName: "xmark")
-            .font(.system(size: 9, weight: .bold))
+        EditorIconView(icon: .cancel, size: Self.glyphSize)
             .foregroundStyle(.white)
             .frame(
                 width: ThumbnailGeometry.closeButtonDiameter,

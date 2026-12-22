@@ -383,4 +383,39 @@ struct ThumbnailViewTests {
             }
         }
     }
+
+    // MARK: The pictures on the buttons
+
+    @Test("the pin button and the close button show the pictures of the bars, white on their discs")
+    func buttonsShowThePicturesOfTheBars() throws {
+        let hovered = try #require(
+            RenderedImage(ThumbnailView(shot: Self.solid(1), isHovering: true)))
+        let bounds = CGRect(x: 0, y: 0, width: hovered.width, height: hovered.height)
+        let pin = ThumbnailGeometry.pinButtonFrame(in: bounds)
+        let close = ThumbnailGeometry.closeButtonFrame(in: bounds)
+
+        // The same thumbnail, dimmed as it is under the pointer, with the discs drawn by hand and
+        // the pictures of the bars on them.
+        func disc(_ icon: EditorIcon, at frame: CGRect) -> some View {
+            EditorIconView(icon: icon, size: ThumbnailView.glyphSize)
+                .foregroundStyle(.white)
+                .frame(width: frame.width, height: frame.height)
+                .background(Circle().fill(Color.black.opacity(ThumbnailView.chromeOpacity)))
+                .position(x: frame.midX, y: bounds.height - frame.midY)
+        }
+        let reference = try #require(
+            RenderedImage(
+                ZStack(alignment: .topLeading) {
+                    Color.white
+                    Color.black.opacity(0.3)
+                    disc(.pin, at: pin)
+                    disc(.cancel, at: close)
+                }
+                .frame(width: bounds.width, height: bounds.height)))
+
+        #expect(hovered.differences(from: reference, in: pin) == 0)
+        #expect(hovered.differences(from: reference, in: close) == 0)
+        // 14 points in a disc of 20: a line of 1.2 points, the weight of the symbols beside it.
+        #expect(ThumbnailView.glyphSize == 14)
+    }
 }

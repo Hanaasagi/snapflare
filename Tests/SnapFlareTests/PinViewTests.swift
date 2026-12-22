@@ -316,4 +316,51 @@ struct PinViewTests {
         // A pin that is larger than its picture is not made sharper by it, only smoother.
         #expect(layer.magnificationFilter == .linear)
     }
+
+    // MARK: The cross of the unpin button
+
+    /// The pin drawn at `scale` pixels to the point, for what is thinner than a pixel at one.
+    private func renderScaled(
+        _ look: PinLook, size: CGSize, scale: Int = 4
+    ) -> NSBitmapImageRep {
+        let host = NSHostingView(rootView: PinView(picture: picture(1), look: look))
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int(size.width) * scale,
+            pixelsHigh: Int(size.height) * scale, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0,
+            bitsPerPixel: 0)!
+        bitmap.size = size
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        return bitmap
+    }
+
+    /// How light the pixel at `point` is, in points counted from the top left.
+    private func lightness(_ bitmap: NSBitmapImageRep, at point: CGPoint, scale: Int = 4)
+        -> CGFloat
+    {
+        lightness(bitmap, Int(point.x * CGFloat(scale)), Int(point.y * CGFloat(scale)))
+    }
+
+    @Test(
+        "the unpin button is the cross of the bars, white on its disc, on a large pin and a small")
+    func unpinIsACross() throws {
+        for size in [CGSize(width: 300, height: 200), CGSize(width: 100, height: 60)] {
+            let bitmap = renderScaled(PinLook(isHovering: true), size: size)
+            let frame = try #require(PinControls.unpinFrame(in: CGRect(origin: .zero, size: size)))
+            let center = CGPoint(x: frame.midX, y: size.height - frame.midY)
+            let arm = frame.width * 0.15
+            // On the two diagonals there is ink, and between them the disc shows: a pin that is
+            // slashed, or any other picture, does not have both.
+            for (across, down) in [(1.0, 1.0), (1, -1), (-1, 1), (-1, -1)] {
+                let point = CGPoint(x: center.x + across * arm, y: center.y + down * arm)
+                #expect(lightness(bitmap, at: point) > 0.65, "ink at \(point) on \(size)")
+            }
+            for (across, down) in [(1.0, 0.0), (-1, 0), (0, 1), (0, -1)] {
+                let point = CGPoint(x: center.x + across * arm, y: center.y + down * arm)
+                #expect(lightness(bitmap, at: point) < 0.5, "disc at \(point) on \(size)")
+            }
+        }
+    }
 }

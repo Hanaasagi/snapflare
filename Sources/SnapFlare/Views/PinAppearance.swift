@@ -68,9 +68,16 @@ enum PinAppearance {
     static let borderDarkOpacity = 0.45
     static let zoneWidth: CGFloat = 4
 
-    /// The symbols of the buttons.
-    static let unpinSymbol = "pin.slash"
+    /// The symbol of the drag-out handle. The unpin button is the cross of the bars
+    /// (`EditorIcon.cancel`), the one that is on the thumbnail.
     static let dragOutSymbol = "arrow.up.forward.app"
+
+    /// How large the cross on the unpin button is, in points: 16 on the button of a large pin and
+    /// 14 on the smaller one of a compact pin, a line of 1.3 and 1.2 points, which is the weight
+    /// of the symbols of the system beside it.
+    static func unpinGlyphSize(forDiameter diameter: CGFloat) -> CGFloat {
+        diameter > PinControls.compactButtonDiameter ? 16 : 14
+    }
 
     /// The radius of the corners of a pin of `size`: 10 points, or half of the shorter side where
     /// a pin is too small for that.

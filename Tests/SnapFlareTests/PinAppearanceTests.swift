@@ -71,4 +71,10 @@ struct PinAppearanceTests {
         #expect(PinAppearance.percentText(width: 150, height: 50) == "150% × 50%")
         #expect(PinAppearance.percentText(width: 5, height: 1200) == "5% × 1200%")
     }
+
+    @Test("the cross on the unpin button is 16 points on the large button and 14 on the small one")
+    func unpinGlyphSize() {
+        #expect(PinAppearance.unpinGlyphSize(forDiameter: PinControls.unpinDiameter) == 16)
+        #expect(PinAppearance.unpinGlyphSize(forDiameter: PinControls.compactButtonDiameter) == 14)
+    }
 }

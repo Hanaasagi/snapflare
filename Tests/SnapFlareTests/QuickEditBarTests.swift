@@ -279,7 +279,7 @@ struct QuickEditBarTests {
             .deletingLastPathComponent()  // package root
     }
 
-    @Test("the pin is a button of this bar only: no other bar of the app has one")
+    @Test("no other bar of the app has a pin button: it is on this bar, a thumbnail and a tile")
     func thePinIsOnThisBarOnly() throws {
         let sources = packageRoot().appendingPathComponent("Sources")
         let files = try #require(
@@ -294,7 +294,13 @@ struct QuickEditBarTests {
         }
 
         #expect(using.contains("QuickEditBar.swift"), "\(using)")
-        // The Previews of the buttons show it too, in the file of the buttons.
-        #expect(Set(using).isSubset(of: ["BarButton.swift", "QuickEditBar.swift"]), "\(using)")
+        // The Previews of the buttons show it too, in the file of the buttons. The thumbnail and
+        // the tile of the drawer have the pin in the same picture as the bar (F-020); they are not
+        // bars.
+        #expect(
+            Set(using).isSubset(of: [
+                "BarButton.swift", "QuickEditBar.swift", "ThumbnailView.swift",
+                "DrawerTileContent.swift",
+            ]), "\(using)")
     }
 }

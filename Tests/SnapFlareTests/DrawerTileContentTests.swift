@@ -381,4 +381,34 @@ struct DrawerTileContentTests {
         #expect(
             copied.pixel(at: CGPoint(x: pictureBox.minX + 0.5, y: pictureBox.maxY - 0.5)).isEmpty)
     }
+
+    @Test("the pin button has the pin of the bars on it, white on the dark square")
+    func pinButtonShowsThePinOfTheBars() throws {
+        let real = render(buttons: .copyPinAndDelete)
+        let frame = DrawerGeometry.pinButtonFrame.offsetBy(
+            dx: DrawerGeometry.rowInset, dy: DrawerGeometry.rowInset)
+
+        // The same tile without buttons, with the square drawn by hand and the pin on it.
+        let tile = DrawerTileContent(
+            record: PreviewDrawer.record(secondsAgo: 120), picture: PreviewShots.plain(1).image,
+            isSelected: false, buttons: .none, isChecked: false, now: now)
+        let reference = try #require(
+            RenderedImage(
+                tile.overlay(alignment: .topLeading) {
+                    EditorIconView(icon: .pin, size: DrawerTileContent.pinGlyphSize)
+                        .foregroundStyle(.white)
+                        .frame(width: frame.width, height: frame.height)
+                        .background(
+                            RoundedRectangle(
+                                cornerRadius: DrawerGeometry.buttonRadius, style: .continuous
+                            )
+                            .fill(Color.black.opacity(DrawerTileContent.buttonOpacity))
+                        )
+                        .position(x: frame.midX, y: CGFloat(real.height) - frame.midY)
+                }))
+
+        #expect(real.differences(from: reference, in: frame) == 0)
+        // 16 points in a square of 22: a line of 1.3 points, the weight of the symbols beside it.
+        #expect(DrawerTileContent.pinGlyphSize == 16)
+    }
 }

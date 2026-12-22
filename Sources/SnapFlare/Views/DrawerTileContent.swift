@@ -11,7 +11,11 @@ import SwiftUI
 struct DrawerTileContent: View {
     /// How dark the buttons are. They are dark with a white symbol on every screenshot, so they
     /// read on a white one and on a black one.
-    private static let buttonOpacity = 0.74
+    static let buttonOpacity = 0.74
+    /// How large the pin on the pin button is, in points: the pin of the bars (`EditorIcon.pin`),
+    /// a line of 1.3 points, which is the weight of the symbols of the system on the buttons beside
+    /// it.
+    static let pinGlyphSize: CGFloat = 16
     /// How much of its color the plate under the time of a tile that is not selected has.
     private static let plateOpacity = 0.6
     private static let checkColor = Color(red: 0.204, green: 0.780, blue: 0.349)
@@ -110,18 +114,33 @@ struct DrawerTileContent: View {
     private var buttonRow: some View {
         HStack(spacing: DrawerGeometry.buttonSpacing) {
             if buttons == .copyPinAndDelete {
-                button("doc.on.doc")
-                button("pin")
+                button(.symbol("doc.on.doc"))
+                button(.icon(.pin, size: Self.pinGlyphSize))
             }
-            if buttons != .none { button("trash") }
+            if buttons != .none { button(.symbol("trash")) }
         }
         .padding(.top, DrawerGeometry.buttonInset)
         .padding(.trailing, DrawerGeometry.buttonInset)
     }
 
-    private func button(_ symbol: String) -> some View {
-        Image(systemName: symbol)
-            .font(.system(size: 13, weight: .semibold))
+    /// What is drawn on a button: a symbol of the system, or a picture of the bars.
+    private enum Glyph {
+        case symbol(String)
+        case icon(EditorIcon, size: CGFloat)
+    }
+
+    @ViewBuilder
+    private func glyphView(_ glyph: Glyph) -> some View {
+        switch glyph {
+        case .symbol(let name):
+            Image(systemName: name).font(.system(size: 13, weight: .semibold))
+        case .icon(let icon, let size):
+            EditorIconView(icon: icon, size: size)
+        }
+    }
+
+    private func button(_ glyph: Glyph) -> some View {
+        glyphView(glyph)
             .foregroundStyle(.white)
             .frame(width: DrawerGeometry.buttonSize, height: DrawerGeometry.buttonSize)
             .background(

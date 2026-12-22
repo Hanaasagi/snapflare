@@ -172,8 +172,7 @@ private struct PinUnpinButton: View {
     let diameter: CGFloat
 
     var body: some View {
-        Image(systemName: PinAppearance.unpinSymbol)
-            .font(.system(size: diameter > 20 ? 11 : 9, weight: .bold))
+        EditorIconView(icon: .cancel, size: PinAppearance.unpinGlyphSize(forDiameter: diameter))
             .foregroundStyle(.white)
             .frame(width: diameter, height: diameter)
             .background(Circle().fill(Color.black.opacity(PinAppearance.chromeOpacity)))

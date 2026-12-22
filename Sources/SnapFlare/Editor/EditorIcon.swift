@@ -7,7 +7,9 @@ import SwiftUI
 /// the text tool, the two effects of the mosaic, and the dim of the spotlight, so that it needs
 /// no word to say what a control is for. The card of a QR code has three (M11.3): copy, open the
 /// address, and the chevron that shows all of a long content or less of it. The bar of the editing
-/// of a selection in place has one more (M11.4): the pin.
+/// of a selection in place has one more (M11.4): the pin. The pin and the ✕ are not only on the
+/// bars: the thumbnail, the drawer and a pin on the screen use them too, so that the application
+/// has one pin and one cross in all the places that have a button for them.
 ///
 /// Each is a drawing in `Icons.xcassets`, made for this application: a square of 24 units, a
 /// line of 2 units, round ends, and no color of its own. It is a template, so the button gives it
@@ -28,7 +30,8 @@ enum EditorIcon: Hashable, Sendable {
     case decorate
     case zoomOut
     case zoomIn
-    /// The ✕ under a crop selection: give it up.
+    /// The ✕ under a crop selection: give it up. It is also the ✕ that closes the thumbnail and
+    /// the one that takes a pin off the screen.
     case cancel
     /// The ✓ under a crop selection: keep what it holds.
     case confirm
@@ -58,8 +61,8 @@ enum EditorIcon: Hashable, Sendable {
     case chevronDown
     /// Pin the selection to the screen (M11.4, F-020): a pin lying slanted, its cap at the top
     /// right, a neck, a plate, and the needle at the bottom left. It is the pin of the thumbnail
-    /// and of the drawer, drawn as the other pictures of the bars are: a line of 2 units, round
-    /// ends, and no fill.
+    /// and of the drawer as well, drawn as the other pictures of the bars are: a line of 2 units,
+    /// round ends, and no fill.
     case pin
 
     /// How large a picture is on a button, in points. The button is a little larger.
