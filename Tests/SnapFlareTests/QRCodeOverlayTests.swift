@@ -320,6 +320,29 @@ struct QRCodeOverlayTests {
         #expect(card.frame.height == QRCodeCardView.chrome + QRCodeCardView.maxContentHeight)
     }
 
+    @Test("a card stays on the side it was put on, though the other side gets more room later")
+    func cardKeepsItsSideWhenTheOtherSideGetsRoom() throws {
+        // The badge is at 504 to 532: under it there are 52 points, which are less than a card
+        // that is folded is high (54), so the card is over it.
+        let rig = make([tall(badgeAt: 504)])
+        rig.hoverUntilTheCardIsUp(0)
+        let card = try #require(rig.overlay.card)
+        let badge = rig.overlay.badges[0].frame
+        #expect(card.frame.maxY == badge.minY - QRCodeGeometry.cardGap, "over, to begin with")
+
+        // The area is higher now: under the badge there is room for the card, which was the
+        // first place it tried. The pointer is on the card where it is, and it does not move.
+        rig.overlay.cardArea = { CGRect(x: 0, y: 0, width: 800, height: 900) }
+        rig.overlay.refresh()
+
+        #expect(card.frame.maxY == badge.minY - QRCodeGeometry.cardGap, "it stays over the badge")
+        #expect(
+            rig.overlay.cardModel?.availableHeight
+                == QRCodeGeometry.cardRoom(
+                    on: .over, badge: badge, within: CGRect(x: 0, y: 0, width: 800, height: 900)),
+            "and has the room of that side")
+    }
+
     @Test("a card that is folded again goes back to the size it was, on the side it was on")
     func foldingKeepsTheSide() throws {
         let rig = make([tall(badgeAt: 356)])
