@@ -240,8 +240,10 @@ struct QRCodeButtonTests {
     }
 
     private func quickBar(_ qr: QRCodeScan) -> some View {
-        QuickEditBar(state: PreviewEditor.state(), qr: qr, onCancel: {}, onConfirm: {})
-            .background(Color(white: 1))
+        QuickEditBar(
+            state: PreviewEditor.state(), qr: qr, onPin: {}, onCancel: {}, onConfirm: {}
+        )
+        .background(Color(white: 1))
     }
 
     @Test("on the bar of the editing in place it is right of the mosaic tool, with no divider")
@@ -249,7 +251,8 @@ struct QRCodeButtonTests {
         let state = PreviewEditor.state()
         let frames = toolFrames { told in
             QuickEditBar(
-                state: state, qr: QRCodeScan(), onCancel: {}, onConfirm: {}, onToolFrames: told)
+                state: state, qr: QRCodeScan(), onPin: {}, onCancel: {}, onConfirm: {},
+                onToolFrames: told)
         }
         let mosaic = try #require(frames[.mosaic])
         let quiet = try #require(RenderedImage(quickBar(QRCodeScan())))
@@ -267,11 +270,11 @@ struct QRCodeButtonTests {
                 && Double(run.upperBound) <= mosaic.maxX + 4 + 28 + 1, "\(run) \(mosaic)")
         #expect(run.count >= 24, "\(run)")
 
-        // After it come a divider, undo and redo, a divider, the ✕ and the ✓: from the right
-        // edge, 8 of room, 28, 4, 28, 4, a divider of 13 with a gap of 4, 28, 4, 28, 4, and a
-        // divider of 13 with a gap of 4. That is where the button ends, and a divider between it
-        // and the mosaic tool would move the mosaic tool left.
-        let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
+        // After it come a divider, undo and redo, a divider, the pin, the ✕ and the ✓: from the
+        // right edge, 8 of room, 28, 4, 28, 4, 28, 4, a divider of 13 with a gap of 4, 28, 4, 28,
+        // 4, and a divider of 13 with a gap of 4. That is where the button ends, and a divider
+        // between it and the mosaic tool would move the mosaic tool left.
+        let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
         #expect(abs(Double(end) - (mosaic.maxX + 4 + 28)) <= 1, "\(end) \(mosaic)")
     }
 

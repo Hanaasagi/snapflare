@@ -3,15 +3,18 @@ import SwiftUI
 
 /// The bar of the editing of a selection in place (M10.5, F-014, ADR-042): a handle to carry it
 /// by, the tools of the editor with the button of the QR codes (M11.3) right of the mosaic tool,
-/// undo and redo, and the two ways to end: ✕ gives the screenshot up and ✓ keeps it, copies it
-/// and saves it, as the screenshot of every other flow is.
+/// undo and redo, and the ways to end: the pin keeps the selection on the screen where it is, as a
+/// pin (M11.4, F-020), ✕ gives the screenshot up and ✓ keeps it, copies it and saves it, as the
+/// screenshot of every other flow is.
 ///
 /// It is the editor's bar in little: the same buttons and the same pictures, and a click on the
 /// tool that is on folds and unfolds the card of its attributes, which is a view of its own over
-/// the picture (`QuickEditLayerView`). The ✕ and the ✓ are buttons like the tools, of the same
-/// size with the same picture and room above and below; only the ✓ has its picture in the accent
-/// color, and neither has a fill or a frame. There is no crop among the tools, since the
-/// selection is what is cut, and no zoom: the picture is the screen, at 100%.
+/// the picture (`QuickEditLayerView`). The pin, the ✕ and the ✓ are buttons like the tools, of
+/// the same size with the same picture and room above and below; only the ✓ has its picture in
+/// the accent color, and none has a fill or a frame. The pin is next to the ✕, with no divider
+/// between them: the three are how the editing ends. The editor's bars have no pin: it is for a
+/// selection that is still on the screen. There is no crop among the tools, since the selection
+/// is what is cut, and no zoom: the picture is the screen, at 100%.
 ///
 /// The handle at the left end is a picture only. What takes hold of the bar is a view that lies
 /// over it (`QuickEditGripView`), which is told where the handle is: `gripFrame`.
@@ -19,6 +22,8 @@ struct QuickEditBar: View {
     @ObservedObject var state: EditorState
     /// The QR codes of the picture, whose button is on the bar.
     @ObservedObject var qr: QRCodeScan
+    /// The pin: the selection stays on the screen where it is.
+    let onPin: () -> Void
     let onCancel: () -> Void
     let onConfirm: () -> Void
     /// Told where the buttons of the tools are, in the coordinates of this view with the origin at
@@ -40,12 +45,13 @@ struct QuickEditBar: View {
     static let gripFrame = CGRect(x: padding, y: 0, width: gripWidth, height: height)
 
     init(
-        state: EditorState, qr: QRCodeScan = QRCodeScan(), onCancel: @escaping () -> Void,
-        onConfirm: @escaping () -> Void,
+        state: EditorState, qr: QRCodeScan = QRCodeScan(), onPin: @escaping () -> Void,
+        onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void,
         onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
     ) {
         self.state = state
         self.qr = qr
+        self.onPin = onPin
         self.onCancel = onCancel
         self.onConfirm = onConfirm
         self.onToolFrames = onToolFrames
@@ -88,6 +94,7 @@ struct QuickEditBar: View {
                 state.redo()
             }
             divider
+            BarButton(icon: .pin, title: "quickEdit.pin", action: onPin)
             BarButton(
                 icon: .cancel, title: "quickEdit.cancel", help: "quickEdit.cancel.help",
                 action: onCancel)
@@ -103,6 +110,8 @@ struct QuickEditBar: View {
         .overlay {
             RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
                 .strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+                // The line is a picture only: a click is for the button under it.
+                .allowsHitTesting(false)
         }
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ToolFramesKey.self, perform: onToolFrames)
@@ -131,6 +140,19 @@ struct QuickEditBar: View {
     }
 }
 
+extension QuickEditBar {
+    /// The bar of `controller`: what its buttons do is what the controller does, and it is told
+    /// where the buttons of the tools are, which is where the card of a tool is put.
+    init(controller: QuickEditController) {
+        self.init(
+            state: controller.state, qr: controller.qr,
+            onPin: { [weak controller] in controller?.pin() },
+            onCancel: { [weak controller] in controller?.cancel() },
+            onConfirm: { [weak controller] in controller?.confirm() },
+            onToolFrames: { [weak controller] frames in controller?.setToolFrames(frames) })
+    }
+}
+
 // MARK: Previews
 
 /// What the bar is shown on: a dimmed picture with the selection cut out of the dark, which is
@@ -146,13 +168,13 @@ private struct Backdrop<Content: View>: View {
             content
                 .padding(16)
         }
-        .frame(width: 560, height: 120)
+        .frame(width: 600, height: 120)
     }
 }
 
 @MainActor
 private func bar(_ state: EditorState = PreviewEditor.state()) -> some View {
-    Backdrop { QuickEditBar(state: state, onCancel: {}, onConfirm: {}) }
+    Backdrop { QuickEditBar(state: state, onPin: {}, onCancel: {}, onConfirm: {}) }
 }
 
 #Preview("Quick edit bar: arrow, nothing to undo") {
@@ -201,7 +223,8 @@ private struct QRCodeBars: View {
         VStack(spacing: 0) {
             ForEach(scans.indices, id: \.self) { index in
                 Backdrop {
-                    QuickEditBar(state: state, qr: scans[index], onCancel: {}, onConfirm: {})
+                    QuickEditBar(
+                        state: state, qr: scans[index], onPin: {}, onCancel: {}, onConfirm: {})
                 }
             }
         }

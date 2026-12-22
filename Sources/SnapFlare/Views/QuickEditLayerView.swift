@@ -520,15 +520,8 @@ final class QuickEditLayerView: NSView {
             shot: controller.shot, state: state, handlesPointer: false, drawsSelection: false)
         bar = QuickEditHostingView(
             rootView: AnyView(
-                QuickEditBar(
-                    state: state, qr: controller.qr,
-                    onCancel: { [weak controller] in controller?.cancel() },
-                    onConfirm: { [weak controller] in controller?.confirm() },
-                    onToolFrames: { [weak controller] frames in
-                        controller?.setToolFrames(frames)
-                    }
-                )
-                .environment(\.locale, locale)))
+                QuickEditBar(controller: controller)
+                    .environment(\.locale, locale)))
         card = QuickEditHostingView(
             rootView: AnyView(
                 AttributeLayerContent(state: state, appearance: cardAppearance)
