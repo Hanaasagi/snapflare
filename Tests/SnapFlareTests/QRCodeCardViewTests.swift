@@ -31,7 +31,7 @@ struct QRCodeCardViewTests {
         _ text: String?, expanded: Bool = false, room: CGFloat = .infinity,
         position: QRCodeCardView.Position? = nil, locale: String = "en"
     ) -> CGSize {
-        let model = QRCardModel(scheduler: ManualScheduler())
+        let model = QRCardModel()
         model.isExpanded = expanded
         model.availableHeight = room
         let view = QRCodeCardView(
@@ -179,7 +179,7 @@ struct QRCodeCardViewTests {
     @Test("a card in a room that is taller than it is stays as high as it is, and does not fill it")
     func roomDoesNotStretchTheCard() {
         for expanded in [false, true] {
-            let model = QRCardModel(scheduler: ManualScheduler())
+            let model = QRCardModel()
             model.isExpanded = expanded
             let controller = NSHostingController(
                 rootView: QRCodeCardView(payload: QRPayload(decoded: threeLines), model: model))
@@ -223,11 +223,10 @@ struct QRCodeCardViewTests {
     /// something that can be told from it.
     private func render(
         _ text: String?, expanded: Bool = false, scheme: ColorScheme = .light,
-        copied: Bool = false, behind: Color = .white
+        behind: Color = .white
     ) -> RenderedImage? {
-        let model = QRCardModel(scheduler: ManualScheduler())
+        let model = QRCardModel()
         model.isExpanded = expanded
-        if copied { model.copied() }
         let card = QRCodeCardView(payload: QRPayload(decoded: text), model: model)
         return RenderedImage(card.background(behind), colorScheme: scheme)
     }
@@ -316,14 +315,13 @@ struct QRCodeCardViewTests {
     }
 
     /// How many pixels of `box` in `image`, which is counted from the top left, are not those of
-    /// `icon` drawn alone at `size`, in `tint`, in a button of the same box, as the card draws it.
+    /// `icon` drawn alone at `size` in a button of the same box, as the card draws it.
     private func unlike(
-        _ icon: EditorIcon, size: CGFloat, in image: RenderedImage, at box: CGRect,
-        tint: Color = .primary
+        _ icon: EditorIcon, size: CGFloat, in image: RenderedImage, at box: CGRect
     ) -> Int? {
         guard
             let alone = RenderedImage(
-                EditorIconView(icon: icon, size: size).foregroundStyle(tint)
+                EditorIconView(icon: icon, size: size).foregroundStyle(Color.primary)
                     .frame(width: box.width, height: box.height).background(Color.white))
         else { return nil }
         var count = 0
@@ -524,37 +522,6 @@ struct QRCodeCardViewTests {
         }
     }
 
-    @Test("Copy shows a green check for a moment, and the button is a button of the card")
-    func copiedShowsACheck() throws {
-        let before = try #require(render("Hello, SnapFlare!"))
-        let after = try #require(render("Hello, SnapFlare!", copied: true))
-        let box = buttonBox(0)
-
-        func greens(_ image: RenderedImage) -> Int {
-            var count = 0
-            for row in Int(box.minY)..<Int(box.maxY) {
-                for column in Int(box.minX)..<Int(box.maxX) {
-                    let pixel = image.pixel(column: column, row: row)
-                    if Int(pixel.green) > Int(pixel.red) + 50,
-                        Int(pixel.green) > Int(pixel.blue) + 50
-                    {
-                        count += 1
-                    }
-                }
-            }
-            return count
-        }
-
-        #expect(greens(before) == 0)
-        #expect(greens(after) > 8)
-        // What is green is the check, and not the picture of Copy that has gone green.
-        #expect(unlike(.copy, size: 16, in: before, at: box) == 0, "Copy before")
-        #expect(unlike(.confirm, size: 16, in: after, at: box, tint: .green) == 0, "the check")
-        #expect(
-            (unlike(.copy, size: 16, in: after, at: box, tint: .green) ?? 0) > 20,
-            "not Copy, even in green")
-    }
-
     @Test("a folded text is one card with one border: nothing of other sheets is under it")
     func foldedTextIsOneCard() throws {
         let folded = try #require(render(longText, behind: .red))
@@ -689,7 +656,7 @@ struct QRCodeCardViewTests {
 
     private func stage(_ text: String?) -> Stage {
         _ = NSApplication.shared
-        let model = QRCardModel(scheduler: ManualScheduler())
+        let model = QRCardModel()
         let pressed = Pressed()
         let view = QRCodeCardView(
             payload: QRPayload(decoded: text), model: model,

@@ -649,13 +649,12 @@ struct QRCodeOverlayTests {
     @Test("the card of a code says which of the codes it is, and its buttons do what they say")
     func cardViewWiring() throws {
         let rig = make([link, note])
-        let model = QRCardModel(scheduler: rig.clock)
+        let model = QRCardModel()
 
         let second = rig.overlay.cardView(for: note, index: 1, of: 2, model: model)
         #expect(second.position == .init(index: 2, count: 2))
         second.onCopy()
         #expect(rig.log.copied == ["Hello, SnapFlare!"])
-        #expect(model.didCopy, "the button says that it was done")
         second.onOpen()
         #expect(rig.log.opened.isEmpty, "a text is not opened")
 
@@ -673,6 +672,32 @@ struct QRCodeOverlayTests {
         rig.overlay.copy(note)
 
         #expect(rig.log.copied == ["https://example.com", "Hello, SnapFlare!"])
+    }
+
+    @Test("Copy takes the card down, whether it was held up by the pointer or kept: it is done")
+    func copyClosesTheCard() {
+        let rig = make([link, note])
+
+        // A card that came up under the pointer.
+        rig.hoverUntilTheCardIsUp(0)
+        #expect(rig.overlay.card != nil)
+        rig.overlay.copy(link)
+        #expect(rig.log.copied == ["https://example.com"])
+        #expect(rig.overlay.card == nil)
+        #expect(rig.hover.shown == nil)
+
+        // A card that a press on its badge keeps up, as the button of the card is pressed.
+        rig.overlay.badges[1].onPress?()
+        #expect(rig.overlay.card != nil)
+        #expect(rig.hover.isPinned)
+        let view = rig.overlay.cardView(for: note, index: 1, of: 2, model: QRCardModel())
+        view.onCopy()
+
+        #expect(rig.log.copied == ["https://example.com", "Hello, SnapFlare!"])
+        #expect(rig.overlay.card == nil)
+        #expect(rig.hover.shown == nil)
+        #expect(!rig.hover.isPinned, "nothing is kept up")
+        #expect(!rig.overlay.isWatching, "and nothing is watched")
     }
 
     @Test("a code that says nothing that can be read has nothing to copy")

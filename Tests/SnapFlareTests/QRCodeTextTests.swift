@@ -55,7 +55,6 @@ struct QRCodeTextTests {
             english: "This QR code does not hold text that can be read.",
             chinese: "这个二维码里没有能读出来的文字。"),
         Row(key: "qr.card.copy", english: "Copy", chinese: "复制"),
-        Row(key: "qr.card.copied", english: "Copied", chinese: "已复制"),
         Row(key: "qr.card.open", english: "Open in Browser", chinese: "在浏览器中打开"),
         Row(key: "qr.card.expand", english: "Show All", chinese: "展开"),
         Row(key: "qr.card.collapse", english: "Show Less", chinese: "收起"),
@@ -176,7 +175,6 @@ struct QRCodeTextTests {
     func theLocaleChoosesTheLanguage() {
         #expect(QRCodeText.copy(locale: english) == "Copy")
         #expect(QRCodeText.copy(locale: chinese) == "复制")
-        #expect(QRCodeText.copied(locale: chinese) == "已复制")
         #expect(QRCodeText.open(locale: chinese) == "在浏览器中打开")
         #expect(QRCodeText.expand(locale: english) == "Show All")
         #expect(QRCodeText.collapse(locale: chinese) == "收起")

@@ -2,41 +2,19 @@ import AppKit
 import SwiftUI
 
 /// What the card of a code keeps while it is up (F-019, M11.3): whether all of a long content is
-/// shown, whether Copy was just pressed, and how much room the card has. A new card, for another
-/// code, starts as a card starts: folded, with nothing copied.
+/// shown, and how much room the card has. A new card, for another code, starts as a card starts:
+/// folded.
 @MainActor
 final class QRCardModel: ObservableObject {
-    /// How long the check mark stays on the button of Copy.
-    static let copiedDuration: TimeInterval = 1.6
-
     /// Whether all of the content is shown, in a part of the card that scrolls if it is long.
     @Published var isExpanded = false
-    /// Whether Copy was pressed a moment ago.
-    @Published private(set) var didCopy = false
     /// How high the card can be, in points: the room there is on the side of its badge that it is
     /// on. The part of a card that shows all of a long content is no higher than leaves the card
     /// within it, and scrolls past that. Nothing says until the overlay has put the card.
     @Published var availableHeight: CGFloat = .infinity
 
-    private let scheduler: any Scheduler
-    private var resetting: ScheduledWork?
-
-    init(scheduler: any Scheduler = MainScheduler()) {
-        self.scheduler = scheduler
-    }
-
     func toggleExpanded() {
         isExpanded.toggle()
-    }
-
-    /// Copy was pressed: the button says so for a moment, and goes back.
-    func copied() {
-        didCopy = true
-        resetting?.cancel()
-        resetting = scheduler.schedule(after: Self.copiedDuration) { [weak self] in
-            self?.didCopy = false
-            self?.resetting = nil
-        }
     }
 }
 
@@ -308,15 +286,9 @@ struct QRCodeCardView: View {
             ForEach(Self.actions(for: payload), id: \.self) { action in
                 switch action {
                 case .copy:
-                    button(
-                        icon: model.didCopy ? .confirm : .copy,
-                        title: model.didCopy
-                            ? QRCodeText.copied(locale: locale) : QRCodeText.copy(locale: locale),
-                        tint: model.didCopy ? .green : nil, action: onCopy)
+                    button(icon: .copy, title: QRCodeText.copy(locale: locale), action: onCopy)
                 case .open:
-                    button(
-                        icon: .openLink, title: QRCodeText.open(locale: locale), tint: nil,
-                        action: onOpen)
+                    button(icon: .openLink, title: QRCodeText.open(locale: locale), action: onOpen)
                 }
             }
         }
@@ -346,11 +318,11 @@ struct QRCodeCardView: View {
 
     /// A button of the card: one size for all of them, with the picture of its own centered in it.
     private func button(
-        icon: EditorIcon, title: String, tint: Color?, action: @escaping () -> Void
+        icon: EditorIcon, title: String, action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             EditorIconView(icon: icon, size: Self.iconSize)
-                .foregroundStyle(tint ?? Color.primary)
+                .foregroundStyle(Color.primary)
                 .frame(width: Self.buttonSide, height: Self.buttonSide)
         }
         .buttonStyle(BarButtonStyle(isSelected: false))
@@ -465,16 +437,6 @@ private func card(
     .preferredColorScheme(dark ? .dark : .light)
 }
 
-@MainActor
-private func copiedCard(dark: Bool = false) -> some View {
-    let model = QRCardModel()
-    model.copied()
-    return CardGround(dark: dark) {
-        QRCodeCardView(payload: QRPayload(decoded: "https://example.com"), model: model)
-    }
-    .preferredColorScheme(dark ? .dark : .light)
-}
-
 private let longLink =
     "https://example.com/products/category/subcategory/item-with-a-very-long-name"
     + "/reviews?sort=recent&page=2&utm_source=newsletter&utm_medium=email&utm_campaign=launch-2026"
@@ -525,14 +487,6 @@ private struct States: View {
 
 #Preview("QR card: a short text") {
     card("Hello, SnapFlare!")
-}
-
-#Preview("QR card: a link that was just copied") {
-    copiedCard()
-}
-
-#Preview("QR card: a link that was just copied, dark") {
-    copiedCard(dark: true)
 }
 
 #Preview("QR card: a long link, folded") {

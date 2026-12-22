@@ -82,7 +82,6 @@ final class QRCodeOverlayView: NSView {
 
     private let actions: Actions
     private let locale: Locale
-    private let scheduler: any Scheduler
     // PARKED (outline round the code under the pointer): the line round the code that the pointer
     // is on.
     //
@@ -113,7 +112,8 @@ final class QRCodeOverlayView: NSView {
     ///   - hover: Which card is up.
     ///   - actions: What Copy and Open do.
     ///   - locale: The language of the names and of the card.
-    ///   - scheduler: What the card's "Copied" is timed by.
+    ///   - scheduler: What the delays of the card's coming and going are timed by, in the
+    ///     `hover` that is made when none is given.
     init(
         scan: QRCodeScan, hover: QRCodeHover? = nil, actions: Actions = .system,
         locale: Locale = .current, scheduler: any Scheduler = MainScheduler()
@@ -122,7 +122,6 @@ final class QRCodeOverlayView: NSView {
         self.hover = hover ?? QRCodeHover(scheduler: scheduler)
         self.actions = actions
         self.locale = locale
-        self.scheduler = scheduler
         super.init(frame: .zero)
         wantsLayer = true
         layer?.masksToBounds = true
@@ -300,7 +299,7 @@ final class QRCodeOverlayView: NSView {
 
     private func makeCard(for code: QRCode, index: Int, of count: Int) {
         removeCard()
-        let model = QRCardModel(scheduler: scheduler)
+        let model = QRCardModel()
         let view = cardView(for: code, index: index, of: count, model: model)
         let host = QRCardHostingView(rootView: AnyView(view.environment(\.locale, locale)))
         host.sizingOptions = [.intrinsicContentSize]
@@ -339,20 +338,18 @@ final class QRCodeOverlayView: NSView {
         QRCodeCardView(
             payload: code.payload,
             position: QRCodeCardView.position(ofCode: index, in: count), model: model,
-            onCopy: { [weak self, weak model] in
-                self?.copy(code)
-                model?.copied()
-            },
+            onCopy: { [weak self] in self?.copy(code) },
             onOpen: { [weak self] in self?.open(code) })
     }
 
     // MARK: What the card does
 
-    /// Copy: all that the code says is put on the pasteboard, as it says it. A code that says
-    /// nothing that can be read has nothing to copy.
+    /// Copy: all that the code says is put on the pasteboard, as it says it; the card goes, since
+    /// what it was for is done. A code that says nothing that can be read has nothing to copy.
     func copy(_ code: QRCode) {
         guard let text = code.payload.copyText else { return }
         actions.copy(text)
+        hover.dismiss()
     }
 
     /// Open: the page of a link, in the browser; the card goes, since what it was for is done. A

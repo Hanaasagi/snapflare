@@ -134,12 +134,6 @@ enum QRCodeText {
             bundle: bundle ?? .snapflare(matching: locale), locale: locale)
     }
 
-    static func copied(bundle: Bundle? = nil, locale: Locale = .current) -> String {
-        String(
-            localized: "qr.card.copied", defaultValue: "Copied",
-            bundle: bundle ?? .snapflare(matching: locale), locale: locale)
-    }
-
     static func open(bundle: Bundle? = nil, locale: Locale = .current) -> String {
         String(
             localized: "qr.card.open", defaultValue: "Open in Browser",

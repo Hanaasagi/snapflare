@@ -3793,23 +3793,6 @@
         }
       }
     },
-    "qr.card.copied" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copied"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已复制"
-          }
-        }
-      }
-    },
     "qr.card.copy" : {
       "extractionState" : "manual",
       "localizations" : {
