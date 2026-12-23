@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         saver: .live(location: location),
         recents: .live(recents),
         openEditor: { [unowned self] in editor.open($0) },
+        // Passes preferences so the magnifier color format is persisted (F-021).
+        selection: .live(preferences: preferences),
         // Of the shortcut as Settings has it now, which is not always the default.
         triggerModifiers: { [unowned self] in
             shortcuts.bindings[HotKeyAction($0)]?.modifiers ?? []

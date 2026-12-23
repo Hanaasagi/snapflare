@@ -56,6 +56,8 @@ final class SelectionOverlayController: SelectionSurface {
         /// What the overlay says about a scrolling capture until the user begins to choose; nil
         /// when the session has no words for it. Whether it is shown is `isHintShown`.
         let hint: NSView?
+        /// The magnifier card for this display (F-021).
+        let magnifier: SelectionMagnifierView
         let events: SelectionEventView
         /// The editing of the selection, once it has begun on this display (F-014).
         var editing: QuickEditLayerView?
@@ -145,6 +147,12 @@ final class SelectionOverlayController: SelectionSurface {
     func show(purpose: SelectionPurpose) {
         self.purpose = purpose
         applyHint()
+    }
+
+    func updateMagnifier(_ states: [CGDirectDisplayID: MagnifierCardState]) {
+        for piece in pieces {
+            piece.magnifier.state = states[piece.id]
+        }
     }
 
     /// Shows the hint on every display, or hides it, as the purpose and the selection say.
@@ -259,16 +267,19 @@ final class SelectionOverlayController: SelectionSurface {
         #endif
         let hintView = hint.map { makeHintView($0, in: size) }
         hintView?.isHidden = !purpose.showsHint(isChoosing: false)
+        let magnifier = SelectionMagnifierView()
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.addSubview(picture)
         // Under the view that takes the mouse, which covers the whole display.
         if let hintView { container.addSubview(hintView) }
+        // Magnifier card: above hint, below the event capture layer.
+        container.addSubview(magnifier)
         container.addSubview(events)
         panel.contentView = container
         panel.setFrame(display.frame, display: false)
         return Piece(
             id: display.id, frame: display.frame, panel: panel, picture: picture, hint: hintView,
-            events: events)
+            magnifier: magnifier, events: events)
     }
 
     private func makeHintView(_ hint: SelectionText.Hint, in size: CGSize) -> NSView {

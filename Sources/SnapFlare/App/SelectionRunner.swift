@@ -23,8 +23,8 @@ struct SelectionRunner {
 
 extension SelectionRunner {
     /// The real overlays, the real Esc key and switch key, the real front app and the system's
-    /// notifications.
-    static var live: SelectionRunner {
+    /// notifications. Preferences are persisted across launches when provided.
+    static func live(preferences: AppPreferences? = nil) -> SelectionRunner {
         SelectionRunner { mode, displays, candidates, purpose, switching, quickEdit in
             let session = SelectionSession(
                 mode: mode, displays: displays, candidates: candidates,
@@ -36,7 +36,26 @@ extension SelectionRunner {
                     purpose: purpose),
                 escape: .live, focus: .live, triggers: .live, hoverTimer: .live,
                 purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) },
-                quickEdit: quickEdit)
+                quickEdit: quickEdit, preferences: preferences)
+            // Show a toast (same style as the launch notice) when the user copies a pixel color.
+            session.onColorCopied = { colorString in
+                Task { @MainActor in
+                    let title = String(localized: "magnifier.toast.copied", bundle: .snapflare)
+                    let notice = LaunchNoticeController(
+                        panel: LaunchNoticePanel(), scheduler: MainScheduler(),
+                        text: { title },
+                        hint: { colorString },
+                        displays: LaunchNoticeController.systemDisplays,
+                        mouse: { NSEvent.mouseLocation },
+                        reduceMotion: {
+                            NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                        },
+                        announce: LaunchNoticeController.announceToVoiceOver)
+                    notice.show()
+                    // Sleep keeps `notice` alive for its full display duration.
+                    try? await Task.sleep(for: .seconds(LaunchNoticeController.duration + 0.5))
+                }
+            }
             // Only a region session asks for the front at its start (a window session does when
             // a window is edited); if the system does not grant it, the session goes on, but the
             // cursor may not be a crosshair, which is worth a line in the log.
@@ -46,6 +65,9 @@ extension SelectionRunner {
             return outcome
         }
     }
+
+    /// Convenience: the live runner with no preferences persistence.
+    static var live: SelectionRunner { live() }
 
     @MainActor
     private static func warnIfNotActive() async {

@@ -21,8 +21,6 @@ import SwiftUI
 final class SelectionPictureView: NSView {
     /// How much black goes over what is not selected.
     static let dimOpacity: CGFloat = 0.35
-    /// The light blue over a highlighted window.
-    static let windowWashOpacity: CGFloat = 0.25
     static let windowOutlineWidth: CGFloat = 3
     static let windowCornerRadius: CGFloat = 10
     /// The white line round a region, outside it.
@@ -57,6 +55,8 @@ final class SelectionPictureView: NSView {
     private let scale: CGFloat
     private let locale: Locale
     private let increasesContrast: Bool
+    /// The frozen display image — used for sampling pixel brightness under the window label.
+    private let frozenImage: CGImage
 
     private let root = CALayer()
     private let pictureLayer = CALayer()
@@ -67,7 +67,6 @@ final class SelectionPictureView: NSView {
     /// The four corners of a highlighted window, which the strips leave lit because they are
     /// square: this dims what lies outside the rounded outline.
     private let cornerDim = CAShapeLayer()
-    private let wash = CALayer()
     /// The dark line outside the white one round a region.
     private let keyline = CALayer()
     private let outline = CALayer()
@@ -89,6 +88,7 @@ final class SelectionPictureView: NSView {
         self.scale = scale
         self.locale = locale
         self.increasesContrast = increasesContrast
+        self.frozenImage = picture
         super.init(frame: CGRect(origin: .zero, size: size))
         buildLayers(picture: picture)
         update()
@@ -131,13 +131,10 @@ final class SelectionPictureView: NSView {
         cornerDim.fillRule = .evenOdd
         root.addSublayer(cornerDim)
 
-        wash.backgroundColor =
-            NSColor.systemBlue.withAlphaComponent(Self.windowWashOpacity).cgColor
-        root.addSublayer(wash)
-
         root.addSublayer(keyline)
         root.addSublayer(outline)
 
+        // Background and text color are set adaptively in showLabel(); set defaults here.
         labelBox.backgroundColor =
             NSColor.black.withAlphaComponent(Self.labelBackgroundOpacity).cgColor
         labelBox.cornerRadius = Self.labelCornerRadius
@@ -179,7 +176,6 @@ final class SelectionPictureView: NSView {
         layOutDim(in: bounds, excluding: lit)
         guard let highlight = scene.highlight, let lit else {
             cornerDim.isHidden = true
-            wash.isHidden = true
             keyline.isHidden = true
             outline.isHidden = true
             hideLabel()
@@ -206,7 +202,6 @@ final class SelectionPictureView: NSView {
         switch kind {
         case .region:
             cornerDim.isHidden = true
-            wash.isHidden = true
             // The line goes round the selection, outside it, so that it covers no pixel that is
             // captured, and a dark one goes round that, so that it shows on a white picture.
             let width = Self.regionOutlineWidth * (increasesContrast ? 2 : 1)
@@ -233,9 +228,6 @@ final class SelectionPictureView: NSView {
             cornerDim.frame = lit
             cornerDim.path = corners
             cornerDim.isHidden = false
-            wash.isHidden = false
-            wash.frame = lit
-            wash.cornerRadius = radius
             outline.frame = lit
             outline.borderWidth = Self.windowOutlineWidth
             outline.borderColor = NSColor.systemBlue.cgColor
@@ -260,23 +252,48 @@ final class SelectionPictureView: NSView {
         case .window(let app, let size):
             text = SelectionText.windowLabel(app: app, size: size, locale: locale)
         }
-        let attributed = NSAttributedString(
-            string: text, attributes: [.font: Self.labelFont, .foregroundColor: NSColor.white])
-        let measured = attributed.size()
-        let textSize = CGSize(
-            width: measured.width.rounded(.up), height: measured.height.rounded(.up))
-        let boxSize = CGSize(
-            width: textSize.width + 2 * Self.labelPadding.width,
-            height: textSize.height + 2 * Self.labelPadding.height)
+        let boxSize = labelBoxSize(for: text)
         let placed =
             switch kind {
             case .region: SelectionGeometry.labelFrame(for: lit, labelSize: boxSize, in: bounds)
             case .window:
-                SelectionGeometry.centeredLabelFrame(in: lit, labelSize: boxSize, display: bounds)
+                SelectionGeometry.topLeftWindowLabelFrame(
+                    in: lit, labelSize: boxSize, display: bounds)
             }
         let frame = snapped(placed)
 
+        // Window labels adapt to the brightness of the pixels behind them so they always read
+        // clearly, even on a pure-black or pure-white window (user request F-021).
+        // Region size labels always use the same dark style (the selection is lit, so the label
+        // lands on dimmed — typically dark — desktop content).
+        let bgColor: NSColor
+        let textColor: NSColor
+        if case .window = kind {
+            let luminance = sampleLuminance(at: frame)
+            // Dark window → light label; light window → dark label.
+            if luminance <= 0.5 {
+                // Dark area under label: bright card so it pops out.
+                bgColor = .white.withAlphaComponent(0.88)
+                textColor = NSColor(white: 0.1, alpha: 1)
+            } else {
+                // Light area under label: dark card as before.
+                bgColor = .black.withAlphaComponent(Self.labelBackgroundOpacity)
+                textColor = .white
+            }
+        } else {
+            // Region label: always dark background, white text.
+            bgColor = .black.withAlphaComponent(Self.labelBackgroundOpacity)
+            textColor = .white
+        }
+
+        let textSize = CGSize(
+            width: boxSize.width - 2 * Self.labelPadding.width,
+            height: boxSize.height - 2 * Self.labelPadding.height)
+        let attributed = NSAttributedString(
+            string: text, attributes: [.font: Self.labelFont, .foregroundColor: textColor])
+
         labelBox.frame = frame
+        labelBox.backgroundColor = bgColor.cgColor
         labelBox.isHidden = false
         labelLayer.frame = CGRect(
             origin: CGPoint(x: Self.labelPadding.width, y: Self.labelPadding.height),
@@ -290,6 +307,45 @@ final class SelectionPictureView: NSView {
         labelBox.isHidden = true
         labelText = nil
         labelFrame = nil
+    }
+
+    /// Returns the box size for a label with the given `text`.
+    private func labelBoxSize(for text: String) -> CGSize {
+        let measured = NSAttributedString(
+            string: text,
+            attributes: [.font: Self.labelFont, .foregroundColor: NSColor.white]
+        ).size()
+        let textSize = CGSize(
+            width: measured.width.rounded(.up), height: measured.height.rounded(.up))
+        return CGSize(
+            width: textSize.width + 2 * Self.labelPadding.width,
+            height: textSize.height + 2 * Self.labelPadding.height)
+    }
+
+    /// Samples the average relative luminance (0…1) of the frozen display pixels at `rect`
+    /// (AppKit y-up view coordinates). Returns 0.5 on failure (neutral, keeps current style).
+    private func sampleLuminance(at rect: CGRect) -> CGFloat {
+        // Convert AppKit y-up rect to image y-down crop rect.
+        let sc = scale
+        let imgX = max(0, rect.minX * sc)
+        let imgY = max(0, (size.height - rect.maxY) * sc)
+        let imgW = max(1, rect.width * sc)
+        let imgH = max(1, rect.height * sc)
+        let cropRect = CGRect(x: imgX, y: imgY, width: imgW, height: imgH)
+        guard
+            let region = frozenImage.cropping(to: cropRect),
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let ctx = CGContext(
+                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return 0.5 }
+        ctx.draw(region, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard let data = ctx.data else { return 0.5 }
+        let p = data.assumingMemoryBound(to: UInt8.self)
+        let r = CGFloat(p[0]) / 255
+        let g = CGFloat(p[1]) / 255
+        let b = CGFloat(p[2]) / 255
+        return 0.299 * r + 0.587 * g + 0.114 * b
     }
 
     /// `rect` with its origin on a device pixel, so that the text is not blurred.

@@ -14,6 +14,7 @@ final class AppPreferences: @unchecked Sendable {
     static let recentRetentionDaysKey = "recentRetentionDays"
     static let quickEditAfterSelectionKey = "quickEditAfterSelection"
     static let permissionGuideShownKey = "permissionGuideShown"
+    static let magnifierColorFormatKey = "magnifier.colorFormat"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -39,6 +40,8 @@ final class AppPreferences: @unchecked Sendable {
         var quickEditAfterSelection: Bool
         /// Whether the permission guide has ever appeared (F-017).
         var permissionGuideShown: Bool
+        /// The color format the pixel inspector magnifier shows (F-021).
+        var magnifierColorFormat: MagnifierColorFormat
     }
 
     private let defaults: UserDefaults
@@ -55,7 +58,8 @@ final class AppPreferences: @unchecked Sendable {
                 shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults),
                 recentRetentionDays: Self.recentRetentionDays(in: defaults),
                 quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults),
-                permissionGuideShown: Self.permissionGuideShown(in: defaults)))
+                permissionGuideShown: Self.permissionGuideShown(in: defaults),
+                magnifierColorFormat: Self.magnifierColorFormat(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -126,6 +130,16 @@ final class AppPreferences: @unchecked Sendable {
         defaults.set(true, forKey: Self.permissionGuideShownKey)
     }
 
+    /// The color format the magnifier card shows; persisted across launches (F-021).
+    var magnifierColorFormat: MagnifierColorFormat {
+        values.withLock { $0.magnifierColorFormat }
+    }
+
+    func setMagnifierColorFormat(_ format: MagnifierColorFormat) {
+        values.withLock { $0.magnifierColorFormat = format }
+        defaults.set(format.rawValue, forKey: Self.magnifierColorFormatKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -179,5 +193,13 @@ final class AppPreferences: @unchecked Sendable {
         guard let path = defaults.object(forKey: screenshotFolderKey) as? String, !path.isEmpty
         else { return nil }
         return path
+    }
+
+    private static func magnifierColorFormat(in defaults: UserDefaults) -> MagnifierColorFormat {
+        guard
+            let raw = defaults.object(forKey: magnifierColorFormatKey) as? Int,
+            let format = MagnifierColorFormat(rawValue: raw)
+        else { return .hex }
+        return format
     }
 }

@@ -59,6 +59,22 @@ enum SelectionGeometry {
         return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
     }
 
+    /// The rectangle a drag from `start` to `current` selects on `display`, constrained to
+    /// `ratio`. For `.free` the result is the same as `region(from:to:in:scale:)`.
+    ///
+    /// For a constrained ratio a:b (coprime), k = round(max(|dx|/a, |dy|/b)) is the step count,
+    /// so width = k·a and height = k·b device pixels. k is clamped so the selection fits within
+    /// the display. The selection grows from `start` in the direction of `current`.
+    static func region(
+        from start: CGPoint, to current: CGPoint, ratio: SelectionRatio,
+        in display: CGRect, scale: CGFloat
+    ) -> CGRect {
+        guard let (a, b) = ratio.components else {
+            return region(from: start, to: current, in: display, scale: scale)
+        }
+        return constrainedRegion(from: start, to: current, a: a, b: b, in: display, scale: scale)
+    }
+
     /// Whether a selection that is already rounded is too small to be one: a click, or a hand that
     /// shook. Exactly `minimumSide` is enough.
     static func isMistouch(_ selection: CGRect) -> Bool {
@@ -205,6 +221,21 @@ enum SelectionGeometry {
         return CGRect(origin: CGPoint(x: x, y: y), size: size)
     }
 
+    /// Where the label of a highlighted window goes: at its top-left corner, inset by `labelGap`,
+    /// so the app name and size appear where the user reads first. The label is moved only as far
+    /// as it takes to stay inside the display.
+    static func topLeftWindowLabelFrame(
+        in windowRect: CGRect, labelSize: CGSize, display: CGRect
+    ) -> CGRect {
+        let x = clamp(
+            windowRect.minX + labelGap,
+            to: display.minX...max(display.minX, display.maxX - labelSize.width))
+        let y = clamp(
+            windowRect.maxY - labelGap - labelSize.height,
+            to: display.minY...max(display.minY, display.maxY - labelSize.height))
+        return CGRect(origin: CGPoint(x: x, y: y), size: labelSize)
+    }
+
     // MARK: - Helpers
 
     private static func clamped(_ point: CGPoint, in rect: CGRect) -> CGPoint {
@@ -220,5 +251,61 @@ enum SelectionGeometry {
     /// `value` rounded to the nearest whole pixel counted from `origin`; a half goes up.
     private static func snapped(_ value: CGFloat, origin: CGFloat, scale: CGFloat) -> CGFloat {
         origin + ((value - origin) * scale).rounded() / scale
+    }
+
+    // MARK: - Ratio geometry
+
+    /// The constrained-ratio region for ratio a:b (coprime integers).
+    private static func constrainedRegion(
+        from start: CGPoint, to current: CGPoint,
+        a: Int, b: Int, in display: CGRect, scale: CGFloat
+    ) -> CGRect {
+        let s = clamped(start, in: display)
+        let e = clamped(current, in: display)
+        let fa = CGFloat(a)
+        let fb = CGFloat(b)
+
+        // Drag vector in device pixels.
+        let dxPx = (e.x - s.x) * scale
+        let dyPx = (e.y - s.y) * scale
+
+        // Integer step k: how many tiles fit in the drag.
+        let raw = max(abs(dxPx) / fa, abs(dyPx) / fb)
+        var k = max(1, Int(raw.rounded()))
+
+        // Clamp k so the selection fits within the display (from the snapped start, in the
+        // direction of the drag).
+        let sx = snapped(s.x, origin: display.minX, scale: scale)
+        let sy = snapped(s.y, origin: display.minY, scale: scale)
+        let roomXPx: CGFloat
+        if dxPx >= 0 {
+            roomXPx = (display.maxX - sx) * scale
+        } else {
+            roomXPx = (sx - display.minX) * scale
+        }
+        let roomYPx: CGFloat
+        if dyPx >= 0 {
+            roomYPx = (display.maxY - sy) * scale
+        } else {
+            roomYPx = (sy - display.minY) * scale
+        }
+        let maxK = max(1, min(Int(roomXPx / fa), Int(roomYPx / fb)))
+        k = min(k, maxK)
+
+        // Size in points.
+        let width = CGFloat(k) * fa / scale
+        let height = CGFloat(k) * fb / scale
+
+        // Grow from the snapped start toward current.
+        let minX = dxPx >= 0 ? sx : sx - width
+        let maxX = dxPx >= 0 ? sx + width : sx
+        let minY = dyPx >= 0 ? sy : sy - height
+        let maxY = dyPx >= 0 ? sy + height : sy
+
+        return CGRect(
+            x: min(max(minX, display.minX), display.maxX),
+            y: min(max(minY, display.minY), display.maxY),
+            width: maxX - minX,
+            height: maxY - minY)
     }
 }

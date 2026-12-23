@@ -504,4 +504,135 @@ struct SelectionGeometryTests {
             !SelectionGeometry.isSameSelection(
                 selection, CGRect(x: 100.5, y: 200.5, width: 400, height: 299.5)))
     }
+
+    // MARK: - Ratio geometry (F-021)
+
+    @Test(".free ratio gives the same result as the unconstrained region")
+    func ratioFreeMatchesUnconstrained() {
+        let start = CGPoint(x: 100, y: 100)
+        let end = CGPoint(x: 200, y: 150)
+        let free = SelectionGeometry.region(from: start, to: end, ratio: .free, in: main, scale: 1)
+        let plain = SelectionGeometry.region(from: start, to: end, in: main, scale: 1)
+        #expect(free == plain)
+    }
+
+    @Test(".square constrains width and height to be equal")
+    func ratioSquareIsSquare() {
+        // Asymmetric drag: 100 pt wide, 50 pt tall.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 200, y: 150),
+            ratio: .square, in: main, scale: 1)
+        #expect(rect.width == rect.height)
+        // Both should equal the larger axis (100 pt at k=100 steps of 1 pt each).
+        #expect(rect.width == 100)
+    }
+
+    @Test(".square uses the dominant axis as the side length")
+    func ratioSquareUsesLargerAxis() {
+        // Drag 50 pt wide, 100 pt tall → dominant is y → both sides = 100.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 150, y: 200),
+            ratio: .square, in: main, scale: 1)
+        #expect(rect.width == rect.height)
+        #expect(rect.height == 100)
+    }
+
+    @Test(".r4x3 produces a selection whose width/height equals 4/3")
+    func ratio4x3Shape() {
+        // dxPx=100, dyPx=60; raw=max(25,20)=25; k=25; w=100, h=75.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 200, y: 160),
+            ratio: .r4x3, in: main, scale: 1)
+        #expect(rect == CGRect(x: 100, y: 100, width: 100, height: 75))
+    }
+
+    @Test(".r9x16 produces a selection whose width/height equals 9/16")
+    func ratio9x16Shape() {
+        // dxPx=45, dyPx=80; raw=max(5,5)=5; k=5; w=45, h=80.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 145, y: 180),
+            ratio: .r9x16, in: main, scale: 1)
+        #expect(rect == CGRect(x: 100, y: 100, width: 45, height: 80))
+    }
+
+    @Test(".r16x9 produces a selection whose width/height equals 16/9")
+    func ratio16x9Shape() {
+        // dxPx=160, dyPx=90; raw=max(10,10)=10; k=10; w=160, h=90.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 260, y: 190),
+            ratio: .r16x9, in: main, scale: 1)
+        #expect(rect == CGRect(x: 100, y: 100, width: 160, height: 90))
+    }
+
+    @Test("ratio drag towards bottom-left produces a selection that grows down and to the left")
+    func ratioBackwardDrag() {
+        // start=(200,200), end=(100,100): dx=-100, dy=-100 → square, k=100.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 200, y: 200), to: CGPoint(x: 100, y: 100),
+            ratio: .square, in: main, scale: 1)
+        #expect(rect.maxX <= 200)
+        #expect(rect.maxY <= 200)
+        #expect(rect.width == rect.height)
+    }
+
+    @Test("constrained k is clamped when the selection would exceed the display edge")
+    func ratioClampedAtEdge() {
+        // Start near the right edge. dxPx=20, raw k=10, but only room for 5 steps of 4 pixels.
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 1450, y: 100), to: CGPoint(x: 1470, y: 130),
+            ratio: .r4x3, in: main, scale: 1)
+        #expect(rect.maxX <= main.maxX + 0.5, "rect \(rect) exceeded display right edge")
+        #expect(rect.maxY <= main.maxY + 0.5, "rect \(rect) exceeded display top edge")
+        // Width should be a multiple of 4, height a multiple of 3.
+        let w = Int(rect.width.rounded())
+        let h = Int(rect.height.rounded())
+        #expect(w % 4 == 0)
+        #expect(h % 3 == 0)
+        #expect(w / 4 == h / 3)  // same k
+    }
+
+    @Test("constrained region at 2× scale produces integer-pixel dimensions")
+    func ratioAt2xScale() {
+        // With scale=2, pixel step = 1 device px = 0.5 pt. k is in device pixels.
+        // dxPx = 200*2=400, dyPx = 150*2=300; r4x3: raw=max(100,100)=100; k=100; w=400/2=200, h=300/2=150.
+        let display = CGRect(x: 0, y: 0, width: 1470, height: 956)
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 250),
+            ratio: .r4x3, in: display, scale: 2)
+        #expect(rect == CGRect(x: 100, y: 100, width: 200, height: 150))
+    }
+
+    // MARK: - Window label at top-left (F-021)
+
+    @Test("window label sits at the top-left corner of the window, inset by labelGap")
+    func windowLabelTopLeft() {
+        let gap = SelectionGeometry.labelGap
+        let frame = SelectionGeometry.topLeftWindowLabelFrame(
+            in: CGRect(x: 200, y: 300, width: 400, height: 200),
+            labelSize: CGSize(width: 80, height: 20), display: main)
+        // x = windowRect.minX + gap = 208
+        #expect(frame.minX == 200 + gap)
+        // y = windowRect.maxY − gap − labelHeight = 500 − 8 − 20 = 472
+        #expect(frame.minY == 300 + 200 - gap - 20)
+        #expect(frame.width == 80)
+        #expect(frame.height == 20)
+    }
+
+    @Test("window label is clamped inside the display on the right")
+    func windowLabelClampedRight() {
+        let frame = SelectionGeometry.topLeftWindowLabelFrame(
+            in: CGRect(x: 1420, y: 400, width: 100, height: 200),
+            labelSize: CGSize(width: 80, height: 20), display: main)
+        #expect(frame.maxX <= main.maxX)
+    }
+
+    @Test("window label is clamped inside the display on the top")
+    func windowLabelClampedTop() {
+        // Window touching the top edge of the display.
+        let frame = SelectionGeometry.topLeftWindowLabelFrame(
+            in: CGRect(x: 200, y: 900, width: 400, height: 60),
+            labelSize: CGSize(width: 80, height: 20), display: main)
+        #expect(frame.maxY <= main.maxY)
+        #expect(frame.minY >= main.minY)
+    }
 }

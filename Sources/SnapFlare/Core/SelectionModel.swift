@@ -195,6 +195,9 @@ struct SelectionModel {
     /// What every display shows now, by display ID.
     private(set) var scenes: [CGDirectDisplayID: SelectionScene]
 
+    /// The aspect ratio a region drag is constrained to, in a region session (F-021).
+    private(set) var ratio: SelectionRatio = .free
+
     private var drag: Drag?
     /// The window under the mouse, in window mode.
     private var hovered: WindowCandidate?
@@ -231,6 +234,30 @@ struct SelectionModel {
         self.candidates = candidates
         self.purpose = purpose
         scenes = Self.dimmed(displays)
+    }
+
+    // MARK: - Magnifier accessors (F-021)
+
+    /// Where the mouse was last seen, in region mode; nil before the first move and in window mode.
+    var regionPointer: CGPoint? { pointer }
+
+    /// A snapshot of the current drag, for the magnifier card; nil when no drag is active.
+    struct DragSnapshot: Sendable {
+        let display: FrozenDisplay
+        let start: CGPoint
+        let rect: CGRect
+    }
+
+    var dragSnapshot: DragSnapshot? {
+        drag.map { DragSnapshot(display: $0.display, start: $0.start, rect: $0.rect) }
+    }
+
+    /// Advances the aspect ratio to the next value. Does nothing during a drag, since the ratio
+    /// only governs the creating drag, not an in-progress one. Returns whether it changed.
+    mutating func cycleRatio() -> Bool {
+        guard drag == nil else { return false }
+        ratio = ratio.next
+        return true
     }
 
     // MARK: - Purpose
@@ -371,7 +398,7 @@ struct SelectionModel {
         drag = Drag(
             display: display, start: point,
             rect: SelectionGeometry.region(
-                from: point, to: point, in: display.frame, scale: display.scale),
+                from: point, to: point, ratio: ratio, in: display.frame, scale: display.scale),
             pick: window)
         // A press on the highlighted window may be a click that picks it, so the highlight stays
         // until the mouse goes further than a click. Any other press selects.
@@ -389,8 +416,8 @@ struct SelectionModel {
             lit = nil
         }
         current.rect = SelectionGeometry.region(
-            from: current.start, to: point, in: current.display.frame,
-            scale: current.display.scale)
+            from: current.start, to: point, ratio: ratio,
+            in: current.display.frame, scale: current.display.scale)
         drag = current
         showSelection()
     }

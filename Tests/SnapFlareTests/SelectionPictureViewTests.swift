@@ -443,18 +443,17 @@ struct SelectionPictureViewTests {
 
     // MARK: Window
 
-    @Test("a window is lit under a light blue wash, with a blue outline inside its edges")
+    @Test("a window is lit with a blue outline inside its edges, without a wash")
     func windowLook() {
         let view = makeView()
         view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
 
         let image = render(view)
 
-        // Lit, not dimmed, and a wash of blue over it: red is down a little, blue is up. The
-        // label is in the middle of the window, so the pixel is taken below it.
+        // Lit, not dimmed, and no wash: the red pixel inside is fully red (or close to it).
         let inside = image.pixel(x: 150, y: 120)
-        #expect(inside.red > 170 && inside.red < 215)
-        #expect(inside.blue > 40 && inside.blue < 110)
+        #expect(inside.red > 220)
+        #expect(inside.blue < 30)
         // The outline is three points wide, inside the edge, and fully the system blue.
         for point in [(100, 150), (102, 150), (297, 150), (299, 150), (150, 100), (150, 198)] {
             let pixel = image.pixel(x: point.0, y: point.1)
@@ -606,17 +605,20 @@ struct SelectionPictureViewTests {
         #expect(frame.width > 20)
     }
 
-    @Test("a window label is in the middle of the window, and wider than a small window")
-    func windowLabelCentered() throws {
+    @Test("a window label is at the top-left corner of the window, and wider than a small window")
+    func windowLabelTopLeft() throws {
         let view = makeView()
+        // Window at x=100..300, y=100..200 in display-local coords (y-up).
         view.scene = window(CGRect(x: 100, y: 100, width: 200, height: 100))
         let normal = try #require(view.labelFrame)
-        #expect(abs(normal.midX - 200) <= 0.5)
-        #expect(abs(normal.midY - 150) <= 0.5)
+        // Label should be near the top-left: x starts near window.minX + labelGap,
+        // y near window.maxY - labelGap - height.
+        #expect(normal.minX >= 100 + SelectionGeometry.labelGap - 1)
+        #expect(normal.maxY <= 200)  // inside the window vertically
 
         view.scene = window(CGRect(x: 190, y: 140, width: 20, height: 20))
         let small = try #require(view.labelFrame)
-        #expect(abs(small.midX - 200) <= 0.5)
+        // Label is wider than the small window.
         #expect(small.width > 20)
     }
 
@@ -638,6 +640,32 @@ struct SelectionPictureViewTests {
             }
         }
         #expect(whitePixels > 20)
+    }
+
+    @Test("a window label over a dark window uses a light box with dark text")
+    func windowLabelAdaptiveDark() throws {
+        // The frozen picture is red on the left, blue on the right — both are dark.
+        // A window on the left half should get a light background label.
+        let view = makeView()
+        view.scene = window(CGRect(x: 10, y: 10, width: 100, height: 100))
+        let frame = try #require(view.labelFrame)
+        let image = render(view)
+        // The label box background should be light (white-ish) over the dark frozen red.
+        let bgPixel = image.pixel(x: Int(frame.minX) + 1, y: Int(frame.midY))
+        #expect(
+            bgPixel.red > 180 && bgPixel.green > 180 && bgPixel.blue > 180,
+            "Expected light label background over a dark window, got \(bgPixel)"
+        )
+    }
+
+    @Test("a region label is always dark regardless of the background")
+    func regionLabelAlwaysDark() throws {
+        // Region labels never adapt — they always use a dark box with white text.
+        let view = makeView()
+        view.scene = region(CGRect(x: 10, y: 10, width: 100, height: 100))
+        let frame = try #require(view.labelFrame)
+        let image = render(view)
+        #expect(image.pixel(x: Int(frame.minX) + 1, y: Int(frame.midY)).isDark)
     }
 
     // MARK: Events

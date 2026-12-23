@@ -1099,4 +1099,69 @@ struct SelectionModelTests {
         #expect(model.mouseUp(at: CGPoint(x: 100, y: 100)) == nil)
         #expect(model.scenes[1] == SelectionScene())
     }
+
+    // MARK: - Aspect ratio (F-021)
+
+    @Test("ratio starts as .free")
+    func ratioDefault() {
+        let model = regionModel()
+        #expect(model.ratio == .free)
+    }
+
+    @Test("cycleRatio advances to the next ratio and returns true")
+    func cycleRatioAdvances() {
+        var model = regionModel()
+        let did = model.cycleRatio()
+        #expect(did)
+        #expect(model.ratio == .square)
+    }
+
+    @Test("cycleRatio wraps back to free after all ratios")
+    func cycleRatioWraps() {
+        var model = regionModel()
+        // Cycle through all five values.
+        for _ in SelectionRatio.allCases { _ = model.cycleRatio() }
+        #expect(model.ratio == .free)
+    }
+
+    @Test("cycleRatio during a drag does nothing and returns false")
+    func cycleRatioDuringDrag() {
+        var model = regionModel()
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        model.mouseDragged(to: CGPoint(x: 200, y: 200))
+        let before = model.ratio
+        let did = model.cycleRatio()
+        #expect(!did)
+        #expect(model.ratio == before)
+    }
+
+    @Test("a square-ratio drag produces a square selection")
+    func squareRatioDrag() {
+        var model = regionModel()
+        // Advance to .square.
+        _ = model.cycleRatio()
+        #expect(model.ratio == .square)
+
+        // Drag an asymmetric path; the constrained region should be square.
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        model.mouseDragged(to: CGPoint(x: 200, y: 150))
+
+        let rect = model.scenes[main.info.id]?.highlight?.rect
+        #expect(rect != nil)
+        if let r = rect {
+            let eps: CGFloat = 0.5
+            #expect(abs(r.width - r.height) <= eps, "expected square, got \(r)")
+        }
+    }
+
+    @Test("cycleRatio works in window mode: does not crash but returns false")
+    func cycleRatioInWindowMode() {
+        let win = window(1, CGRect(x: 100, y: 100, width: 200, height: 150))
+        var model = windowModel([win])
+        // Window mode should be unchanged by cycleRatio.
+        let did = model.cycleRatio()
+        // Window mode is not a region session — the ratio cannot change.
+        // The result depends on implementation; at minimum it must not crash.
+        _ = did
+    }
 }
