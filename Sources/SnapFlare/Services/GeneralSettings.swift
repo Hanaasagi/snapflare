@@ -40,6 +40,8 @@ final class GeneralSettings: ObservableObject {
     let recents: RecentsSettings
     /// The section of the page about editing a selection in place before it is delivered.
     let quickEdit: QuickEditSettings
+    /// The section of the page about keeping an icon of the app in the menu bar (F-022).
+    let menuBar: MenuBarSettings
 
     private let resolver: ScreenshotLocation
     private let setFolder: @MainActor (String?) -> Void
@@ -54,6 +56,7 @@ final class GeneralSettings: ObservableObject {
     ///   - reveal: Shows a folder in Finder.
     ///   - recents: The section about how long the recent screenshots are kept.
     ///   - quickEdit: The section about editing a selection in place.
+    ///   - menuBar: The section about keeping an icon in the menu bar.
     ///   - quit: Quits the app.
     init(
         location resolver: ScreenshotLocation,
@@ -62,6 +65,7 @@ final class GeneralSettings: ObservableObject {
         reveal: @escaping @MainActor (URL) -> Void,
         recents: RecentsSettings,
         quickEdit: QuickEditSettings,
+        menuBar: MenuBarSettings,
         quit: @escaping @MainActor () -> Void = {}
     ) {
         self.resolver = resolver
@@ -70,6 +74,7 @@ final class GeneralSettings: ObservableObject {
         revealFolder = reveal
         self.recents = recents
         self.quickEdit = quickEdit
+        self.menuBar = menuBar
         quitApp = quit
         location = Self.describe(resolver.resolution())
     }
@@ -136,16 +141,18 @@ extension GeneralSettings {
     ///     makes, as it is the one that knows the recent screenshots.
     ///   - quickEdit: The section about editing a selection in place, which the app makes, as the
     ///     capture flow reads the same one.
+    ///   - menuBar: The section about the icon in the menu bar, which the app makes, as the status
+    ///     item follows the same one.
     static func live(
         location: ScreenshotLocation, preferences: AppPreferences, recents: RecentsSettings,
-        quickEdit: QuickEditSettings
+        quickEdit: QuickEditSettings, menuBar: MenuBarSettings
     ) -> GeneralSettings {
         GeneralSettings(
             location: location,
             setFolder: { preferences.setScreenshotFolder($0) },
             pickFolder: runFolderPanel,
             reveal: { NSWorkspace.shared.open($0) },
-            recents: recents, quickEdit: quickEdit,
+            recents: recents, quickEdit: quickEdit, menuBar: menuBar,
             quit: { NSApp.terminate(nil) })
     }
 

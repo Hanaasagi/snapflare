@@ -25,7 +25,8 @@ private final class Fake: @unchecked Sendable {
 
     @MainActor
     func makeSettings(
-        recents: RecentsSettings = .preview(), quickEdit: QuickEditSettings = .preview()
+        recents: RecentsSettings = .preview(), quickEdit: QuickEditSettings = .preview(),
+        menuBar: MenuBarSettings = .preview()
     ) -> GeneralSettings {
         GeneralSettings(
             location: ScreenshotLocation(
@@ -39,13 +40,25 @@ private final class Fake: @unchecked Sendable {
             },
             pickFolder: { [self] in picked },
             reveal: { [self] in revealed.append($0) },
-            recents: recents, quickEdit: quickEdit, quit: { [self] in quits += 1 })
+            recents: recents, quickEdit: quickEdit, menuBar: menuBar,
+            quit: { [self] in quits += 1 })
     }
 }
 
 @MainActor
 @Suite("GeneralSettings")
 struct GeneralSettingsTests {
+    @Test("the page holds the switch of the menu bar, as the app made it (F-022)")
+    func holdsTheMenuBarSwitch() {
+        let fake = Fake()
+        let switchSetting = MenuBarSettings.preview(isOn: false)
+        let settings = fake.makeSettings(menuBar: switchSetting)
+        #expect(settings.menuBar === switchSetting)
+
+        settings.menuBar.set(true)
+        #expect(settings.menuBar.isOn)
+    }
+
     @Test("by default it follows the system: the Desktop when the system has no folder")
     func followsTheSystemDesktop() {
         let location = Fake().makeSettings().location

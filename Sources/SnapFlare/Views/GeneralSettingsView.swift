@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// The General tab of Settings: where screenshot files are saved, how long the recent
-/// screenshots are kept, whether a selection is edited in place, and at the bottom the way to
-/// quit the app (F-009, F-014, F-015).
+/// screenshots are kept, whether a selection is edited in place, whether the menu bar keeps an
+/// icon of the app, and at the bottom the way to quit the app (F-009, F-014, F-015, F-022).
 struct GeneralSettingsView: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
@@ -91,7 +91,12 @@ struct GeneralSettingsView: View {
             Divider()
                 .padding(.vertical, 4)
 
-            // With no icon in the menu bar this is where the app is quit. A plain button, not a
+            MenuBarSettingsView(settings: settings.menuBar)
+
+            Divider()
+                .padding(.vertical, 4)
+
+            // With the icon in the menu bar turned off this is where the app is quit. A plain button, not a
             // prominent one: it is for the end of the day, not for the page's main business. It
             // asks nothing, and says what follows from it.
             VStack(alignment: .leading, spacing: 8) {
@@ -139,7 +144,8 @@ extension GeneralSettings {
     ///   - quit: What the Quit button does; nothing in a preview.
     static func preview(
         custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview(),
-        quickEdit: QuickEditSettings = .preview(), quit: @escaping @MainActor () -> Void = {}
+        quickEdit: QuickEditSettings = .preview(), menuBar: MenuBarSettings = .preview(),
+        quit: @escaping @MainActor () -> Void = {}
     ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let state = PreviewFolder(custom: custom)
@@ -150,7 +156,7 @@ extension GeneralSettings {
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
             pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit,
-            quit: quit)
+            menuBar: menuBar, quit: quit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

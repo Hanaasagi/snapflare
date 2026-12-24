@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 
 /// Owns what lives as long as the app: the permission state, the preferences and what Settings
 /// changes in them, the recent screenshots, the capture flow, the drawer of the recent
@@ -52,11 +53,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether a selection is edited in place before it is delivered (F-014): the General page
     /// has the switch, and the capture flow reads the same preference when a capture begins.
     private lazy var quickEdit = QuickEditSettings.live(preferences: preferences)
+    /// Whether the menu bar keeps an icon of SnapFlare (F-022): the General page has the switch,
+    /// and the status item follows it at once.
+    private lazy var menuBar = MenuBarSettings.live(preferences: preferences)
     /// The General page: the folder screenshots are saved in, how long the recent screenshots
-    /// are kept, and whether a selection is edited in place.
+    /// are kept, whether a selection is edited in place, and whether the menu bar keeps an icon.
     lazy var general = GeneralSettings.live(
         location: location, preferences: preferences, recents: retention,
-        quickEdit: quickEdit)
+        quickEdit: quickEdit, menuBar: menuBar)
     /// The shortcut page: the shortcuts of the four captures and of the drawer. The popover names
     /// the full-screen one too.
     lazy var shortcuts = ShortcutSettings(
@@ -65,6 +69,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         unregister: { [unowned self] in hotKeys[$0]?.unregister() },
         save: { [preferences] in preferences.setShortcut($1, for: $0) }
     )
+
+    /// The icon in the menu bar and the menu behind it (F-022). Every item does what its shortcut
+    /// does: the menu is another way in, not another path. The switch of the General page puts the
+    /// icon up and takes it down.
+    private lazy var menuBarController = MenuBarController(
+        status: MenuBarStatusItem(),
+        model: { [unowned self] in
+            MenuBarMenu.make(
+                shortcuts: shortcuts.bindings, name: { KeyNames.live.string(for: $0) })
+        },
+        equivalent: {
+            MenuBarKeyEquivalent.string(for: $0, typed: { KeyNames.live.character($0) })
+        },
+        perform: { [unowned self] in performMenu($0) })
+    /// The switch, watched: a change is in effect at once, without restarting the app.
+    private var menuBarSubscription: AnyCancellable?
 
     private let engine = CaptureEngine.live
     private let clipboard = ClipboardWriter()
@@ -208,6 +228,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return NSScreen.screens.first { $0.frame.contains(middle) }?.displayID ?? CGMainDisplayID()
     }
 
+    /// What an item of the menu bar's menu does (F-022). The five that have a shortcut go through
+    /// the same call the shortcut goes through, so the drawer goes down before a capture and a
+    /// second request during one is ignored, exactly as with the keys.
+    private func performMenu(_ action: MenuBarAction) {
+        if let kind = action.hotKey {
+            perform(kind)
+            return
+        }
+        switch action {
+        case .settings:
+            // The same way in as opening the app again: Settings, and after the capture when one
+            // is going on, so the menu never takes the keyboard from a selection.
+            reopen.reopened()
+        case .quit:
+            NSApp.terminate(nil)
+        case .capture, .fullScreen, .window, .scroll, .recents:
+            break
+        }
+    }
+
     private func perform(_ action: HotKeyAction) {
         guard let kind = action.capture else {
             drawer.toggle()
@@ -248,6 +288,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             shortcuts.registrationFailedAtLaunch(kind)
         }
         _ = drawer
+
+        // The icon in the menu bar, if the user keeps one (F-022). The switch is watched from here
+        // on, so turning it off takes the icon down at once and turning it on puts it back.
+        menuBarSubscription = menuBar.$isOn.sink { [unowned self] in
+            menuBarController.setVisible($0)
+        }
 
         // Warm the capture path, but only when that cannot show a permission prompt.
         if permission.status == .granted {
