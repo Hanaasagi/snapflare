@@ -153,6 +153,23 @@ final class AutoMosaic: ObservableObject {
         toast = nil
     }
 
+    /// The picture that is kept has changed (the selection of a quick edit, M11.7): a detection
+    /// of the old one is of no use, and what it found is not kept for a second tap.
+    func pictureChanged() {
+        stop()
+        lastRegions = nil
+    }
+
+    /// The picture has changed and the old automatic regions are not of the new one: take them
+    /// off too, and let the note go. What the user made or changed stays.
+    func reset() {
+        pictureChanged()
+        toastTimer?.cancel()
+        toastTimer = nil
+        toast = nil
+        state.clearAutoRegions()
+    }
+
     // MARK: Detecting
 
     private func detectAfresh() {

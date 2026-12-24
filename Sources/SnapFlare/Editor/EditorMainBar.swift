@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The bar of the editor window (F-005, M10.4): the one bar there is, with the traffic lights of
-/// the window at its left end. After them the zoom, the tools with the button of the QR codes
-/// among them, right of the mosaic tool, undo and redo, the automatic mosaic, and at the right end
-/// the two ways to finish.
+/// the window at its left end. After them the zoom, the tools with the automatic mosaic and the
+/// button of the QR codes among them, right of the mosaic tool (M11.7), undo and redo, and at the
+/// right end the two ways to finish.
 ///
 /// The system draws the traffic lights in the middle of the bar, and the window has no title bar
 /// besides it, so the bar leaves them room: `EditorChrome.leadingInset`. Its height is fixed, so
@@ -76,6 +76,7 @@ struct EditorMainBar: View {
                 }
                 .background(ToolFrameReporter(tool: tool))
                 if tool == .mosaic {
+                    AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
                     QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
                 }
             }
@@ -93,7 +94,6 @@ struct EditorMainBar: View {
                 state.redo()
             }
             Divider().frame(height: 18).padding(.horizontal, 6)
-            AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
             Spacer(minLength: 8)
             Button(action: onSave) {
                 Text("editor.action.save", bundle: .snapflare)

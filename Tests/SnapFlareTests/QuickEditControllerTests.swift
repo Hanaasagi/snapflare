@@ -26,11 +26,14 @@ struct QuickEditControllerTests {
     private func make(
         region: CGRect? = nil, memory: EditorStyleMemory? = nil,
         scheduler: any Scheduler = ManualScheduler(),
-        visible: CGRect = CGRect(x: 0, y: 33, width: 1000, height: 667), scale: CGFloat = 2
+        visible: CGRect = CGRect(x: 0, y: 33, width: 1000, height: 667), scale: CGFloat = 2,
+        state: EditorState? = nil, auto: AutoMosaic? = nil,
+        detector: QuickEditController.PictureDetect? = nil
     ) -> QuickEditController {
         QuickEditController(
             display: display, shot: shot(scale: scale), region: region ?? selection,
-            visibleFrame: visible, memory: memory, scheduler: scheduler)
+            visibleFrame: visible, memory: memory, state: state, auto: auto,
+            detector: detector, scheduler: scheduler)
     }
 
     private func result(of controller: QuickEditController) -> QuickEditResultBox {
@@ -104,6 +107,92 @@ struct QuickEditControllerTests {
         memory.setLastTool(.spotlight)
         #expect(make(memory: memory).state.tool == .spotlight)
         #expect(make(memory: nil).state.tool == .arrow)
+    }
+
+    // MARK: The automatic mosaic (M11.7)
+
+    @Test("✓ and pin wait while the automatic mosaic detects; ✕ ends it")
+    func endingWaitsForTheDetection() {
+        let state = EditorState(
+            imageSize: CGSize(width: 1000, height: 700),
+            viewport: CGSize(width: 1000, height: 700))
+        let auto = AutoMosaic(
+            state: state,
+            detect: {
+                try await Task.sleep(for: .seconds(3600))
+                return []
+            })
+        defer { auto.cancel() }
+        let controller = make(state: state, auto: auto)
+        let box = result(of: controller)
+
+        auto.buttonTapped()
+        #expect(auto.isDetecting)
+
+        controller.confirm()
+        controller.pin()
+        #expect(box.results.isEmpty)
+        #expect(!controller.isFinished)
+
+        controller.cancel()
+        #expect(box.results.count == 1)
+        #expect(!auto.isDetecting)
+    }
+
+    @Test(
+        "the automatic mosaic detects in the selection, and what it finds is put back where it is")
+    func detectionIsOfTheSelection() async throws {
+        let state = EditorState(
+            imageSize: CGSize(width: 1000, height: 700),
+            viewport: CGSize(width: 1000, height: 700))
+        let controller = make(
+            state: state,
+            detector: { _, _ in
+                [
+                    SensitiveRegion(
+                        rect: CGRect(x: 0, y: 0, width: 10, height: 10),
+                        categories: [.phoneNumber])
+                ]
+            })
+        #expect(controller.region == selection)
+        let auto = controller.auto
+
+        auto.buttonTapped()
+        await auto.detection?.value
+
+        #expect(state.autoRegionCount == 1)
+        let region = try #require(state.annotations.first)
+        #expect(region.start == selection.origin)
+        #expect(region.end == CGPoint(x: selection.minX + 10, y: selection.minY + 10))
+    }
+
+    @Test(
+        "changing the selection takes the old automatic regions off, and the cached detection with them"
+    )
+    func selectionChangeResetsTheAutomaticMosaic() async {
+        let state = EditorState(
+            imageSize: CGSize(width: 1000, height: 700),
+            viewport: CGSize(width: 1000, height: 700))
+        let controller = make(
+            state: state,
+            detector: { _, _ in
+                [
+                    SensitiveRegion(
+                        rect: CGRect(x: 0, y: 0, width: 10, height: 10),
+                        categories: [.phoneNumber])
+                ]
+            })
+        let auto = controller.auto
+
+        auto.buttonTapped()
+        await auto.detection?.value
+        #expect(state.autoRegionCount == 1)
+
+        // Pull the bottom-right corner in: the selection is another picture.
+        drag(controller, from: CGPoint(x: 700, y: 500), to: CGPoint(x: 650, y: 450))
+
+        #expect(state.autoRegionCount == 0)
+        #expect(auto.buttonState == .idle)
     }
 
     @Test("a tool that is chosen in the editing is the tool that the editor starts with next time")

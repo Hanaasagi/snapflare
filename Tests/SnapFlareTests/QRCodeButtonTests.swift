@@ -165,7 +165,7 @@ struct QRCodeButtonTests {
         return bench.frames
     }
 
-    @Test("on the editor's bar the button is right of the mosaic tool, with no divider")
+    @Test("on the editor's bar the button is right of the automatic mosaic, with no divider")
     func onTheMainBar() throws {
         let state = PreviewEditor.state()
         let quiet = QRCodeScan()
@@ -178,9 +178,9 @@ struct QRCodeButtonTests {
         let mosaic = try #require(frames[.mosaic])
         let crop = try #require(frames[.crop])
 
-        // Between the two buttons there is room for one, a gap of 4 on each side of it, and for
-        // no divider.
-        #expect(abs(crop.minX - mosaic.maxX - (4 + 28 + 4)) < 0.5, "\(mosaic) \(crop)")
+        // Between the mosaic tool and the crop there is room for two buttons, the automatic
+        // mosaic and the codes, a gap of 4 on each side of each, and no divider (M11.7).
+        #expect(abs(crop.minX - mosaic.maxX - (4 + 28 + 4 + 28 + 4)) < 0.5, "\(mosaic) \(crop)")
 
         // What is drawn when the codes are shown is in that room, and is in no other place.
         let rest = try #require(RenderedImage(mainBar(quiet, state: state)))
@@ -191,13 +191,13 @@ struct QRCodeButtonTests {
         #expect(cell.count == 1, "\(cell)")
         let run = try #require(cell.first)
         #expect(
-            Double(run.lowerBound) >= mosaic.maxX + 4 - 1
+            Double(run.lowerBound) >= mosaic.maxX + 4 + 28 + 4 - 1
                 && Double(run.upperBound) <= crop.minX - 4 + 1, "\(run) \(mosaic) \(crop)")
         #expect(run.count >= 24, "\(run)")
     }
 
-    @Test("the automatic mosaic is the last button of the editor's bar before Save, as it was")
-    func autoMosaicIsStillLast() throws {
+    @Test("the automatic mosaic is right of the mosaic tool, left of the codes (M11.7)")
+    func autoMosaicIsRightOfMosaic() throws {
         let state = PreviewEditor.state()
         let idle = AutoMosaic(state: state, detect: { [] })
         let detecting = PreviewEditor.auto(for: state, detecting: true)
@@ -219,8 +219,9 @@ struct QRCodeButtonTests {
         let auto = try #require(autoCell.first)
         let qr = try #require(qrCell.first)
 
-        // The button of the codes is on the tools' side of the bar, far left of the other.
-        #expect(qr.upperBound < auto.lowerBound, "\(qr) \(auto)")
+        // The automatic mosaic is between the mosaic tool and the codes: its change is left of
+        // the change of the codes.
+        #expect(auto.upperBound < qr.lowerBound, "\(auto) \(qr)")
     }
 
     @Test("the editor's bar is as wide whatever the state of the button, and as high")
@@ -240,19 +241,21 @@ struct QRCodeButtonTests {
     }
 
     private func quickBar(_ qr: QRCodeScan) -> some View {
-        QuickEditBar(
-            state: PreviewEditor.state(), qr: qr, onPin: {}, onCancel: {}, onConfirm: {}
+        let state = PreviewEditor.state()
+        return QuickEditBar(
+            state: state, qr: qr, auto: PreviewEditor.auto(for: state),
+            onPin: {}, onCancel: {}, onConfirm: {}
         )
         .background(Color(white: 1))
     }
 
-    @Test("on the bar of the editing in place it is right of the mosaic tool, with no divider")
+    @Test("on the bar of the editing in place it is right of the automatic mosaic, with no divider")
     func onTheQuickEditBar() throws {
         let state = PreviewEditor.state()
         let frames = toolFrames { told in
             QuickEditBar(
-                state: state, qr: QRCodeScan(), onPin: {}, onCancel: {}, onConfirm: {},
-                onToolFrames: told)
+                state: state, qr: QRCodeScan(), auto: PreviewEditor.auto(for: state),
+                onPin: {}, onCancel: {}, onConfirm: {}, onToolFrames: told)
         }
         let mosaic = try #require(frames[.mosaic])
         let quiet = try #require(RenderedImage(quickBar(QRCodeScan())))
@@ -264,10 +267,11 @@ struct QRCodeButtonTests {
 
         #expect(cell.count == 1, "\(cell)")
         let run = try #require(cell.first)
-        // A gap of 4 after the mosaic tool, and the button of 28 in it; what is changed is inside.
+        // After the mosaic tool come the automatic mosaic (28) and a gap of 4, then the codes
+        // (28); what is changed is inside the second button.
         #expect(
-            Double(run.lowerBound) >= mosaic.maxX + 4 - 1
-                && Double(run.upperBound) <= mosaic.maxX + 4 + 28 + 1, "\(run) \(mosaic)")
+            Double(run.lowerBound) >= mosaic.maxX + 4 + 28 + 4 - 1
+                && Double(run.upperBound) <= mosaic.maxX + 4 + 28 + 4 + 28 + 1, "\(run) \(mosaic)")
         #expect(run.count >= 24, "\(run)")
 
         // After it come a divider, undo and redo, a divider, the pin, the ✕ and the ✓: from the
@@ -275,10 +279,10 @@ struct QRCodeButtonTests {
         // 4, and a divider of 13 with a gap of 4. That is where the button ends, and a divider
         // between it and the mosaic tool would move the mosaic tool left.
         let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
-        #expect(abs(Double(end) - (mosaic.maxX + 4 + 28)) <= 1, "\(end) \(mosaic)")
+        #expect(abs(Double(end) - (mosaic.maxX + 4 + 28 + 4 + 28)) <= 1, "\(end) \(mosaic)")
     }
 
-    /// A click on the button of the codes of a bar, which is in the room right of the mosaic tool,
+    /// A click on the button of the codes of a bar, which is right of the automatic mosaic,
     /// with the events of the system: to the view that is hit, and the button of SwiftUI in it.
     private func clickTheButton(
         of bar: (@escaping ([EditorTool: CGRect]) -> Void) -> some View
@@ -286,7 +290,8 @@ struct QRCodeButtonTests {
         let bench = bench(of: bar)
         defer { bench.window.orderOut(nil) }
         let mosaic = try #require(bench.frames[.mosaic])
-        let spot = bench.host.convert(CGPoint(x: mosaic.maxX + 4 + 14, y: mosaic.midY), to: nil)
+        let spot = bench.host.convert(
+            CGPoint(x: mosaic.maxX + 4 + 28 + 4 + 14, y: mosaic.midY), to: nil)
 
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
             let event = try #require(

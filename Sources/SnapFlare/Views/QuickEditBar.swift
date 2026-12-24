@@ -22,6 +22,8 @@ struct QuickEditBar: View {
     @ObservedObject var state: EditorState
     /// The QR codes of the picture, whose button is on the bar.
     @ObservedObject var qr: QRCodeScan
+    /// The automatic mosaic of the selection, whose button is right of the mosaic tool (M11.7).
+    @ObservedObject var auto: AutoMosaic
     /// The pin: the selection stays on the screen where it is.
     let onPin: () -> Void
     let onCancel: () -> Void
@@ -45,12 +47,14 @@ struct QuickEditBar: View {
     static let gripFrame = CGRect(x: padding, y: 0, width: gripWidth, height: height)
 
     init(
-        state: EditorState, qr: QRCodeScan = QRCodeScan(), onPin: @escaping () -> Void,
+        state: EditorState, qr: QRCodeScan = QRCodeScan(), auto: AutoMosaic,
+        onPin: @escaping () -> Void,
         onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void,
         onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
     ) {
         self.state = state
         self.qr = qr
+        self.auto = auto
         self.onPin = onPin
         self.onCancel = onCancel
         self.onConfirm = onConfirm
@@ -77,6 +81,7 @@ struct QuickEditBar: View {
                 }
                 .background(ToolFrameReporter(tool: tool, space: Self.space))
                 if tool == .mosaic {
+                    AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
                     QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
                 }
             }
@@ -94,13 +99,14 @@ struct QuickEditBar: View {
                 state.redo()
             }
             divider
-            BarButton(icon: .pin, title: "quickEdit.pin", action: onPin)
+            BarButton(
+                icon: .pin, title: "quickEdit.pin", isEnabled: !auto.isDetecting, action: onPin)
             BarButton(
                 icon: .cancel, title: "quickEdit.cancel", help: "quickEdit.cancel.help",
                 action: onCancel)
             BarButton(
                 icon: .confirm, title: "quickEdit.confirm", help: "quickEdit.confirm.help",
-                isProminent: true, action: onConfirm)
+                isProminent: true, isEnabled: !auto.isDetecting, action: onConfirm)
         }
         .padding(.horizontal, Self.padding)
         .frame(height: Self.height)
@@ -145,7 +151,7 @@ extension QuickEditBar {
     /// where the buttons of the tools are, which is where the card of a tool is put.
     init(controller: QuickEditController) {
         self.init(
-            state: controller.state, qr: controller.qr,
+            state: controller.state, qr: controller.qr, auto: controller.auto,
             onPin: { [weak controller] in controller?.pin() },
             onCancel: { [weak controller] in controller?.cancel() },
             onConfirm: { [weak controller] in controller?.confirm() },
@@ -174,7 +180,11 @@ private struct Backdrop<Content: View>: View {
 
 @MainActor
 private func bar(_ state: EditorState = PreviewEditor.state()) -> some View {
-    Backdrop { QuickEditBar(state: state, onPin: {}, onCancel: {}, onConfirm: {}) }
+    Backdrop {
+        QuickEditBar(
+            state: state, auto: PreviewEditor.auto(for: state),
+            onPin: {}, onCancel: {}, onConfirm: {})
+    }
 }
 
 #Preview("Quick edit bar: arrow, nothing to undo") {
@@ -224,7 +234,8 @@ private struct QRCodeBars: View {
             ForEach(scans.indices, id: \.self) { index in
                 Backdrop {
                     QuickEditBar(
-                        state: state, qr: scans[index], onPin: {}, onCancel: {}, onConfirm: {})
+                        state: state, qr: scans[index], auto: PreviewEditor.auto(for: state),
+                        onPin: {}, onCancel: {}, onConfirm: {})
                 }
             }
         }
@@ -237,6 +248,44 @@ private struct QRCodeBars: View {
 
 #Preview("Quick edit bar: the QR codes, dark") {
     QRCodeBars()
+        .preferredColorScheme(.dark)
+}
+
+/// The bar in the three states of the automatic mosaic button (M11.7): idle, detecting (dimmed,
+/// the ✓ and pin dimmed too), and regions on (pressed).
+private struct AutoMosaicBars: View {
+    var body: some View {
+        let idle = PreviewEditor.state(strokes: PreviewEditor.sample)
+        let detecting = PreviewEditor.state(strokes: PreviewEditor.sample)
+        let regions = PreviewEditor.state(
+            strokes: PreviewEditor.sample,
+            autoRegions: [CGRect(x: 40, y: 40, width: 120, height: 24)])
+        VStack(spacing: 0) {
+            Backdrop {
+                QuickEditBar(
+                    state: idle, auto: PreviewEditor.auto(for: idle),
+                    onPin: {}, onCancel: {}, onConfirm: {})
+            }
+            Backdrop {
+                QuickEditBar(
+                    state: detecting, auto: PreviewEditor.auto(for: detecting, detecting: true),
+                    onPin: {}, onCancel: {}, onConfirm: {})
+            }
+            Backdrop {
+                QuickEditBar(
+                    state: regions, auto: PreviewEditor.auto(for: regions),
+                    onPin: {}, onCancel: {}, onConfirm: {})
+            }
+        }
+    }
+}
+
+#Preview("Quick edit bar: the automatic mosaic, idle, detecting and regions") {
+    AutoMosaicBars()
+}
+
+#Preview("Quick edit bar: the automatic mosaic, dark") {
+    AutoMosaicBars()
         .preferredColorScheme(.dark)
 }
 

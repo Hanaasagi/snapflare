@@ -477,6 +477,8 @@ final class QuickEditLayerView: NSView {
     private let card: QuickEditHostingView<AnyView>
     /// The badges, the line and the card of the QR codes of the picture.
     let qrOverlay: QRCodeOverlayView
+    /// The veil, the capsule and the note of the automatic mosaic over the selection (M11.7).
+    let autoOverlay: AutoMosaicOverlayView
     /// What the card is told of where it is: the edge it has the caret on, and where the tip is.
     /// Read by the tests.
     let cardAppearance = AttributeLayerAppearance()
@@ -535,6 +537,8 @@ final class QuickEditLayerView: NSView {
                     controller?.cancel()
                 }),
             locale: locale, scheduler: qrScheduler)
+        autoOverlay = AutoMosaicOverlayView(
+            auto: controller.auto, dim: AutoMosaicVeilDim(picture: controller.shot.image))
         super.init(frame: CGRect(origin: .zero, size: controller.display.frame.size))
 
         // The picture of the display is at the origin of the display, wherever the canvas puts
@@ -546,6 +550,7 @@ final class QuickEditLayerView: NSView {
         addSubview(sizeLabel)
         handles.frame = bounds
         addSubview(handles)
+        addSubview(autoOverlay)
         addSubview(bar)
         addSubview(grip)
         addSubview(card)
@@ -678,6 +683,10 @@ final class QuickEditLayerView: NSView {
         clip.show(region: layout.region, of: layout.pictureRegion)
         placeSizeLabel(for: layout)
         handles.show(layout, pictureFrame: controller.pictureFrame, zoom: controller.zoom)
+        // The veil covers the selection, not the whole display, and goes with it; while the
+        // selection is being changed it is not shown, as the badges are not.
+        autoOverlay.frame = layout.region
+        autoOverlay.isHidden = layout.isAdjusting
         if let frame = layout.bar {
             bar.isHidden = false
             grip.isHidden = false
@@ -705,7 +714,11 @@ final class QuickEditLayerView: NSView {
     /// The bar, its handle and the card of the attributes, where they are: what a badge is not
     /// put under.
     private var controls: [CGRect] {
-        [grip, bar, card].filter { !$0.isHidden }.map(\.frame)
+        var frames = [grip, bar, card].filter { !$0.isHidden }.map(\.frame)
+        if autoOverlay.isVeilVisible {
+            frames.append(autoOverlay.convert(autoOverlay.capsule.bounds, to: self))
+        }
+        return frames
     }
 
     /// The badges are shown while the selection is not being changed, which would have them come
@@ -766,6 +779,12 @@ final class QuickEditLayerView: NSView {
         if !grip.isHidden, grip.frame.contains(local) { return grip }
         if !card.isHidden, card.frame.contains(local) { return card.hitTest(local) ?? card }
         if !bar.isHidden, bar.frame.contains(local) { return bar.hitTest(local) ?? bar }
+        // Only the Stop of the capsule takes the mouse; the veil lets it through to the picture.
+        if !autoOverlay.isHidden,
+            let hit = autoOverlay.hitTest(convert(local, to: autoOverlay))
+        {
+            return hit
+        }
         if let hit = clip.hitTest(local), hit is EditorTextView { return hit }
         return self
     }
@@ -815,6 +834,7 @@ final class QuickEditLayerView: NSView {
             return cursor
         }
         if !qrOverlay.isHidden, qrOverlay.covers(point) { return .arrow }
+        if autoMosaicCovers(point) { return .arrow }
         if !grip.isHidden, grip.frame.contains(point) { return .openHand }
         if !bar.isHidden, bar.frame.contains(point) { return .arrow }
         if !card.isHidden, card.frame.contains(point) { return claimedCursor(at: point) ?? .arrow }
@@ -872,8 +892,15 @@ final class QuickEditLayerView: NSView {
 
     /// Whether `point` is on the bar, the handle of the bar, the card, or a badge or the card of a
     /// QR code.
+    /// Whether the Stop of the automatic mosaic is under `point`: the veil itself is not a
+    /// control, and the mouse goes through it to the picture.
+    private func autoMosaicCovers(_ point: CGPoint) -> Bool {
+        !autoOverlay.isHidden && autoOverlay.hitTest(convert(point, to: autoOverlay)) != nil
+    }
+
     func isOverControls(_ point: CGPoint) -> Bool {
-        (!qrOverlay.isHidden && qrOverlay.covers(point))
+        autoMosaicCovers(point)
+            || (!qrOverlay.isHidden && qrOverlay.covers(point))
             || (!grip.isHidden && grip.frame.contains(point))
             || (!bar.isHidden && bar.frame.contains(point))
             || (!card.isHidden && card.frame.contains(point))

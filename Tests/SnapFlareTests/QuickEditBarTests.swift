@@ -13,7 +13,10 @@ import Testing
 @Suite("QuickEditBar")
 struct QuickEditBarTests {
     private func bar() -> QuickEditBar {
-        QuickEditBar(state: PreviewEditor.state(), onPin: {}, onCancel: {}, onConfirm: {})
+        let state = PreviewEditor.state()
+        return QuickEditBar(
+            state: state, auto: PreviewEditor.auto(for: state),
+            onPin: {}, onCancel: {}, onConfirm: {})
     }
 
     private func rendered(_ scheme: ColorScheme) throws -> RenderedImage {

@@ -63,6 +63,64 @@ struct EditorIconTests {
         return alphas[Int(y * Double(Self.scale)) * side + Int(x * Double(Self.scale))]
     }
 
+    /// The box of what is drawn, in the units of the drawing, from the top left: the optical
+    /// size and place of the picture, not the canvas it is on (M11.7).
+    private func inkBox(_ name: String) throws -> CGRect {
+        let drawn = try alphas(of: try picture(name), under: .aqua)
+        let side = 24 * Self.scale
+        var minX = side
+        var minY = side
+        var maxX = -1
+        var maxY = -1
+        for row in 0..<side {
+            for column in 0..<side where drawn[row * side + column] > 0.25 {
+                minX = min(minX, column)
+                maxX = max(maxX, column)
+                minY = min(minY, row)
+                maxY = max(maxY, row)
+            }
+        }
+        guard maxX >= 0 else { return .zero }
+        let s = Double(Self.scale)
+        return CGRect(
+            x: Double(minX) / s, y: Double(minY) / s,
+            width: Double(maxX - minX + 1) / s, height: Double(maxY - minY + 1) / s)
+    }
+
+    /// The top of what is drawn in the left half, in units: the top edge of the frame, left of
+    /// the bite the star sits in (M11.7).
+    private func topLeft(_ name: String) throws -> Double {
+        let drawn = try alphas(of: try picture(name), under: .aqua)
+        let side = 24 * Self.scale
+        for row in 0..<side {
+            for column in 0..<(12 * Self.scale) where drawn[row * side + column] > 0.25 {
+                return Double(row) / Double(Self.scale)
+            }
+        }
+        return -1
+    }
+
+    @Test(
+        "The smart mosaic is the mosaic with a bite and a star: edges align, bite is empty, star is ink"
+    )
+    func smartMosaicOpticalSize() throws {
+        let ref = try inkBox("tool.mosaic")
+        let smart = try inkBox("action.smartMosaic")
+        // The shared frame's left, bottom and top-left edges are the mosaic's, to the pixel.
+        #expect(abs(smart.minX - ref.minX) < 0.3, "left \(smart) vs \(ref)")
+        #expect(abs(smart.maxY - ref.maxY) < 0.3, "bottom \(smart) vs \(ref)")
+        #expect(abs(try topLeft("action.smartMosaic") - topLeft("tool.mosaic")) < 0.3, "top-left")
+        // The bite is really empty and the star really drawn, as the renderer makes it.
+        let smartAlphas = try alphas(of: try picture("action.smartMosaic"), under: .aqua)
+        let biteAlpha = alpha(smartAlphas, x: 12.5, y: 10)
+        let starAlpha = alpha(smartAlphas, x: 17.5, y: 7)
+        #expect(biteAlpha < 0.1, "bite alpha \(biteAlpha)")
+        #expect(starAlpha > 0.9, "star alpha \(starAlpha)")
+        // Nothing leaves the canvas.
+        #expect(
+            smart.minX >= 0 && smart.minY >= 0 && smart.maxX <= 24 && smart.maxY <= 24, "\(smart)")
+    }
+
     @Test("Each of the twenty-nine pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {

@@ -36,6 +36,11 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     var windowFrame: CGRect?
     /// How large the picture of the window is, in points, when there is one.
     var windowSize = CGSize(width: 360, height: 230)
+    /// Whether the automatic mosaic is detecting over the selection (M11.7): the veil and the
+    /// capsule with the Stop.
+    var autoDetecting = false
+    /// Regions the automatic mosaic has put on the selection (M11.7).
+    var autoRegions: [CGRect] = []
 
     func makeNSView(context: Context) -> NSView {
         makeView()
@@ -51,14 +56,15 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
         }
         let editedSize = windowPicture == nil ? size : windowSize
         let state = PreviewEditor.state(
-            imageSize: editedSize, viewport: editedSize, strokes: strokes, tool: tool,
-            select: select, pixelScale: 2)
+            imageSize: editedSize, viewport: editedSize, strokes: strokes,
+            autoRegions: autoRegions, tool: tool, select: select, pixelScale: 2)
         let controller = QuickEditController(
             display: DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size)),
             shot: Shot(image: windowPicture ?? picture, scale: 2), region: region,
             // The menu bar is 24 points high; there is no Dock.
             visibleFrame: CGRect(x: 0, y: 24, width: size.width, height: size.height - 24),
-            memory: nil, pictureFrame: windowFrame, state: state)
+            memory: nil, pictureFrame: windowFrame, state: state,
+            auto: autoDetecting ? PreviewEditor.auto(for: state, detecting: true) : nil)
 
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
@@ -397,4 +403,21 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
     OverlayPair(
         region: wholeWindow, strokes: drawnOnWindow, locale: Locale(identifier: "zh-Hans"),
         windowFrame: CGRect(x: 40, y: 76, width: 360, height: 230))
+}
+
+#Preview("Quick edit: the automatic mosaic detecting over the selection (M11.7)") {
+    QuickEditOverlayPreview(dark: false, autoDetecting: true)
+        .frame(
+            width: QuickEditOverlayPreview.size.width, height: QuickEditOverlayPreview.size.height)
+}
+
+#Preview("Quick edit: the automatic mosaic regions on the selection (M11.7)") {
+    QuickEditOverlayPreview(
+        dark: false,
+        autoRegions: [
+            CGRect(x: 180, y: 120, width: 140, height: 24),
+            CGRect(x: 200, y: 170, width: 120, height: 24),
+        ]
+    )
+    .frame(width: QuickEditOverlayPreview.size.width, height: QuickEditOverlayPreview.size.height)
 }

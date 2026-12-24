@@ -131,6 +131,34 @@ final class QuickEditController {
     /// badges that the layer puts over the picture go by it. The selection is the part of the
     /// picture that is kept: a code that it cuts is not one of the codes of the editing.
     let qr: QRCodeScan
+    /// The automatic mosaic of the selection (F-103, M11.7): the button of the bar and the veil
+    /// over the selection go by it. It detects in what the selection keeps of the picture, not in
+    /// the whole of it; the selection changing makes the old detection and its regions go.
+    /// Assembled on first use, so that the detection can ask this controller for the selection as
+    /// it is when the detection begins; a test or a preview puts its own in.
+    lazy var auto: AutoMosaic =
+        injectedAuto
+        ?? AutoMosaic(state: state) { [weak self] in
+            guard let self else { return [] }
+            let snap = await self.detectionSnapshot()
+            guard let cropped = snap.image.cropping(to: snap.pixelRect) else { return [] }
+            let detect: PictureDetect =
+                self.injectedDetector
+                ?? { image, scale in
+                    try await SensitiveDetector.live.detect(in: image, scale: scale)
+                }
+            let found = try await detect(cropped, snap.scale)
+            return found.map {
+                SensitiveRegion(
+                    rect: $0.rect.offsetBy(dx: snap.origin.x, dy: snap.origin.y),
+                    categories: $0.categories)
+            }
+        }
+    private let injectedAuto: AutoMosaic?
+    /// What finds sensitive regions in a picture of the selection, off the main thread. The real
+    /// one is the editor's detector; a test puts its own in, to see the crop and the offset.
+    typealias PictureDetect = @Sendable (CGImage, CGFloat) async throws -> [SensitiveRegion]
+    private let injectedDetector: PictureDetect?
 
     /// Where the picture is on the display, in its points with the origin at its top left: all of
     /// the display for its own picture, and for the picture of a window the place it is shown at.
@@ -232,6 +260,7 @@ final class QuickEditController {
         display: DisplayInfo, shot: Shot, region: CGRect, visibleFrame: CGRect,
         memory: EditorStyleMemory?, pictureFrame: CGRect? = nil, displayScale: CGFloat? = nil,
         state: EditorState? = nil, qr: QRCodeScan = QRCodeScan(),
+        auto: AutoMosaic? = nil, detector: PictureDetect? = nil,
         scheduler: any Scheduler = MainScheduler()
     ) {
         self.display = display
@@ -259,6 +288,8 @@ final class QuickEditController {
         self.qr = qr
         qr.setRegion(self.region)
         qr.start()
+        injectedAuto = auto
+        injectedDetector = detector
         // One point of the picture is one point of the screen: the picture of the display is
         // what is on it, where it was. The picture of a window that is shown smaller is edited at
         // the scale it is shown at, so that what is marks on the screen has the size it should.
@@ -395,6 +426,26 @@ final class QuickEditController {
         }
     }
 
+    /// What a detection of the selection needs, taken on the main actor: the picture, the pixels
+    /// of the selection in it, and where the selection is, so that what is found in the crop can
+    /// be put back in the points of the picture.
+    private struct DetectionSnapshot {
+        let image: CGImage
+        let pixelRect: CGRect
+        let scale: CGFloat
+        let origin: CGPoint
+    }
+
+    private func detectionSnapshot() -> DetectionSnapshot {
+        let scale = shot.scale
+        let pixelRect = CGRect(
+            x: region.minX * scale, y: region.minY * scale,
+            width: region.width * scale, height: region.height * scale
+        ).integral
+        return DetectionSnapshot(
+            image: shot.image, pixelRect: pixelRect, scale: scale, origin: region.origin)
+    }
+
     // MARK: The selection
 
     /// Puts the selection where `proposed` is, on the pixels, when that is somewhere else. Never
@@ -404,6 +455,14 @@ final class QuickEditController {
         guard aligned != region else { return }
         region = aligned
         qr.setRegion(aligned)
+        // The selection is another picture: a detection of the old one is of no use. While it is
+        // being dragged the old regions stay until the drag ends; a move that is not a drag takes
+        // them off at once.
+        if isAdjusting {
+            auto.pictureChanged()
+        } else {
+            auto.reset()
+        }
         layoutChanged.send()
     }
 
@@ -416,6 +475,7 @@ final class QuickEditController {
     private func endAdjusting() {
         regionDrag = nil
         isAdjusting = false
+        auto.reset()
         layoutChanged.send()
     }
 
@@ -718,7 +778,7 @@ final class QuickEditController {
     /// carried, because nothing of that is unfinished, and a ✓ that waited for a mouse-up that
     /// never came would be dead.
     func confirm() {
-        guard !isFinished, !isDragging else { return }
+        guard !isFinished, !isDragging, !auto.isDetecting else { return }
         state.endTextEditing()
         finish(.confirmed(rect: region, annotations: state.annotations))
     }
@@ -727,7 +787,7 @@ final class QuickEditController {
     /// as it is shown. It ends the editing as ✓ does and is taken at the same moments: the text
     /// that is being typed is kept, and it waits for the mouse to be let go.
     func pin() {
-        guard !isFinished, !isDragging else { return }
+        guard !isFinished, !isDragging, !auto.isDetecting else { return }
         state.endTextEditing()
         finish(.pinned(rect: region, annotations: state.annotations, shownAt: onDisplay(region)))
     }
@@ -745,6 +805,7 @@ final class QuickEditController {
         subscriptions.removeAll()
         // What the search of the QR codes finds from now on is of no use to anyone.
         qr.cancel()
+        auto.cancel()
         let deliver = onFinish
         onFinish = nil
         deliver?(result)
