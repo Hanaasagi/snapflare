@@ -15,6 +15,7 @@ final class AppPreferences: @unchecked Sendable {
     static let quickEditAfterSelectionKey = "quickEditAfterSelection"
     static let permissionGuideShownKey = "permissionGuideShown"
     static let magnifierColorFormatKey = "magnifier.colorFormat"
+    static let menuBarIconVisibleKey = "menuBarIconVisible"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -42,6 +43,8 @@ final class AppPreferences: @unchecked Sendable {
         var permissionGuideShown: Bool
         /// The color format the pixel inspector magnifier shows (F-021).
         var magnifierColorFormat: MagnifierColorFormat
+        /// Whether SnapFlare keeps an icon in the menu bar (F-022).
+        var menuBarIconVisible: Bool
     }
 
     private let defaults: UserDefaults
@@ -59,7 +62,8 @@ final class AppPreferences: @unchecked Sendable {
                 recentRetentionDays: Self.recentRetentionDays(in: defaults),
                 quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults),
                 permissionGuideShown: Self.permissionGuideShown(in: defaults),
-                magnifierColorFormat: Self.magnifierColorFormat(in: defaults)))
+                magnifierColorFormat: Self.magnifierColorFormat(in: defaults),
+                menuBarIconVisible: Self.menuBarIconVisible(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -140,6 +144,18 @@ final class AppPreferences: @unchecked Sendable {
         defaults.set(format.rawValue, forKey: Self.magnifierColorFormatKey)
     }
 
+    /// Whether the menu bar keeps an icon of SnapFlare, whose menu holds the captures, the recent
+    /// screenshots, Settings and Quit (F-022). On until the user turns it off: nothing stored is
+    /// on, and so is anything that is not a Boolean.
+    var menuBarIconVisible: Bool {
+        values.withLock { $0.menuBarIconVisible }
+    }
+
+    func setMenuBarIconVisible(_ isVisible: Bool) {
+        values.withLock { $0.menuBarIconVisible = isVisible }
+        defaults.set(isVisible, forKey: Self.menuBarIconVisibleKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -187,6 +203,12 @@ final class AppPreferences: @unchecked Sendable {
     /// Only a stored Boolean counts, as with the switch above: anything else is not shown yet.
     private static func permissionGuideShown(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: permissionGuideShownKey) as? Bool ?? false
+    }
+
+    /// Only a stored Boolean counts, as with the switches above: anything else is the default,
+    /// which for this one is on (F-022).
+    private static func menuBarIconVisible(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: menuBarIconVisibleKey) as? Bool ?? true
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {

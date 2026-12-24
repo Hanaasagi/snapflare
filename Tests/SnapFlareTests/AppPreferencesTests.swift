@@ -26,6 +26,31 @@ struct AppPreferencesTests {
         #expect(preferences.screenshotFolder == nil)
     }
 
+    @Test("with nothing stored the menu bar keeps its icon (F-022)")
+    func menuBarIconDefault() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        #expect(AppPreferences(defaults: temporary.defaults).menuBarIconVisible)
+
+        // A value a hand wrote there that is not a Boolean is the default too.
+        temporary.defaults.set("yes", forKey: AppPreferences.menuBarIconVisibleKey)
+        #expect(AppPreferences(defaults: temporary.defaults).menuBarIconVisible)
+    }
+
+    @Test("turning the menu bar icon off is stored and read back (F-022)")
+    func menuBarIconStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+
+        preferences.setMenuBarIconVisible(false)
+        #expect(preferences.menuBarIconVisible == false)
+        #expect(AppPreferences(defaults: temporary.defaults).menuBarIconVisible == false)
+
+        preferences.setMenuBarIconVisible(true)
+        #expect(AppPreferences(defaults: temporary.defaults).menuBarIconVisible)
+    }
+
     @Test("with nothing stored the window capture has no shortcut, as it has no default (F-012)")
     func windowHasNoShortcutUntilOneIsStored() {
         let temporary = TemporaryDefaults()
