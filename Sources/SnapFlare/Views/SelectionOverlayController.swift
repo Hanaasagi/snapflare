@@ -122,6 +122,12 @@ final class SelectionOverlayController: SelectionSurface {
             key.panel.makeKey()
             key.panel.makeFirstResponder(key.events)
         }
+        // The crosshair goes up with the overlay, not only when the system sends a cursor update:
+        // a session started from the menu bar gets no update, the app being in front already and
+        // the pointer at rest (`SelectionEventView.beginCursor`).
+        for piece in pieces {
+            piece.events.beginCursor()
+        }
         if mode == .window { startPolling(onInput: onInput) }
         // Dev builds only (ADR-011): with the time the pictures took, this is the 200 ms budget.
         #if DEBUG

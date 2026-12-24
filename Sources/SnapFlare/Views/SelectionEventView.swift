@@ -28,6 +28,21 @@ final class SelectionEventView: NSView {
         cursorKeeper.release()
     }
 
+    /// Holds the crosshair as the overlay goes up, without waiting for the system to say that the
+    /// cursor may have changed.
+    ///
+    /// The cursor update comes when the pointer enters the view, or when the app becomes the one
+    /// in front with the pointer in it. A session started by the shortcut gets the second one: the
+    /// app was in the background and takes the front. A session started from the menu bar's menu
+    /// gets neither — the app is already the one in front, because the menu made it so, and the
+    /// pointer is at rest where the item was clicked. Nothing then ever set the crosshair, and the
+    /// arrow stayed until the pointer moved. So the hold starts here too; the keeper sets it again
+    /// for a moment, which covers an activation that has not landed yet.
+    func beginCursor() {
+        guard showsCrosshair else { return }
+        cursorKeeper.hold(.crosshair)
+    }
+
     /// - Parameters:
     ///   - size: The size of the display in points.
     ///   - displayOrigin: Where the bottom left corner of the display is, in global coordinates.

@@ -87,6 +87,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let model: @MainActor () -> MenuBarMenu
     private let equivalent: (HotKeyBinding) -> String?
     private let perform: @MainActor (MenuBarAction) -> Void
+    private let dispatch: (@escaping @MainActor () -> Void) -> Void
     private var isVisible = false
     private var menu: MenuBarKeyMenu?
 
@@ -97,16 +98,25 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     ///   - equivalent: The character a menu item is given for a shortcut, so the system draws the
     ///     user's own key beside the item (`MenuBarKeyEquivalent`).
     ///   - perform: What an item does.
+    ///   - dispatch: When the item's action runs. The menu sends it while it is still finishing
+    ///     its tracking, and the system ignores a request for the front made from inside that:
+    ///     a capture started there never became the front app, so it never got the crosshair.
+    ///     The app runs it on the next turn of the main loop, when the menu is done; a test runs
+    ///     it at once, or holds it to see that it was deferred.
     init(
         status: MenuBarStatus,
         model: @escaping @MainActor () -> MenuBarMenu,
         equivalent: @escaping (HotKeyBinding) -> String?,
-        perform: @escaping @MainActor (MenuBarAction) -> Void
+        perform: @escaping @MainActor (MenuBarAction) -> Void,
+        dispatch: @escaping (@escaping @MainActor () -> Void) -> Void = { work in
+            Task { @MainActor in work() }
+        }
     ) {
         self.status = status
         self.model = model
         self.equivalent = equivalent
         self.perform = perform
+        self.dispatch = dispatch
         super.init()
     }
 
@@ -183,9 +193,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         return flags
     }
 
-    /// The item the user chose. The menu has closed by the time this is sent.
+    /// The item the user chose. The menu is closed on screen but still finishing its tracking,
+    /// so the action runs on the next turn of the main loop (see `dispatch`).
     @objc func chosen(_ sender: NSMenuItem) {
         guard let action = MenuBarKeyMenu.action(of: sender) else { return }
-        perform(action)
+        dispatch { [weak self] in self?.perform(action) }
     }
 }

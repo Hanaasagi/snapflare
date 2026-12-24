@@ -36,7 +36,8 @@ struct MenuBarControllerTests {
                 MenuBarMenu.make(shortcuts: world.shortcuts, name: { $0.displayString })
             },
             equivalent: { MenuBarKeyEquivalent.string(for: $0, typed: Self.typed) },
-            perform: { world.performed.append($0) })
+            perform: { world.performed.append($0) },
+            dispatch: { $0() })
     }
 
     /// What a key types, as a US layout answers: enough for the keys these tests use.
@@ -95,6 +96,27 @@ struct MenuBarControllerTests {
             controller.chosen(item)
         }
         #expect(world.performed == MenuBarAction.allCases)
+    }
+
+    @Test("the action waits for the menu to finish: it does not run inside the click")
+    func actionIsDeferred() throws {
+        // What the app does: the work is handed to the next turn, not run in the click.
+        var waiting: [(@MainActor () -> Void)] = []
+        let world = world
+        let controller = MenuBarController(
+            status: status,
+            model: { MenuBarMenu.make(shortcuts: world.shortcuts, name: { $0.displayString }) },
+            equivalent: { MenuBarKeyEquivalent.string(for: $0, typed: Self.typed) },
+            perform: { world.performed.append($0) },
+            dispatch: { waiting.append($0) })
+        controller.setVisible(true)
+
+        controller.chosen(try menu().items[0])
+        #expect(world.performed.isEmpty)
+        #expect(waiting.count == 1)
+
+        waiting[0]()
+        #expect(world.performed == [.capture])
     }
 
     @Test("an item that stands for nothing does nothing")

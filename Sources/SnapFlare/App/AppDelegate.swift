@@ -85,6 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         perform: { [unowned self] in performMenu($0) })
     /// The switch, watched: a change is in effect at once, without restarting the app.
     private var menuBarSubscription: AnyCancellable?
+    /// The crosshair and the front for a capture started from the menu: asked for as soon as the
+    /// menu is done, before the pictures are frozen, so the pointer does not wait for the overlay.
+    private let menuCaptureCursor = MenuCaptureCursor()
 
     private let engine = CaptureEngine.live
     private let clipboard = ClipboardWriter()
@@ -233,6 +236,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// second request during one is ignored, exactly as with the keys.
     private func performMenu(_ action: MenuBarAction) {
         if let kind = action.hotKey {
+            if let capture = kind.capture,
+                MenuCaptureCursor.showsCrosshair(for: capture, quickEdit: quickEdit.isOn)
+            {
+                menuCaptureCursor.begin()
+            }
             perform(kind)
             return
         }
@@ -255,8 +263,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         // A capture has the screen to itself: the drawer goes down before it starts.
         drawer.collapse(.captureStarted)
-        Task { [coordinator, reopen] in
+        Task { [coordinator, reopen, menuCaptureCursor] in
             await coordinator.capture(kind)
+            menuCaptureCursor.end()
             // Settings, if the user asked for it while the capture was on, comes now.
             reopen.captureEnded()
         }

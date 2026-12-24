@@ -166,6 +166,32 @@ struct SelectionEventViewTests {
         #expect(applied.all.allSatisfy { $0 === NSCursor.crosshair })
     }
 
+    // A session started from the menu bar's menu gets no cursor update: the app is in front
+    // already and the pointer is at rest. The crosshair has to go up with the overlay.
+    @Test("the overlay holds the crosshair as it goes up, with no cursor update at all")
+    func beginCursorHoldsTheCrosshair() {
+        let (view, applied, timer) = makeViewHoldingCursors()
+
+        view.beginCursor()
+
+        #expect(applied.all.count == 1)
+        #expect(applied.all.allSatisfy { $0 === NSCursor.crosshair })
+        #expect(timer.isRunning)
+
+        timer.fire(CursorKeeper.repeats)
+        #expect(applied.all.count == 1 + CursorKeeper.repeats)
+    }
+
+    @Test("window mode holds nothing as it goes up: it never takes the front")
+    func beginCursorInWindowMode() {
+        let (view, applied, timer) = makeViewHoldingCursors(crosshair: false)
+
+        view.beginCursor()
+
+        #expect(applied.all.isEmpty)
+        #expect(timer.isRunning == false)
+    }
+
     @Test("each cursor update starts the hold over, on the same timer")
     func cursorUpdateAgain() {
         let (view, applied, timer) = makeViewHoldingCursors()
