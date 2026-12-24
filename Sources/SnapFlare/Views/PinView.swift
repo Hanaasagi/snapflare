@@ -437,7 +437,7 @@ private func previewArrival(_ shot: Shot, size: CGSize, strength: Double) -> som
     }
 }
 
-#Preview("Arrival: it breathes three times and goes out; refresh the preview to see it again") {
+#Preview("Arrival: it breathes once, slowly, and goes out; refresh the preview to see it again") {
     PinPreviewStage {
         previewPin(
             previewDisplay, size: previewSize,

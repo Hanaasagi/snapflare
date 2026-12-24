@@ -13,13 +13,18 @@ struct PinArrival: Equatable, Sendable {
 /// that is exactly where the picture it was made from was is hard to see, and the border says it
 /// is there. This is when the border is how bright, and the moments the view is drawn at.
 enum PinArrivalPulse {
-    /// How many times the light rises and falls.
-    static let breaths = 3
-    /// The length of one breath: it is dark at the start, brightest in the middle and dark again
-    /// at the end.
-    static let period: TimeInterval = 0.9
-    /// With Reduce Motion on, the one breath it makes.
-    static let reducedPeriod: TimeInterval = 1.6
+    /// How many times the light rises and falls. One slow breath, not a few quick ones: the
+    /// border is a calm notice that the pin is there, not a blink (2026-12-24).
+    static let breaths = 1
+    /// The length of one breath: it is dark at the start, brightest near the end of the rise and
+    /// dark again at the end.
+    static let period: TimeInterval = 2.0
+    /// With Reduce Motion on, the one breath it makes. The whole thing is kept short; it is not
+    /// quicker than the usual breath, and it does not blink (2026-12-24).
+    static let reducedPeriod: TimeInterval = 2.0
+    /// The share of a breath spent rising. The light comes on slowly (most of the breath) and
+    /// goes out in the shorter rest, so the blue does not arrive all at once (2026-12-24).
+    static let riseShare = 0.6
     /// The time between two frames of the view.
     static let frameInterval: TimeInterval = 1.0 / 60
 
@@ -29,13 +34,18 @@ enum PinArrivalPulse {
     }
 
     /// How bright the border is `elapsed` seconds after the pin appeared, from 0 (not there) to 1
-    /// (as bright as it gets). The light follows a cosine, so it rises and falls smoothly, and it
-    /// is out between two breaths and after the last one.
+    /// (as bright as it gets). The rise is a slow cosine over `riseShare` of the breath, the fall
+    /// a shorter cosine over the rest; both ends are dark, and the light is out after the last
+    /// breath.
     static func strength(at elapsed: TimeInterval, reducesMotion: Bool = false) -> Double {
         guard elapsed >= 0, elapsed <= duration(reducesMotion: reducesMotion) else { return 0 }
         let length = reducesMotion ? reducedPeriod : period
         let phase = elapsed.truncatingRemainder(dividingBy: length) / length
-        return 0.5 - 0.5 * cos(2 * .pi * phase)
+        if phase < riseShare {
+            return 0.5 - 0.5 * cos(.pi * phase / riseShare)
+        }
+        let fall = (phase - riseShare) / (1 - riseShare)
+        return 0.5 + 0.5 * cos(.pi * fall)
     }
 
     /// The moments the view of `arrival` is drawn at when it is asked from `start` on: every

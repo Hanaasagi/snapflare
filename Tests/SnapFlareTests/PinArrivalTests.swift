@@ -36,16 +36,18 @@ struct PinArrivalTests {
 
     // MARK: The light
 
-    @Test("a breath starts dark, is brightest in the middle and is dark again at its end")
+    @Test("a breath starts dark, rises slowly to its brightest and is dark again at its end")
     func aBreath() {
         let period = PinArrivalPulse.period
+        let peak = period * PinArrivalPulse.riseShare
         #expect(PinArrivalPulse.strength(at: 0) == 0)
-        #expect(abs(PinArrivalPulse.strength(at: period / 2) - 1) < 1e-9)
+        #expect(abs(PinArrivalPulse.strength(at: peak) - 1) < 1e-9)
         #expect(PinArrivalPulse.strength(at: period) < 1e-9)
-        // It rises smoothly to the middle and falls smoothly from it: no step, no flicker.
-        let rising = (0...20).map { PinArrivalPulse.strength(at: period / 2 * Double($0) / 20) }
+        // The rise takes most of the breath; the fall is the shorter rest. Both are smooth.
+        #expect(PinArrivalPulse.riseShare > 0.5)
+        let rising = (0...20).map { PinArrivalPulse.strength(at: peak * Double($0) / 20) }
         let falling = (0...20).map {
-            PinArrivalPulse.strength(at: period / 2 + period / 2 * Double($0) / 20)
+            PinArrivalPulse.strength(at: peak + (period - peak) * Double($0) / 20)
         }
         #expect(zip(rising, rising.dropFirst()).allSatisfy { $0 < $1 })
         #expect(zip(falling, falling.dropFirst()).allSatisfy { $0 > $1 })
@@ -61,21 +63,18 @@ struct PinArrivalTests {
         }
     }
 
-    @Test("it breathes three times, and the light is out between the breaths")
-    func threeBreaths() {
+    @Test("it breathes once, slowly, and the light is out when the breath is over")
+    func oneBreath() {
         let duration = PinArrivalPulse.duration()
-        #expect(PinArrivalPulse.breaths == 3)
-        #expect(peaks(in: samples(until: duration)) == 3)
-        for breath in 1..<PinArrivalPulse.breaths {
-            let between = PinArrivalPulse.strength(at: Double(breath) * PinArrivalPulse.period)
-            #expect(between < 1e-9, "\(breath)")
-        }
+        #expect(PinArrivalPulse.breaths == 1)
+        #expect(peaks(in: samples(until: duration)) == 1)
+        #expect(PinArrivalPulse.strength(at: duration) < 1e-9)
     }
 
-    @Test("it lasts a few seconds, long enough to be seen and short enough not to nag")
+    @Test("it lasts a couple of seconds, long enough to be seen and short enough not to nag")
     func aFewSeconds() {
-        #expect((2.0...3.5).contains(PinArrivalPulse.duration()))
-        #expect((1.2...2.0).contains(PinArrivalPulse.duration(reducesMotion: true)))
+        #expect((1.8...2.4).contains(PinArrivalPulse.duration()))
+        #expect((1.8...2.4).contains(PinArrivalPulse.duration(reducesMotion: true)))
     }
 
     @Test("when it is over it stays over, and before it began there is nothing")
@@ -93,10 +92,12 @@ struct PinArrivalTests {
         #expect(duration == PinArrivalPulse.reducedPeriod)
         #expect(peaks(in: samples(until: duration, reducesMotion: true)) == 1)
         #expect(
-            abs(PinArrivalPulse.strength(at: duration / 2, reducesMotion: true) - 1) < 1e-9)
+            abs(
+                PinArrivalPulse.strength(
+                    at: duration * PinArrivalPulse.riseShare, reducesMotion: true) - 1) < 1e-9)
         #expect(PinArrivalPulse.strength(at: duration + 0.001, reducesMotion: true) == 0)
-        // Slower than a breath of the normal kind: nothing in it comes quickly.
-        #expect(PinArrivalPulse.reducedPeriod > PinArrivalPulse.period)
+        // No quicker than the usual breath: nothing in it comes quickly, and the whole is short.
+        #expect(PinArrivalPulse.reducedPeriod >= PinArrivalPulse.period)
     }
 
     // MARK: The moments it is drawn at
@@ -109,8 +110,8 @@ struct PinArrivalTests {
         #expect(frames.first == start)
         let end = start.addingTimeInterval(PinArrivalPulse.duration())
         #expect(try #require(frames.last) >= end)
-        // Sixty frames a second for a few seconds, and then it stops: no clock keeps running.
-        #expect((150...180).contains(frames.count))
+        // Sixty frames a second for the one breath, and then it stops: no clock keeps running.
+        #expect((115...130).contains(frames.count))
         let steps = zip(frames, frames.dropFirst()).map { $1.timeIntervalSince($0) }
         #expect(steps.dropLast().allSatisfy { abs($0 - PinArrivalPulse.frameInterval) < 1e-6 })
     }
@@ -168,7 +169,7 @@ struct PinArrivalTests {
         let schedule = PinArrivalSchedule(arrival: PinArrival(startedAt: start))
         let live = schedule.entries(from: start, mode: .normal)
         let slow = schedule.entries(from: start, mode: .lowFrequency)
-        #expect((150...180).contains(live.count))
+        #expect((115...130).contains(live.count))
         #expect((3...5).contains(slow.count))
     }
 

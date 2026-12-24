@@ -375,11 +375,12 @@ struct PinViewTests {
     /// The middle of each side, one point in: on the border and not in a corner.
     private let sides = [(1, 100), (298, 100), (150, 1), (150, 198)]
 
-    @Test("at the top of each breath the border of a new pin shows, in each of the three")
+    @Test("at the top of the breath the border of a new pin shows")
     func arrivalBorderAtThePeaks() {
         let resting = render(PinLook())
         for breath in 0..<PinArrivalPulse.breaths {
-            let elapsed = (Double(breath) + 0.5) * PinArrivalPulse.period
+            let elapsed =
+                (Double(breath) + PinArrivalPulse.riseShare) * PinArrivalPulse.period
             let bitmap = render(arriving(after: elapsed))
             for (x, y) in sides {
                 #expect(difference(bitmap, resting, x, y) > 0.5, "breath \(breath) at (\(x), \(y))")
@@ -445,17 +446,24 @@ struct PinViewTests {
     @Test("with Reduce Motion the border has one slow breath and is gone when it is over")
     func arrivalWithReducedMotion() {
         let resting = render(PinLook())
-        let peak = render(arriving(after: PinArrivalPulse.reducedPeriod / 2, reducesMotion: true))
+        let peak = render(
+            arriving(
+                after: PinArrivalPulse.reducedPeriod * PinArrivalPulse.riseShare,
+                reducesMotion: true))
         for (x, y) in sides {
             #expect(difference(peak, resting, x, y) > 0.5, "(\(x), \(y))")
         }
-        // Two seconds in, the usual breathing would still be going on; this one is over.
-        let later = render(arriving(after: 2, reducesMotion: true))
+        // When its own slow breath is over, the border is gone; the usual one is over too when
+        // its time is up. The reduced breath is the slower of the two (`PinArrivalTests`).
+        let later = render(
+            arriving(after: PinArrivalPulse.reducedPeriod + 0.5, reducesMotion: true))
         for (x, y) in sides {
             #expect(difference(later, resting, x, y) < 0.01, "(\(x), \(y))")
         }
-        let usual = render(arriving(after: 2))
-        #expect(sides.contains { difference(usual, resting, $0.0, $0.1) > 0.2 })
+        let usual = render(arriving(after: PinArrivalPulse.duration() + 0.5))
+        for (x, y) in sides {
+            #expect(difference(usual, resting, x, y) < 0.01, "(\(x), \(y))")
+        }
     }
 
     @Test("a pin the pointer is on shows its controls while it breathes, and the picture is left")
@@ -510,8 +518,8 @@ struct PinViewTests {
         let period = PinArrivalPulse.period
         // The moments keep off the very top of the breath: the view is drawn a moment after the
         // look was made, and the order of these holds for a delay of up to a tenth of a second.
-        let rising = [0.08, 0.2, 0.3, 0.4].map { brightness(at: $0 * period) }
-        let falling = [0.65, 0.8, 0.92].map { brightness(at: $0 * period) }
+        let rising = [0.08, 0.2, 0.35, 0.55].map { brightness(at: $0 * period) }
+        let falling = [0.75, 0.85, 0.95].map { brightness(at: $0 * period) }
         #expect(zip(rising, rising.dropFirst()).allSatisfy { $0 < $1 }, "\(rising)")
         #expect(zip(falling, falling.dropFirst()).allSatisfy { $0 > $1 }, "\(falling)")
         #expect((falling.first ?? 0) < (rising.last ?? 0), "\(falling) \(rising)")
