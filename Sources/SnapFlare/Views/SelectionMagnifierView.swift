@@ -56,15 +56,13 @@ final class SelectionMagnifierView: NSView {
     private static let keyValueFont = NSFont.systemFont(ofSize: 10, weight: .regular)
     private static let keyBadgeFont = NSFont.monospacedSystemFont(ofSize: 9, weight: .medium)
 
-    // MARK: - Colors
+    // MARK: - Colors (appearance-independent)
 
-    private static let cardBackground = NSColor(white: 0.12, alpha: 0.95).cgColor
-    private static let borderColor = NSColor(white: 0.4, alpha: 0.6).cgColor
-    private static let separatorColor = NSColor(white: 0.35, alpha: 1).cgColor
     // Semi-transparent blue with a frosted-glass look: lower alpha lets pixels show through,
     // and backgroundFilters adds a subtle blur behind each arm for the glass quality.
     private static let crosshairColor = NSColor.systemBlue.withAlphaComponent(0.45).cgColor
     private static let dimmedAlpha: CGFloat = 0.32
+    // Appearance-dependent colors are in Palette below; applyPalette() sets them on layers.
 
     // MARK: - State
 
@@ -91,8 +89,9 @@ final class SelectionMagnifierView: NSView {
     // Info — coordinates
     private let coordRowLayer = CALayer()
     private let coordTextLayer = CATextLayer()
-    // Info — separator
-    private let keySeparatorLayer = CALayer()
+    // Info — separators
+    private let wellSepLayer = CALayer()      // between pixel well and info section
+    private let keySeparatorLayer = CALayer() // between color/coord block and key-hint rows
     // Info — key rows (Space, R, C, F from bottom to top)
     private let keySpaceRow = KeyRowLayers()
     private let keyRRow = KeyRowLayers()
@@ -118,13 +117,11 @@ final class SelectionMagnifierView: NSView {
         let w = Self.cardWidth
         let h = Self.cardHeight
 
-        // Root
+        // Root — colors are set by applyPalette(); only geometry and policy here.
         layer = cardLayer
         wantsLayer = true
         cardLayer.frame = CGRect(x: 0, y: 0, width: w, height: h)
-        cardLayer.backgroundColor = Self.cardBackground
         cardLayer.cornerRadius = Self.cornerRadius
-        cardLayer.borderColor = Self.borderColor
         cardLayer.borderWidth = 0.5
         cardLayer.masksToBounds = true
 
@@ -159,38 +156,33 @@ final class SelectionMagnifierView: NSView {
         }
         wellLayer.addSublayer(vBarLayer)
 
-        // Center marker — white-bordered square; fill is set in apply() to the sampled pixel color.
+        // Center marker — border color is set by applyPalette(); fill by apply() (sampled pixel).
         let ms = Self.centerMarkerSize
         let mx = (Self.wellSize - ms) / 2
         let my = (Self.wellSize - ms) / 2
         centerMarkerLayer.frame = CGRect(x: mx, y: my, width: ms, height: ms)
         centerMarkerLayer.backgroundColor = CGColor(gray: 0.5, alpha: 1)  // placeholder; apply() sets it
-        centerMarkerLayer.borderColor = NSColor.white.cgColor
         centerMarkerLayer.borderWidth = 1
         wellLayer.addSublayer(centerMarkerLayer)
 
-        // Info separator (between well and info)
-        let sep0 = CALayer()
-        sep0.frame = CGRect(x: 0, y: Self.infoHeight - 1, width: w, height: 1)
-        sep0.backgroundColor = Self.separatorColor
-        cardLayer.addSublayer(sep0)
+        // Info separator (between pixel well and info section)
+        wellSepLayer.frame = CGRect(x: 0, y: Self.infoHeight - 1, width: w, height: 1)
+        cardLayer.addSublayer(wellSepLayer)
 
         // Color row
         colorRowLayer.frame = CGRect(x: 0, y: Self.yColor, width: w, height: 22)
         cardLayer.addSublayer(colorRowLayer)
 
-        // Swatch
+        // Swatch — border color set by applyPalette(); fill set by apply() (sampled pixel).
         swatchLayer.frame = CGRect(x: 12, y: 3, width: 16, height: 16)
         swatchLayer.cornerRadius = 2
-        swatchLayer.borderColor = NSColor.white.withAlphaComponent(0.3).cgColor
         swatchLayer.borderWidth = 0.5
         colorRowLayer.addSublayer(swatchLayer)
 
-        // Color text
+        // Color text — foreground set by applyPalette().
         colorTextLayer.frame = CGRect(x: 36, y: 1, width: w - 48, height: 20)
         colorTextLayer.font = Self.colorFont
         colorTextLayer.fontSize = Self.colorFont.pointSize
-        colorTextLayer.foregroundColor = NSColor.white.cgColor
         colorTextLayer.isWrapped = false
         colorTextLayer.truncationMode = .end
         colorRowLayer.addSublayer(colorTextLayer)
@@ -203,13 +195,11 @@ final class SelectionMagnifierView: NSView {
         coordTextLayer.frame = CGRect(x: 12, y: 1, width: w - 24, height: 20)
         coordTextLayer.font = Self.coordFont
         coordTextLayer.fontSize = Self.coordFont.pointSize
-        coordTextLayer.foregroundColor = NSColor.white.withAlphaComponent(0.65).cgColor
         coordTextLayer.isWrapped = false
         coordRowLayer.addSublayer(coordTextLayer)
 
-        // Key separator
+        // Key separator — color set by applyPalette().
         keySeparatorLayer.frame = CGRect(x: 12, y: Self.ySeparator, width: w - 24, height: 1)
-        keySeparatorLayer.backgroundColor = Self.separatorColor
         cardLayer.addSublayer(keySeparatorLayer)
 
         // Key rows (from top in visual order: F, C, R, Space)
@@ -222,6 +212,9 @@ final class SelectionMagnifierView: NSView {
         let freeLabel = SelectionRatio.free.label
         addKeyRow(keyRRow, y: Self.yR, key: "R", label: rLabel, value: freeLabel)
         addKeyRow(keySpaceRow, y: Self.ySpace, key: "⎵", label: spLabel, value: "")
+
+        // Apply the initial appearance after all layers are in place.
+        applyPalette(currentPalette)
     }
 
     private func addKeyRow(
@@ -230,33 +223,29 @@ final class SelectionMagnifierView: NSView {
         let w = Self.cardWidth
         let h = Self.keyRowHeight
 
-        // Badge
+        // Badge — colors set by applyPalette(); geometry and content here.
         row.badge.frame = CGRect(x: 12, y: (h - 14) / 2, width: 18, height: 14)
-        row.badge.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
         row.badge.cornerRadius = 3
         row.badgeText.frame = CGRect(x: 0, y: 1, width: 18, height: 12)
         row.badgeText.alignmentMode = .center
         row.badgeText.font = Self.keyBadgeFont
         row.badgeText.fontSize = Self.keyBadgeFont.pointSize
-        row.badgeText.foregroundColor = NSColor.white.cgColor
         row.badgeText.string = key
         row.badge.addSublayer(row.badgeText)
 
-        // Label
+        // Label — foreground set by applyPalette().
         row.label.frame = CGRect(x: 36, y: (h - 14) / 2, width: 90, height: 14)
         row.label.font = Self.keyLabelFont
         row.label.fontSize = Self.keyLabelFont.pointSize
-        row.label.foregroundColor = NSColor.white.withAlphaComponent(0.8).cgColor
         row.label.string = label
         row.label.isWrapped = false
         row.label.truncationMode = .end
 
-        // Value
+        // Value — foreground set by applyPalette().
         row.value.frame = CGRect(x: w - 72, y: (h - 14) / 2, width: 60, height: 14)
         row.value.alignmentMode = .right
         row.value.font = Self.keyValueFont
         row.value.fontSize = Self.keyValueFont.pointSize
-        row.value.foregroundColor = NSColor.white.withAlphaComponent(0.5).cgColor
         row.value.string = value
         row.value.isWrapped = false
 
@@ -325,6 +314,90 @@ final class SelectionMagnifierView: NSView {
         keyRRow.root.opacity = dragAlpha
         keyCRow.root.opacity = dragAlpha
         keySpaceRow.root.opacity = dragAlpha
+    }
+
+    // MARK: - Appearance
+
+    /// All appearance-dependent colors for the info card.
+    ///
+    /// Two palettes: `dark` mirrors the SnapFlare dark-toolbar style (near-black, white text);
+    /// `light` mirrors the `QuickEditBar` light style (near-white card, dark text) so the card
+    /// feels like a family member of the editing tools, not a foreign widget.
+    private struct Palette {
+        let cardBackground: CGColor
+        let cardBorder: CGColor
+        let separator: CGColor
+        let primaryText: CGColor   // color row, badge key letters
+        let dimText: CGColor       // coordinate row
+        let keyLabel: CGColor      // key-hint label text
+        let keyValue: CGColor      // key-hint value text (HEX / ratio / …)
+        let badgeFill: CGColor     // key badge pill background
+        let badgeText: CGColor     // key badge letter foreground
+        let swatchBorder: CGColor  // thin outline round the color swatch
+        let markerBorder: CGColor  // outline of the center pixel marker
+
+        /// Near-black card — same dark-toolbar style as the rest of the selection overlay.
+        static let dark = Palette(
+            cardBackground: NSColor(white: 0.12, alpha: 0.95).cgColor,
+            cardBorder:     NSColor(white: 0.40, alpha: 0.60).cgColor,
+            separator:      NSColor(white: 0.35, alpha: 1.00).cgColor,
+            primaryText:    NSColor.white.cgColor,
+            dimText:        NSColor.white.withAlphaComponent(0.65).cgColor,
+            keyLabel:       NSColor.white.withAlphaComponent(0.80).cgColor,
+            keyValue:       NSColor.white.withAlphaComponent(0.50).cgColor,
+            badgeFill:      NSColor.white.withAlphaComponent(0.18).cgColor,
+            badgeText:      NSColor.white.cgColor,
+            swatchBorder:   NSColor.white.withAlphaComponent(0.30).cgColor,
+            markerBorder:   NSColor.white.cgColor
+        )
+
+        /// Near-white card — matches QuickEditBar's light appearance: controlBackground + dark ink.
+        static let light = Palette(
+            cardBackground: NSColor(white: 0.98, alpha: 0.97).cgColor,
+            cardBorder:     NSColor(white: 0.00, alpha: 0.10).cgColor,
+            separator:      NSColor(white: 0.00, alpha: 0.09).cgColor,
+            primaryText:    NSColor(white: 0.10, alpha: 1.00).cgColor,
+            dimText:        NSColor(white: 0.00, alpha: 0.45).cgColor,
+            keyLabel:       NSColor(white: 0.00, alpha: 0.70).cgColor,
+            keyValue:       NSColor(white: 0.00, alpha: 0.38).cgColor,
+            badgeFill:      NSColor(white: 0.00, alpha: 0.07).cgColor,
+            badgeText:      NSColor(white: 0.10, alpha: 0.90).cgColor,
+            swatchBorder:   NSColor(white: 0.00, alpha: 0.15).cgColor,
+            markerBorder:   NSColor(white: 0.20, alpha: 0.90).cgColor
+        )
+    }
+
+    private var currentPalette: Palette {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        applyPalette(currentPalette)
+    }
+
+    /// Updates every appearance-dependent layer color to match `p`.
+    /// Wrapped in a no-animation transaction so the swap is instant.
+    private func applyPalette(_ p: Palette) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+
+        cardLayer.backgroundColor = p.cardBackground
+        cardLayer.borderColor = p.cardBorder
+        wellSepLayer.backgroundColor = p.separator
+        keySeparatorLayer.backgroundColor = p.separator
+        colorTextLayer.foregroundColor = p.primaryText
+        swatchLayer.borderColor = p.swatchBorder
+        coordTextLayer.foregroundColor = p.dimText
+        centerMarkerLayer.borderColor = p.markerBorder
+
+        for row in [keyFRow, keyCRow, keyRRow, keySpaceRow] {
+            row.badge.backgroundColor = p.badgeFill
+            row.badgeText.foregroundColor = p.badgeText
+            row.label.foregroundColor = p.keyLabel
+            row.value.foregroundColor = p.keyValue
+        }
     }
 
     // MARK: - Helpers
