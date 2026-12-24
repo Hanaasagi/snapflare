@@ -24,6 +24,14 @@ final class SelectionMagnifierView: NSView {
     static let cardWidth: CGFloat = wellSize
     /// Card corner radius.
     private static let cornerRadius: CGFloat = 12
+    /// The shadow that lifts the card off the picture, as `QuickEditLayerView.lift` and the QR
+    /// card's shadow do.
+    private static let shadowOpacity: Float = 0.28
+    private static let shadowRadius: CGFloat = 8
+    private static let shadowOffset = CGSize(width: 0, height: -2)
+    /// The two edge lines. Their opacities are the pin's; the widths are a hairline each, so the
+    /// edge is present without becoming a frame around the pixel well.
+    private static let keylineWidth: CGFloat = 1
 
     // MARK: - Crosshair dimensions
 
@@ -77,7 +85,14 @@ final class SelectionMagnifierView: NSView {
 
     // MARK: - Layer tree
 
+    /// The view's layer. It is not masked, so the card's shadow can fall outside the card; the
+    /// rounded, clipped card is a sublayer. Same lift as the quick-edit bar and the QR card.
+    private let shellLayer = CALayer()
     private let cardLayer = CALayer()
+    /// Appearance-independent edge: a light line outside and a dark one inside, as the pin and the
+    /// selection line do, so one of them shows on any background and next to any pixel content.
+    private let lightKeyline = CAShapeLayer()
+    private let darkKeyline = CAShapeLayer()
     // Well
     private let wellLayer = CALayer()
     private let hBarLayer = CALayer()
@@ -121,12 +136,23 @@ final class SelectionMagnifierView: NSView {
         let w = Self.cardWidth
         let h = Self.cardHeight
 
-        // Root — colors are set by applyPalette(); only geometry and policy here.
-        layer = cardLayer
+        // Shell — carries the shadow and is not masked; the card inside is rounded and clipped.
+        layer = shellLayer
         wantsLayer = true
+        shellLayer.frame = CGRect(x: 0, y: 0, width: w, height: h)
+        shellLayer.masksToBounds = false
+        shellLayer.shadowColor = CGColor(gray: 0, alpha: 1)
+        shellLayer.shadowOpacity = Self.shadowOpacity
+        shellLayer.shadowRadius = Self.shadowRadius
+        shellLayer.shadowOffset = Self.shadowOffset
+        shellLayer.shadowPath = CGPath(
+            roundedRect: shellLayer.frame, cornerWidth: Self.cornerRadius,
+            cornerHeight: Self.cornerRadius, transform: nil)
+        shellLayer.addSublayer(cardLayer)
+
+        // Card — colors are set by applyPalette(); the edge is the two keylines below.
         cardLayer.frame = CGRect(x: 0, y: 0, width: w, height: h)
         cardLayer.cornerRadius = Self.cornerRadius
-        cardLayer.borderWidth = 0.5
         cardLayer.masksToBounds = true
 
         // Well
@@ -217,6 +243,30 @@ final class SelectionMagnifierView: NSView {
         let freeLabel = SelectionText.ratioLabel(.free, locale: locale)
         addKeyRow(keyRRow, y: Self.yR, key: "R", label: rLabel, value: freeLabel)
         addKeyRow(keySpaceRow, y: Self.ySpace, key: "⎵", label: spLabel, value: "")
+
+        // Edge — over the well and the info area, inside the rounded card. The light line shows
+        // on a dark background or dark pixel well; the dark line shows on a light one.
+        let bounds = CGRect(x: 0, y: 0, width: w, height: h)
+        lightKeyline.path = CGPath(
+            roundedRect: bounds.insetBy(dx: Self.keylineWidth / 2, dy: Self.keylineWidth / 2),
+            cornerWidth: Self.cornerRadius - Self.keylineWidth / 2,
+            cornerHeight: Self.cornerRadius - Self.keylineWidth / 2, transform: nil)
+        lightKeyline.strokeColor =
+            NSColor.white.withAlphaComponent(CGFloat(PinAppearance.borderLightOpacity)).cgColor
+        lightKeyline.fillColor = nil
+        lightKeyline.lineWidth = Self.keylineWidth
+        cardLayer.addSublayer(lightKeyline)
+
+        let innerInset = Self.keylineWidth * 1.5
+        darkKeyline.path = CGPath(
+            roundedRect: bounds.insetBy(dx: innerInset, dy: innerInset),
+            cornerWidth: Self.cornerRadius - innerInset,
+            cornerHeight: Self.cornerRadius - innerInset, transform: nil)
+        darkKeyline.strokeColor =
+            NSColor.black.withAlphaComponent(CGFloat(PinAppearance.borderDarkOpacity)).cgColor
+        darkKeyline.fillColor = nil
+        darkKeyline.lineWidth = Self.keylineWidth
+        cardLayer.addSublayer(darkKeyline)
 
         // Apply the initial appearance after all layers are in place.
         applyPalette(currentPalette)
@@ -330,7 +380,6 @@ final class SelectionMagnifierView: NSView {
     /// feels like a family member of the editing tools, not a foreign widget.
     private struct Palette {
         let cardBackground: CGColor
-        let cardBorder: CGColor
         let separator: CGColor
         let primaryText: CGColor  // color row, badge key letters
         let dimText: CGColor  // coordinate row
@@ -344,7 +393,6 @@ final class SelectionMagnifierView: NSView {
         /// Near-black card — same dark-toolbar style as the rest of the selection overlay.
         static let dark = Palette(
             cardBackground: NSColor(white: 0.12, alpha: 0.95).cgColor,
-            cardBorder: NSColor(white: 0.40, alpha: 0.60).cgColor,
             separator: NSColor(white: 0.35, alpha: 1.00).cgColor,
             primaryText: NSColor.white.cgColor,
             dimText: NSColor.white.withAlphaComponent(0.65).cgColor,
@@ -359,7 +407,6 @@ final class SelectionMagnifierView: NSView {
         /// Near-white card — matches QuickEditBar's light appearance: controlBackground + dark ink.
         static let light = Palette(
             cardBackground: NSColor(white: 0.98, alpha: 0.97).cgColor,
-            cardBorder: NSColor(white: 0.00, alpha: 0.10).cgColor,
             separator: NSColor(white: 0.00, alpha: 0.09).cgColor,
             primaryText: NSColor(white: 0.10, alpha: 1.00).cgColor,
             dimText: NSColor(white: 0.00, alpha: 0.45).cgColor,
@@ -389,7 +436,6 @@ final class SelectionMagnifierView: NSView {
         defer { CATransaction.commit() }
 
         cardLayer.backgroundColor = p.cardBackground
-        cardLayer.borderColor = p.cardBorder
         wellSepLayer.backgroundColor = p.separator
         keySeparatorLayer.backgroundColor = p.separator
         colorTextLayer.foregroundColor = p.primaryText
