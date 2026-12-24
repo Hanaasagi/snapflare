@@ -3408,7 +3408,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Capture Full Screen"
+            "value": "Full-screen capture"
           }
         },
         "zh-Hans": {
@@ -3442,13 +3442,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Recent Screenshots"
+            "value": "Recent screenshots"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "历史截图"
+            "value": "最近截图"
           }
         }
       }
@@ -3459,7 +3459,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Capture Scrolling"
+            "value": "Scrolling capture"
           }
         },
         "zh-Hans": {
@@ -3493,7 +3493,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Capture Window"
+            "value": "Window capture"
           }
         },
         "zh-Hans": {

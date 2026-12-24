@@ -42,11 +42,12 @@ enum MenuBarAction: String, CaseIterable, Sendable {
         }
     }
 
-    /// The name of the item's picture in the asset catalog. Capture uses the crop of the editor's
-    /// bar: the same frame says "pick an area" in both places.
+    /// The name of the item's picture in the asset catalog. Capture is the viewfinder of the menu
+    /// bar icon with a dot in the middle, so the icon and the first item say the same thing; the
+    /// crop of the editor's bar stays the crop, which is what it means there.
     var icon: String {
         switch self {
-        case .capture: "tool.crop"
+        case .capture: "menu.capture"
         case .fullScreen: "menu.fullScreen"
         case .window: "menu.window"
         case .scroll: "menu.scroll"

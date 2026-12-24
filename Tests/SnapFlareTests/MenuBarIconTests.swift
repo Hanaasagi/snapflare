@@ -3,8 +3,7 @@ import Testing
 
 @testable import SnapFlare
 
-/// The pictures beside the items of the menu bar's menu (F-022): six drawings of its own and the
-/// crop the editor's bar already has. How they look is for the Previews (L3) and the real screen
+/// The pictures beside the items of the menu bar's menu (F-022): seven drawings of its own. How they look is for the Previews (L3) and the real screen
 /// (L4); what is checked here is that each is there, is a template, and has something drawn.
 @MainActor
 @Suite("MenuBarIcon")
@@ -55,8 +54,11 @@ struct MenuBarIconTests {
         }
     }
 
-    @Test("capture uses the crop of the editor's bar, so the two places say the same thing")
-    func sharesTheCrop() {
-        #expect(MenuBarAction.capture.icon == "tool.crop")
+    @Test("capture has a picture of its own; the crop of the editor's bar is left alone")
+    func captureIsNotTheCrop() throws {
+        #expect(MenuBarAction.capture.icon == "menu.capture")
+        #expect(MenuBarAction.capture.icon != "tool.crop")
+        // The editor's crop is still there, unchanged, for the tool that means crop.
+        #expect(try picture("tool.crop").isTemplate)
     }
 }

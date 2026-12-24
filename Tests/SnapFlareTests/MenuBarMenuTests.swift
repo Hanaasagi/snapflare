@@ -83,7 +83,7 @@ struct MenuBarMenuTests {
     @Test("every action has a name in the catalog and a picture, and six of them a shortcut")
     func namesAndPictures() {
         let expected: [MenuBarAction: (String, String, HotKeyAction?)] = [
-            .capture: ("menuBar.capture", "tool.crop", .region),
+            .capture: ("menuBar.capture", "menu.capture", .region),
             .fullScreen: ("menuBar.fullScreen", "menu.fullScreen", .fullScreen),
             .window: ("menuBar.window", "menu.window", .window),
             .scroll: ("menuBar.scroll", "menu.scroll", .scroll),
