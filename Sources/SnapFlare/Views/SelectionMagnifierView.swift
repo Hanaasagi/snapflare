@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import Foundation
 
 /// The magnifier card that floats near the cursor during a region-selection session (F-021).
 ///
@@ -90,8 +91,8 @@ final class SelectionMagnifierView: NSView {
     private let coordRowLayer = CALayer()
     private let coordTextLayer = CATextLayer()
     // Info — separators
-    private let wellSepLayer = CALayer()      // between pixel well and info section
-    private let keySeparatorLayer = CALayer() // between color/coord block and key-hint rows
+    private let wellSepLayer = CALayer()  // between pixel well and info section
+    private let keySeparatorLayer = CALayer()  // between color/coord block and key-hint rows
     // Info — key rows (Space, R, C, F from bottom to top)
     private let keySpaceRow = KeyRowLayers()
     private let keyRRow = KeyRowLayers()
@@ -100,7 +101,10 @@ final class SelectionMagnifierView: NSView {
 
     // MARK: - Init
 
-    init() {
+    private let locale: Locale
+
+    init(locale: Locale = .current) {
+        self.locale = locale
         super.init(frame: .zero)
         buildLayers()
         isHidden = true
@@ -161,7 +165,8 @@ final class SelectionMagnifierView: NSView {
         let mx = (Self.wellSize - ms) / 2
         let my = (Self.wellSize - ms) / 2
         centerMarkerLayer.frame = CGRect(x: mx, y: my, width: ms, height: ms)
-        centerMarkerLayer.backgroundColor = CGColor(gray: 0.5, alpha: 1)  // placeholder; apply() sets it
+        // Placeholder; apply() sets it to the sampled pixel color.
+        centerMarkerLayer.backgroundColor = CGColor(gray: 0.5, alpha: 1)
         centerMarkerLayer.borderWidth = 1
         wellLayer.addSublayer(centerMarkerLayer)
 
@@ -209,7 +214,7 @@ final class SelectionMagnifierView: NSView {
         let spLabel = String(localized: "magnifier.key.scroll.label", bundle: .snapflare)
         addKeyRow(keyFRow, y: Self.yF, key: "F", label: fLabel, value: "HEX")
         addKeyRow(keyCRow, y: Self.yC, key: "C", label: cLabel, value: "")
-        let freeLabel = SelectionRatio.free.label
+        let freeLabel = SelectionText.ratioLabel(.free, locale: locale)
         addKeyRow(keyRRow, y: Self.yR, key: "R", label: rLabel, value: freeLabel)
         addKeyRow(keySpaceRow, y: Self.ySpace, key: "⎵", label: spLabel, value: "")
 
@@ -304,7 +309,7 @@ final class SelectionMagnifierView: NSView {
         keyFRow.value.string = s.colorFormat.abbreviation
         let copiedLabel = String(localized: "magnifier.copied", bundle: .snapflare)
         keyCRow.value.string = s.isCopied ? copiedLabel : ""
-        keyRRow.value.string = s.ratio.label
+        keyRRow.value.string = SelectionText.ratioLabel(s.ratio, locale: locale)
         let scrollLabel = String(localized: "magnifier.key.scroll.label", bundle: .snapflare)
         let regionLabel = String(localized: "magnifier.key.scroll.label.region", bundle: .snapflare)
         keySpaceRow.label.string = s.purpose == .scrollingCapture ? regionLabel : scrollLabel
@@ -327,43 +332,43 @@ final class SelectionMagnifierView: NSView {
         let cardBackground: CGColor
         let cardBorder: CGColor
         let separator: CGColor
-        let primaryText: CGColor   // color row, badge key letters
-        let dimText: CGColor       // coordinate row
-        let keyLabel: CGColor      // key-hint label text
-        let keyValue: CGColor      // key-hint value text (HEX / ratio / …)
-        let badgeFill: CGColor     // key badge pill background
-        let badgeText: CGColor     // key badge letter foreground
+        let primaryText: CGColor  // color row, badge key letters
+        let dimText: CGColor  // coordinate row
+        let keyLabel: CGColor  // key-hint label text
+        let keyValue: CGColor  // key-hint value text (HEX / ratio / …)
+        let badgeFill: CGColor  // key badge pill background
+        let badgeText: CGColor  // key badge letter foreground
         let swatchBorder: CGColor  // thin outline round the color swatch
         let markerBorder: CGColor  // outline of the center pixel marker
 
         /// Near-black card — same dark-toolbar style as the rest of the selection overlay.
         static let dark = Palette(
             cardBackground: NSColor(white: 0.12, alpha: 0.95).cgColor,
-            cardBorder:     NSColor(white: 0.40, alpha: 0.60).cgColor,
-            separator:      NSColor(white: 0.35, alpha: 1.00).cgColor,
-            primaryText:    NSColor.white.cgColor,
-            dimText:        NSColor.white.withAlphaComponent(0.65).cgColor,
-            keyLabel:       NSColor.white.withAlphaComponent(0.80).cgColor,
-            keyValue:       NSColor.white.withAlphaComponent(0.50).cgColor,
-            badgeFill:      NSColor.white.withAlphaComponent(0.18).cgColor,
-            badgeText:      NSColor.white.cgColor,
-            swatchBorder:   NSColor.white.withAlphaComponent(0.30).cgColor,
-            markerBorder:   NSColor.white.cgColor
+            cardBorder: NSColor(white: 0.40, alpha: 0.60).cgColor,
+            separator: NSColor(white: 0.35, alpha: 1.00).cgColor,
+            primaryText: NSColor.white.cgColor,
+            dimText: NSColor.white.withAlphaComponent(0.65).cgColor,
+            keyLabel: NSColor.white.withAlphaComponent(0.80).cgColor,
+            keyValue: NSColor.white.withAlphaComponent(0.50).cgColor,
+            badgeFill: NSColor.white.withAlphaComponent(0.18).cgColor,
+            badgeText: NSColor.white.cgColor,
+            swatchBorder: NSColor.white.withAlphaComponent(0.30).cgColor,
+            markerBorder: NSColor.white.cgColor
         )
 
         /// Near-white card — matches QuickEditBar's light appearance: controlBackground + dark ink.
         static let light = Palette(
             cardBackground: NSColor(white: 0.98, alpha: 0.97).cgColor,
-            cardBorder:     NSColor(white: 0.00, alpha: 0.10).cgColor,
-            separator:      NSColor(white: 0.00, alpha: 0.09).cgColor,
-            primaryText:    NSColor(white: 0.10, alpha: 1.00).cgColor,
-            dimText:        NSColor(white: 0.00, alpha: 0.45).cgColor,
-            keyLabel:       NSColor(white: 0.00, alpha: 0.70).cgColor,
-            keyValue:       NSColor(white: 0.00, alpha: 0.38).cgColor,
-            badgeFill:      NSColor(white: 0.00, alpha: 0.07).cgColor,
-            badgeText:      NSColor(white: 0.10, alpha: 0.90).cgColor,
-            swatchBorder:   NSColor(white: 0.00, alpha: 0.15).cgColor,
-            markerBorder:   NSColor(white: 0.20, alpha: 0.90).cgColor
+            cardBorder: NSColor(white: 0.00, alpha: 0.10).cgColor,
+            separator: NSColor(white: 0.00, alpha: 0.09).cgColor,
+            primaryText: NSColor(white: 0.10, alpha: 1.00).cgColor,
+            dimText: NSColor(white: 0.00, alpha: 0.45).cgColor,
+            keyLabel: NSColor(white: 0.00, alpha: 0.70).cgColor,
+            keyValue: NSColor(white: 0.00, alpha: 0.38).cgColor,
+            badgeFill: NSColor(white: 0.00, alpha: 0.07).cgColor,
+            badgeText: NSColor(white: 0.10, alpha: 0.90).cgColor,
+            swatchBorder: NSColor(white: 0.00, alpha: 0.15).cgColor,
+            markerBorder: NSColor(white: 0.20, alpha: 0.90).cgColor
         )
     }
 
@@ -420,49 +425,4 @@ private final class KeyRowLayers {
     let badgeText = CATextLayer()
     let label = CATextLayer()
     let value = CATextLayer()
-}
-
-// MARK: - MagnifierCardState
-
-/// Everything the magnifier card needs to render one frame (F-021).
-struct MagnifierCardState: Equatable {
-    /// The display the card is on.
-    let display: CGDirectDisplayID
-    /// The card frame in the container view's coordinate system (AppKit, y-up from display bottom).
-    let cardFrame: CGRect
-    /// A `PixelSampler.cellCount × cellCount` pixel patch of the frozen display.
-    let patch: CGImage
-    /// The sampled color; nil when sampling failed.
-    let color: MagnifierColor?
-    /// Cursor device-pixel x, counted from the left edge of the display.
-    let deviceX: Int
-    /// Cursor device-pixel y, counted from the top edge of the display (y grows down).
-    let deviceY: Int
-    /// The color format to show.
-    let colorFormat: MagnifierColorFormat
-    /// Whether the "Copied ✓" feedback is active (1 second after C is pressed).
-    let isCopied: Bool
-    /// The current aspect ratio.
-    let ratio: SelectionRatio
-    /// Whether a drag is active (dims R and Space rows).
-    let isDragging: Bool
-    /// The current session purpose (determines Space row label).
-    let purpose: SelectionPurpose
-    /// The display scale, for text layer contentsScale.
-    let scale: CGFloat
-
-    static func == (lhs: MagnifierCardState, rhs: MagnifierCardState) -> Bool {
-        lhs.display == rhs.display
-            && lhs.cardFrame == rhs.cardFrame
-            && lhs.patch === rhs.patch  // identity: same image object
-            && lhs.color == rhs.color
-            && lhs.deviceX == rhs.deviceX
-            && lhs.deviceY == rhs.deviceY
-            && lhs.colorFormat == rhs.colorFormat
-            && lhs.isCopied == rhs.isCopied
-            && lhs.ratio == rhs.ratio
-            && lhs.isDragging == rhs.isDragging
-            && lhs.purpose == rhs.purpose
-            && lhs.scale == rhs.scale
-    }
 }

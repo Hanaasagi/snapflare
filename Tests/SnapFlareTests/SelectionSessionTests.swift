@@ -92,7 +92,8 @@ private final class Harness {
         escapeAccepted: Bool = true, mouse: CGPoint = CGPoint(x: 200, y: 200),
         purpose: SelectionPurpose = .screenshot, canSwitch: Bool = false,
         switchAccepted: Bool = true, display: FrozenDisplay = Harness.main,
-        quickEdit: QuickEditPlan? = nil, otherDisplays: [FrozenDisplay] = []
+        quickEdit: QuickEditPlan? = nil, otherDisplays: [FrozenDisplay] = [],
+        magnifierKeys: MagnifierKeys? = nil, clipboard: MagnifierClipboard? = nil
     ) {
         let log = log
         let surface = FakeSurface(log: log)
@@ -150,7 +151,8 @@ private final class Harness {
                     },
                     stop: { log.add("switch.stop") })
                 : nil,
-            mouseLocation: { mouse }, quickEdit: quickEdit)
+            mouseLocation: { mouse }, quickEdit: quickEdit,
+            magnifierKeys: magnifierKeys, clipboard: clipboard)
         box.harness = self
     }
 
@@ -195,6 +197,16 @@ private final class Harness {
         surface.send(.mouseDown(CGPoint(x: 100, y: 100)))
         surface.send(.mouseDragged(CGPoint(x: 300, y: 250)))
     }
+}
+
+@MainActor
+private final class MagnifierEvents {
+    var values: [String] = []
+}
+
+@MainActor
+private final class MagnifierKeyBox {
+    var handlers: MagnifierKeyHandlers?
 }
 
 @MainActor
@@ -1385,6 +1397,83 @@ struct SelectionSessionEditingTests {
         choose(harness)
 
         #expect(harness.surface.editings.count == 1)
+    }
+
+    // MARK: Magnifier keys and clipboard (F-021)
+
+    @Test("magnifier keys are released when the editing begins")
+    func magnifierKeysReleasedOnEditing() throws {
+        let events = MagnifierEvents()
+        let keys = MagnifierKeys(
+            start: { _ in
+                events.values.append("start")
+                return true
+            },
+            stop: { events.values.append("stop") })
+        let harness = Harness(
+            mode: .region, display: Harness.whole, quickEdit: plan(), magnifierKeys: keys)
+        harness.start()
+
+        choose(harness)
+
+        #expect(events.values == ["start", "stop"])
+        #expect(harness.surface.editings.count == 1)
+    }
+
+    @Test("magnifier keys are released when the session ends")
+    func magnifierKeysReleasedOnFinish() {
+        let events = MagnifierEvents()
+        let keys = MagnifierKeys(
+            start: { _ in
+                events.values.append("start")
+                return true
+            },
+            stop: { events.values.append("stop") })
+        let harness = Harness(mode: .region, magnifierKeys: keys)
+        harness.start()
+
+        harness.pressEscape()
+
+        #expect(events.values == ["start", "stop"])
+        #expect(harness.outcomes == [.cancelled])
+    }
+
+    @Test("a window session does not take the magnifier keys")
+    func windowSessionDoesNotTakeMagnifierKeys() {
+        let events = MagnifierEvents()
+        let keys = MagnifierKeys(
+            start: { _ in
+                events.values.append("start")
+                return true
+            },
+            stop: { events.values.append("stop") })
+        let harness = Harness(mode: .window, magnifierKeys: keys)
+        harness.start()
+
+        #expect(events.values.isEmpty)
+    }
+
+    @Test("C copies through the injected clipboard and ends the session")
+    func copyUsesInjectedClipboard() throws {
+        let box = MagnifierKeyBox()
+        let copied = MagnifierEvents()
+        let keys = MagnifierKeys(
+            start: { handlers in
+                box.handlers = handlers
+                return true
+            },
+            stop: {})
+        let clipboard = MagnifierClipboard { copied.values.append($0) }
+        let harness = Harness(
+            mode: .region, display: Harness.whole, magnifierKeys: keys, clipboard: clipboard)
+        harness.start()
+        harness.surface.send(.mouseMoved(CGPoint(x: 200, y: 200)))
+
+        box.handlers?.copy()
+
+        #expect(copied.values.count == 1)
+        #expect(copied.values[0].hasPrefix("#"))
+        #expect(harness.outcomes == [.cancelled])
     }
 
     // MARK: A window (M10.6)

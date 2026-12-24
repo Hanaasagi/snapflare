@@ -256,6 +256,11 @@ enum SelectionGeometry {
     // MARK: - Ratio geometry
 
     /// The constrained-ratio region for ratio a:b (coprime integers).
+    ///
+    /// k may be 0: a press that has not moved far enough for one whole step selects nothing, and
+    /// the model's mistouch rule then applies. k is also capped by the room from the snapped start
+    /// to the display edge in the drag direction; it is never raised to 1, which would push the
+    /// selection out of the display when there is no room for a whole step.
     private static func constrainedRegion(
         from start: CGPoint, to current: CGPoint,
         a: Int, b: Int, in display: CGRect, scale: CGFloat
@@ -269,28 +274,36 @@ enum SelectionGeometry {
         let dxPx = (e.x - s.x) * scale
         let dyPx = (e.y - s.y) * scale
 
-        // Integer step k: how many tiles fit in the drag.
-        let raw = max(abs(dxPx) / fa, abs(dyPx) / fb)
-        var k = max(1, Int(raw.rounded()))
+        // The snapped start is an anchor of the selection; keep it inside the display even when
+        // rounding to the nearest device pixel would put it half a pixel beyond the edge.
+        let sx = min(
+            max(snapped(s.x, origin: display.minX, scale: scale), display.minX), display.maxX)
+        let sy = min(
+            max(snapped(s.y, origin: display.minY, scale: scale), display.minY), display.maxY)
 
-        // Clamp k so the selection fits within the display (from the snapped start, in the
-        // direction of the drag).
-        let sx = snapped(s.x, origin: display.minX, scale: scale)
-        let sy = snapped(s.y, origin: display.minY, scale: scale)
-        let roomXPx: CGFloat
-        if dxPx >= 0 {
-            roomXPx = (display.maxX - sx) * scale
-        } else {
-            roomXPx = (sx - display.minX) * scale
+        // Integer step k: how many tiles fit in the drag. Half a step rounds up; less than half
+        // is still no selection.
+        let raw = max(abs(dxPx) / fa, abs(dyPx) / fb)
+        var k = Int(raw.rounded())
+        guard k > 0 else {
+            return CGRect(origin: CGPoint(x: sx, y: sy), size: .zero)
         }
-        let roomYPx: CGFloat
-        if dyPx >= 0 {
-            roomYPx = (display.maxY - sy) * scale
-        } else {
-            roomYPx = (sy - display.minY) * scale
-        }
-        let maxK = max(1, min(Int(roomXPx / fa), Int(roomYPx / fb)))
+
+        // Clamp k so the selection fits within the display from the snapped start in the drag
+        // direction. If either axis has no room for a whole step, there is no selection.
+        let roomXPx: CGFloat =
+            dxPx >= 0
+            ? (display.maxX - sx) * scale
+            : (sx - display.minX) * scale
+        let roomYPx: CGFloat =
+            dyPx >= 0
+            ? (display.maxY - sy) * scale
+            : (sy - display.minY) * scale
+        let maxK = max(0, min(Int(roomXPx / fa), Int(roomYPx / fb)))
         k = min(k, maxK)
+        guard k > 0 else {
+            return CGRect(origin: CGPoint(x: sx, y: sy), size: .zero)
+        }
 
         // Size in points.
         let width = CGFloat(k) * fa / scale
@@ -302,10 +315,10 @@ enum SelectionGeometry {
         let minY = dyPx >= 0 ? sy : sy - height
         let maxY = dyPx >= 0 ? sy + height : sy
 
-        return CGRect(
-            x: min(max(minX, display.minX), display.maxX),
-            y: min(max(minY, display.minY), display.maxY),
-            width: maxX - minX,
-            height: maxY - minY)
+        let left = min(max(minX, display.minX), display.maxX)
+        let right = min(max(maxX, display.minX), display.maxX)
+        let bottom = min(max(minY, display.minY), display.maxY)
+        let top = min(max(maxY, display.minY), display.maxY)
+        return CGRect(x: left, y: bottom, width: right - left, height: top - bottom)
     }
 }

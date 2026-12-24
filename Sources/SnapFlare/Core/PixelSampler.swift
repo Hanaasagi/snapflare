@@ -3,8 +3,8 @@ import CoreGraphics
 /// Samples a square patch of pixels from a frozen display, centered on the cursor (F-021).
 ///
 /// The patch is a `cellCount × cellCount` pixel image intended for nearest-neighbor display: at
-/// 9 pt per cell the well is `cellCount × 9` points wide and tall, and each cell maps to exactly
-/// one device pixel of the original display.
+/// about 5 pt per cell the well is `cellCount × 5` points wide and tall, and each cell maps to
+/// exactly one device pixel of the original display.
 enum PixelSampler {
     /// The number of pixel cells across (and down) the magnifier well.
     /// 27 cells in a 133 pt well → ≈ 5 pt per cell (≈ 10× zoom on a 2× Retina display).
@@ -46,8 +46,8 @@ enum PixelSampler {
         let rawCX = Int(((cursor.x - display.minX) * scale).rounded())
         let rawCY = Int(((display.maxY - cursor.y) * scale).rounded())
 
-        // Clamp so the patch always fits within the image, keeping the cursor at the center.
-        // Guard against images smaller than cellCount × cellCount.
+        // Clamp the patch center so the patch always fits within the image; near an edge the
+        // patch shifts inward. Guard against images smaller than cellCount × cellCount.
         let maxCX = Swift.max(0, image.width - 1 - half)
         let maxCY = Swift.max(0, image.height - 1 - half)
         let minCX = Swift.min(half, maxCX)
@@ -73,6 +73,26 @@ enum PixelSampler {
 
         let centerColor = sampleColor(at: cx, y: cy, in: image)
         return Sample(patch: patch, centerColor: centerColor, deviceX: deviceX, deviceY: deviceY)
+    }
+
+    /// The average relative luminance (0…1) of the pixels in `cropRect`, which is in image pixel
+    /// coordinates with the origin at the top left. Returns 0.5 when the crop or the 1×1 downsample
+    /// cannot be made, a neutral value that keeps the caller's default style.
+    static func averageLuminance(of image: CGImage, in cropRect: CGRect) -> CGFloat {
+        guard
+            let region = image.cropping(to: cropRect),
+            let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let ctx = CGContext(
+                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return 0.5 }
+        ctx.draw(region, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard let data = ctx.data else { return 0.5 }
+        let p = data.assumingMemoryBound(to: UInt8.self)
+        let r = CGFloat(p[0]) / 255
+        let g = CGFloat(p[1]) / 255
+        let b = CGFloat(p[2]) / 255
+        return 0.299 * r + 0.587 * g + 0.114 * b
     }
 
     // MARK: - Helpers

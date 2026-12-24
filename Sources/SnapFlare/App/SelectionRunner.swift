@@ -36,7 +36,8 @@ extension SelectionRunner {
                     purpose: purpose),
                 escape: .live, focus: .live, triggers: .live, hoverTimer: .live,
                 purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) },
-                quickEdit: quickEdit, preferences: preferences)
+                quickEdit: quickEdit, preferences: preferences,
+                magnifierKeys: .live, clipboard: .live)
             // Show a toast (same style as the launch notice) when the user copies a pixel color.
             session.onColorCopied = { colorString in
                 Task { @MainActor in

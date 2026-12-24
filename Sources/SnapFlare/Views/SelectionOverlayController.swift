@@ -267,7 +267,7 @@ final class SelectionOverlayController: SelectionSurface {
         #endif
         let hintView = hint.map { makeHintView($0, in: size) }
         hintView?.isHidden = !purpose.showsHint(isChoosing: false)
-        let magnifier = SelectionMagnifierView()
+        let magnifier = SelectionMagnifierView(locale: locale)
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.addSubview(picture)
         // Under the view that takes the mouse, which covers the whole display.

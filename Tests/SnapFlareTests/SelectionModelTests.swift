@@ -1154,6 +1154,22 @@ struct SelectionModelTests {
         }
     }
 
+    @Test("a click with a locked ratio is a mistouch, not a tiny capture")
+    func ratioClickIsMistouch() {
+        var model = regionModel()
+        // free → square → 4x3 → 16x9
+        _ = model.cycleRatio()
+        _ = model.cycleRatio()
+        _ = model.cycleRatio()
+        #expect(model.ratio == .r16x9)
+
+        model.mouseDown(at: CGPoint(x: 100, y: 100))
+        let outcome = model.mouseUp(at: CGPoint(x: 100, y: 100))
+
+        #expect(outcome == nil)
+        #expect(model.scenes[main.info.id]?.highlight == nil)
+    }
+
     @Test("cycleRatio works in window mode: does not crash but returns false")
     func cycleRatioInWindowMode() {
         let win = window(1, CGRect(x: 100, y: 100, width: 200, height: 150))

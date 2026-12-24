@@ -112,12 +112,13 @@ final class SelectionSession {
     /// The color format the magnifier card shows; cycles with the F key.
     private var magnifierColorFormat: MagnifierColorFormat
     /// Called when the user copies a pixel color (C key), just before the session cancels.
-    /// The argument is the formatted color string (e.g. "#FF0000" or "255, 0, 0").
+    /// The argument is the canonical clipboard string (e.g. "#FF0000" or "rgb(255, 0, 0)").
     var onColorCopied: (@MainActor (String) -> Void)?
-    /// The magnifier hot keys; nil when not in region mode or when the session has not started.
-    private var magnifierFKey: HotKey?
-    private var magnifierCKey: HotKey?
-    private var magnifierRKey: HotKey?
+    /// The magnifier hot keys, injected like Esc and the switch key. Nil when the session has no
+    /// magnifier keys (a test that does not play them, or a window session).
+    private let magnifierKeys: MagnifierKeys?
+    /// The clipboard C writes to, injected so the session does not touch the system pasteboard.
+    private let clipboard: MagnifierClipboard?
     /// The wait that the hover timer is running for, or nil when it is not running.
     private var timedWait: HoverWait?
     /// The app that was in front when a session began that may take the front, and gets it back.
@@ -165,12 +166,16 @@ final class SelectionSession {
         purpose: SelectionPurpose = .screenshot, switchKey: SwitchKey? = nil,
         mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation },
         quickEdit: QuickEditPlan? = nil,
-        preferences: AppPreferences? = nil
+        preferences: AppPreferences? = nil,
+        magnifierKeys: MagnifierKeys? = nil,
+        clipboard: MagnifierClipboard? = nil
     ) {
         self.mode = mode
         self.displays = displays
         self.quickEdit = quickEdit
         self.preferences = preferences
+        self.magnifierKeys = magnifierKeys
+        self.clipboard = clipboard
         magnifierColorFormat = preferences?.magnifierColorFormat ?? .hex
         model = SelectionModel(
             mode: mode, displays: displays, candidates: candidates, purpose: purpose)
@@ -216,7 +221,13 @@ final class SelectionSession {
             // The user cannot switch then, and the session is what it was before the key.
             log.error("the switch key could not be registered: the session goes on without it")
         }
-        if mode == .region { registerMagnifierKeys() }
+        if mode == .region, let magnifierKeys {
+            _ = magnifierKeys.start(
+                MagnifierKeyHandlers(
+                    format: { [weak self] in self?.magnifierFormatPressed() },
+                    copy: { [weak self] in self?.magnifierCopyPressed() },
+                    ratio: { [weak self] in self?.magnifierRatioPressed() }))
+        }
         triggers.start { [weak self] in self?.cancel() }
     }
 
@@ -351,6 +362,7 @@ final class SelectionSession {
             self?.editingFinished(result, on: display.info, of: display.shot)
         }
         editing = controller
+        magnifierKeys?.stop()
         surface.beginEditing(controller)
         syncMagnifier()  // editing != nil → computeMagnifierStates returns nil → card hides.
     }
@@ -375,6 +387,7 @@ final class SelectionSession {
         }
         pickedWindow = (window, shot, controller.region)
         editing = controller
+        magnifierKeys?.stop()
         surface.beginEditing(controller)
         syncMagnifier()  // editing != nil → computeMagnifierStates returns nil → card hides.
     }
@@ -515,7 +528,7 @@ final class SelectionSession {
         triggers.stop()
         escape.stop()
         switchKey?.stop()
-        deregisterMagnifierKeys()
+        magnifierKeys?.stop()
         surface.updateMagnifier([:])
         surface.dismiss()
         if tookTheFront { giveTheFrontBack() }
@@ -542,39 +555,6 @@ final class SelectionSession {
 
     // MARK: - Magnifier (F-021)
 
-    /// Registers the F (color format), C (copy color), R (aspect ratio) global hot keys.
-    private func registerMagnifierKeys() {
-        // kVK_ANSI_F = 0x03, kVK_ANSI_C = 0x08, kVK_ANSI_R = 0x0F
-        let bindings: [(key: HotKey?, code: UInt32)] = [
-            (magnifierFKey, 0x03),
-            (magnifierCKey, 0x08),
-            (magnifierRKey, 0x0F),
-        ]
-        _ = bindings  // silence unused warning while we build the keys
-
-        magnifierFKey = HotKey { [weak self] in self?.magnifierFormatPressed() }
-        magnifierCKey = HotKey { [weak self] in self?.magnifierCopyPressed() }
-        magnifierRKey = HotKey { [weak self] in self?.magnifierRatioPressed() }
-        do { try magnifierFKey?.register(HotKeyBinding(keyCode: 0x03, modifiers: [])) } catch {
-            log.error("magnifier F key refused: \(String(describing: error), privacy: .public)")
-        }
-        do { try magnifierCKey?.register(HotKeyBinding(keyCode: 0x08, modifiers: [])) } catch {
-            log.error("magnifier C key refused: \(String(describing: error), privacy: .public)")
-        }
-        do { try magnifierRKey?.register(HotKeyBinding(keyCode: 0x0F, modifiers: [])) } catch {
-            log.error("magnifier R key refused: \(String(describing: error), privacy: .public)")
-        }
-    }
-
-    private func deregisterMagnifierKeys() {
-        magnifierFKey?.unregister()
-        magnifierCKey?.unregister()
-        magnifierRKey?.unregister()
-        magnifierFKey = nil
-        magnifierCKey = nil
-        magnifierRKey = nil
-    }
-
     private func magnifierFormatPressed() {
         guard !isFinished, editing == nil else { return }
         magnifierColorFormat = magnifierColorFormat.next
@@ -591,10 +571,9 @@ final class SelectionSession {
             let color = state.color
         else { return }
         // Display format is abbreviated; clipboard format is always canonical.
+        guard let clipboard else { return }
         let str = color.clipboardString(for: magnifierColorFormat)
-        let pb = NSPasteboard.general
-        pb.clearContents()
-        pb.setString(str, forType: .string)
+        clipboard.copy(str)
         onColorCopied?(str)
         // Exit screenshot mode immediately after copying.
         cancel()
@@ -614,38 +593,13 @@ final class SelectionSession {
     /// Returns nil when magnifier should not be shown.
     private func computeMagnifierStates() -> [CGDirectDisplayID: MagnifierCardState]? {
         guard mode == .region, !isFinished, editing == nil else { return nil }
-        guard let pointer = model.regionPointer else { return nil }
-        let displayInfos = displays.map(\.info)
-        guard
-            let info = CaptureGeometry.display(containing: pointer, in: displayInfos),
-            let frozen = displays.first(where: { $0.id == info.id })
-        else { return nil }
-
-        let sample = PixelSampler.sample(
-            at: pointer, in: frozen.frame, from: frozen.shot.image, scale: frozen.scale)
-        let color = MagnifierColor(sample.centerColor)
-
-        // Convert to display-local coordinates (origin at bottom-left of display, y-up).
-        let localCursor = CGPoint(
-            x: pointer.x - frozen.frame.minX,
-            y: pointer.y - frozen.frame.minY)
-        let displayBounds = CGRect(origin: .zero, size: frozen.frame.size)
-        let cardFrame = MagnifierPlacement.frame(for: localCursor, on: displayBounds)
-
-        let state = MagnifierCardState(
-            display: frozen.id,
-            cardFrame: cardFrame,
-            patch: sample.patch,
-            color: color,
-            deviceX: sample.deviceX,
-            deviceY: sample.deviceY,
+        let states = MagnifierStateBuilder.states(
+            pointer: model.regionPointer,
+            drag: model.dragSnapshot,
+            displays: displays,
             colorFormat: magnifierColorFormat,
-            isCopied: false,
             ratio: model.ratio,
-            isDragging: model.dragSnapshot != nil,
-            purpose: model.purpose,
-            scale: frozen.scale)
-
-        return [frozen.id: state]
+            purpose: model.purpose)
+        return states.isEmpty ? nil : states
     }
 }

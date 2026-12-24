@@ -39,34 +39,6 @@ struct SelectionRatioTests {
         #expect(c?.height == 16)
     }
 
-    // MARK: - Labels
-
-    @Test(".free label is non-empty")
-    func freeLabelNonEmpty() {
-        // The label is localized; just verify it is non-empty.
-        #expect(!SelectionRatio.free.label.isEmpty)
-    }
-
-    @Test(".square label is 1:1")
-    func squareLabel() {
-        #expect(SelectionRatio.square.label == "1:1")
-    }
-
-    @Test(".r4x3 label is 4:3")
-    func r4x3Label() {
-        #expect(SelectionRatio.r4x3.label == "4:3")
-    }
-
-    @Test(".r16x9 label is 16:9")
-    func r16x9Label() {
-        #expect(SelectionRatio.r16x9.label == "16:9")
-    }
-
-    @Test(".r9x16 label is 9:16")
-    func r9x16Label() {
-        #expect(SelectionRatio.r9x16.label == "9:16")
-    }
-
     // MARK: - Cycling
 
     @Test("next cycles through all ratios and wraps back to free")

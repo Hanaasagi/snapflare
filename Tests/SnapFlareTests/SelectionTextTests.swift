@@ -50,6 +50,16 @@ struct SelectionTextTests {
         #expect(SelectionText.shortened(String(repeating: "x", count: 25)).contains("…"))
     }
 
+    @Test("the magnifier ratio label is localized only for free")
+    func ratioLabel() {
+        #expect(SelectionText.ratioLabel(.free, locale: english) == "Free")
+        #expect(SelectionText.ratioLabel(.free, locale: chinese) == "自由")
+        #expect(SelectionText.ratioLabel(.square, locale: english) == "1:1")
+        #expect(SelectionText.ratioLabel(.r4x3, locale: chinese) == "4:3")
+        #expect(SelectionText.ratioLabel(.r16x9, locale: english) == "16:9")
+        #expect(SelectionText.ratioLabel(.r9x16, locale: chinese) == "9:16")
+    }
+
     @Test("the hint of a scrolling capture names it and says what to drag over")
     func scrollHint() {
         #expect(

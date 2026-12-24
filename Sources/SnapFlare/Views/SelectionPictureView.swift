@@ -323,29 +323,16 @@ final class SelectionPictureView: NSView {
     }
 
     /// Samples the average relative luminance (0…1) of the frozen display pixels at `rect`
-    /// (AppKit y-up view coordinates). Returns 0.5 on failure (neutral, keeps current style).
+    /// (AppKit y-up view coordinates). The pixel arithmetic is `PixelSampler`'s; this only converts
+    /// the view rectangle to the image's top-left, y-down pixel coordinates.
     private func sampleLuminance(at rect: CGRect) -> CGFloat {
-        // Convert AppKit y-up rect to image y-down crop rect.
         let sc = scale
         let imgX = max(0, rect.minX * sc)
         let imgY = max(0, (size.height - rect.maxY) * sc)
         let imgW = max(1, rect.width * sc)
         let imgH = max(1, rect.height * sc)
         let cropRect = CGRect(x: imgX, y: imgY, width: imgW, height: imgH)
-        guard
-            let region = frozenImage.cropping(to: cropRect),
-            let space = CGColorSpace(name: CGColorSpace.sRGB),
-            let ctx = CGContext(
-                data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-        else { return 0.5 }
-        ctx.draw(region, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-        guard let data = ctx.data else { return 0.5 }
-        let p = data.assumingMemoryBound(to: UInt8.self)
-        let r = CGFloat(p[0]) / 255
-        let g = CGFloat(p[1]) / 255
-        let b = CGFloat(p[2]) / 255
-        return 0.299 * r + 0.587 * g + 0.114 * b
+        return PixelSampler.averageLuminance(of: frozenImage, in: cropRect)
     }
 
     /// `rect` with its origin on a device pixel, so that the text is not blurred.

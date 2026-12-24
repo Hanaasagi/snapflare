@@ -121,7 +121,7 @@ struct SelectionScene: Equatable, Sendable {
         enum Kind: Equatable, Sendable {
             /// A rectangle the user is dragging: thin white border, nothing laid over it.
             case region
-            /// A window under the mouse: blue border and a light blue wash.
+            /// A window under the mouse: blue border only, no wash.
             case window
         }
 

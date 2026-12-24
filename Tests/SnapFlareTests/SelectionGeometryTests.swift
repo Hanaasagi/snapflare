@@ -602,6 +602,52 @@ struct SelectionGeometryTests {
         #expect(rect == CGRect(x: 100, y: 100, width: 200, height: 150))
     }
 
+    @Test(
+        "a constrained click with no movement selects nothing", arguments: SelectionRatio.allCases)
+    func ratioClickSelectsNothing(ratio: SelectionRatio) {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 100, y: 100),
+            ratio: ratio, in: main, scale: 1)
+        #expect(rect.width == 0)
+        #expect(rect.height == 0)
+    }
+
+    @Test("less than half a step is still no selection")
+    func ratioLessThanHalfStep() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 100), to: CGPoint(x: 100.4, y: 100.4),
+            ratio: .square, in: main, scale: 1)
+        #expect(rect.width == 0)
+        #expect(rect.height == 0)
+    }
+
+    @Test("no room for a whole step at the right edge selects nothing")
+    func ratioNoRoomAtRightEdge() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 1470, y: 100), to: CGPoint(x: 1470, y: 130),
+            ratio: .r16x9, in: main, scale: 1)
+        #expect(rect.width == 0)
+        #expect(rect.height == 0)
+    }
+
+    @Test("less than one ratio tile of room near the right edge selects nothing")
+    func ratioInsufficientRoomNearRightEdge() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 1469, y: 100), to: CGPoint(x: 1470, y: 101),
+            ratio: .r16x9, in: main, scale: 1)
+        #expect(rect.width == 0)
+        #expect(rect.height == 0)
+    }
+
+    @Test("no room for a whole step at the top edge selects nothing")
+    func ratioNoRoomAtTopEdge() {
+        let rect = SelectionGeometry.region(
+            from: CGPoint(x: 100, y: 956), to: CGPoint(x: 130, y: 956),
+            ratio: .square, in: main, scale: 1)
+        #expect(rect.width == 0)
+        #expect(rect.height == 0)
+    }
+
     // MARK: - Window label at top-left (F-021)
 
     @Test("window label sits at the top-left corner of the window, inset by labelGap")

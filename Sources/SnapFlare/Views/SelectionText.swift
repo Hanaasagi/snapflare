@@ -30,6 +30,18 @@ enum SelectionText {
             Int(size.width.rounded()), Int(size.height.rounded()))
     }
 
+    /// The value column of the magnifier's R row: "Free" in the user's language, the numeric
+    /// ratios as they are everywhere. The ratio itself is a Core value; its UI text lives here.
+    static func ratioLabel(_ ratio: SelectionRatio, locale: Locale) -> String {
+        switch ratio {
+        case .free: RecentsText.string("magnifier.ratio.free", locale: locale)
+        case .square: "1:1"
+        case .r4x3: "4:3"
+        case .r16x9: "16:9"
+        case .r9x16: "9:16"
+        }
+    }
+
     /// What the overlay says over the picture before the user has begun to choose: the name of
     /// the capture, and what to do.
     struct Hint: Equatable {
