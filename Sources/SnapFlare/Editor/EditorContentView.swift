@@ -54,6 +54,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     private let state: EditorState
     /// Where the buttons of the tools are in the bar, by tool, as the bar last told.
     private let toolFrames: CurrentValueSubject<[EditorTool: CGRect], Never>
+    private let smartFrame: CurrentValueSubject<CGRect?, Never>
     /// Where the user picks the picture of a custom background.
     private let imagePicker: any CustomImagePicking
     // PARKED (custom color entry): where the user picked the color of a custom background. See
@@ -120,10 +121,13 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         self.reveal = reveal
         let toolFrames = CurrentValueSubject<[EditorTool: CGRect], Never>([:])
         self.toolFrames = toolFrames
+        let smartFrame = CurrentValueSubject<CGRect?, Never>(nil)
+        self.smartFrame = smartFrame
         mainBar = NSHostingView(
             rootView: EditorMainBar(
                 state: state, auto: auto, qr: qr, chrome: chrome, onSave: onSave, onCopy: onCopy,
-                onToolFrames: { toolFrames.send($0) }))
+                onToolFrames: { toolFrames.send($0) },
+                onSmartFrame: { smartFrame.send($0) }))
         // The bar is under the title bar of the window, which would make it a safe area that the
         // bar keeps its buttons out of: the top of every button would not be one (probe).
         mainBar.safeAreaRegions = []
@@ -318,7 +322,17 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     }
 
     var toolFramesChanged: AnyPublisher<Void, Never> {
-        toolFrames.dropFirst().removeDuplicates().map { _ in }.eraseToAnyPublisher()
+        Publishers.Merge(
+            toolFrames.dropFirst().removeDuplicates().map { _ in },
+            smartFrame.dropFirst().removeDuplicates().map { _ in }
+        ).eraseToAnyPublisher()
+    }
+
+    func smartButtonFrameOnScreen() -> CGRect? {
+        guard let window, let frame = smartFrame.value else { return nil }
+        let local = Self.local(
+            frame, barHeight: mainBar.bounds.height, isFlipped: mainBar.isFlipped)
+        return window.convertToScreen(mainBar.convert(local, to: nil))
     }
 
     // MARK: The QR codes

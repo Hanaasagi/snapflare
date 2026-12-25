@@ -1,5 +1,6 @@
 import Combine
 import CoreGraphics
+import OSLog
 
 /// How the editing of a selection in place ended (F-014).
 enum QuickEditResult: Equatable, Sendable {
@@ -120,6 +121,11 @@ struct QuickEditPlan {
 ///
 /// The views send what the mouse and the keyboard do, and draw what `layout` says when
 /// `layoutChanged` sends.
+#if DEBUG
+    private let quickEditControllerLog = Logger(
+        subsystem: "io.github.hanaasagi.snapflare", category: "quickedit")
+#endif
+
 @MainActor
 final class QuickEditController {
     let display: DisplayInfo
@@ -138,22 +144,25 @@ final class QuickEditController {
     /// it is when the detection begins; a test or a preview puts its own in.
     lazy var auto: AutoMosaic =
         injectedAuto
-        ?? AutoMosaic(state: state) { [weak self] in
-            guard let self else { return [] }
-            let snap = await self.detectionSnapshot()
-            guard let cropped = snap.image.cropping(to: snap.pixelRect) else { return [] }
-            let detect: PictureDetect =
-                self.injectedDetector
-                ?? { image, scale in
-                    try await SensitiveDetector.live.detect(in: image, scale: scale)
+        ?? AutoMosaic(
+            state: state,
+            detect: { [weak self] in
+                guard let self else { return [] }
+                let snap = await self.detectionSnapshot()
+                guard let cropped = snap.image.cropping(to: snap.pixelRect) else { return [] }
+                let detect: PictureDetect =
+                    self.injectedDetector
+                    ?? { image, scale in
+                        try await SensitiveDetector.live.detect(in: image, scale: scale)
+                    }
+                let found = try await detect(cropped, snap.scale)
+                return found.map {
+                    SensitiveRegion(
+                        rect: $0.rect.offsetBy(dx: snap.origin.x, dy: snap.origin.y),
+                        categories: $0.categories)
                 }
-            let found = try await detect(cropped, snap.scale)
-            return found.map {
-                SensitiveRegion(
-                    rect: $0.rect.offsetBy(dx: snap.origin.x, dy: snap.origin.y),
-                    categories: $0.categories)
-            }
-        }
+            },
+            memory: smartMemory)
     private let injectedAuto: AutoMosaic?
     /// What finds sensitive regions in a picture of the selection, off the main thread. The real
     /// one is the editor's detector; a test puts its own in, to see the crop and the offset.
@@ -205,6 +214,8 @@ final class QuickEditController {
     private var barSize: CGSize = .zero
     private var cardSize: CGSize = .zero
     private var toolFrames: [EditorTool: CGRect] = [:]
+    private var smartButtonFrame: CGRect?
+    private let smartMemory: EditorStyleMemory?
     /// Where the user put the bar, or nil while it follows the selection. Not the place the bar
     /// is in, which is held inside the display: the place the drag asked for.
     private var movedBar: CGPoint?
@@ -290,6 +301,7 @@ final class QuickEditController {
         qr.start()
         injectedAuto = auto
         injectedDetector = detector
+        smartMemory = memory
         // One point of the picture is one point of the screen: the picture of the display is
         // what is on it, where it was. The picture of a window that is shown smaller is edited at
         // the scale it is shown at, so that what is marks on the screen has the size it should.
@@ -371,9 +383,25 @@ final class QuickEditController {
     /// button when there is room and it does not cover the selection, as
     /// `QuickEditGeometry.cardPlacement` says.
     private func card(forBar bar: CGRect) -> AttributeLayerGeometry.Placement? {
-        guard state.isAttributeLayerShown, cardSize.width > 0, cardSize.height > 0,
-            let button = toolFrames[state.tool]
+        guard state.isAttributeLayerShown, cardSize.width > 0, cardSize.height > 0
         else { return nil }
+        let button: CGRect?
+        let isSmart: Bool
+        if case .smartMosaic = state.attributes {
+            isSmart = true
+            button = smartButtonFrame
+        } else {
+            isSmart = false
+            button = toolFrames[state.tool]
+        }
+        // The smart card's edge is decided with the footer reserved (its tallest form), so neither
+        // a late measure nor a finishing detection can flip it across the bar. The height actually
+        // drawn only stretches the far edge.
+        let size =
+            isSmart
+            ? SmartMosaicCardGeometry.size(preset: state.smartSettings.preset, hasFooter: true)
+            : cardSize
+        guard let button else { return nil }
         // The geometry of the card counts from the bottom of the display, as the screen does; the
         // two places it can have are turned back to the points of the display.
         let height = bounds.height
@@ -383,32 +411,64 @@ final class QuickEditController {
         let area = QuickEditGeometry.flipped(visible, in: height)
         func place(_ edge: AttributeLayerGeometry.Edge) -> AttributeLayerGeometry.Placement {
             let placed = AttributeLayerGeometry.place(
-                anchor: anchor, window: window, visible: area, size: cardSize, prefers: edge)
+                anchor: anchor, window: window, visible: area, size: size, prefers: edge)
             return AttributeLayerGeometry.Placement(
                 frame: QuickEditGeometry.flipped(placed.frame, in: height), caretX: placed.caretX,
                 edge: placed.edge)
         }
-        return QuickEditGeometry.cardPlacement(
-            below: place(.below), above: place(.above), selection: onDisplay(region))
+        let under = place(.below)
+        // No room under the bar: the card goes above, as the other cards do, instead of being
+        // clamped onto the bar.
+        if under.edge == .above {
+            return isSmart
+                ? AttributeLayerGeometry.withHeight(under, height: cardSize.height) : under
+        }
+        let chosen = QuickEditGeometry.cardPlacement(
+            below: under, above: place(.above), selection: onDisplay(region))
+        return isSmart
+            ? AttributeLayerGeometry.withHeight(chosen, height: cardSize.height) : chosen
     }
 
     /// The views tell how large the bar is when it is laid out, and where its buttons are, in
     /// the points of the bar with the origin at its top left.
     func setBarSize(_ size: CGSize) {
         guard size != barSize else { return }
+        #if DEBUG
+            quickEditControllerLog.info(
+                "setBarSize \(size.width, format: .fixed(precision: 1))x\(size.height, format: .fixed(precision: 1))"
+            )
+        #endif
         barSize = size
         layoutChanged.send()
     }
 
     func setToolFrames(_ frames: [EditorTool: CGRect]) {
         guard frames != toolFrames else { return }
+        #if DEBUG
+            quickEditControllerLog.info("setToolFrames")
+        #endif
         toolFrames = frames
+        layoutChanged.send()
+    }
+
+    func setSmartButtonFrame(_ frame: CGRect) {
+        guard frame != smartButtonFrame else { return }
+        #if DEBUG
+            quickEditControllerLog.info(
+                "setSmartButtonFrame \(frame.debugDescription, privacy: .public)")
+        #endif
+        smartButtonFrame = frame
         layoutChanged.send()
     }
 
     /// The card is another size: a tool with other attributes is a card of another width.
     func setCardSize(_ size: CGSize) {
         guard size != cardSize else { return }
+        #if DEBUG
+            quickEditControllerLog.info(
+                "setCardSize \(self.cardSize.width, format: .fixed(precision: 1))x\(self.cardSize.height, format: .fixed(precision: 1)) -> \(size.width, format: .fixed(precision: 1))x\(size.height, format: .fixed(precision: 1))"
+            )
+        #endif
         cardSize = size
         layoutChanged.send()
     }
@@ -422,9 +482,14 @@ final class QuickEditController {
             guard let self else { return }
             pending = nil
             guard !isFinished else { return }
+            #if DEBUG
+                quickEditControllerLog.info("stateWillChange fire layoutChanged")
+            #endif
             layoutChanged.send()
         }
     }
+    /// Probe hook: the size the controller currently places the card with.
+    var debugCardSize: CGSize { cardSize }
 
     /// What a detection of the selection needs, taken on the main actor: the picture, the pixels
     /// of the selection in it, and where the selection is, so that what is found in the crop can
@@ -455,6 +520,7 @@ final class QuickEditController {
         guard aligned != region else { return }
         region = aligned
         qr.setRegion(aligned)
+        if auto.isCardOpen { auto.closeCard() }
         // The selection is another picture: a detection of the old one is of no use. While it is
         // being dragged the old regions stay until the drag ends; a move that is not a drag takes
         // them off at once.
@@ -721,6 +787,10 @@ final class QuickEditController {
                 // The picture is at 100%, which is where the selection was made.
                 return true
             case .nudge(let dx, let dy):
+                if auto.isCardOpen, auto.leverFocused, dy == 0, dx != 0 {
+                    auto.moveLever(by: dx > 0 ? 1 : -1)
+                    return true
+                }
                 if commands.handle(event) { return true }
                 return nudgeSelection(by: CGSize(width: dx, height: dy))
             default:
@@ -757,6 +827,14 @@ final class QuickEditController {
     /// mouse is doing back as it was, or else gives the screenshot up.
     func escape() {
         guard !isFinished else { return }
+        if state.isSmartLeverDragging {
+            auto.cancelLeverDrag()
+            return
+        }
+        if state.isSmartCardOpen {
+            auto.closeCard()
+            return
+        }
         if dismissCard() {
             return
         } else if let drag = regionDrag {
@@ -778,7 +856,7 @@ final class QuickEditController {
     /// carried, because nothing of that is unfinished, and a ✓ that waited for a mouse-up that
     /// never came would be dead.
     func confirm() {
-        guard !isFinished, !isDragging, !auto.isDetecting else { return }
+        guard !isFinished, !isDragging, !auto.blocksOutput else { return }
         state.endTextEditing()
         finish(.confirmed(rect: region, annotations: state.annotations))
     }
@@ -787,7 +865,7 @@ final class QuickEditController {
     /// as it is shown. It ends the editing as ✓ does and is taken at the same moments: the text
     /// that is being typed is kept, and it waits for the mouse to be let go.
     func pin() {
-        guard !isFinished, !isDragging, !auto.isDetecting else { return }
+        guard !isFinished, !isDragging, !auto.blocksOutput else { return }
         state.endTextEditing()
         finish(.pinned(rect: region, annotations: state.annotations, shownAt: onDisplay(region)))
     }

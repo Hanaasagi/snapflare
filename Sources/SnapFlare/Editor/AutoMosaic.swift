@@ -59,6 +59,14 @@ final class AutoMosaic: ObservableObject {
     static let toastDuration: Duration = .seconds(3)
 
     let state: EditorState
+    /// Where the lever position and the custom combination are remembered; nil remembers nothing.
+    private let memory: EditorStyleMemory?
+    /// Whether the four-position card is open. The state owns it, as it owns the tool cards;
+    /// this is only a read of that state. The button's pressed look is still the regions on the
+    /// picture; the card is the control panel.
+    var isCardOpen: Bool { state.isSmartCardOpen }
+    /// Whether the lever has the keyboard, so arrows change the position instead of nudging.
+    @Published var leverFocused = false
 
     /// Whether the picture is being detected: from the start until the regions are on, or until
     /// it failed or was stopped. A result that came while the user was dragging or typing is
@@ -73,6 +81,9 @@ final class AutoMosaic: ObservableObject {
     /// published again: it is a new note all the same, which the picture shows by fading it in
     /// again.
     @Published private(set) var toast: Toast?
+    /// Whether the last detection failed, until another detection begins or succeeds. The card
+    /// shows it even after the short note is gone.
+    @Published private(set) var didFail = false
 
     /// The detection that is under way, for a test to wait for.
     private(set) var detection: Task<Void, Never>?
@@ -88,18 +99,55 @@ final class AutoMosaic: ObservableObject {
     /// What the last detection found, kept so that a tap after "clear" puts the same regions on
     /// again without detecting again. A failure is not kept; nothing was found out.
     private var lastRegions: [SensitiveRegion]?
+    /// The history revision a detection started at; a result after undo/redo is thrown away.
+    private var detectionRevision = 0
     /// Which detection is the current one. A stop and a close make the next number, so that
     /// whatever the one before reports late is known and thrown away.
     private var generation = 0
+    private var subscriptions: Set<AnyCancellable> = []
 
     init(
         state: EditorState,
         detect: @escaping Detect,
+        memory: EditorStyleMemory? = nil,
         sleep: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
     ) {
         self.state = state
         self.detect = detect
+        self.memory = memory
         self.sleep = sleep
+        if let memory {
+            state.initializeSmart(memory.smartInitialSettings())
+        }
+        // Another tool or a selected object takes the card's place: there is one control card.
+        state.$tool.dropFirst().sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.closeCard() }
+        }
+        .store(in: &subscriptions)
+        state.$selection.dropFirst().sink { [weak self] selected in
+            MainActor.assumeIsolated {
+                if selected != nil { self?.closeCard() }
+            }
+        }
+        .store(in: &subscriptions)
+        state.canvasPresses.sink { [weak self] in
+            MainActor.assumeIsolated { self?.closeCard() }
+        }
+        .store(in: &subscriptions)
+        state.$isSmartCardOpen.dropFirst().sink { [weak self] open in
+            MainActor.assumeIsolated { self?.cardOpenChanged(open) }
+        }
+        .store(in: &subscriptions)
+    }
+
+    /// Whether an output must wait: a detection is under way for categories the lever covers.
+    /// Off, or a custom combination with nothing selected, does not hold the picture.
+    var blocksOutput: Bool {
+        isDetecting && !state.smartSelectedCategories.isEmpty
+    }
+
+    private var customFallback: Set<SensitiveCategory> {
+        memory?.smartCustomFallback() ?? SmartPreset.standard.categories(custom: nil)
     }
 
     var buttonState: ButtonState {
@@ -108,13 +156,98 @@ final class AutoMosaic: ObservableObject {
 
     // MARK: What the user does
 
-    /// The button on the main bar: takes the regions off, or puts them on. While it detects the
-    /// button is dimmed and does nothing; the way to stop is the Stop on the capsule.
+    /// The button on the main bar: opens or closes the card. The first open detects when there
+    /// is nothing cached and the lever is not off. Clearing is the off position, not the button.
     func buttonTapped() {
-        switch buttonState {
-        case .detecting: break
-        case .hasRegions: state.clearAutoRegions()
-        case .idle: start()
+        guard buttonState.isEnabled else { return }
+        state.pressSmartCard()
+    }
+
+    /// Opens the card. What opening means (focus, first detection) is the state subscription's.
+    func openCard() {
+        state.setSmartCardOpen(true)
+    }
+
+    /// Closes the card, keeping the effect. What closing means is the state subscription's.
+    func closeCard() {
+        state.setSmartCardOpen(false)
+    }
+
+    /// The one place that reacts to the card opening or closing, whoever asked for it.
+    private func cardOpenChanged(_ open: Bool) {
+        if open {
+            leverFocused = true
+            if state.smartTargets.isEmpty, state.smartSettings.preset.isNonOff, !isDetecting {
+                start()
+            }
+        } else {
+            if state.isSmartLeverDragging {
+                state.endSmartLeverDrag(commit: false)
+            }
+            leverFocused = false
+        }
+    }
+
+    /// Chooses a position of the lever. Off cancels the detection and takes the smart regions off;
+    /// the other positions reuse the cached targets, and detect when there are none.
+    func selectPreset(_ preset: SmartPreset) {
+        guard state.selectSmartPreset(preset, customFallback: customFallback) else { return }
+        afterPresetCommit()
+    }
+
+    /// Toggles one category of the custom combination.
+    func toggleCategory(_ category: SensitiveCategory) {
+        guard state.toggleSmartCategory(category) else { return }
+        memory?.rememberSmartPreset(.custom)
+        memory?.rememberSmartCustom(state.smartSettings.custom ?? [])
+        if state.smartTargets.isEmpty, !isDetecting { start() }
+    }
+
+    /// A lever drag begins.
+    func beginLeverDrag() {
+        state.beginSmartLeverDrag()
+    }
+
+    /// A lever drag previews a position, without memory and without a step of the history.
+    func previewLever(_ index: Int) {
+        let preset = Self.preset(at: index)
+        state.previewSmartPreset(preset, customFallback: customFallback)
+    }
+
+    /// A lever drag is released: one step, then memory.
+    func commitLeverDrag() {
+        state.endSmartLeverDrag(commit: true)
+        afterPresetCommit()
+    }
+
+    /// Esc during a lever drag: restore the position before the drag.
+    func cancelLeverDrag() {
+        state.endSmartLeverDrag(commit: false)
+    }
+
+    /// Arrows while the lever has the keyboard.
+    func moveLever(by delta: Int) {
+        let all = SmartPreset.allCases
+        guard let index = all.firstIndex(of: state.smartSettings.preset) else { return }
+        let next = min(max(index + delta, 0), all.count - 1)
+        selectPreset(all[next])
+    }
+
+    static func preset(at index: Int) -> SmartPreset {
+        let all = SmartPreset.allCases
+        return all[min(max(index, 0), all.count - 1)]
+    }
+
+    private func afterPresetCommit() {
+        let preset = state.smartSettings.preset
+        if preset == .off {
+            stop()
+        } else {
+            memory?.rememberSmartPreset(preset)
+            if preset == .custom {
+                memory?.rememberSmartCustom(state.smartSettings.custom ?? [])
+            }
+            if state.smartTargets.isEmpty, !isDetecting { start() }
         }
     }
 
@@ -125,10 +258,13 @@ final class AutoMosaic: ObservableObject {
     func start() {
         guard !isDetecting else { return }
         if let lastRegions {
+            let mine = generation
+            let revision = state.smartRevision
             state.endTextEditing()
             state.whenIdle { [weak self] in
-                // A second tap that waited too is the same wish: the first has put them on.
-                guard let self, self.state.autoRegionCount == 0 else { return }
+                guard let self, mine == self.generation,
+                    revision == self.state.smartRevision, self.state.autoRegionCount == 0
+                else { return }
                 self.put(lastRegions)
             }
         } else {
@@ -151,6 +287,9 @@ final class AutoMosaic: ObservableObject {
         toastTimer?.cancel()
         toastTimer = nil
         toast = nil
+        state.setSmartCardOpen(false)
+        leverFocused = false
+        subscriptions.removeAll()
     }
 
     /// The picture that is kept has changed (the selection of a quick edit, M11.7): a detection
@@ -167,14 +306,16 @@ final class AutoMosaic: ObservableObject {
         toastTimer?.cancel()
         toastTimer = nil
         toast = nil
-        state.clearAutoRegions()
+        state.resetSmartTargets()
     }
 
     // MARK: Detecting
 
     private func detectAfresh() {
+        didFail = false
         generation += 1
         let mine = generation
+        detectionRevision = state.smartRevision
         isDetecting = true
         let detect = self.detect
         let sleep = self.sleep
@@ -200,16 +341,19 @@ final class AutoMosaic: ObservableObject {
     }
 
     private func receive(_ outcome: Result<[SensitiveRegion], any Error>, from mine: Int) {
-        guard mine == generation else { return }
+        guard mine == generation, detectionRevision == state.smartRevision else { return }
         switch outcome {
         case .success(let regions):
             // What the user is doing is not interrupted: a drag or a text that is being typed is
             // over first. Until then the button, the veil, the Copy and the Save are as they were.
             state.whenIdle { [weak self] in
-                guard let self, mine == self.generation else { return }
+                guard let self, mine == self.generation,
+                    self.detectionRevision == self.state.smartRevision
+                else { return }
                 self.put(regions)
             }
         case .failure:
+            didFail = true
             endDetecting()
             show(.failed)
         }
@@ -218,8 +362,10 @@ final class AutoMosaic: ObservableObject {
     /// Puts the regions on the picture and says how it went. Whatever has covered them since is
     /// left as it is; so is what is there.
     private func put(_ regions: [SensitiveRegion]) {
+        didFail = false
         lastRegions = regions
-        let added = state.addAutoRegions(regions.map(\.rect))
+        state.setSmartTargets(SmartMosaicModel.targets(from: regions))
+        let added = state.autoRegionCount
         endDetecting()
         if regions.isEmpty {
             show(.nothingFound)

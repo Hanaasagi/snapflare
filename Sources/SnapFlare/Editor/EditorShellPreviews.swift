@@ -66,6 +66,7 @@ struct EditorShellPreview: View {
     var atTheTop = false
 
     @State private var toolFrames: [EditorTool: CGRect] = [:]
+    @State private var smartFrame: CGRect?
     @State private var desktop = PreviewEditor.wallpaper(width: 800, height: 520)
 
     /// What the canvas is given, as the viewport of the state that the previews make.
@@ -100,9 +101,18 @@ struct EditorShellPreview: View {
             window
                 .offset(x: Self.side, y: Self.menuBar + roomAbove)
             if let placement {
-                AttributeLayerCard(state: state, edge: placement.edge, caretX: placement.caretX)
-                    .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
-                    .offset(x: placement.frame.minX, y: screen.height - placement.frame.maxY)
+                Group {
+                    if case .smartMosaic = state.attributes {
+                        SmartMosaicCard(
+                            auto: auto, state: state, edge: placement.edge,
+                            caretX: placement.caretX)
+                    } else {
+                        AttributeLayerCard(
+                            state: state, edge: placement.edge, caretX: placement.caretX)
+                    }
+                }
+                .shadow(color: .black.opacity(0.3), radius: 8, y: 2)
+                .offset(x: placement.frame.minX, y: screen.height - placement.frame.maxY)
             }
         }
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)
@@ -113,7 +123,8 @@ struct EditorShellPreview: View {
             PreviewWindowBar {
                 EditorMainBar(
                     state: state, auto: auto, onSave: {}, onCopy: {},
-                    onToolFrames: { toolFrames = $0 })
+                    onToolFrames: { toolFrames = $0 },
+                    onSmartFrame: { smartFrame = $0 })
             }
             ShellCanvas(
                 state: state,
@@ -132,7 +143,14 @@ struct EditorShellPreview: View {
     /// Where the layer goes: the arithmetic of the app on a screen of this preview, in the
     /// coordinates of a screen, y up.
     private var placement: AttributeLayerGeometry.Placement? {
-        guard state.isAttributeLayerShown, let button = toolFrames[state.tool] else { return nil }
+        guard state.isAttributeLayerShown else { return nil }
+        let button: CGRect?
+        if case .smartMosaic = state.attributes {
+            button = smartFrame
+        } else {
+            button = toolFrames[state.tool]
+        }
+        guard let button else { return nil }
         let window = CGRect(
             x: Self.side, y: Self.underneath, width: contentSize.width,
             height: contentSize.height)
@@ -141,7 +159,13 @@ struct EditorShellPreview: View {
         let anchor = CGRect(
             x: window.minX + button.minX, y: window.maxY - button.maxY, width: button.width,
             height: button.height)
-        let fitting = NSHostingView(rootView: AttributeLayerCard(state: state)).fittingSize
+        let card: AnyView =
+            if case .smartMosaic = state.attributes {
+                AnyView(SmartMosaicCard(auto: auto, state: state))
+            } else {
+                AnyView(AttributeLayerCard(state: state))
+            }
+        let fitting = NSHostingView(rootView: card).fittingSize
         let size = CGSize(width: fitting.width.rounded(.up), height: fitting.height.rounded(.up))
         return AttributeLayerGeometry.place(
             anchor: anchor, window: window, visible: visible, size: size)
@@ -324,4 +348,11 @@ private let narrowShell = CGSize(
 #Preview("Shell: Simplified Chinese, the narrowest window, rectangle") {
     shell(shellState(tool: .rectangle, contentSize: narrowShell), contentSize: narrowShell)
         .environment(\.locale, zhHans)
+}
+
+#Preview("Shell: the smart mosaic card open, custom (M11.7 supplement)") {
+    let state = PreviewEditor.state(tool: .mosaic)
+    state.setSmartCardOpen(true)
+    state.selectSmartPreset(.custom, customFallback: [])
+    return EditorShellPreview(state: state, auto: PreviewEditor.auto(for: state))
 }

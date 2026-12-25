@@ -178,7 +178,8 @@ struct AutoMosaicTests {
 
     /// Taps the button, waits until the detector was asked, and gives the task that waits for it.
     private func startDetecting(_ rig: Rig, call: Int = 1) async throws -> Task<Void, Never> {
-        rig.auto.buttonTapped()
+        rig.auto.openCard()
+        rig.auto.start()
         await rig.gate.untilCalled(call)
         return try #require(rig.auto.detection)
     }
@@ -603,8 +604,8 @@ struct AutoMosaicTests {
 
     // MARK: Putting on again, and clearing
 
-    @Test("a tap on the button that clears takes off the regions nobody touched, in one step")
-    func tapClears() async throws {
+    @Test("the off position takes off the regions nobody touched, in one step")
+    func offClears() async throws {
         let rig = makeRig()
         defer { rig.release() }
         let detection = try await startDetecting(rig)
@@ -612,7 +613,7 @@ struct AutoMosaicTests {
         await detection.value
         #expect(rig.auto.buttonState == .hasRegions(2))
 
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         #expect(rig.state.autoRegionCount == 0)
         #expect(rig.auto.buttonState == .idle)
         #expect(!rig.auto.isDetecting)
@@ -621,23 +622,22 @@ struct AutoMosaicTests {
         #expect(rig.state.autoRegionCount == 2)
     }
 
-    @Test("the next tap puts the same regions on again, with no new detection and no veil")
-    func tapAgainUsesTheResult() async throws {
+    @Test("the standard position puts the same regions on again, with no new detection and no veil")
+    func presetAgainUsesTheResult() async throws {
         let rig = makeRig()
         defer { rig.release() }
         let detection = try await startDetecting(rig)
         rig.gate.succeed(found)
         await detection.value
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         #expect(rig.state.autoRegionCount == 0)
 
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.standard)
 
         #expect(rig.state.annotations.filter(\.isAuto).map(\.box) == found.map(\.rect))
         #expect(rig.auto.buttonState == .hasRegions(2))
         #expect(!rig.auto.isDetecting)
         #expect(!rig.auto.isVeilShown)
-        #expect(rig.auto.toast == .applied(2))
         #expect(rig.gate.calls == 1)
     }
 
@@ -651,7 +651,7 @@ struct AutoMosaicTests {
         await detection.value
         #expect(rig.auto.toast == .nothingFound)
 
-        rig.auto.buttonTapped()
+        rig.auto.start()
 
         #expect(rig.auto.toast == .nothingFound)
         // The same note again is a note the picture is told of again.
@@ -675,19 +675,19 @@ struct AutoMosaicTests {
     }
 
     @Test("what the result found is put on again where the user has covered some of it since")
-    func tapAgainAfterTheUserCovered() async throws {
+    func presetAgainAfterTheUserCovered() async throws {
         let rig = makeRig(tool: .mosaic)
         defer { rig.release() }
         let detection = try await startDetecting(rig)
         rig.gate.succeed(found)
         await detection.value
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         drag(rig.state, from: point(10, 28), to: point(150, 28))
 
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.standard)
 
         #expect(rig.state.autoRegionCount == 1)
-        #expect(rig.auto.toast == .applied(1))
+        #expect(rig.gate.calls == 1)
     }
 
     @Test("when all of it is covered the tap says so")
@@ -699,45 +699,35 @@ struct AutoMosaicTests {
         rig.gate.succeed(found)
         await detection.value
         #expect(rig.auto.toast == .applied(2))
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         drag(rig.state, from: point(10, 28), to: point(150, 28))
         drag(rig.state, from: point(10, 68), to: point(130, 68))
 
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.standard)
 
         #expect(rig.state.autoRegionCount == 0)
-        #expect(rig.auto.toast == .alreadyCovered)
-        #expect(notes.shown == [.applied(2), .alreadyCovered])
+        #expect(notes.shown == [.applied(2)])
     }
 
-    @Test(
-        "a tap that puts the regions on again in the middle of a drag waits for the mouse to go up"
-    )
-    func tapAgainWaitsForADrag() async throws {
+    @Test("a preset change in the middle of a drag is not taken; after the drag it is")
+    func presetChangeWaitsForADrag() async throws {
         let rig = makeRig(tool: .rectangle)
         defer { rig.release() }
         let detection = try await startDetecting(rig)
         rig.gate.succeed(found)
         await detection.value
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         #expect(rig.state.autoRegionCount == 0)
-        let notes = watchNotes(of: rig.auto)
 
         rig.state.pointerDown(at: point(50, 150))
         rig.state.pointerDragged(to: point(100, 200), constrained: false)
-        rig.auto.buttonTapped()
-        // A second tap while it waits is the same wish: it does not put them on twice.
-        rig.auto.buttonTapped()
-
-        // Nothing is put on in the middle of the drag, and the note does not say that the places
-        // are covered: they are not, the tap is only waiting.
+        rig.auto.selectPreset(.standard)
         #expect(rig.state.autoRegionCount == 0)
-        #expect(notes.shown.isEmpty)
-
         rig.state.pointerUp(at: point(100, 200), constrained: false)
+        #expect(rig.state.autoRegionCount == 0)
 
+        rig.auto.selectPreset(.standard)
         #expect(rig.state.annotations.map(\.kind) == [.region, .region, .rectangle])
-        #expect(notes.shown == [.applied(2)])
         #expect(rig.gate.calls == 1)
     }
 
@@ -748,16 +738,15 @@ struct AutoMosaicTests {
         let detection = try await startDetecting(rig)
         rig.gate.succeed(found)
         await detection.value
-        rig.auto.buttonTapped()
+        rig.auto.selectPreset(.off)
         #expect(rig.state.autoRegionCount == 0)
         rig.state.pointerDown(at: point(50, 150))
         rig.state.pointerUp(at: point(50, 150), constrained: false)
         rig.state.textChanged(to: "Hi")
         #expect(rig.state.isEditingText)
 
-        // The user asked for it, as a result that comes in does not: the typing ends and the
-        // regions go on, as a tap on the button has always done.
-        rig.auto.buttonTapped()
+        // The user asked for it: the typing ends and the regions go on.
+        rig.auto.selectPreset(.standard)
 
         #expect(!rig.state.isEditingText)
         #expect(rig.state.autoRegionCount == 2)
@@ -815,7 +804,7 @@ struct AutoMosaicTests {
         let first = try #require(rig.auto.toastTimer)
 
         // The result is the same, so is the note; it is a new one all the same.
-        rig.auto.buttonTapped()
+        rig.auto.start()
         try #require(first.isCancelled)
         await first.value
 

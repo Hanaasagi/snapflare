@@ -120,7 +120,7 @@ final class EditorSession {
     /// detection that has its result and waits for a text to be typed to the end is under way
     /// too: the user ends the typing by clicking on the picture, and the regions come.
     private var canExport: Bool {
-        !state.isBusy && !hooks.hasSheet() && auto?.isDetecting != true
+        !state.isBusy && !hooks.hasSheet() && auto?.blocksOutput != true
     }
 
     /// Runs `work` on the picture as it is now: the annotations, the part that is kept if the

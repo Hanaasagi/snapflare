@@ -13,6 +13,9 @@ import AppKit
 final class EditorWindow: NSWindow {
     /// What the shortcuts do, set once the window has a session.
     var commands: (@MainActor () -> EditorCommands)?
+    /// The smart mosaic card of this window, for Esc and the lever's arrows before the editor's
+    /// own keys.
+    var smartCard: (@MainActor () -> AutoMosaic?)?
 
     override func zoom(_ sender: Any?) {}
 
@@ -29,8 +32,28 @@ final class EditorWindow: NSWindow {
     }
 
     private func handle(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown, let commands else { return false }
-        return commands().handle(EditorKeyEvent(event))
+        guard event.type == .keyDown else { return false }
+        let key = EditorKeyEvent(event)
+        if let auto = smartCard?() {
+            if key.keyCode == 53 {
+                if auto.state.isSmartLeverDragging {
+                    auto.cancelLeverDrag()
+                    return true
+                }
+                if auto.state.isSmartCardOpen {
+                    auto.closeCard()
+                    return true
+                }
+            }
+            if auto.isCardOpen, auto.leverFocused,
+                case .nudge(let dx, let dy) = EditorKeyMap.action(for: key), dy == 0, dx != 0
+            {
+                auto.moveLever(by: dx > 0 ? 1 : -1)
+                return true
+            }
+        }
+        guard let commands else { return false }
+        return commands().handle(key)
     }
 }
 

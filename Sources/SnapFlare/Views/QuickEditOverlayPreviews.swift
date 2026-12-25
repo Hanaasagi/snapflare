@@ -41,6 +41,8 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     var autoDetecting = false
     /// Regions the automatic mosaic has put on the selection (M11.7).
     var autoRegions: [CGRect] = []
+    /// Whether the smart mosaic card is open on the bar (M11.7 supplement), in custom.
+    var smartCardOpen = false
 
     func makeNSView(context: Context) -> NSView {
         makeView()
@@ -64,8 +66,14 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
             // The menu bar is 24 points high; there is no Dock.
             visibleFrame: CGRect(x: 0, y: 24, width: size.width, height: size.height - 24),
             memory: nil, pictureFrame: windowFrame, state: state,
-            auto: autoDetecting ? PreviewEditor.auto(for: state, detecting: true) : nil)
+            auto: PreviewEditor.auto(
+                for: state, detecting: autoDetecting,
+                finding: smartCardOpen ? [CGRect(x: 40, y: 40, width: 120, height: 24)] : nil))
 
+        if smartCardOpen {
+            controller.state.selectSmartPreset(.custom, customFallback: [])
+            controller.auto.openCard()
+        }
         let container = NSView(frame: CGRect(origin: .zero, size: size))
         container.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         let lit = SelectionPictureView(
@@ -420,4 +428,13 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
         ]
     )
     .frame(width: QuickEditOverlayPreview.size.width, height: QuickEditOverlayPreview.size.height)
+}
+
+#Preview("Quick edit: the smart mosaic card open, custom (M11.7 supplement)") {
+    QuickEditOverlayPreview(dark: false, smartCardOpen: true)
+}
+
+#Preview("Quick edit: the smart mosaic card open, custom, Simplified Chinese") {
+    QuickEditOverlayPreview(
+        dark: false, locale: Locale(identifier: "zh_Hans_CN"), smartCardOpen: true)
 }

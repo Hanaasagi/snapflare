@@ -72,7 +72,7 @@ enum PreviewEditor {
                 try await Task.sleep(for: .seconds(3600))
                 return []
             })
-        if detecting { auto.buttonTapped() }
+        if detecting { auto.start() }
         return auto
     }
 

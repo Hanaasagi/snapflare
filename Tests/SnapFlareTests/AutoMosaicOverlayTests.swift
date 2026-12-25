@@ -120,7 +120,7 @@ struct AutoMosaicOverlayTests {
     /// Begins a detection and lets the time of the veil pass, so that the veil is on.
     private func showTheVeil(_ rig: Rig, call: Int = 1) async throws {
         let sleeping = rig.sleeper.sleeping.count
-        rig.auto.buttonTapped()
+        rig.auto.start()
         await rig.gate.untilCalled(call)
         await rig.sleeper.untilSleeping(sleeping + 1)
         let timer = try #require(rig.auto.veilTimer)
@@ -543,7 +543,7 @@ struct AutoMosaicOverlayTests {
         rig.log.starts.removeAll()
 
         // What the detection found is kept, so a tap gives the same answer at once.
-        rig.auto.buttonTapped()
+        rig.auto.start()
 
         #expect(rig.auto.toast == .nothingFound)
         #expect(rig.overlay.isNoteVisible)
@@ -568,7 +568,7 @@ struct AutoMosaicOverlayTests {
         #expect(!rig.overlay.note.isHidden)
 
         // The kept answer is the same note again, while the fade of the old one is on its way.
-        rig.auto.buttonTapped()
+        rig.auto.start()
         rig.log.endFades()
 
         #expect(rig.overlay.isNoteVisible)
@@ -587,7 +587,7 @@ struct AutoMosaicOverlayTests {
         #expect(rig.overlay.note.text == failed)
 
         // A failure is not the answer: the next tap detects again, while the note is still on.
-        rig.auto.buttonTapped()
+        rig.auto.start()
         await rig.gate.untilCalled(2)
         try await finish(rig, with: [phone])
 

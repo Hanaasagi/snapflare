@@ -62,7 +62,7 @@ struct EditorAttributeBar: View {
     var body: some View {
         HStack(spacing: 12) {
             switch state.attributes {
-            case .nothing:
+            case .nothing, .smartMosaic:
                 EmptyView()
             case .controls(let kind, let style):
                 let groups = kind.attributeGroups

@@ -10,6 +10,12 @@ protocol AttributeLayerAnchoring: AnyObject {
     func frameOnScreen(of tool: EditorTool) -> CGRect?
     /// Sends when the buttons are somewhere else than they were.
     var toolFramesChanged: AnyPublisher<Void, Never> { get }
+    /// Where the smart mosaic button is on the screen, nil when it is not known.
+    func smartButtonFrameOnScreen() -> CGRect?
+}
+
+extension AttributeLayerAnchoring {
+    func smartButtonFrameOnScreen() -> CGRect? { nil }
 }
 
 /// What the controller of the layer needs to know of the editor window, asked each time: a test
@@ -60,6 +66,7 @@ final class AttributeLayerController {
     private let presenter: any AttributeLayerPresenting
     private let scheduler: any Scheduler
     private let facts: AttributeLayerWindowFacts
+    private let auto: AutoMosaic?
 
     private var subscriptions: Set<AnyCancellable> = []
     private var pending: ScheduledWork?
@@ -67,6 +74,8 @@ final class AttributeLayerController {
 
     /// Where the layer was last put, nil while it is off the screen.
     private(set) var placement: AttributeLayerGeometry.Placement?
+    /// A freshly measured size handed in by the card's layout pass, used for one refresh.
+    private var sizeOverride: CGSize?
 
     /// - Parameters:
     ///   - window: The editor window, which the layer is above, and goes with: the notifications
@@ -78,7 +87,7 @@ final class AttributeLayerController {
     init(
         window: NSWindow, state: EditorState, anchors: any AttributeLayerAnchoring,
         presenter: any AttributeLayerPresenting, scheduler: any Scheduler = MainScheduler(),
-        facts: AttributeLayerWindowFacts? = nil
+        facts: AttributeLayerWindowFacts? = nil, auto: AutoMosaic? = nil
     ) {
         self.window = window
         self.state = state
@@ -86,6 +95,7 @@ final class AttributeLayerController {
         self.presenter = presenter
         self.scheduler = scheduler
         self.facts = facts ?? .live(window)
+        self.auto = auto
         observe()
     }
 
@@ -109,14 +119,38 @@ final class AttributeLayerController {
 
     /// Where the layer goes now, nil when it is not on the screen.
     private func target() -> AttributeLayerGeometry.Placement? {
-        guard state.isAttributeLayerShown, facts.isOnScreen(), !facts.hasSheet(),
-            let anchor = anchors.frameOnScreen(of: state.tool),
-            let visible = facts.visibleFrame()
+        guard facts.isOnScreen(), !facts.hasSheet(), let visible = facts.visibleFrame()
         else { return nil }
-        let size = presenter.fittingSize()
-        guard size.width > 0, size.height > 0 else { return nil }
+        let anchor: CGRect?
+        switch state.attributes {
+        case .smartMosaic:
+            anchor = anchors.smartButtonFrameOnScreen()
+        case .controls:
+            anchor = state.isAttributeLayerShown ? anchors.frameOnScreen(of: state.tool) : nil
+        case .nothing:
+            anchor = nil
+        }
+        guard let anchor else { return nil }
+        let measured = sizeOverride ?? presenter.fittingSize()
+        guard measured.width > 0, measured.height > 0 else { return nil }
+        if case .smartMosaic = state.attributes {
+            // Edge decided with the footer reserved; the drawn height only stretches the far edge.
+            let reserved = SmartMosaicCardGeometry.size(
+                preset: state.smartSettings.preset, hasFooter: true)
+            let placed = AttributeLayerGeometry.place(
+                anchor: anchor, window: facts.frame(), visible: visible, size: reserved)
+            return AttributeLayerGeometry.withHeight(placed, height: measured.height)
+        }
         return AttributeLayerGeometry.place(
-            anchor: anchor, window: facts.frame(), visible: visible, size: size)
+            anchor: anchor, window: facts.frame(), visible: visible, size: measured)
+    }
+
+    /// The card's layout pass is about to lay new content out: place with this freshly measured
+    /// size now, so the content is never shown in the previous frame.
+    func noteCommittedSize(_ size: CGSize) {
+        sizeOverride = size
+        refresh()
+        sizeOverride = nil
     }
 
     /// Decides in a turn of its own, once for all the changes of that turn.
@@ -147,6 +181,10 @@ final class AttributeLayerController {
         }
         .store(in: &subscriptions)
         anchors.toolFramesChanged.sink { [weak self] in
+            MainActor.assumeIsolated { self?.refreshSoon() }
+        }
+        .store(in: &subscriptions)
+        auto?.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.refreshSoon() }
         }
         .store(in: &subscriptions)

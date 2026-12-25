@@ -149,7 +149,7 @@ struct EditorSessionAutoMosaicTests {
 
     /// Taps the button, waits until the detector was asked, and gives the task that waits for it.
     private func startDetecting(_ h: Harness) async throws -> Task<Void, Never> {
-        h.auto.buttonTapped()
+        h.auto.openCard()
         await h.gate.untilCalled(1)
         return try #require(h.auto.detection)
     }

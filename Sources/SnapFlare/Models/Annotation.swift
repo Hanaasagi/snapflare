@@ -169,6 +169,9 @@ struct Annotation: Sendable, Equatable, Identifiable {
     /// or given another effect. Clearing the automatic mosaic takes these away and leaves the
     /// rest, and closing the window does not ask about them. Always false for the other kinds.
     var isAuto = false
+    /// The smart mosaic target this region came from, if any. It survives a user edit so that a
+    /// deletion can still keep that target excluded for this picture. Nil for user-made kinds.
+    var autoTargetID: Int?
 
     /// The same annotation under another identity: what a paste makes. A copy is the user's: they
     /// made it.

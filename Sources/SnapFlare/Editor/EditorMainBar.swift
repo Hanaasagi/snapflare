@@ -33,6 +33,8 @@ struct EditorMainBar: View {
     /// Told where the buttons of the tools are, in the coordinates of this view with the origin at
     /// its top left, when the bar is laid out and whenever they move.
     let onToolFrames: ([EditorTool: CGRect]) -> Void
+    /// Told where the smart mosaic button is, in the same space.
+    let onSmartFrame: (CGRect) -> Void
 
     @Environment(\.locale) private var locale
 
@@ -43,7 +45,8 @@ struct EditorMainBar: View {
         state: EditorState, auto: AutoMosaic, qr: QRCodeScan = QRCodeScan(),
         chrome: EditorChrome = .standard,
         onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
-        onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
+        onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in },
+        onSmartFrame: @escaping (CGRect) -> Void = { _ in }
     ) {
         self.state = state
         self.auto = auto
@@ -52,6 +55,7 @@ struct EditorMainBar: View {
         self.onSave = onSave
         self.onCopy = onCopy
         self.onToolFrames = onToolFrames
+        self.onSmartFrame = onSmartFrame
     }
 
     var body: some View {
@@ -61,6 +65,9 @@ struct EditorMainBar: View {
             .overlay(alignment: .bottom) { Divider() }
             .coordinateSpace(name: Self.space)
             .onPreferenceChange(ToolFramesKey.self, perform: onToolFrames)
+            .onPreferenceChange(SmartButtonFrameKey.self) { frame in
+                if let frame { onSmartFrame(frame) }
+            }
     }
 
     private var row: some View {
@@ -77,6 +84,7 @@ struct EditorMainBar: View {
                 .background(ToolFrameReporter(tool: tool))
                 if tool == .mosaic {
                     AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
+                        .background(SmartButtonFrameReporter(space: Self.space))
                     QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
                 }
             }
@@ -98,13 +106,13 @@ struct EditorMainBar: View {
             Button(action: onSave) {
                 Text("editor.action.save", bundle: .snapflare)
             }
-            .disabled(auto.isDetecting)
+            .disabled(auto.blocksOutput)
             .help(Text("editor.action.save.help", bundle: .snapflare))
             Button(action: onCopy) {
                 Text("editor.action.copy", bundle: .snapflare)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(auto.isDetecting)
+            .disabled(auto.blocksOutput)
             .help(Text("editor.action.copy.help", bundle: .snapflare))
         }
         .padding(.leading, chrome.leadingInset)
@@ -132,6 +140,25 @@ struct EditorMainBar: View {
 
 /// Where the buttons of the tools are, by tool, in the coordinate space of the bar. The bar of
 /// the editing of a selection (F-014) reports its buttons the same way.
+/// Where the smart mosaic button is, in the coordinate space of the bar.
+struct SmartButtonFrameKey: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
+/// Reports the smart mosaic button's frame.
+struct SmartButtonFrameReporter: View {
+    var space = EditorMainBar.space
+    var body: some View {
+        GeometryReader { proxy in
+            Color.clear.preference(
+                key: SmartButtonFrameKey.self, value: proxy.frame(in: .named(space)))
+        }
+    }
+}
+
 struct ToolFramesKey: PreferenceKey {
     static let defaultValue: [EditorTool: CGRect] = [:]
 

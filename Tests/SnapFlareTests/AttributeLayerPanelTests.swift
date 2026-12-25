@@ -42,7 +42,9 @@ struct AttributeLayerPanelTests {
 
     @Test("it is a borderless panel that never takes the keyboard and does not activate the app")
     func kind() {
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state())
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
+        )
         #expect(panel.styleMask.contains(.borderless))
         #expect(panel.styleMask.contains(.nonactivatingPanel))
         #expect(!panel.canBecomeKey)
@@ -57,13 +59,17 @@ struct AttributeLayerPanelTests {
 
     @Test("its window number is there from the start, which a capture that keeps it goes by")
     func hasANumber() {
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state())
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
+        )
         #expect(panel.windowNumber > 0)
     }
 
     @Test("it has a title for VoiceOver and the window list, in both languages")
     func title() {
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state())
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
+        )
         #expect(!panel.title.isEmpty)
         #expect(panel.title == String(localized: "editor.layer.title", bundle: .snapflare))
     }
@@ -73,7 +79,8 @@ struct AttributeLayerPanelTests {
     @Test("it asks for the size of the card of the state it shows: 47 high and as wide as its row")
     func fittingSizeIsTheCard() {
         let state = state()
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state)
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state, auto: AutoMosaic(state: state, detect: { [] }))
         let size = panel.fittingSize()
         #expect(size == cardSize(state))
         #expect(size.height == AttributeLayerGeometry.layerHeight)
@@ -83,7 +90,8 @@ struct AttributeLayerPanelTests {
     @Test("another tool is another width, and the panel follows once the main loop has turned")
     func fittingSizeFollowsTheTool() {
         let state = state()
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state)
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state, auto: AutoMosaic(state: state, detect: { [] }))
         var told = 0
         panel.onSizeChange = { told += 1 }
         let arrow = panel.fittingSize()
@@ -108,7 +116,8 @@ struct AttributeLayerPanelTests {
     @Test("it goes where it is told, and is a child of the editor window, above it")
     func showAndHide() {
         let editor = editorWindow()
-        let panel = AttributeLayerPanel(editor: editor, state: state())
+        let panel = AttributeLayerPanel(
+            editor: editor, state: state(), auto: AutoMosaic(state: state(), detect: { [] }))
         let target = placement()
 
         panel.show(target)
@@ -124,7 +133,9 @@ struct AttributeLayerPanelTests {
 
     @Test("the card is told on which edge the caret is and where its tip is")
     func caretIsPassedOn() {
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state())
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
+        )
         panel.show(placement(edge: .above, x: 300, y: 700))
         #expect(panel.look.edge == .above)
         #expect(panel.look.caretX == 80)
@@ -175,7 +186,8 @@ struct AttributeLayerPanelTests {
     @Test("it is put somewhere else without being made a child again")
     func showAgain() {
         let editor = editorWindow()
-        let panel = AttributeLayerPanel(editor: editor, state: state())
+        let panel = AttributeLayerPanel(
+            editor: editor, state: state(), auto: AutoMosaic(state: state(), detect: { [] }))
         panel.show(placement(x: 300, y: 700))
         panel.show(placement(edge: .below, x: 340, y: 650))
 
@@ -185,7 +197,9 @@ struct AttributeLayerPanelTests {
 
     @Test("hiding a panel that was never shown does no harm")
     func hideFirst() {
-        let panel = AttributeLayerPanel(editor: editorWindow(), state: state())
+        let panel = AttributeLayerPanel(
+            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
+        )
         panel.hide()
         #expect(panel.parent == nil)
     }
@@ -195,7 +209,8 @@ struct AttributeLayerPanelTests {
     @Test("a capture keeps the layer as it keeps the editor: both are in the numbers, others not")
     func capturedWithTheEditor() {
         let editor = editorWindow()
-        let panel = AttributeLayerPanel(editor: editor, state: state())
+        let panel = AttributeLayerPanel(
+            editor: editor, state: state(), auto: AutoMosaic(state: state(), detect: { [] }))
         let other = NSWindow(
             contentRect: CGRect(x: 0, y: 0, width: 200, height: 100), styleMask: [.titled],
             backing: .buffered, defer: false)

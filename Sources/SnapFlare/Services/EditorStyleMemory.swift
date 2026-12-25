@@ -72,6 +72,51 @@ final class EditorStyleMemory {
         defaults.set(folder.path, forKey: Self.customImageFolderKey)
     }
 
+    // MARK: The smart mosaic
+
+    /// The last non-off position of the smart mosaic lever. Off belongs to the session, not to
+    /// the next picture.
+    static let smartPresetKey = "editor.smartMosaic.preset"
+    /// The custom combination. A missing key is uninitialized; an empty array is a combination
+    /// the user deliberately cleared.
+    static let smartCustomKey = "editor.smartMosaic.custom"
+
+    /// The custom combination, or nil when none was stored.
+    func smartCustom() -> Set<SensitiveCategory>? {
+        guard let stored = defaults.array(forKey: Self.smartCustomKey) as? [String] else {
+            return nil
+        }
+        return Set(stored.compactMap(SensitiveCategory.init(rawValue:)))
+    }
+
+    /// The settings a new session starts with: the last non-off position, or standard. A custom
+    /// combination that was cleared starts a new session on standard, but stays cleared.
+    func smartInitialSettings() -> SmartMosaicSettings {
+        let custom = smartCustom()
+        var preset =
+            defaults.string(forKey: Self.smartPresetKey)
+            .flatMap(SmartPreset.init(rawValue:)) ?? .standard
+        if !preset.isNonOff { preset = .standard }
+        if preset == .custom && custom == [] { preset = .standard }
+        return SmartMosaicSettings(preset: preset, custom: custom, excluded: [])
+    }
+
+    /// The combination a first entry into custom falls back to when the session was off.
+    func smartCustomFallback() -> Set<SensitiveCategory> {
+        smartInitialSettings().selectedCategories
+    }
+
+    /// Remembers a non-off position. Off is not remembered.
+    func rememberSmartPreset(_ preset: SmartPreset) {
+        guard preset.isNonOff else { return }
+        defaults.set(preset.rawValue, forKey: Self.smartPresetKey)
+    }
+
+    /// Remembers the custom combination, including an empty one.
+    func rememberSmartCustom(_ custom: Set<SensitiveCategory>) {
+        defaults.set(custom.map(\.rawValue).sorted(), forKey: Self.smartCustomKey)
+    }
+
     // MARK: Tools
 
     /// The style of every kind of annotation: the remembered one, or the factory one for a kind

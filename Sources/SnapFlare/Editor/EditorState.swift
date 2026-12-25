@@ -12,6 +12,9 @@ enum EditorAttributes: Equatable, Sendable {
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
     /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground`, `usesEffect` and `usesDim`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
+    /// The smart mosaic card (M11.7 supplement): a card target of its own, not a drawing tool.
+    /// It takes the place of the tool's card while it is open, and gives it back when it closes.
+    case smartMosaic
 }
 
 /// Everything that changes while an image is edited (F-005): the annotations, the crop, the tool,
@@ -188,10 +191,23 @@ final class EditorState: ObservableObject {
     @Published private var undoStack: [Snapshot] = []
     @Published private var redoStack: [Snapshot] = []
 
+    /// The smart mosaic choices of this session (M11.7 supplement). They are part of the history:
+    /// undo restores the lever, the custom combination and the exclusions with the picture.
+    @Published private(set) var smartSettings = SmartMosaicSettings()
+    /// What the last detection of this picture found. Not part of the history: a result is of the
+    /// picture, not a choice of the user.
+    @Published private(set) var smartTargets: [SmartTarget] = []
+    /// Bumped when history moves, so a detection that was under way cannot put its result on a
+    /// picture the user has already undone or redone.
+    private(set) var smartRevision = 0
+    /// The state before a lever drag, for one step on release and a restore on Esc.
+    private var smartLeverBefore: (annotations: [Annotation], settings: SmartMosaicSettings)?
+
     /// What a step of the history keeps: the annotations, and the crop they were seen through.
     private struct Snapshot: Equatable {
         let annotations: [Annotation]
         let crop: CGRect?
+        let smart: SmartMosaicSettings
     }
 
     private var viewport: CGSize
@@ -608,6 +624,20 @@ final class EditorState: ObservableObject {
     /// The button of the main bar shows it.
     var autoRegionCount: Int { annotations.filter(\.isAuto).count }
 
+    /// The categories the smart mosaic lever currently covers.
+    var smartSelectedCategories: Set<SensitiveCategory> { smartSettings.selectedCategories }
+
+    /// How many targets each category has in this picture.
+    var smartCounts: [SensitiveCategory: Int] { SmartMosaicModel.counts(smartTargets) }
+
+    /// Whether a lever drag is under way.
+    var isSmartLeverDragging: Bool { smartLeverBefore != nil }
+    /// Whether the smart mosaic card is the card target. Part of the same state the tool cards
+    /// use, so opening and closing it drives the same layout / size / fold path.
+    @Published private(set) var isSmartCardOpen = false
+    /// A press on the canvas: the smart card gives way to the canvas's own work.
+    let canvasPresses = PassthroughSubject<Void, Never>()
+
     /// Whether the keyboard is for the words of a text: a text is being typed.
     var isEditingText: Bool { textEditing != nil }
 
@@ -615,6 +645,7 @@ final class EditorState: ObservableObject {
     var canRedo: Bool { !redoStack.isEmpty }
 
     var attributes: EditorAttributes {
+        if isSmartCardOpen { return .smartMosaic }
         if let editing = textEditing {
             return .controls(kind: .text, style: editing.annotation.style)
         }
@@ -671,7 +702,13 @@ final class EditorState: ObservableObject {
         guard !isBusy, drag == nil, adjusting == nil else { return }
         let wasTyping = isEditingText
         let wasOn = tool == self.tool
+        let wasSmart = isSmartCardOpen
+        if wasSmart { isSmartCardOpen = false }
         selectTool(tool)
+        if wasSmart {
+            isAttributeLayerFolded = false
+            return
+        }
         guard wasOn, !wasTyping else { return }
         if case .controls = attributes { isAttributeLayerFolded.toggle() }
     }
@@ -679,12 +716,31 @@ final class EditorState: ObservableObject {
     /// Whether the layer of the attributes is on the screen: there is something to show, and the
     /// user did not put it away.
     var isAttributeLayerShown: Bool {
-        if case .controls = attributes { return !isAttributeLayerFolded }
-        return false
+        switch attributes {
+        case .controls: return !isAttributeLayerFolded
+        case .smartMosaic: return true
+        case .nothing: return false
+        }
+    }
+
+    /// The smart mosaic button: opens or closes its card, as a tool button folds its card. It does
+    /// not change the drawing tool. Closing gives the tool's card back with its own fold state.
+    func pressSmartCard() {
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        endTextEditing()
+        isSmartCardOpen.toggle()
+    }
+
+    /// Opens or closes the smart card without toggling, for the paths that end it (another tool,
+    /// a selected object, a canvas press, Esc, the window closing).
+    func setSmartCardOpen(_ open: Bool) {
+        guard open != isSmartCardOpen else { return }
+        isSmartCardOpen = open
     }
 
     /// The tool is `tool` now. What the crop tool had chosen does not outlive it.
     private func switchTool(to tool: EditorTool) {
+        isSmartCardOpen = false
         if self.tool == .crop { cropSelection = nil }
         // The crop tool shows the picture without its decoration, and its panel is away.
         reframing { self.tool = tool }
@@ -696,6 +752,7 @@ final class EditorState: ObservableObject {
     /// - Parameter clickCount: Which press of a series it is: 2 for the second of a double click,
     ///   which with the select tool types in a text again.
     func pointerDown(at point: CGPoint, clickCount: Int = 1) {
+        canvasPresses.send()
         guard !isBusy, drag == nil, adjusting == nil else { return }
         // A press on the canvas ends the typing of a text, and then does what it does.
         endTextEditing()
@@ -914,6 +971,10 @@ final class EditorState: ObservableObject {
     /// else takes the selection off.
     func escape() {
         guard !isBusy else { return }
+        if isSmartCardOpen {
+            isSmartCardOpen = false
+            return
+        }
         if textEditing != nil {
             endTextEditing()
         } else if drag != nil {
@@ -1070,7 +1131,7 @@ final class EditorState: ObservableObject {
     /// What waited for the typing to end runs after the undo, not before it: the step that is
     /// undone is the user's, and not a result that came in meanwhile.
     func undo() {
-        guard !isBusy, drag == nil, adjusting == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
         defer { settle() }
         finishTextEditing()
         nudging = nil
@@ -1081,7 +1142,7 @@ final class EditorState: ObservableObject {
 
     /// The same for what waited as with `undo()`; it would also end what could be redone.
     func redo() {
-        guard !isBusy, drag == nil, adjusting == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
         defer { settle() }
         finishTextEditing()
         nudging = nil
@@ -1091,12 +1152,16 @@ final class EditorState: ObservableObject {
     }
 
     /// What a step of the history would keep of the editor as it is.
-    private var snapshot: Snapshot { Snapshot(annotations: annotations, crop: crop) }
+    private var snapshot: Snapshot {
+        Snapshot(annotations: annotations, crop: crop, smart: smartSettings)
+    }
 
     /// The annotations and the crop of a step of the history. What was chosen for a crop and not
     /// made is given up with it, and so is a selection that is not in the picture any more.
     private func restore(_ step: Snapshot) {
         annotations = step.annotations
+        smartSettings = step.smart
+        smartRevision += 1
         setCrop(step.crop)
         cropSelection = nil
         dropSelectionIfGone()
@@ -1105,7 +1170,12 @@ final class EditorState: ObservableObject {
     /// A new change ends what could be redone. `before` is the annotations as they were, with the
     /// crop as it is.
     private func record(_ before: [Annotation]) {
-        undoStack.append(Snapshot(annotations: before, crop: crop))
+        record(before, smart: smartSettings)
+    }
+
+    /// A step with the smart choices as they were before the change.
+    private func record(_ before: [Annotation], smart: SmartMosaicSettings) {
+        undoStack.append(Snapshot(annotations: before, crop: crop, smart: smart))
         redoStack.removeAll()
         nudging = nil
     }
@@ -1117,11 +1187,14 @@ final class EditorState: ObservableObject {
     }
 
     func deleteSelection() {
-        guard !isBusy, drag == nil, adjusting == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
         endTextEditing()
         guard let selected = selectedAnnotation else { return }
         record(annotations)
         annotations.removeAll { $0.id == selected.id }
+        if let target = selected.autoTargetID {
+            smartSettings.excluded.insert(target)
+        }
         selection = nil
     }
 
@@ -1206,7 +1279,7 @@ final class EditorState: ObservableObject {
     /// a drawing tool on, a drag on it would draw another annotation instead of moving it. The
     /// tool is not a step of the history, so undoing the paste does not bring the old tool back.
     func paste() {
-        guard !isBusy, drag == nil, adjusting == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
         endTextEditing()
         guard var copy = copied else { return }
         copy.pasted += 1
@@ -1311,7 +1384,8 @@ final class EditorState: ObservableObject {
         guard let finished = adjusting else { return }
         adjusting = nil
         if finished.hasStep, annotations == finished.annotations,
-            undoStack.last == Snapshot(annotations: finished.annotations, crop: crop)
+            undoStack.last
+                == Snapshot(annotations: finished.annotations, crop: crop, smart: smartSettings)
         {
             undoStack.removeLast()
             redoStack = finished.redoStack
@@ -1532,6 +1606,128 @@ final class EditorState: ObservableObject {
         dropSelectionIfGone()
     }
 
+    // MARK: The smart mosaic choices
+
+    /// The settings a new session starts with, from memory. Only before anything was found.
+    func initializeSmart(_ settings: SmartMosaicSettings) {
+        guard smartTargets.isEmpty else { return }
+        smartSettings = settings
+    }
+
+    /// Chooses a lever position. A first entry into custom takes the combination that was in
+    /// effect, or the fallback when the session was off. One step of the history.
+    @discardableResult
+    func selectSmartPreset(_ preset: SmartPreset, customFallback: Set<SensitiveCategory>) -> Bool {
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return false }
+        endTextEditing()
+        record(annotations)
+        let previous = smartSettings.selectedCategories
+        if preset == .custom && smartSettings.custom == nil {
+            smartSettings.custom = previous.isEmpty ? customFallback : previous
+        }
+        smartSettings.preset = preset
+        syncSmartRegions(recordStep: false)
+        return true
+    }
+
+    /// Toggles one category of the custom combination. One step of the history.
+    @discardableResult
+    func toggleSmartCategory(_ category: SensitiveCategory) -> Bool {
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            smartSettings.preset == .custom
+        else { return false }
+        endTextEditing()
+        record(annotations)
+        var custom = smartSettings.custom ?? smartSettings.selectedCategories
+        if custom.contains(category) {
+            custom.remove(category)
+        } else {
+            custom.insert(category)
+        }
+        smartSettings.custom = custom
+        syncSmartRegions(recordStep: false)
+        return true
+    }
+
+    /// A lever drag begins: the state before it is kept for release or Esc.
+    func beginSmartLeverDrag() {
+        guard smartLeverBefore == nil, !isBusy, drag == nil, adjusting == nil else { return }
+        smartLeverBefore = (annotations, smartSettings)
+    }
+
+    /// A lever drag previews a position without a step of the history and without memory.
+    func previewSmartPreset(_ preset: SmartPreset, customFallback: Set<SensitiveCategory>) {
+        guard smartLeverBefore != nil else { return }
+        let previous = smartSettings.selectedCategories
+        if preset == .custom && smartSettings.custom == nil {
+            smartSettings.custom = previous.isEmpty ? customFallback : previous
+        }
+        smartSettings.preset = preset
+        syncSmartRegions(recordStep: false)
+    }
+
+    /// A lever drag ends: release makes one step from the state before the drag; Esc restores it.
+    func endSmartLeverDrag(commit: Bool) {
+        guard let before = smartLeverBefore else { return }
+        smartLeverBefore = nil
+        if commit {
+            if annotations != before.annotations || smartSettings != before.settings {
+                record(before.annotations, smart: before.settings)
+            }
+        } else {
+            annotations = before.annotations
+            smartSettings = before.settings
+            dropSelectionIfGone()
+        }
+        settle()
+    }
+
+    /// What a detection found. The regions it puts on are one step when they change the picture.
+    func setSmartTargets(_ targets: [SmartTarget]) {
+        smartTargets = targets
+        syncSmartRegions(recordStep: true)
+    }
+
+    /// The picture of the editing changed: the old targets and exclusions are of no use. The
+    /// lever position stays; the regions go without a step of the history.
+    func resetSmartTargets() {
+        smartTargets = []
+        smartSettings.excluded = []
+        syncSmartRegions(recordStep: false)
+    }
+
+    /// Makes the untouched automatic regions agree with the lever, the custom combination and the
+    /// exclusions. What the user made or changed stays.
+    private func syncSmartRegions(recordStep: Bool) {
+        let before = annotations
+        let selected = smartSettings.selectedCategories
+        let kept = annotations.filter { !$0.isAuto }
+        var added: [Annotation] = []
+        if !selected.isEmpty {
+            for target in smartTargets {
+                guard !smartSettings.excluded.contains(target.id),
+                    !target.categories.isDisjoint(with: selected)
+                else { continue }
+                let rect = target.rect.intersection(imageBounds)
+                guard !rect.isNull, !rect.isEmpty else { continue }
+                guard !RegionCoverage.uncovered([rect], by: kept + added).isEmpty else {
+                    continue
+                }
+                added.append(
+                    Annotation(
+                        id: nextID, kind: .region, start: rect.origin,
+                        end: CGPoint(x: rect.maxX, y: rect.maxY), style: Self.autoRegionStyle,
+                        isAuto: true, autoTargetID: target.id))
+                nextID += 1
+            }
+        }
+        let new = added + kept
+        guard new != annotations else { return }
+        if recordStep { record(before) }
+        annotations = new
+        dropSelectionIfGone()
+    }
+
     /// Runs `action` at once if nothing is going on that the annotations must not change under: a
     /// drag, a text being typed, Copy or Save. Otherwise it runs as soon as that is over. What
     /// waits runs in the order it came, each once.
@@ -1544,7 +1740,9 @@ final class EditorState: ObservableObject {
         settle()
     }
 
-    private var isIdle: Bool { !isBusy && drag == nil && textEditing == nil && adjusting == nil }
+    private var isIdle: Bool {
+        !isBusy && drag == nil && textEditing == nil && adjusting == nil && smartLeverBefore == nil
+    }
 
     /// Runs what waits, one after the other, as long as the state is idle: one of them may start
     /// something that is not (a Copy), and the rest wait for the end of that. What runs here can

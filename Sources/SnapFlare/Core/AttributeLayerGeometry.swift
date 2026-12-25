@@ -51,8 +51,9 @@ enum AttributeLayerGeometry {
     ///
     /// It goes on the side of the button that `preferred` says when it fits there: above, when its
     /// upper edge is not past the visible area less `screenMargin`; under, when its lower edge is
-    /// not past it less the same. When it does not fit there it goes to the other side, and when
-    /// it fits nowhere it is under the button, as far up as the visible area lets it be. The
+    /// not past it less the same. When it does not fit there it goes to the other side, as far as
+    /// the visible area lets it be: a card asked for under the button goes above when there is no
+    /// room under, even if above is tight too, so it does not sit on the bar it belongs to. The
     /// editor window has no reason to prefer the lower side and takes the default; the bar of the
     /// editing in place asks for each side and chooses between the two places
     /// (`QuickEditGeometry.cardPlacement`, F-014).
@@ -72,12 +73,13 @@ enum AttributeLayerGeometry {
         let edge: Edge
         switch preferred {
         case .above: edge = fitsAbove ? .above : .below
-        case .below: edge = fitsBelow || !fitsAbove ? .below : .above
+        case .below: edge = fitsBelow ? .below : .above
         }
         var y: CGFloat
         switch edge {
         case .above:
-            y = aboveY
+            y = clamped(
+                aboveY, visible.minY + screenMargin, visible.maxY - screenMargin - size.height)
         case .below:
             y = clamped(
                 belowY, visible.minY + screenMargin, visible.maxY - screenMargin - size.height)
@@ -91,6 +93,18 @@ enum AttributeLayerGeometry {
         return Placement(
             frame: CGRect(x: x, y: y, width: size.width, height: size.height), caretX: caretX,
             edge: edge)
+    }
+
+    /// The same placement with another height, keeping the edge next to the button put: under
+    /// the button the top stays, above the button the bottom stays. Only the far edge stretches,
+    /// so a height change can never move the card across its button.
+    static func withHeight(_ placement: Placement, height: CGFloat) -> Placement {
+        var placed = placement
+        if placed.edge == .above {
+            placed.frame.origin.y = placed.frame.maxY - height
+        }
+        placed.frame.size.height = height
+        return placed
     }
 
     /// `value` between `low` and `high`; `low` when there is no room between them.

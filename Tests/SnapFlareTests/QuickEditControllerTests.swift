@@ -974,6 +974,7 @@ struct QuickEditControllerTests {
         #expect(controller.layout.card == nil)
 
         controller.state.pressTool(.rectangle)
+        controller.setCardSize(CGSize(width: 300, height: 47))
         #expect(controller.layout.card != nil)
         // The button of the tool that is on folds the card.
         controller.state.pressTool(.rectangle)
@@ -1201,10 +1202,74 @@ struct QuickEditControllerTests {
         #expect(pulled.cursor(at: CGPoint(x: 900, y: 650)) == .resizeTopLeftBottomRight)
         pulled.pointerUp(at: CGPoint(x: 700, y: 500))
     }
+    @Test(
+        "the smart card is a card target: opening takes the tool card's place, closing gives it back"
+    )
+    func smartCardIsACardTarget() throws {
+        let controller = make(detector: { _, _ in [] })
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        controller.setSmartButtonFrame(CGRect(x: 200, y: 8, width: 28, height: 24))
+        controller.setCardSize(CGSize(width: 219, height: 47))
+
+        let toolCard = try #require(controller.layout.card)
+        #expect(controller.state.attributes != .smartMosaic)
+
+        controller.auto.openCard()
+        controller.setCardSize(CGSize(width: 272, height: 180))
+        let smartCard = try #require(controller.layout.card)
+        #expect(controller.state.attributes == .smartMosaic)
+        #expect(smartCard.frame.width == 272)
+        #expect(smartCard.frame.midX != toolCard.frame.midX)
+
+        controller.auto.closeCard()
+        controller.setCardSize(CGSize(width: 219, height: 47))
+        let back = try #require(controller.layout.card)
+        #expect(controller.state.attributes != .smartMosaic)
+        #expect(back.frame.width == 219)
+        #expect(back.frame.midX == toolCard.frame.midX)
+    }
+
+    @Test("pressing the tool while the smart card is open gives the tool card back unfolded")
+    func pressToolClosesTheSmartCard() throws {
+        let controller = make(detector: { _, _ in [] })
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        controller.setSmartButtonFrame(CGRect(x: 200, y: 8, width: 28, height: 24))
+        controller.setCardSize(CGSize(width: 272, height: 180))
+        controller.auto.openCard()
+        #expect(controller.state.isSmartCardOpen)
+
+        controller.state.pressTool(.rectangle)
+        #expect(!controller.state.isSmartCardOpen)
+        #expect(!controller.state.isAttributeLayerFolded)
+        controller.setCardSize(CGSize(width: 219, height: 47))
+        let card = try #require(controller.layout.card)
+        #expect(card.frame.width == 219)
+    }
+
+    @Test("the smart card is placed with the measured size, as the tool cards are")
+    func smartCardUsesMeasuredSize() throws {
+        let controller = make(detector: { _, _ in [] })
+        controller.state.selectTool(.rectangle)
+        controller.setBarSize(bar)
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        controller.setSmartButtonFrame(CGRect(x: 200, y: 8, width: 28, height: 24))
+        controller.setCardSize(CGSize(width: 219, height: 47))
+        controller.auto.openCard()
+        controller.setCardSize(CGSize(width: 272, height: 201))
+        let card = try #require(controller.layout.card)
+        #expect(card.frame.width == 272)
+        #expect(card.frame.height == 201)
+    }
+
 }
 
 /// What an editing said at its end, in order.
 @MainActor
 final class QuickEditResultBox {
     var results: [QuickEditResult] = []
+
 }

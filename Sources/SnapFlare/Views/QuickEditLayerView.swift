@@ -1,19 +1,70 @@
 import AppKit
 import Combine
+import OSLog
 import SwiftUI
 
 #if DEBUG
     import os
+    import QuartzCore
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
+#endif
+
+#if DEBUG
+    private let quickEditLog = Logger(
+        subsystem: "io.github.hanaasagi.snapflare", category: "quickedit")
 #endif
 
 /// A hosting view that tells when it wants another size, and takes the first click.
 final class QuickEditHostingView<Content: View>: NSHostingView<Content> {
     var onSizeChange: (() -> Void)?
+    /// Called inside the hosting view's own layout pass, right after SwiftUI commits new content:
+    /// the only place where a new ideal size can be turned into a new frame before the same pass
+    /// displays it. Scheduling it for a later turn shows one frame of new content in the old frame.
+    var onLayout: (() -> Void)?
+    /// Called at the start of the layout pass, before super.layout() lays the new content out:
+    /// the owner places the new frame here so the content is never laid into the previous frame.
+    var onBeforeLayout: (() -> Void)?
+
+    override func layout() {
+        #if DEBUG
+            quickEditLog.info(
+                "hosting layout begin frame=\(self.frame.debugDescription, privacy: .public)")
+        #endif
+        onBeforeLayout?()
+        super.layout()
+        #if DEBUG
+            quickEditLog.info(
+                "hosting layout end fitting=\(self.fittingSize.width, format: .fixed(precision: 1))x\(self.fittingSize.height, format: .fixed(precision: 1)) frame=\(self.frame.debugDescription, privacy: .public)"
+            )
+        #endif
+        onLayout?()
+    }
+
+    /// DEBUG probe: log at the moment AppKit actually renders this view. A render whose ideal size
+    /// and frame disagree is a wrong frame that reaches the screen; unlike a CATransaction
+    /// completion block this cannot be clobbered by SwiftUI/AppKit.
+    #if DEBUG
+        override func display() {
+            let fitting = fittingSize
+            if abs(fitting.width - frame.width) > 0.5 || abs(fitting.height - frame.height) > 0.5 {
+                quickEditLog.info(
+                    "DISPLAY MISMATCH fitting=\(fitting.width, format: .fixed(precision: 1))x\(fitting.height, format: .fixed(precision: 1)) frame=\(self.frame.debugDescription, privacy: .public)"
+                )
+            }
+            super.display()
+        }
+    #endif
 
     override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
+        // Deliberately not calling super: AppKit would resize the hosting view itself about its
+        // old centre when SwiftUI commits a new ideal size, a frame before our placement catches
+        // up. The frame is ours; onSizeChange measures and places in the same turn.
+        #if DEBUG
+            quickEditLog.info(
+                "intrinsic invalidated fitting=\(self.fittingSize.width, format: .fixed(precision: 1))x\(self.fittingSize.height, format: .fixed(precision: 1)) frame=\(self.frame.debugDescription, privacy: .public)"
+            )
+        #endif
         onSizeChange?()
     }
 
@@ -475,6 +526,8 @@ final class QuickEditLayerView: NSView {
     private let bar: QuickEditHostingView<AnyView>
     private let grip = QuickEditGripView(frame: .zero)
     private let card: QuickEditHostingView<AnyView>
+    /// The card's content, kept so a fresh sizing view can read the state as it is now.
+    private let cardRoot: AnyView
     /// The badges, the line and the card of the QR codes of the picture.
     let qrOverlay: QRCodeOverlayView
     /// The veil, the capsule and the note of the automatic mosaic over the selection (M11.7).
@@ -498,6 +551,17 @@ final class QuickEditLayerView: NSView {
     /// Whether the press that is going on came up to the layer from the bar, the handle or a card
     /// that is over the picture: it is not told to the controller, nor is what follows it.
     private var pressIsOnControls = false
+    /// The card target the last measure saw. An apply that meets a new target measures first, so
+    /// no frame is placed with the previous card's size (the editor's refresh does the same).
+    private var measuredAttributes: EditorAttributes?
+    private var placedAttributes: EditorAttributes?
+    private var placedDetecting = false
+    private var placedFailed = false
+    private var placedRevision = -1
+    /// Probe hook: the card view's frame and hidden state as the user sees them.
+    var debugCardFrame: CGRect { card.frame }
+    var debugCardHidden: Bool { card.isHidden }
+    var debugCardFitting: CGSize { card.fittingSize }
 
     /// - Parameters:
     ///   - controller: What the mouse and the keyboard are told to.
@@ -524,10 +588,13 @@ final class QuickEditLayerView: NSView {
             rootView: AnyView(
                 QuickEditBar(controller: controller)
                     .environment(\.locale, locale)))
-        card = QuickEditHostingView(
-            rootView: AnyView(
-                AttributeLayerContent(state: state, appearance: cardAppearance)
-                    .environment(\.locale, locale)))
+        cardRoot = AnyView(
+            AttributeLayerContent(
+                state: state, appearance: cardAppearance, auto: controller.auto,
+                locale: locale
+            )
+            .environment(\.locale, locale))
+        card = QuickEditHostingView(rootView: cardRoot)
         qrOverlay = QRCodeOverlayView(
             scan: controller.qr,
             actions: QRCodeOverlayView.Actions(
@@ -578,8 +645,11 @@ final class QuickEditLayerView: NSView {
         grip.onMove = { [weak controller] translation in controller?.barDragged(by: translation) }
         grip.onEnd = { [weak controller] in controller?.barDragEnded() }
 
-        bar.onSizeChange = { [weak self] in self?.settleSoon() }
-        card.onSizeChange = { [weak self] in self?.settleSoon() }
+        bar.onSizeChange = { [weak self] in self?.settle() }
+        card.onSizeChange = { [weak self] in self?.settle() }
+        bar.onLayout = { [weak self] in self?.hostingDidLayout() }
+        card.onLayout = { [weak self] in self?.hostingDidLayout() }
+        card.onBeforeLayout = { [weak self] in self?.placeCardBeforeLayout() }
         measure()
 
         controller.layoutChanged
@@ -593,13 +663,63 @@ final class QuickEditLayerView: NSView {
                 MainActor.assumeIsolated { self?.settleSoon() }
             }
             .store(in: &subscriptions)
+        // Detecting / failing changes the card's footer, hence its height, without touching state.
+        controller.auto.objectWillChange
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.settleSoon() }
+            }
+            .store(in: &subscriptions)
         applyLayout()
+        #if DEBUG
+            let observer = CFRunLoopObserverCreateWithHandler(
+                nil,
+                CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue,
+                true, Int.max
+            ) { [weak self] _, activity in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let expected = self.controller.layout.card?.frame
+                    quickEditLog.info(
+                        "runloop \(activity == .beforeWaiting ? "beforeWaiting" : "afterWaiting", privacy: .public) cardFrame=\(self.card.frame.debugDescription, privacy: .public) expected=\(String(describing: expected), privacy: .public) hidden=\(self.card.isHidden, privacy: .public)"
+                    )
+                }
+            }
+            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            armCommitProbe()
+        #endif
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
+
+    /// DEBUG probe: log the card's frame at every Core Animation commit, including the ones a
+    /// layout pass triggers from inside `super.layout()`. A commit whose ideal size and frame
+    /// disagree is exactly the frame that flickers; the runloop-boundary observer runs after the
+    /// correction and cannot see it. Re-arms so every later transaction is watched too.
+    #if DEBUG
+        private func armCommitProbe() {
+            CATransaction.setCompletionBlock { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let fitting = self.card.fittingSize
+                    let frame = self.card.frame
+                    let expected = self.controller.layout.card?.frame
+                    let sizeMismatch =
+                        abs(fitting.width - frame.width) > 0.5
+                        || abs(fitting.height - frame.height) > 0.5
+                    let placeMismatch = expected.map { $0 != frame } ?? false
+                    if !self.card.isHidden, sizeMismatch || placeMismatch {
+                        quickEditLog.info(
+                            "CA commit MISMATCH fitting=\(fitting.width, format: .fixed(precision: 1))x\(fitting.height, format: .fixed(precision: 1)) frame=\(frame.debugDescription, privacy: .public) expected=\(String(describing: expected), privacy: .public)"
+                        )
+                    }
+                    self.armCommitProbe()
+                }
+            }
+        }
+    #endif
 
     /// The name of the handle of the bar: its tooltip, and what VoiceOver says.
     private static func gripName(locale: Locale) -> String {
@@ -629,6 +749,12 @@ final class QuickEditLayerView: NSView {
     /// worked out from its size, and were wrong for every tool that has another one than the
     /// first.
     private func measure() {
+        measuredAttributes = controller.state.attributes
+        #if DEBUG
+            quickEditLog.info(
+                "measure begin attrs=\(String(describing: self.controller.state.attributes), privacy: .public) cardFrame=\(self.card.frame.debugDescription, privacy: .public)"
+            )
+        #endif
         bar.layoutSubtreeIfNeeded()
         card.layoutSubtreeIfNeeded()
         let barSize = bar.fittingSize
@@ -648,6 +774,11 @@ final class QuickEditLayerView: NSView {
             bar.layoutSubtreeIfNeeded()
             card.layoutSubtreeIfNeeded()
         }
+        #if DEBUG
+            quickEditLog.info(
+                "measure end cardFitting=\(cardSize.width, format: .fixed(precision: 1))x\(cardSize.height, format: .fixed(precision: 1))"
+            )
+        #endif
         if barSize.width > 0, barSize.height > 0 { controller.setBarSize(barSize) }
         controller.setCardSize(cardSize)
     }
@@ -670,15 +801,70 @@ final class QuickEditLayerView: NSView {
         }
     }
 
+    /// A hosting view committed content in its own layout pass: adopt its size and place in the
+    /// same pass, so the pass displays the card already at its new frame.
+    private func hostingDidLayout() {
+        guard !controller.isFinished else { return }
+        let barSize = bar.fittingSize
+        let cardSize = card.fittingSize
+        #if DEBUG
+            quickEditLog.info(
+                "hostingDidLayout cardFitting=\(cardSize.width, format: .fixed(precision: 1))x\(cardSize.height, format: .fixed(precision: 1)) controllerCardSize=\(self.controller.debugCardSize.width, format: .fixed(precision: 1))x\(self.controller.debugCardSize.height, format: .fixed(precision: 1)) frame=\(self.card.frame.debugDescription, privacy: .public)"
+            )
+        #endif
+        if barSize.width > 0, barSize.height > 0 { controller.setBarSize(barSize) }
+        controller.setCardSize(cardSize)
+    }
+
+    /// Place the card's new frame before its layout pass lays the new content out. The live card
+    /// still holds the previous content until super.layout(), so its fittingSize here is the old
+    /// size; a fresh hosting view reads the state as it is now and gives the new one. Without this
+    /// the new content is laid centred into the old frame for a displayed frame (the flicker).
+    private func placeCardBeforeLayout() {
+        guard !controller.isFinished else { return }
+        let attrs = controller.state.attributes
+        let detecting = controller.auto.isDetecting
+        let failed = controller.auto.didFail
+        let revision = controller.state.smartRevision
+        guard
+            attrs != placedAttributes || detecting != placedDetecting || failed != placedFailed
+                || revision != placedRevision
+        else { return }
+        placedAttributes = attrs
+        placedDetecting = detecting
+        placedFailed = failed
+        placedRevision = revision
+        let sizer = NSHostingView(rootView: cardRoot)
+        sizer.layoutSubtreeIfNeeded()
+        let size = sizer.fittingSize
+        guard size.width > 0, size.height > 0 else { return }
+        measuredAttributes = attrs
+        controller.setCardSize(size)
+    }
+
     private func settle() {
         isSettling = false
         guard !controller.isFinished else { return }
+        #if DEBUG
+            quickEditLog.info("settle")
+        #endif
         measure()
         applyLayout()
     }
 
-    /// Puts the views where the controller says.
+    /// Puts the views where the controller says. When the card target has changed since the last
+    /// measure, measure first: applying a new card with the previous card's height is exactly the
+    /// frame that flickers (the edge and the vertical place depend on the height). The editor's
+    /// `AttributeLayerController.refresh` measures before placing for the same reason.
     private func applyLayout() {
+        #if DEBUG
+            quickEditLog.info(
+                "apply begin measured=\(String(describing: self.measuredAttributes), privacy: .public) attrs=\(String(describing: self.controller.state.attributes), privacy: .public) cardSize=\(self.controller.debugCardSize.width, format: .fixed(precision: 1))x\(self.controller.debugCardSize.height, format: .fixed(precision: 1))"
+            )
+        #endif
+        if measuredAttributes != controller.state.attributes {
+            measure()
+        }
         let layout = controller.layout
         clip.show(region: layout.region, of: layout.pictureRegion)
         placeSizeLabel(for: layout)
@@ -702,6 +888,11 @@ final class QuickEditLayerView: NSView {
             if cardAppearance.caretX != placement.caretX {
                 cardAppearance.caretX = placement.caretX
             }
+            #if DEBUG
+                quickEditLog.info(
+                    "apply card frame=\(placement.frame.debugDescription, privacy: .public) edge=\(String(describing: placement.edge), privacy: .public)"
+                )
+            #endif
             card.frame = placement.frame
             card.isHidden = false
         } else {

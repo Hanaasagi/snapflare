@@ -318,7 +318,7 @@ struct AttributeLayerGeometryTests {
         #expect(placed.frame.minY == 57)
     }
 
-    @Test("asked for under the button with room nowhere, it is under it, as high as it can be")
+    @Test("asked for under the button with room nowhere, it goes above, as high as it can be")
     func prefersUnderWithRoomNowhere() {
         let short = CGRect(x: 0, y: 0, width: 1470, height: 60)
         let anchor = CGRect(x: 600, y: 20, width: 28, height: 24)
@@ -326,8 +326,10 @@ struct AttributeLayerGeometryTests {
         let placed = AttributeLayerGeometry.place(
             anchor: anchor, window: short, visible: short, size: size, prefers: .below)
 
-        #expect(placed.edge == .below)
-        #expect(placed.frame.minY == short.minY + AttributeLayerGeometry.screenMargin)
+        #expect(placed.edge == .above)
+        #expect(
+            placed.frame.minY
+                == short.maxY - AttributeLayerGeometry.screenMargin - size.height)
     }
 
     @Test("under fits exactly when its lower edge is 4 points inside the visible area")

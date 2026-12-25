@@ -31,7 +31,7 @@ enum AutoMosaicText {
         case .hasRegions(let count):
             String(
                 localized: "editor.autoMosaic.clear",
-                defaultValue: "Clear Smart Mosaic (\(count) places)", bundle: bundle,
+                defaultValue: "Smart Mosaic (\(count) places)", bundle: bundle,
                 locale: locale)
         }
     }
@@ -45,7 +45,7 @@ enum AutoMosaicText {
         case .idle:
             String(
                 localized: "editor.autoMosaic.idle.help",
-                defaultValue: "Finds sensitive info in the picture and covers it with mosaic.",
+                defaultValue: "Opens the smart mosaic card.",
                 bundle: bundle, locale: locale)
         case .detecting:
             String(
@@ -56,7 +56,7 @@ enum AutoMosaicText {
             String(
                 localized: "editor.autoMosaic.clear.help",
                 defaultValue:
-                    "Removes the mosaic that was added automatically. Regions you changed stay.",
+                    "Opens the card. Off removes automatic regions; regions you changed stay.",
                 bundle: bundle, locale: locale)
         }
     }

@@ -77,7 +77,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         let scale = shot.scale
         let auto = AutoMosaic(
             state: state,
-            detect: { try await SensitiveDetector.live.detect(in: image, scale: scale) })
+            detect: { try await SensitiveDetector.live.detect(in: image, scale: scale) },
+            memory: EditorStyleMemory.shared)
         self.auto = auto
         // The QR codes of this window (F-019): they are looked for once, in the picture of the
         // window as it opens, off the main thread; the button of the tool is there when they are
@@ -113,10 +114,11 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             onSave: { session.save() }, onCopy: { session.copy() })
         // The attributes are in a window of their own above the bar, which is told when the card
         // wants another size and when the window or the state change.
-        let panel = AttributeLayerPanel(editor: window, state: state)
+        let panel = AttributeLayerPanel(editor: window, state: state, auto: auto)
         let layer = AttributeLayerController(
-            window: window, state: state, anchors: content, presenter: panel)
-        panel.onSizeChange = { [weak layer] in layer?.refreshSoon() }
+            window: window, state: state, anchors: content, presenter: panel, auto: auto)
+        panel.onSizeChange = { [weak layer] in layer?.refresh() }
+        panel.onCommittedSize = { [weak layer] size in layer?.noteCommittedSize(size) }
         self.layer = layer
         super.init()
 
@@ -128,6 +130,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         window.collectionBehavior = Self.collectionBehavior
         window.contentView = content
         window.commands = { [session] in session.commands }
+        window.smartCard = { [weak self] in self?.auto }
         window.delegate = self
         window.setFrame(frame, display: false)
         window.makeKeyAndOrderFront(nil)
@@ -200,6 +203,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         layer.close()
         window.delegate = nil
         window.commands = nil
+        window.smartCard = nil
         // Once: the window can only close once, but the launcher must not be told twice.
         let onClose = onClose
         self.onClose = nil

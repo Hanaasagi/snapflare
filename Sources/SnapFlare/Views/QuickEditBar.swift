@@ -31,6 +31,7 @@ struct QuickEditBar: View {
     /// Told where the buttons of the tools are, in the coordinates of this view with the origin at
     /// its top left, when the bar is laid out and whenever they move.
     let onToolFrames: ([EditorTool: CGRect]) -> Void
+    let onSmartFrame: (CGRect) -> Void
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -50,7 +51,8 @@ struct QuickEditBar: View {
         state: EditorState, qr: QRCodeScan = QRCodeScan(), auto: AutoMosaic,
         onPin: @escaping () -> Void,
         onCancel: @escaping () -> Void, onConfirm: @escaping () -> Void,
-        onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in }
+        onToolFrames: @escaping ([EditorTool: CGRect]) -> Void = { _ in },
+        onSmartFrame: @escaping (CGRect) -> Void = { _ in }
     ) {
         self.state = state
         self.qr = qr
@@ -59,6 +61,7 @@ struct QuickEditBar: View {
         self.onCancel = onCancel
         self.onConfirm = onConfirm
         self.onToolFrames = onToolFrames
+        self.onSmartFrame = onSmartFrame
     }
 
     /// White in the light appearance, and the color of a window in the dark one, as the card of
@@ -82,6 +85,7 @@ struct QuickEditBar: View {
                 .background(ToolFrameReporter(tool: tool, space: Self.space))
                 if tool == .mosaic {
                     AutoMosaicButton(state: auto.buttonState, action: { auto.buttonTapped() })
+                        .background(SmartButtonFrameReporter(space: Self.space))
                     QRCodeButton(state: qr.buttonState, action: { qr.toggle() })
                 }
             }
@@ -121,6 +125,9 @@ struct QuickEditBar: View {
         }
         .coordinateSpace(name: Self.space)
         .onPreferenceChange(ToolFramesKey.self, perform: onToolFrames)
+        .onPreferenceChange(SmartButtonFrameKey.self) { frame in
+            if let frame { onSmartFrame(frame) }
+        }
         .fixedSize()
     }
 
@@ -155,7 +162,8 @@ extension QuickEditBar {
             onPin: { [weak controller] in controller?.pin() },
             onCancel: { [weak controller] in controller?.cancel() },
             onConfirm: { [weak controller] in controller?.confirm() },
-            onToolFrames: { [weak controller] frames in controller?.setToolFrames(frames) })
+            onToolFrames: { [weak controller] frames in controller?.setToolFrames(frames) },
+            onSmartFrame: { [weak controller] frame in controller?.setSmartButtonFrame(frame) })
     }
 }
 
