@@ -41,6 +41,7 @@ private final class Fake: @unchecked Sendable {
             pickFolder: { [self] in picked },
             reveal: { [self] in revealed.append($0) },
             recents: recents, quickEdit: quickEdit, menuBar: menuBar,
+            language: .preview(),
             quit: { [self] in quits += 1 })
     }
 }

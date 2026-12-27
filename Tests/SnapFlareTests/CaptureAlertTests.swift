@@ -6,6 +6,7 @@ import Testing
 /// The alerts are only built here, never shown. A localization key that is missing from the
 /// catalog would show up on screen as the key itself, so each test checks that no text still looks
 /// like one.
+@MainActor
 @Suite("CaptureAlert")
 struct CaptureAlertTests {
     private func localized(_ key: String) -> String {
@@ -381,8 +382,14 @@ struct CaptureAlertTests {
         let content = CaptureAlert.shortenRetention(days: 3, count: 5).content
 
         expectResolved(content)
-        #expect(content.title == SettingsText.shortenTitle(days: 3))
-        #expect(content.message == SettingsText.shortenMessage(count: 5))
+        #expect(
+            content.title
+                == SettingsText.shortenTitle(
+                    days: 3, locale: LanguageStore.shared.snapshot.uiLocale))
+        #expect(
+            content.message
+                == SettingsText.shortenMessage(
+                    count: 5, locale: LanguageStore.shared.snapshot.uiLocale))
         #expect(content.title.contains("3"))
         #expect(content.message.contains("5"))
         #expect(
@@ -399,7 +406,10 @@ struct CaptureAlertTests {
 
         expectResolved(content)
         #expect(content.title == localized("alert.clearRecents.title"))
-        #expect(content.message == SettingsText.clearMessage(count: 5))
+        #expect(
+            content.message
+                == SettingsText.clearMessage(
+                    count: 5, locale: LanguageStore.shared.snapshot.uiLocale))
         #expect(content.message.contains("5"))
         #expect(
             content.buttons == [

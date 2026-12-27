@@ -32,8 +32,10 @@ extension SelectionRunner {
                 // switched to one; they are shown only while that is what it is for.
                 surface: SelectionOverlayController(
                     mode: mode, displays: displays,
-                    hint: mode == .region ? SelectionText.scrollHint(locale: .current) : nil,
-                    purpose: purpose),
+                    hint: mode == .region
+                        ? SelectionText.scrollHint(locale: LanguageStore.shared.snapshot.uiLocale)
+                        : nil,
+                    purpose: purpose, locale: LanguageStore.shared.snapshot.uiLocale),
                 escape: .live, focus: .live, triggers: .live, hoverTimer: .live,
                 purpose: purpose, switchKey: switching.map { .live(under: $0.modifiers) },
                 quickEdit: quickEdit, preferences: preferences,
@@ -41,7 +43,10 @@ extension SelectionRunner {
             // Show a toast (same style as the launch notice) when the user copies a pixel color.
             session.onColorCopied = { colorString in
                 Task { @MainActor in
-                    let title = String(localized: "magnifier.toast.copied", bundle: .snapflare)
+                    let locale = LanguageStore.shared.snapshot.uiLocale
+                    let title = String(
+                        localized: "magnifier.toast.copied",
+                        bundle: .snapflare(matching: locale), locale: locale)
                     let notice = LaunchNoticeController(
                         panel: LaunchNoticePanel(), scheduler: MainScheduler(),
                         text: { title },

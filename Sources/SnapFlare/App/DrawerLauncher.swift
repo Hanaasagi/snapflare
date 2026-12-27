@@ -11,6 +11,9 @@ import AppKit
 final class DrawerLauncher {
     private let controller: DrawerController
     private let panel: DrawerPanel
+    private let content: DrawerContentView
+    /// Keeps the drawer in the app's language (F-009, ADR-057).
+    private var languageBinding: LanguageBinding?
 
     /// - Parameters:
     ///   - recents: The recent screenshots the drawer shows and acts on.
@@ -45,10 +48,16 @@ final class DrawerLauncher {
                 isCapturing: isCapturing, reduceMotion: reduceMotion,
                 now: { ProcessInfo.processInfo.systemUptime }, date: { Date() },
                 dismissOthers: dismissOthers))
-        panel.contentView = DrawerContentView(
-            controller: controller, thumbnails: thumbnails, shortcut: captureShortcut)
+        let content = DrawerContentView(
+            controller: controller, thumbnails: thumbnails, shortcut: captureShortcut,
+            locale: LanguageStore.shared.snapshot.uiLocale)
+        panel.contentView = content
         self.controller = controller
         self.panel = panel
+        self.content = content
+        languageBinding = LanguageBinding { [weak content] locale in
+            content?.applyLocale(locale)
+        }
     }
 
     /// The shortcut of the drawer: opens it, or closes it when it is open.

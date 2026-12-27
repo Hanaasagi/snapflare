@@ -106,7 +106,7 @@ struct DrawerContentViewTests {
         #expect(h.content.subviews.count == 3)
         #expect(type(of: h.content.subviews[0]) == type(of: made))
         #expect(h.content.subviews[1] === h.content.strip)
-        #expect(h.content.subviews[2] is NSHostingView<DrawerEmptyCard>)
+        #expect(h.content.subviews[2] is NSHostingView<LanguageRoot<DrawerEmptyCard>>)
         #expect(background(of: h.content) == nil)
         // The sheet is cut to the corner of the drawer, as the material is.
         #if compiler(>=6.2)

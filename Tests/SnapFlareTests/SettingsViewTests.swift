@@ -317,12 +317,16 @@ struct SettingsViewTests {
     }
 
     private static let fivePresets = ["1 day", "7 days", "30 days", "60 days", "90 days"]
+    /// The language pop-up the General page also has (F-009, ADR-057): "follow the system"
+    /// and the shipped languages, each under its own name.
+    private static let languageMenu = PopUp(
+        titles: ["Follow System", "English", "简体中文"], chosen: "Follow System")
 
     @Test("the page asks how long recent screenshots are kept with one pop-up of five, 7 chosen")
     func daysMenu() {
         let menus = popUps(of: GeneralSettingsView(settings: .preview()))
 
-        #expect(menus == [PopUp(titles: Self.fivePresets, chosen: "7 days")])
+        #expect(menus == [PopUp(titles: Self.fivePresets, chosen: "7 days"), Self.languageMenu])
     }
 
     @Test("the pop-up shows the days that are in effect, whichever of the five they are")
@@ -330,7 +334,9 @@ struct SettingsViewTests {
         for (days, title) in [(1, "1 day"), (30, "30 days"), (90, "90 days")] {
             let page = GeneralSettingsView(settings: .preview(recents: .preview(days: days)))
             #expect(
-                popUps(of: page) == [PopUp(titles: Self.fivePresets, chosen: title)],
+                popUps(of: page) == [
+                    PopUp(titles: Self.fivePresets, chosen: title), Self.languageMenu,
+                ],
                 "\(days) days")
         }
     }
@@ -343,8 +349,15 @@ struct SettingsViewTests {
             popUps(of: page) == [
                 PopUp(
                     titles: ["1 day", "7 days", "14 days", "30 days", "60 days", "90 days"],
-                    chosen: "14 days")
+                    chosen: "14 days"),
+                Self.languageMenu,
             ])
+    }
+
+    @Test("the page offers the language: follow the system and the shipped languages")
+    func languageMenu() {
+        let menus = popUps(of: GeneralSettingsView(settings: .preview()))
+        #expect(menus.last == Self.languageMenu)
     }
 
     @Test("a page built again from the view it was built from shows the days in effect now")

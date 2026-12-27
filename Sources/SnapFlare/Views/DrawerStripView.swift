@@ -44,11 +44,11 @@ final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
         var minute: Int
     }
 
-    private typealias Tile = NSHostingView<DrawerTileContent>
+    private typealias Tile = NSHostingView<LanguageRoot<DrawerTileContent>>
 
     private let controller: DrawerController
     private let thumbnails: RecentThumbnails
-    private let locale: Locale
+    private var locale: Locale
     private let now: @MainActor () -> Date
 
     private var tiles: [Int: Tile] = [:]
@@ -111,7 +111,13 @@ final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
     func slotFrame(_ index: Int) -> CGRect? { tiles[index]?.frame }
 
     /// What a tile was last given to draw, for a tile that has a hosting view.
-    func shown(at index: Int) -> DrawerTileContent? { tiles[index]?.rootView }
+    func shown(at index: Int) -> DrawerTileContent? { tiles[index]?.rootView.content }
+
+    /// Speaks the app's language for the tooltips and VoiceOver, which are asked again
+    /// on hover and on demand (F-009, ADR-057). The tiles themselves follow LanguageRoot.
+    func applyLocale(_ locale: Locale) {
+        self.locale = locale
+    }
 
     /// Puts the tiles where the controller says the row is, and gives each what to show. It is
     /// called whenever something that is drawn changes, and for every frame of an animation.
@@ -139,9 +145,11 @@ final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
                 isChecked: controller.checked == record.id, minute: minute)
             if looks[index] != look {
                 looks[index] = look
-                hosting.rootView = DrawerTileContent(
-                    record: record, picture: picture, isSelected: look.isSelected,
-                    buttons: look.buttons, isChecked: look.isChecked, now: now())
+                hosting.rootView = LanguageRoot {
+                    DrawerTileContent(
+                        record: record, picture: picture, isSelected: look.isSelected,
+                        buttons: look.buttons, isChecked: look.isChecked, now: now())
+                }
             }
         }
         prefetch(around: range, records: records)
@@ -164,7 +172,9 @@ final class DrawerStripView: NSView, NSViewToolTipOwner, NSDraggingSource {
             spare.popLast()
             ?? {
                 let hosting = Tile(
-                    rootView: DrawerTileContent(record: record, picture: nil, now: now()))
+                    rootView: LanguageRoot {
+                        DrawerTileContent(record: record, picture: nil, now: now())
+                    })
                 // The frame is the strip's to set, and no event is the tile's to take.
                 hosting.sizingOptions = []
                 addSubview(hosting)

@@ -42,6 +42,8 @@ final class GeneralSettings: ObservableObject {
     let quickEdit: QuickEditSettings
     /// The section of the page about keeping an icon of the app in the menu bar (F-022).
     let menuBar: MenuBarSettings
+    /// The language the whole app speaks, shared with every window (F-009, ADR-057).
+    let language: LanguageStore
 
     private let resolver: ScreenshotLocation
     private let setFolder: @MainActor (String?) -> Void
@@ -66,6 +68,7 @@ final class GeneralSettings: ObservableObject {
         recents: RecentsSettings,
         quickEdit: QuickEditSettings,
         menuBar: MenuBarSettings,
+        language: LanguageStore,
         quit: @escaping @MainActor () -> Void = {}
     ) {
         self.resolver = resolver
@@ -75,6 +78,7 @@ final class GeneralSettings: ObservableObject {
         self.recents = recents
         self.quickEdit = quickEdit
         self.menuBar = menuBar
+        self.language = language
         quitApp = quit
         location = Self.describe(resolver.resolution())
     }
@@ -145,14 +149,14 @@ extension GeneralSettings {
     ///     item follows the same one.
     static func live(
         location: ScreenshotLocation, preferences: AppPreferences, recents: RecentsSettings,
-        quickEdit: QuickEditSettings, menuBar: MenuBarSettings
+        quickEdit: QuickEditSettings, menuBar: MenuBarSettings, language: LanguageStore
     ) -> GeneralSettings {
         GeneralSettings(
             location: location,
             setFolder: { preferences.setScreenshotFolder($0) },
             pickFolder: runFolderPanel,
             reveal: { NSWorkspace.shared.open($0) },
-            recents: recents, quickEdit: quickEdit, menuBar: menuBar,
+            recents: recents, quickEdit: quickEdit, menuBar: menuBar, language: language,
             quit: { NSApp.terminate(nil) })
     }
 

@@ -30,6 +30,8 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
     /// The layer of the attributes above the bar, which goes when the window does.
     private let layer: AttributeLayerController
     private var onClose: (() -> Void)?
+    /// Keeps the window title in the app's language (F-009, ADR-057).
+    private var languageBinding: LanguageBinding?
 
     /// - Parameters:
     ///   - openCount: How many editor windows are open already, so that this one is not exactly on
@@ -111,10 +113,13 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         self.session = session
         let content = EditorContentView(
             shot: shot, state: state, auto: auto, qr: qr, chrome: chrome,
+            locale: LanguageStore.shared.snapshot.uiLocale,
             onSave: { session.save() }, onCopy: { session.copy() })
         // The attributes are in a window of their own above the bar, which is told when the card
         // wants another size and when the window or the state change.
-        let panel = AttributeLayerPanel(editor: window, state: state, auto: auto)
+        let panel = AttributeLayerPanel(
+            editor: window, state: state, auto: auto,
+            locale: LanguageStore.shared.snapshot.uiLocale)
         let layer = AttributeLayerController(
             window: window, state: state, anchors: content, presenter: panel, auto: auto)
         panel.onSizeChange = { [weak layer] in layer?.refresh() }
@@ -122,7 +127,9 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
         self.layer = layer
         super.init()
 
-        window.title = String(localized: "editor.window.title", bundle: .snapflare)
+        languageBinding = LanguageBinding { [weak window] locale in
+            window?.title = RecentsText.string("editor.window.title", locale: locale)
+        }
         window.contentMinSize = EditorGeometry.minimumContent(for: chrome)
         window.isReleasedWhenClosed = false
         window.isRestorable = false

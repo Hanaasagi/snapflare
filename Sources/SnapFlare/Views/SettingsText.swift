@@ -104,28 +104,28 @@ enum SettingsText {
     /// English tells one day from several; the key has a plural for it.
     ///
     /// - Parameters:
-    ///   - bundle: Where the text comes from. The app's own bundle chooses the language; a test
+    ///   - bundle: Where the text comes from. Nil looks up in the language of `locale`; a test
     ///     passes the bundle of one language.
     ///   - locale: How the number is written and which plural rules apply.
     static func shortenTitle(
-        days: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+        days: Int, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
         String(
             localized: "alert.shortenRetention.title",
             defaultValue: "Keep recent screenshots for \(days) days?",
-            bundle: bundle, locale: locale)
+            bundle: bundle ?? .snapflare(matching: locale), locale: locale)
     }
 
     /// What the question says about the screenshots that go now: how many, that this cannot be
     /// undone, and that the files the user saved stay. `bundle` and `locale` are as above.
     static func shortenMessage(
-        count: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+        count: Int, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
         String(
             localized: "alert.shortenRetention.message",
             defaultValue:
                 "\(count) recent screenshots are older than that and will be deleted now. This can’t be undone. Screenshots you saved to a folder are not affected.",
-            bundle: bundle, locale: locale)
+            bundle: bundle ?? .snapflare(matching: locale), locale: locale)
     }
 
     // MARK: - Clearing the recent screenshots
@@ -134,12 +134,12 @@ enum SettingsText {
     /// for them are moved to the Trash (which is what deleting one from the drawer does as well),
     /// and that the copies SnapFlare keeps cannot be had back. `bundle` and `locale` are as above.
     static func clearMessage(
-        count: Int, bundle: Bundle = .snapflare, locale: Locale = .current
+        count: Int, bundle: Bundle? = nil, locale: Locale = .current
     ) -> String {
         String(
             localized: "alert.clearRecents.message",
             defaultValue:
                 "\(count) recent screenshots will be deleted. The screenshot files saved for them are moved to the Trash, so you can put them back. SnapFlare’s own copies can’t be recovered.",
-            bundle: bundle, locale: locale)
+            bundle: bundle ?? .snapflare(matching: locale), locale: locale)
     }
 }

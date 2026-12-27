@@ -1083,7 +1083,7 @@ struct EditorContentViewTests {
         try view.mouseMoved(with: moved(view, to: inThePanel))
         #expect(!view.isPanelHeld)
 
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
         #expect(view.isPanelHeld)
         // The open panel is a sheet, so this window is not the one in front, and the pointer is
         // not in it.
@@ -1130,7 +1130,7 @@ struct EditorContentViewTests {
         let (view, state, window) = makeWindowed(picker: picker)
         defer { withExtendedLifetime(window) {} }
 
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
 
         #expect(picker.shown.count == 1)
         #expect(picker.shown.first?.window === window)
@@ -1151,7 +1151,7 @@ struct EditorContentViewTests {
         let (view, _) = make(
             picker: picker, memory: EditorStyleMemory(defaults: temporary.defaults))
 
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
 
         #expect(picker.shown.map(\.folder) == [folder])
     }
@@ -1169,7 +1169,7 @@ struct EditorContentViewTests {
         let (view, state) = make(
             picker: picker, memory: memory,
             customImageLoad: { read in read == url ? picture : nil })
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
 
         picker.pick(url)
         for _ in 0..<10 { await Task.yield() }
@@ -1179,7 +1179,7 @@ struct EditorContentViewTests {
         #expect(!picker.isShowing)
         // The folder is the one that the next panel starts in.
         #expect(memory.customImageFolder()?.standardizedFileURL == folder.url.standardizedFileURL)
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
         #expect(
             picker.shown.last?.folder?.standardizedFileURL == folder.url.standardizedFileURL)
     }
@@ -1188,7 +1188,7 @@ struct EditorContentViewTests {
     func cancelledPanel() async {
         let picker = FakeImagePicker()
         let (view, state) = make(picker: picker)
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
         #expect(view.isPanelHeld)
 
         picker.cancel()
@@ -1205,7 +1205,7 @@ struct EditorContentViewTests {
         let picker = FakeImagePicker()
         let (view, _, window) = makeWindowed(picker: picker)
         defer { withExtendedLifetime(window) {} }
-        view.decorationPanel.rootView.pickCustomImage()
+        view.decorationPanel.rootView.content.pickCustomImage()
 
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
         #expect(picker.dismissals == 0)

@@ -24,14 +24,16 @@ import SwiftUI
 /// as the panel comes out: the panel is a rectangle, and has no handle at its side. It goes back
 /// when the pointer leaves it.
 final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring {
-    let mainBar: NSHostingView<EditorMainBar>
+    /// The language the overlays speak (F-009, ADR-057).
+    private let locale: Locale
+    let mainBar: NSHostingView<LanguageRoot<EditorMainBar>>
     /// What is behind the bar: the window is moved and zoomed from the part of the bar that has
     /// no button.
     let barDrag: EditorBarDragView
     let scrollView: EditorScrollView
     /// The panel of the decoration, at the right edge of the window and under the bar. It is out
     /// while `EditorState.isDecorationPanelOpen`, and hidden, past the edge, while it is not.
-    let decorationPanel: NSHostingView<DecorationPanel>
+    let decorationPanel: NSHostingView<LanguageRoot<DecorationPanel>>
     /// The handle at the right edge of the window, under the panel. It is not there with the crop
     /// tool on.
     let edgeHandle: EdgeHandleView
@@ -104,7 +106,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     @MainActor
     init(
         shot: Shot, state: EditorState, auto: AutoMosaic, qr: QRCodeScan = QRCodeScan(),
-        chrome: EditorChrome = .standard,
+        chrome: EditorChrome = .standard, locale: Locale = .current,
         onSave: @escaping () -> Void, onCopy: @escaping () -> Void,
         imagePicker: any CustomImagePicking = SystemImagePicker(),
         scheduler: any Scheduler = MainScheduler(),
@@ -113,6 +115,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         }
     ) {
         self.state = state
+        self.locale = locale
         self.imagePicker = imagePicker
         self.scheduler = scheduler
         self.reduceMotion = reduceMotion
@@ -124,24 +127,30 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         let smartFrame = CurrentValueSubject<CGRect?, Never>(nil)
         self.smartFrame = smartFrame
         mainBar = NSHostingView(
-            rootView: EditorMainBar(
-                state: state, auto: auto, qr: qr, chrome: chrome, onSave: onSave, onCopy: onCopy,
-                onToolFrames: { toolFrames.send($0) },
-                onSmartFrame: { smartFrame.send($0) }))
+            rootView: LanguageRoot {
+                EditorMainBar(
+                    state: state, auto: auto, qr: qr, chrome: chrome, onSave: onSave,
+                    onCopy: onCopy,
+                    onToolFrames: { toolFrames.send($0) },
+                    onSmartFrame: { smartFrame.send($0) })
+            })
         // The bar is under the title bar of the window, which would make it a safe area that the
         // bar keeps its buttons out of: the top of every button would not be one (probe).
         mainBar.safeAreaRegions = []
         barDrag = EditorBarDragView()
         // The panel has the size it is given, and does not ask the window for any.
-        let panel = NSHostingView(rootView: DecorationPanel(state: state))
         // The open panel is a sheet of the window the panel is in, and starts in the folder that
         // the last picture was chosen from; the state reads the file that is chosen, keeps the
-        // folder for the next time, and makes the picture the background.
-        panel.rootView.pickCustomImage = { [weak panel] in
+        // folder for the next time, and makes the picture the background. The closure is set on
+        // the panel before it is wrapped, so the wrapper keeps holding the configured panel.
+        var decoration = DecorationPanel(state: state)
+        let panel = NSHostingView(rootView: LanguageRoot { decoration })
+        decoration.pickCustomImage = { [weak panel] in
             imagePicker.show(startingIn: state.customImageFolder, over: panel?.window) {
                 state.chooseCustomImage(at: $0)
             }
         }
+        panel.rootView = LanguageRoot { decoration }
         // PARKED (custom color entry): what the swatch did when it asked for a color. The color
         // panel started from the color the user chose last, and every color that was picked there
         // was the background, as it was picked.
@@ -156,16 +165,16 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
         //         }))
         panel.sizingOptions = []
         decorationPanel = panel
-        let handle = EdgeHandleView()
+        let handle = EdgeHandleView(locale: locale)
         handle.onPress = { reveal.handleClicked() }
         edgeHandle = handle
         // How much the veil dims the picture is what the picture calls for, taken once, here.
         let overlay = AutoMosaicOverlayView(
-            auto: auto, dim: AutoMosaicVeilDim(picture: shot.image))
+            auto: auto, dim: AutoMosaicVeilDim(picture: shot.image), locale: locale)
         self.overlay = overlay
-        let cropOverlay = EditorCropOverlayView(state: state)
+        let cropOverlay = EditorCropOverlayView(state: state, locale: locale)
         self.cropOverlay = cropOverlay
-        let qrOverlay = QRCodeOverlayView(scan: qr, scheduler: scheduler)
+        let qrOverlay = QRCodeOverlayView(scan: qr, locale: locale, scheduler: scheduler)
         self.qrOverlay = qrOverlay
         // The canvas sets the pointer over its whole area, also under the capsule of the overlay,
         // the buttons of the crop, the badges and the card of the QR codes, the panel and the

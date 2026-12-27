@@ -57,7 +57,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     private(set) var look = PinLook() {
         didSet {
             guard look != oldValue else { return }
-            hostingView.rootView = PinView(picture: picture, look: look)
+            hostingView.rootView = LanguageRoot { PinView(picture: picture, look: look) }
         }
     }
 
@@ -92,7 +92,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
 
     private let picture: PinPicture
     private let makePromise: () -> NSFilePromiseProvider
-    private let hostingView: NSHostingView<PinView>
+    private let hostingView: NSHostingView<LanguageRoot<PinView>>
     private var trackingArea: NSTrackingArea?
 
     /// A wheel that pauses for this long starts a new zoom gesture.
@@ -110,7 +110,7 @@ final class PinContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     init(picture: PinPicture, makePromise: @escaping () -> NSFilePromiseProvider) {
         self.picture = picture
         self.makePromise = makePromise
-        hostingView = NSHostingView(rootView: PinView(picture: picture))
+        hostingView = NSHostingView(rootView: LanguageRoot { PinView(picture: picture) })
         super.init(frame: NSRect(origin: .zero, size: picture.imageSize))
         hostingView.frame = bounds
         hostingView.autoresizingMask = [.width, .height]

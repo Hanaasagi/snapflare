@@ -67,6 +67,7 @@ enum CaptureAlert {
     /// `shortcut` is as above.
     case hotKeyTakenBySystem(HotKeyBinding, shortcut: String? = nil)
 
+    @MainActor
     var content: Content {
         switch self {
         case .permissionNeeded:
@@ -131,8 +132,8 @@ enum CaptureAlert {
             )
         case .shortenRetention(let days, let count):
             return Content(
-                title: SettingsText.shortenTitle(days: days),
-                message: SettingsText.shortenMessage(count: count),
+                title: SettingsText.shortenTitle(days: days, locale: Self.locale),
+                message: SettingsText.shortenMessage(count: count, locale: Self.locale),
                 buttons: [
                     Self.text("alert.shortenRetention.delete"), Self.text("alert.button.cancel"),
                 ]
@@ -140,7 +141,7 @@ enum CaptureAlert {
         case .clearRecents(let count):
             return Content(
                 title: Self.text("alert.clearRecents.title"),
-                message: SettingsText.clearMessage(count: count),
+                message: SettingsText.clearMessage(count: count, locale: Self.locale),
                 buttons: [
                     Self.text("alert.clearRecents.clear"), Self.text("alert.button.cancel"),
                 ]
@@ -166,10 +167,11 @@ enum CaptureAlert {
 
     /// What the alert that says Screen Recording is needed says, with its icon in the middle. The
     /// words are the user's language, or those of `locale` for a preview.
+    @MainActor
     static func permissionContent(locale: Locale? = nil) -> Content {
+        let language = locale ?? Self.locale
         func text(_ key: String.LocalizationValue) -> String {
-            guard let locale else { return Self.text(key) }
-            return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
+            String(localized: key, bundle: .snapflare(matching: language), locale: language)
         }
         return Content(
             title: text("alert.permission.title"),
@@ -178,6 +180,7 @@ enum CaptureAlert {
             centersIcon: true)
     }
 
+    @MainActor
     private static func failureContent(for error: Error) -> Content {
         let ok = [text("alert.button.ok")]
         if error as? CaptureEngine.Failure == .displayNotFound {
@@ -213,6 +216,7 @@ enum CaptureAlert {
     /// What a failed save says: the folder, the reason from the system and, when the system
     /// refused to write there, how to allow it. `message` is the key of the text, which differs
     /// in whether the screenshot is on the clipboard.
+    @MainActor
     private static func saveFailureContent(
         for failure: SaveFailure, message key: String.LocalizationValue = "alert.saveFailed.message"
     ) -> Content {
@@ -226,8 +230,14 @@ enum CaptureAlert {
             buttons: [text("alert.button.ok")])
     }
 
+    /// The language the app speaks now, so an alert raised after a change speaks it too
+    /// (F-009, ADR-057).
+    @MainActor
+    private static var locale: Locale { LanguageStore.shared.snapshot.uiLocale }
+
+    @MainActor
     private static func text(_ key: String.LocalizationValue) -> String {
-        String(localized: key, bundle: .snapflare)
+        String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
     }
 }
 

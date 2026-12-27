@@ -164,6 +164,7 @@ final class ThumbnailController {
         let view = ThumbnailContentView(shot: request.shot) { [self] in
             makePromise(for: request)
         }
+        view.locale = LanguageStore.shared.snapshot.uiLocale
         view.onHoverChanged = { [weak self] hovering in
             self?.handle(hovering ? .cursorEntered : .cursorExited, from: generation)
         }

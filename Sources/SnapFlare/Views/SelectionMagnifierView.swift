@@ -357,11 +357,12 @@ final class SelectionMagnifierView: NSView {
 
         // Key-row values
         keyFRow.value.string = s.colorFormat.abbreviation
-        let copiedLabel = String(localized: "magnifier.copied", bundle: .snapflare)
+        let copiedLabel = RecentsText.string("magnifier.copied", locale: locale)
         keyCRow.value.string = s.isCopied ? copiedLabel : ""
         keyRRow.value.string = SelectionText.ratioLabel(s.ratio, locale: locale)
-        let scrollLabel = String(localized: "magnifier.key.scroll.label", bundle: .snapflare)
-        let regionLabel = String(localized: "magnifier.key.scroll.label.region", bundle: .snapflare)
+        let scrollLabel = RecentsText.string("magnifier.key.scroll.label", locale: locale)
+        let regionLabel = RecentsText.string(
+            "magnifier.key.scroll.label.region", locale: locale)
         keySpaceRow.label.string = s.purpose == .scrollingCapture ? regionLabel : scrollLabel
 
         // Dim R, C, and Space rows while dragging (all three are locked during an active drag).

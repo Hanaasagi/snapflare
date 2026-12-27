@@ -70,11 +70,19 @@ final class PinController {
 
     private let pinning: any ThumbnailPinning
     private let clipboard: ClipboardWriter
+    /// Keeps the menu and tooltips of every pin in the app's language (F-009, ADR-057).
+    private var languageBinding: LanguageBinding?
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "pin")
 
     private init(pinning: any ThumbnailPinning, clipboard: ClipboardWriter = ClipboardWriter()) {
         self.pinning = pinning
         self.clipboard = clipboard
+        // The menu and the tooltips are asked again when the menu opens and the pointer
+        // hovers, so giving each view the locale is enough; they are not cached strings. The
+        // picture and its SwiftUI labels follow LanguageRoot.
+        languageBinding = LanguageBinding { [weak self] locale in
+            self?.entries.values.forEach { $0.view.locale = locale }
+        }
         // The controller lives as long as the app, so this observer is never removed.
         NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -116,6 +124,7 @@ final class PinController {
         let view = PinContentView(picture: picture) { [self] in
             makePromise(for: picture, onFailure: request.onDragFailure)
         }
+        view.locale = LanguageStore.shared.snapshot.uiLocale
         let panel = PinPanel(
             contentRect: start ?? frame, styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false)

@@ -26,7 +26,7 @@ final class DrawerContentView: NSView {
     /// The glass under the strip and the card, when the drawer is made of glass.
     private let glassSheet: (any DrawerGlassSheet)?
     private let border = BorderView()
-    private let emptyCard: NSHostingView<DrawerEmptyCard>
+    private let emptyCard: NSHostingView<LanguageRoot<DrawerEmptyCard>>
 
     /// - Parameters:
     ///   - shortcut: How the shortcut that starts a capture is written, asked each time the
@@ -43,7 +43,7 @@ final class DrawerContentView: NSView {
         self.shortcut = shortcut
         strip = DrawerStripView(
             controller: controller, thumbnails: thumbnails, locale: locale, now: now)
-        emptyCard = NSHostingView(rootView: DrawerEmptyCard(shortcut: shortcut()))
+        emptyCard = NSHostingView(rootView: LanguageRoot { DrawerEmptyCard(shortcut: shortcut()) })
         let sheet = glass ? DrawerGlass.makeView(cornerRadius: Self.cornerRadius) : nil
         glassSheet = sheet
         usesGlass = sheet != nil
@@ -79,7 +79,13 @@ final class DrawerContentView: NSView {
     var glassStyle: DrawerGlass.Style? { glassSheet?.style }
 
     /// The shortcut the empty card names now.
-    var emptyCardShortcut: String? { emptyCard.rootView.shortcut }
+    var emptyCardShortcut: String? { emptyCard.rootView.content.shortcut }
+
+    /// Speaks the app's language for the strip's tooltips and VoiceOver (F-009,
+    /// ADR-057). The tiles and the empty card follow LanguageRoot.
+    func applyLocale(_ locale: Locale) {
+        strip.applyLocale(locale)
+    }
 
     /// Shows what the controller says: the strip, or the card when there is nothing to put on it,
     /// and on the glass that suits it.
@@ -90,8 +96,8 @@ final class DrawerContentView: NSView {
         glassSheet?.style = DrawerGlass.style(isEmpty: isEmpty)
         if isEmpty {
             let current = shortcut()
-            if emptyCard.rootView.shortcut != current {
-                emptyCard.rootView = DrawerEmptyCard(shortcut: current)
+            if emptyCard.rootView.content.shortcut != current {
+                emptyCard.rootView = LanguageRoot { DrawerEmptyCard(shortcut: current) }
             }
         }
         strip.update()

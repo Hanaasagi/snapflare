@@ -31,7 +31,7 @@ final class ThumbnailContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
 
     private let shot: Shot
     private let makePromise: () -> NSFilePromiseProvider
-    private let hostingView: NSHostingView<ThumbnailView>
+    private let hostingView: NSHostingView<LanguageRoot<ThumbnailView>>
     private var trackingArea: NSTrackingArea?
     private var pressStart: NSPoint?
     private var pressedButton: Button?
@@ -48,7 +48,7 @@ final class ThumbnailContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     init(shot: Shot, makePromise: @escaping () -> NSFilePromiseProvider) {
         self.shot = shot
         self.makePromise = makePromise
-        hostingView = NSHostingView(rootView: ThumbnailView(shot: shot))
+        hostingView = NSHostingView(rootView: LanguageRoot { ThumbnailView(shot: shot) })
         let size = ThumbnailGeometry.boxSize(for: shot.pointSize)
         super.init(frame: NSRect(origin: .zero, size: size))
         hostingView.frame = bounds
@@ -66,7 +66,7 @@ final class ThumbnailContentView: NSView, NSDraggingSource, NSViewToolTipOwner {
     func setHovering(_ hovering: Bool) {
         guard hovering != isHovering else { return }
         isHovering = hovering
-        hostingView.rootView = ThumbnailView(shot: shot, isHovering: hovering)
+        hostingView.rootView = LanguageRoot { ThumbnailView(shot: shot, isHovering: hovering) }
     }
 
     // MARK: Events

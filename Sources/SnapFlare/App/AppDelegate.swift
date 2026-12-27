@@ -56,11 +56,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether the menu bar keeps an icon of SnapFlare (F-022): the General page has the switch,
     /// and the status item follows it at once.
     private lazy var menuBar = MenuBarSettings.live(preferences: preferences)
+    /// The language the whole app speaks, shared by every window (F-009, ADR-057).
+    private let language = LanguageStore.shared
     /// The General page: the folder screenshots are saved in, how long the recent screenshots
     /// are kept, whether a selection is edited in place, and whether the menu bar keeps an icon.
     lazy var general = GeneralSettings.live(
         location: location, preferences: preferences, recents: retention,
-        quickEdit: quickEdit, menuBar: menuBar)
+        quickEdit: quickEdit, menuBar: menuBar, language: language)
     /// The shortcut page: the shortcuts of the four captures and of the drawer. The popover names
     /// the full-screen one too.
     lazy var shortcuts = ShortcutSettings(
@@ -85,6 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         perform: { [unowned self] in performMenu($0) })
     /// The switch, watched: a change is in effect at once, without restarting the app.
     private var menuBarSubscription: AnyCancellable?
+    /// "Follow the system" looks again when the app comes forward (F-009, ADR-057).
+    private var languageSubscription: AnyCancellable?
     /// The crosshair and the front for a capture started from the menu: asked for as soon as the
     /// menu is done, before the pictures are frozen, so the pointer does not wait for the overlay.
     private let menuCaptureCursor = MenuCaptureCursor()
@@ -303,6 +307,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menuBarSubscription = menuBar.$isOn.sink { [unowned self] in
             menuBarController.setVisible($0)
         }
+
+        // "Follow the system" looks again when the app comes forward, in case the system
+        // language changed while it was away. A fixed choice resolves to the same language, so
+        // nothing is published then.
+        languageSubscription = NotificationCenter.default
+            .publisher(for: NSApplication.didBecomeActiveNotification)
+            .sink { [language] _ in language.refresh() }
 
         // Warm the capture path, but only when that cannot show a permission prompt.
         if permission.status == .granted {

@@ -121,7 +121,7 @@ final class LaunchNoticeController {
     static func live() -> LaunchNoticeController {
         LaunchNoticeController(
             panel: LaunchNoticePanel(), scheduler: MainScheduler(),
-            text: { LaunchNoticeText.running(locale: .current) },
+            text: { LaunchNoticeText.running(locale: LanguageStore.shared.snapshot.uiLocale) },
             displays: Self.systemDisplays, mouse: { NSEvent.mouseLocation },
             reduceMotion: { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion },
             announce: Self.announceToVoiceOver)

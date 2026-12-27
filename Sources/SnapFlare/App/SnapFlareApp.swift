@@ -35,10 +35,12 @@ public struct SnapFlareApp: App {
         // .windowResizability(.contentSize)
 
         Settings {
-            SettingsView(
-                permission: appDelegate.permission, shortcuts: appDelegate.shortcuts,
-                general: appDelegate.general, about: .live,
-                onClose: { SettingsLauncher.live.settingsClosed() })
+            LanguageRoot {
+                SettingsView(
+                    permission: appDelegate.permission, shortcuts: appDelegate.shortcuts,
+                    general: appDelegate.general, about: .live,
+                    onClose: { SettingsLauncher.live.settingsClosed() })
+            }
         }
     }
 }

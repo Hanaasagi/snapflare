@@ -16,6 +16,7 @@ final class AppPreferences: @unchecked Sendable {
     static let permissionGuideShownKey = "permissionGuideShown"
     static let magnifierColorFormatKey = "magnifier.colorFormat"
     static let menuBarIconVisibleKey = "menuBarIconVisible"
+    static let uiLanguageKey = "uiLanguage"
 
     /// The key a shortcut is stored under: one for each action, so that a change to one never
     /// touches another.
@@ -45,6 +46,8 @@ final class AppPreferences: @unchecked Sendable {
         var magnifierColorFormat: MagnifierColorFormat
         /// Whether SnapFlare keeps an icon in the menu bar (F-022).
         var menuBarIconVisible: Bool
+        /// The language the interface speaks; "follow the system" until the user chooses.
+        var uiLanguage: LanguagePreference
     }
 
     private let defaults: UserDefaults
@@ -63,7 +66,8 @@ final class AppPreferences: @unchecked Sendable {
                 quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults),
                 permissionGuideShown: Self.permissionGuideShown(in: defaults),
                 magnifierColorFormat: Self.magnifierColorFormat(in: defaults),
-                menuBarIconVisible: Self.menuBarIconVisible(in: defaults)))
+                menuBarIconVisible: Self.menuBarIconVisible(in: defaults),
+                uiLanguage: Self.uiLanguage(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -156,6 +160,17 @@ final class AppPreferences: @unchecked Sendable {
         defaults.set(isVisible, forKey: Self.menuBarIconVisibleKey)
     }
 
+    /// The language the interface speaks (F-009, ADR-057). "Follow the system" until the user
+    /// chooses; a stored value that is not a known language means the same.
+    var uiLanguage: LanguagePreference {
+        values.withLock { $0.uiLanguage }
+    }
+
+    func setUiLanguage(_ language: LanguagePreference) {
+        values.withLock { $0.uiLanguage = language }
+        defaults.set(language.rawValue, forKey: Self.uiLanguageKey)
+    }
+
     // MARK: - Stored form
 
     /// "unset" for no shortcut, otherwise "<key code>:<Carbon modifier mask>".
@@ -209,6 +224,10 @@ final class AppPreferences: @unchecked Sendable {
     /// which for this one is on (F-022).
     private static func menuBarIconVisible(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: menuBarIconVisibleKey) as? Bool ?? true
+    }
+
+    private static func uiLanguage(in defaults: UserDefaults) -> LanguagePreference {
+        LanguagePreference(rawValue: defaults.string(forKey: uiLanguageKey) ?? "") ?? .system
     }
 
     private static func folder(in defaults: UserDefaults) -> String? {

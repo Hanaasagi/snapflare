@@ -96,6 +96,11 @@ struct GeneralSettingsView: View {
             Divider()
                 .padding(.vertical, 4)
 
+            LanguageSettingsView(store: settings.language)
+
+            Divider()
+                .padding(.vertical, 4)
+
             // With the icon in the menu bar turned off this is where the app is quit. A plain button, not a
             // prominent one: it is for the end of the day, not for the page's main business. It
             // asks nothing, and says what follows from it.
@@ -145,6 +150,7 @@ extension GeneralSettings {
     static func preview(
         custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview(),
         quickEdit: QuickEditSettings = .preview(), menuBar: MenuBarSettings = .preview(),
+        language: LanguageStore = .preview(),
         quit: @escaping @MainActor () -> Void = {}
     ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -156,7 +162,7 @@ extension GeneralSettings {
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
             pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit,
-            menuBar: menuBar, quit: quit)
+            menuBar: menuBar, language: language, quit: quit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

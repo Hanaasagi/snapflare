@@ -22,12 +22,12 @@ final class ScrollBarEventView: NSView, NSViewToolTipOwner {
     /// The enabled button the mouse went down on, until it is up.
     private(set) var pressed: ScrollBarGeometry.Button?
 
-    private let hostingView: NSHostingView<ScrollBarView>
+    private let hostingView: NSHostingView<LanguageRoot<ScrollBarView>>
     private var trackingArea: NSTrackingArea?
 
     init(display: ScrollDisplay) {
         self.display = display
-        hostingView = NSHostingView(rootView: ScrollBarView(display: display))
+        hostingView = NSHostingView(rootView: LanguageRoot { ScrollBarView(display: display) })
         super.init(frame: NSRect(origin: .zero, size: ScrollBarGeometry.size))
         hostingView.frame = bounds
         hostingView.autoresizingMask = [.width, .height]
@@ -60,9 +60,11 @@ final class ScrollBarEventView: NSView, NSViewToolTipOwner {
     }
 
     private func refresh() {
-        hostingView.rootView = ScrollBarView(
-            display: display, hovered: drawn.hovered, pressed: drawn.pressed,
-            onPress: { [weak self] in self?.activate($0) })
+        hostingView.rootView = LanguageRoot {
+            ScrollBarView(
+                display: display, hovered: drawn.hovered, pressed: drawn.pressed,
+                onPress: { [weak self] in self?.activate($0) })
+        }
     }
 
     /// What a button does: the release of the mouse on it, and an accessibility action on the

@@ -70,7 +70,7 @@ final class PermissionGuidePanel: NSPanel, PermissionGuidePanelDriving {
         // is, and the probe found it did not make the desktop switch.
         collectionBehavior = [.ignoresCycle]
         contentView = GuideHostingView(
-            rootView: PermissionGuideCardView(state: state, actions: actions))
+            rootView: LanguageRoot { PermissionGuideCardView(state: state, actions: actions) })
     }
 
     func present(at frame: CGRect, above windowNumber: Int) {

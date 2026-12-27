@@ -50,6 +50,7 @@ final class ScrollSurfaceController: ScrollSurface {
             NSScreen.screens.first { $0.displayID == screen.id }?.visibleFrame ?? screen.frame
         let placement = ScrollBarGeometry.placement(for: region, in: usable)
         let content = ScrollBarEventView(display: display)
+        content.locale = LanguageStore.shared.snapshot.uiLocale
         content.onPress = onPress
         let barPanel = makePanel(frame: placement.frame)
         barPanel.level = Self.barLevel
