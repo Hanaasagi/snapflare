@@ -540,7 +540,7 @@ final class QuickEditLayerView: NSView {
     private var placedAttributes: EditorAttributes?
     private var placedDetecting = false
     private var placedFailed = false
-    private var placedRevision = -1
+    private var placedContentRevision = -1
     /// Probe hook: the card view's frame and hidden state as the user sees them.
     var debugCardFrame: CGRect { card.frame }
     var debugCardHidden: Bool { card.isHidden }
@@ -764,15 +764,15 @@ final class QuickEditLayerView: NSView {
         let attrs = controller.state.attributes
         let detecting = controller.auto.isDetecting
         let failed = controller.auto.didFail
-        let revision = controller.state.smartRevision
+        let revision = controller.state.cardContentRevision
         guard
             attrs != placedAttributes || detecting != placedDetecting || failed != placedFailed
-                || revision != placedRevision
+                || revision != placedContentRevision
         else { return }
         placedAttributes = attrs
         placedDetecting = detecting
         placedFailed = failed
-        placedRevision = revision
+        placedContentRevision = revision
         let sizer = NSHostingView(rootView: cardRoot)
         sizer.layoutSubtreeIfNeeded()
         let size = sizer.fittingSize

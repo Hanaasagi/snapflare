@@ -81,7 +81,8 @@ final class PinController {
         // hovers, so giving each view the locale is enough; they are not cached strings. The
         // picture and its SwiftUI labels follow LanguageRoot.
         languageBinding = LanguageBinding { [weak self] locale in
-            self?.entries.values.forEach { $0.view.locale = locale }
+            guard let entries = self?.entries.values else { return }
+            for entry in entries { entry.view.locale = locale }
         }
         // The controller lives as long as the app, so this observer is never removed.
         NotificationCenter.default.addObserver(

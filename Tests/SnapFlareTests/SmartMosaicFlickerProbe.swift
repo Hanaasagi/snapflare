@@ -58,6 +58,44 @@ struct SmartMosaicFlickerProbe {
         }
     }
 
+    @Test("switching the lever places the new card size in the card's own layout pass")
+    func presetSwitchPlacesBeforeLayout() throws {
+        let size = CGSize(width: 1000, height: 700)
+        let state = EditorState(imageSize: size, viewport: size)
+        let controller = QuickEditController(
+            display: DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size)),
+            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2),
+            region: CGRect(x: 300, y: 200, width: 400, height: 300),
+            visibleFrame: CGRect(x: 0, y: 24, width: 1000, height: 676),
+            memory: nil, state: state, detector: { _, _ in [] })
+        let layer = QuickEditLayerView(controller: controller)
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 700),
+            styleMask: [.borderless], backing: .buffered, defer: false)
+        layer.frame = CGRect(origin: .zero, size: size)
+        window.contentView = layer
+        window.orderFront(nil)
+        defer { window.orderOut(nil) }
+        controller.setBarSize(CGSize(width: 480, height: 40))
+        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
+        controller.setSmartButtonFrame(CGRect(x: 200, y: 8, width: 28, height: 24))
+        state.selectTool(.rectangle)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        state.setSmartCardOpen(true)
+        state.selectSmartPreset(.standard, customFallback: [])
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        #expect(
+            layer.debugCardFrame.size
+                == SmartMosaicCardGeometry.size(preset: .standard, hasFooter: true))
+        // Lever to custom: the card's own layout pass must place the taller frame before it lays
+        // the new content out, not a turn later (the flicker).
+        state.selectSmartPreset(.custom, customFallback: [.secret, .phoneNumber])
+        layer.layoutSubtreeIfNeeded()
+        #expect(
+            layer.debugCardFrame.size
+                == SmartMosaicCardGeometry.size(preset: .custom, hasFooter: true))
+    }
+
     @Test("an apply that races ahead of the settle still places the new card at its new size")
     func staleWindowApply() throws {
         let size = CGSize(width: 1000, height: 700)

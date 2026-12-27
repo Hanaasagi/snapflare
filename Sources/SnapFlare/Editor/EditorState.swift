@@ -193,10 +193,18 @@ final class EditorState: ObservableObject {
 
     /// The smart mosaic choices of this session (M11.7 supplement). They are part of the history:
     /// undo restores the lever, the custom combination and the exclusions with the picture.
-    @Published private(set) var smartSettings = SmartMosaicSettings()
+    @Published private(set) var smartSettings = SmartMosaicSettings() {
+        didSet { cardContentRevision += 1 }
+    }
     /// What the last detection of this picture found. Not part of the history: a result is of the
     /// picture, not a choice of the user.
-    @Published private(set) var smartTargets: [SmartTarget] = []
+    @Published private(set) var smartTargets: [SmartTarget] = [] {
+        didSet { cardContentRevision += 1 }
+    }
+    /// Bumped whenever the smart card's content changes (lever, combination, exclusions, targets),
+    /// so the layer places the new frame before the card lays its new content out. Distinct from
+    /// `smartRevision`, which only invalidates a detection under way when history moves.
+    private(set) var cardContentRevision = 0
     /// Bumped when history moves, so a detection that was under way cannot put its result on a
     /// picture the user has already undone or redone.
     private(set) var smartRevision = 0

@@ -86,7 +86,7 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
     private var placedAttributes: EditorAttributes?
     private var placedDetecting = false
     private var placedFailed = false
-    private var placedRevision = -1
+    private var placedContentRevision = -1
 
     /// Told the new ideal size, measured before the card's layout pass lays the new content out.
     var onCommittedSize: ((CGSize) -> Void)?
@@ -131,15 +131,15 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
         let attrs = state.attributes
         let detecting = auto.isDetecting
         let failed = auto.didFail
-        let revision = state.smartRevision
+        let revision = state.cardContentRevision
         guard
             attrs != placedAttributes || detecting != placedDetecting || failed != placedFailed
-                || revision != placedRevision
+                || revision != placedContentRevision
         else { return }
         placedAttributes = attrs
         placedDetecting = detecting
         placedFailed = failed
-        placedRevision = revision
+        placedContentRevision = revision
         let sizer = NSHostingView(rootView: host.rootView)
         sizer.layoutSubtreeIfNeeded()
         let size = sizer.fittingSize
