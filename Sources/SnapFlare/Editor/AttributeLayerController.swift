@@ -133,14 +133,6 @@ final class AttributeLayerController {
         guard let anchor else { return nil }
         let measured = sizeOverride ?? presenter.fittingSize()
         guard measured.width > 0, measured.height > 0 else { return nil }
-        if case .smartMosaic = state.attributes {
-            // Edge decided with the footer reserved; the drawn height only stretches the far edge.
-            let reserved = SmartMosaicCardGeometry.size(
-                preset: state.smartSettings.preset, hasFooter: true)
-            let placed = AttributeLayerGeometry.place(
-                anchor: anchor, window: facts.frame(), visible: visible, size: reserved)
-            return AttributeLayerGeometry.withHeight(placed, height: measured.height)
-        }
         return AttributeLayerGeometry.place(
             anchor: anchor, window: facts.frame(), visible: visible, size: measured)
     }

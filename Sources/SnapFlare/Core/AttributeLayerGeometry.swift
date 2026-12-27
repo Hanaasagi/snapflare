@@ -95,18 +95,6 @@ enum AttributeLayerGeometry {
             edge: edge)
     }
 
-    /// The same placement with another height, keeping the edge next to the button put: under
-    /// the button the top stays, above the button the bottom stays. Only the far edge stretches,
-    /// so a height change can never move the card across its button.
-    static func withHeight(_ placement: Placement, height: CGFloat) -> Placement {
-        var placed = placement
-        if placed.edge == .above {
-            placed.frame.origin.y = placed.frame.maxY - height
-        }
-        placed.frame.size.height = height
-        return placed
-    }
-
     /// `value` between `low` and `high`; `low` when there is no room between them.
     private static func clamped(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
         min(max(value, low), max(low, high))

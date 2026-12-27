@@ -1,14 +1,6 @@
 import AppKit
 import SwiftUI
 
-#if DEBUG
-    import OSLog
-    import QuartzCore
-
-    private let layerLog = Logger(
-        subsystem: "io.github.hanaasagi.snapflare", category: "editorlayer")
-#endif
-
 /// What the controller of the layer of the attributes asks of the layer itself: how large it wants
 /// to be, to be put somewhere, and to be taken away. The real one is a window
 /// (`AttributeLayerPanel`); a test has one that only writes down what it was asked.
@@ -130,34 +122,7 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
         // The window takes the size it is given; the card says what it needs (`fittingSize`).
         contentView = host
         host.onBeforeLayout = { [weak self] in self?.placeBeforeLayout() }
-        #if DEBUG
-            armCommitProbe()
-        #endif
     }
-
-    /// DEBUG probe: log the card's frame at every Core Animation commit, including ones a layout
-    /// pass triggers from inside `super.layout()`. A commit whose ideal size and frame disagree is
-    /// the frame that flickers; the runloop boundary cannot see it. Re-arms for later transactions.
-    #if DEBUG
-        private func armCommitProbe() {
-            CATransaction.setCompletionBlock { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.isVisible else { return }
-                    let fitting = self.host.fittingSize
-                    let frame = self.host.frame
-                    let sizeMismatch =
-                        abs(fitting.width - frame.width) > 0.5
-                        || abs(fitting.height - frame.height) > 0.5
-                    if sizeMismatch {
-                        layerLog.info(
-                            "CA commit MISMATCH fitting=\(fitting.width, format: .fixed(precision: 1))x\(fitting.height, format: .fixed(precision: 1)) frame=\(frame.debugDescription, privacy: .public)"
-                        )
-                    }
-                    self.armCommitProbe()
-                }
-            }
-        }
-    #endif
 
     /// Place the new frame before the layout pass lays the new content out. The live card still
     /// holds the previous content until super.layout(), so a fresh hosting view reads the state as

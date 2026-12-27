@@ -4,55 +4,11 @@ import Testing
 
 @testable import SnapFlare
 
-/// Closed-loop repro: drives the real quick edit layer through the user's sequence and logs every
-/// runloop turn's card frame / size / visibility, so a wrong intermediate frame can be located.
+/// Regressions for the card placement flicker: a finishing detection must not move the card, and
+/// an apply that races ahead of the settle must still place the new card at its new size.
 @MainActor
 @Suite("Smart mosaic flicker probe")
 struct SmartMosaicFlickerProbe {
-    @Test("log card frames across tool -> smart -> tool")
-    func sequence() throws {
-        let size = CGSize(width: 1000, height: 700)
-        let state = EditorState(imageSize: size, viewport: size)
-        let controller = QuickEditController(
-            display: DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size)),
-            shot: Shot(image: TestImages.redBlue(width: 2000, height: 1400), scale: 2),
-            region: CGRect(x: 300, y: 200, width: 400, height: 300),
-            visibleFrame: CGRect(x: 0, y: 24, width: 1000, height: 676),
-            memory: nil, state: state, detector: { _, _ in [] })
-        let layer = QuickEditLayerView(controller: controller)
-        let window = NSWindow(
-            contentRect: CGRect(x: -20000, y: -20000, width: 1000, height: 700),
-            styleMask: [.borderless], backing: .buffered, defer: false)
-        layer.frame = CGRect(origin: .zero, size: size)
-        window.contentView = layer
-        window.orderFront(nil)
-        defer { window.orderOut(nil) }
-
-        func pump(_ label: String, turns: Int = 4) {
-            for i in 0..<turns {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-                let placed = controller.layout.card
-                print(
-                    "PROBE \(label) turn\(i) hidden=\(layer.debugCardHidden)"
-                        + " frame=\(layer.debugCardFrame) fitting=\(layer.debugCardFitting)"
-                        + " placed=\(String(describing: placed?.frame))"
-                        + " attrs=\(state.attributes)")
-            }
-        }
-
-        controller.setBarSize(CGSize(width: 480, height: 40))
-        controller.setToolFrames([.rectangle: CGRect(x: 100, y: 8, width: 28, height: 24)])
-        controller.setSmartButtonFrame(CGRect(x: 200, y: 8, width: 28, height: 24))
-        state.selectTool(.rectangle)
-        pump("tool")
-        state.setSmartCardOpen(true)
-        state.selectSmartPreset(.custom, customFallback: [])
-        pump("smart-open")
-        state.setSmartCardOpen(false)
-        pump("smart-close")
-        state.setSmartCardOpen(true)
-        pump("smart-reopen")
-    }
     @Test("a finishing detection does not flip the card across the bar")
     func detectionCompletionKeepsEdge() throws {
         let size = CGSize(width: 1000, height: 700)

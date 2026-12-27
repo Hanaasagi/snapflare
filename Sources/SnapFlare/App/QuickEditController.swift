@@ -386,21 +386,14 @@ final class QuickEditController {
         guard state.isAttributeLayerShown, cardSize.width > 0, cardSize.height > 0
         else { return nil }
         let button: CGRect?
-        let isSmart: Bool
         if case .smartMosaic = state.attributes {
-            isSmart = true
             button = smartButtonFrame
         } else {
-            isSmart = false
             button = toolFrames[state.tool]
         }
-        // The smart card's edge is decided with the footer reserved (its tallest form), so neither
-        // a late measure nor a finishing detection can flip it across the bar. The height actually
-        // drawn only stretches the far edge.
-        let size =
-            isSmart
-            ? SmartMosaicCardGeometry.size(preset: state.smartSettings.preset, hasFooter: true)
-            : cardSize
+        // The smart card keeps one height while open (its footer is always there), so its size is
+        // the measured one, like every other card; no reserved height is needed.
+        let size = cardSize
         guard let button else { return nil }
         // The geometry of the card counts from the bottom of the display, as the screen does; the
         // two places it can have are turned back to the points of the display.
@@ -420,13 +413,10 @@ final class QuickEditController {
         // No room under the bar: the card goes above, as the other cards do, instead of being
         // clamped onto the bar.
         if under.edge == .above {
-            return isSmart
-                ? AttributeLayerGeometry.withHeight(under, height: cardSize.height) : under
+            return under
         }
-        let chosen = QuickEditGeometry.cardPlacement(
+        return QuickEditGeometry.cardPlacement(
             below: under, above: place(.above), selection: onDisplay(region))
-        return isSmart
-            ? AttributeLayerGeometry.withHeight(chosen, height: cardSize.height) : chosen
     }
 
     /// The views tell how large the bar is when it is laid out, and where its buttons are, in

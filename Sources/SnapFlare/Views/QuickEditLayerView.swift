@@ -5,7 +5,6 @@ import SwiftUI
 
 #if DEBUG
     import os
-    import QuartzCore
 
     private let log = Logger(subsystem: "io.github.hanaasagi.snapflare", category: "selection")
 #endif
@@ -18,9 +17,8 @@ import SwiftUI
 /// A hosting view that tells when it wants another size, and takes the first click.
 final class QuickEditHostingView<Content: View>: NSHostingView<Content> {
     var onSizeChange: (() -> Void)?
-    /// Called inside the hosting view's own layout pass, right after SwiftUI commits new content:
-    /// the only place where a new ideal size can be turned into a new frame before the same pass
-    /// displays it. Scheduling it for a later turn shows one frame of new content in the old frame.
+    /// Called after the hosting view's layout pass committed its content: adopts the committed
+    /// size for changes the pre-layout placement does not track (locale, content width).
     var onLayout: (() -> Void)?
     /// Called at the start of the layout pass, before super.layout() lays the new content out:
     /// the owner places the new frame here so the content is never laid into the previous frame.
@@ -40,21 +38,6 @@ final class QuickEditHostingView<Content: View>: NSHostingView<Content> {
         #endif
         onLayout?()
     }
-
-    /// DEBUG probe: log at the moment AppKit actually renders this view. A render whose ideal size
-    /// and frame disagree is a wrong frame that reaches the screen; unlike a CATransaction
-    /// completion block this cannot be clobbered by SwiftUI/AppKit.
-    #if DEBUG
-        override func display() {
-            let fitting = fittingSize
-            if abs(fitting.width - frame.width) > 0.5 || abs(fitting.height - frame.height) > 0.5 {
-                quickEditLog.info(
-                    "DISPLAY MISMATCH fitting=\(fitting.width, format: .fixed(precision: 1))x\(fitting.height, format: .fixed(precision: 1)) frame=\(self.frame.debugDescription, privacy: .public)"
-                )
-            }
-            super.display()
-        }
-    #endif
 
     override func invalidateIntrinsicContentSize() {
         // Deliberately not calling super: AppKit would resize the hosting view itself about its
@@ -561,7 +544,6 @@ final class QuickEditLayerView: NSView {
     /// Probe hook: the card view's frame and hidden state as the user sees them.
     var debugCardFrame: CGRect { card.frame }
     var debugCardHidden: Bool { card.isHidden }
-    var debugCardFitting: CGSize { card.fittingSize }
 
     /// - Parameters:
     ///   - controller: What the mouse and the keyboard are told to.
@@ -670,56 +652,12 @@ final class QuickEditLayerView: NSView {
             }
             .store(in: &subscriptions)
         applyLayout()
-        #if DEBUG
-            let observer = CFRunLoopObserverCreateWithHandler(
-                nil,
-                CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.afterWaiting.rawValue,
-                true, Int.max
-            ) { [weak self] _, activity in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    let expected = self.controller.layout.card?.frame
-                    quickEditLog.info(
-                        "runloop \(activity == .beforeWaiting ? "beforeWaiting" : "afterWaiting", privacy: .public) cardFrame=\(self.card.frame.debugDescription, privacy: .public) expected=\(String(describing: expected), privacy: .public) hidden=\(self.card.isHidden, privacy: .public)"
-                    )
-                }
-            }
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-            armCommitProbe()
-        #endif
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
     }
-
-    /// DEBUG probe: log the card's frame at every Core Animation commit, including the ones a
-    /// layout pass triggers from inside `super.layout()`. A commit whose ideal size and frame
-    /// disagree is exactly the frame that flickers; the runloop-boundary observer runs after the
-    /// correction and cannot see it. Re-arms so every later transaction is watched too.
-    #if DEBUG
-        private func armCommitProbe() {
-            CATransaction.setCompletionBlock { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    let fitting = self.card.fittingSize
-                    let frame = self.card.frame
-                    let expected = self.controller.layout.card?.frame
-                    let sizeMismatch =
-                        abs(fitting.width - frame.width) > 0.5
-                        || abs(fitting.height - frame.height) > 0.5
-                    let placeMismatch = expected.map { $0 != frame } ?? false
-                    if !self.card.isHidden, sizeMismatch || placeMismatch {
-                        quickEditLog.info(
-                            "CA commit MISMATCH fitting=\(fitting.width, format: .fixed(precision: 1))x\(fitting.height, format: .fixed(precision: 1)) frame=\(frame.debugDescription, privacy: .public) expected=\(String(describing: expected), privacy: .public)"
-                        )
-                    }
-                    self.armCommitProbe()
-                }
-            }
-        }
-    #endif
 
     /// The name of the handle of the bar: its tooltip, and what VoiceOver says.
     private static func gripName(locale: Locale) -> String {
