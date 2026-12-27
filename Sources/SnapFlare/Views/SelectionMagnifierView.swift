@@ -234,10 +234,10 @@ final class SelectionMagnifierView: NSView {
         cardLayer.addSublayer(keySeparatorLayer)
 
         // Key rows (from top in visual order: F, C, R, Space)
-        let fLabel = String(localized: "magnifier.key.format.label", bundle: .snapflare)
-        let cLabel = String(localized: "magnifier.key.copy.label", bundle: .snapflare)
-        let rLabel = String(localized: "magnifier.key.ratio.label", bundle: .snapflare)
-        let spLabel = String(localized: "magnifier.key.scroll.label", bundle: .snapflare)
+        let fLabel = RecentsText.string("magnifier.key.format.label", locale: locale)
+        let cLabel = RecentsText.string("magnifier.key.copy.label", locale: locale)
+        let rLabel = RecentsText.string("magnifier.key.ratio.label", locale: locale)
+        let spLabel = RecentsText.string("magnifier.key.scroll.label", locale: locale)
         addKeyRow(keyFRow, y: Self.yF, key: "F", label: fLabel, value: "HEX")
         addKeyRow(keyCRow, y: Self.yC, key: "C", label: cLabel, value: "")
         let freeLabel = SelectionText.ratioLabel(.free, locale: locale)
@@ -360,6 +360,9 @@ final class SelectionMagnifierView: NSView {
         let copiedLabel = RecentsText.string("magnifier.copied", locale: locale)
         keyCRow.value.string = s.isCopied ? copiedLabel : ""
         keyRRow.value.string = SelectionText.ratioLabel(s.ratio, locale: locale)
+        keyFRow.label.string = RecentsText.string("magnifier.key.format.label", locale: locale)
+        keyCRow.label.string = RecentsText.string("magnifier.key.copy.label", locale: locale)
+        keyRRow.label.string = RecentsText.string("magnifier.key.ratio.label", locale: locale)
         let scrollLabel = RecentsText.string("magnifier.key.scroll.label", locale: locale)
         let regionLabel = RecentsText.string(
             "magnifier.key.scroll.label.region", locale: locale)

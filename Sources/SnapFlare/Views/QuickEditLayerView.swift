@@ -587,7 +587,8 @@ final class QuickEditLayerView: NSView {
                 }),
             locale: locale, scheduler: qrScheduler)
         autoOverlay = AutoMosaicOverlayView(
-            auto: controller.auto, dim: AutoMosaicVeilDim(picture: controller.shot.image))
+            auto: controller.auto, dim: AutoMosaicVeilDim(picture: controller.shot.image),
+            locale: locale)
         super.init(frame: CGRect(origin: .zero, size: controller.display.frame.size))
 
         // The picture of the display is at the origin of the display, wherever the canvas puts

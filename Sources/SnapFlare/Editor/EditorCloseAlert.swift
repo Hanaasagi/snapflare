@@ -18,6 +18,7 @@ enum EditorCloseAlert {
         let buttons: [Button]
     }
 
+    @MainActor
     static var content: Content {
         Content(
             title: text("editor.close.title"), message: text("editor.close.message"),
@@ -49,7 +50,9 @@ enum EditorCloseAlert {
         }
     }
 
+    @MainActor
     private static func text(_ key: String.LocalizationValue) -> String {
-        String(localized: key, bundle: .snapflare)
+        let locale = LanguageStore.shared.snapshot.uiLocale
+        return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
     }
 }

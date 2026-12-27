@@ -59,7 +59,10 @@ final class RecentShotsState: ObservableObject {
         case thumbnailFailed
 
         var errorDescription: String? {
-            String(localized: "recents.error.thumbnailFailed", bundle: .snapflare)
+            String(
+                localized: "recents.error.thumbnailFailed",
+                bundle: .snapflare(matching: LanguageStore.currentLocale),
+                locale: LanguageStore.currentLocale)
         }
     }
 

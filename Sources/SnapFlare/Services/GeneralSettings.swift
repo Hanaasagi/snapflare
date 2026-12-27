@@ -169,10 +169,13 @@ extension GeneralSettings {
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
+        let locale = LanguageStore.shared.snapshot.uiLocale
         panel.message = String(
-            localized: "settings.general.location.panel.message", bundle: .snapflare)
+            localized: "settings.general.location.panel.message",
+            bundle: .snapflare(matching: locale))
         panel.prompt = String(
-            localized: "settings.general.location.panel.prompt", bundle: .snapflare)
+            localized: "settings.general.location.panel.prompt",
+            bundle: .snapflare(matching: locale))
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

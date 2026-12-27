@@ -74,7 +74,10 @@ final class EditorTextView: NSTextView {
             writingToolsBehavior = .none
         }
 
-        setAccessibilityLabel(String(localized: "editor.text.a11y", bundle: .snapflare))
+        setAccessibilityLabel(
+            String(
+                localized: "editor.text.a11y",
+                bundle: .snapflare(matching: LanguageStore.shared.snapshot.uiLocale)))
         showLook()
     }
 

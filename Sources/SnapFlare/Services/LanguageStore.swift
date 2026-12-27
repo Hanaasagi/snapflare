@@ -1,5 +1,6 @@
 import Combine
 import Foundation
+import os
 
 /// The language the whole app speaks, shared by every window (F-009, ADR-057).
 ///
@@ -26,6 +27,11 @@ final class LanguageStore: ObservableObject {
 
     /// The app-wide instance: the stored choice and the languages the bundle ships.
     static let shared = LanguageStore.live(preferences: AppPreferences())
+
+    /// The locale the app speaks now, readable from any thread — for `LocalizedError` and
+    /// other text built outside the main actor. Kept in step with `snapshot`.
+    nonisolated static var currentLocale: Locale { localeBox.withLock { $0 } }
+    nonisolated private static let localeBox = OSAllocatedUnfairLock(initialState: Locale.current)
 
     @Published private(set) var snapshot: Snapshot
 
@@ -54,6 +60,8 @@ final class LanguageStore: ObservableObject {
         snapshot = Self.resolve(
             preference, available: available,
             systemLanguage: systemLanguage(), currentLocale: currentLocale())
+        let locale = snapshot.uiLocale
+        Self.localeBox.withLock { $0 = locale }
     }
 
     /// The user chose a language. The choice is stored even when it resolves to the language already
@@ -74,7 +82,11 @@ final class LanguageStore: ObservableObject {
         let next = Self.resolve(
             preference, available: available,
             systemLanguage: systemLanguage(), currentLocale: currentLocale())
-        if next != snapshot { snapshot = next }
+        if next != snapshot {
+            snapshot = next
+            let locale = next.uiLocale
+            Self.localeBox.withLock { $0 = locale }
+        }
     }
 
     private static func resolve(

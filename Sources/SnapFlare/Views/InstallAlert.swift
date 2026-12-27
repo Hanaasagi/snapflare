@@ -15,6 +15,7 @@ enum InstallAlert: Equatable {
     /// The index of the button of `askToMove` that moves the app.
     static let moveButton = 0
 
+    @MainActor
     var content: CaptureAlert.Content {
         switch self {
         case .askToMove(let location):
@@ -41,6 +42,7 @@ enum InstallAlert: Equatable {
         }
     }
 
+    @MainActor
     private static func message(for failure: AppInstaller.Failure) -> String {
         switch failure {
         case .notWritable:
@@ -54,8 +56,10 @@ enum InstallAlert: Equatable {
         }
     }
 
+    @MainActor
     private static func text(_ key: String.LocalizationValue) -> String {
-        String(localized: key, bundle: .snapflare)
+        let locale = LanguageStore.shared.snapshot.uiLocale
+        return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
     }
 
     /// Shows the alert and returns the index of the button the user pressed.

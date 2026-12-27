@@ -67,11 +67,14 @@ struct AttributeLayerPanelTests {
 
     @Test("it has a title for VoiceOver and the window list, in both languages")
     func title() {
-        let panel = AttributeLayerPanel(
-            editor: editorWindow(), state: state(), auto: AutoMosaic(state: state(), detect: { [] })
-        )
-        #expect(!panel.title.isEmpty)
-        #expect(panel.title == String(localized: "editor.layer.title", bundle: .snapflare))
+        for language in ["en", "zh-Hans"] {
+            let locale = Locale(identifier: language)
+            let panel = AttributeLayerPanel(
+                editor: editorWindow(), state: state(),
+                auto: AutoMosaic(state: state(), detect: { [] }), locale: locale)
+            #expect(!panel.title.isEmpty)
+            #expect(panel.title == RecentsText.string("editor.layer.title", locale: locale))
+        }
     }
 
     // MARK: How large

@@ -116,7 +116,7 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         // Not a window to be found by name among the windows of the app, only by VoiceOver.
-        title = String(localized: "editor.layer.title", bundle: .snapflare)
+        title = RecentsText.string("editor.layer.title", locale: locale)
         isMovable = false
         collectionBehavior = [.fullScreenAuxiliary, .ignoresCycle]
         // The window takes the size it is given; the card says what it needs (`fittingSize`).

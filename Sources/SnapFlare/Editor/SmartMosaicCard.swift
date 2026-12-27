@@ -50,7 +50,9 @@ enum SmartMosaicLeverGeometry {
 /// controllers place with it, so a card is never placed with a size its content has not adopted
 /// yet. The compact card is the tool card's height: 40 of content and the caret.
 enum SmartMosaicCardGeometry {
-    static let width: CGFloat = 272
+    // Wide enough that a lever segment fits the longest preset knob (English "Standard")
+    // without the raised knob covering the neighbouring name (F-009, language switch).
+    static let width: CGFloat = 320
     static let compactContent: CGFloat = 40
     static let caretHeight: CGFloat = AttributeLayerGeometry.caretHeight
     static let rowHeight: CGFloat = 30

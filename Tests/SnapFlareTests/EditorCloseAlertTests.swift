@@ -6,6 +6,7 @@ import Testing
 /// The confirmation is only built here, never shown: it is a sheet on a window, which is for the
 /// L4 steps of F-005. A missing localization key would show up as the key itself, so each text is
 /// checked against the catalog.
+@MainActor
 @Suite("EditorCloseAlert")
 struct EditorCloseAlertTests {
     private func localized(_ key: String) -> String {

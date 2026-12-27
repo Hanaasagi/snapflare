@@ -66,6 +66,29 @@ struct SmartMosaicCardTests {
         }
     }
 
+    @Test("the lever knob never covers the neighbouring preset's name, in either language")
+    func leverKnobDoesNotCoverNeighbour() {
+        let segment = (SmartMosaicCard.width - 24) / 4
+        let presets = SmartPreset.allCases
+        for locale in [english, chinese] {
+            func name(_ preset: SmartPreset) -> String {
+                Bundle.snapflare(matching: locale).localizedString(
+                    forKey: "smart.preset.\(preset.rawValue)", value: nil, table: nil)
+            }
+            func knob(_ preset: SmartPreset) -> CGFloat {
+                max(segment + 10, ceil(width(name(preset), size: 12, weight: .semibold)) + 29)
+            }
+            for (i, preset) in presets.enumerated() {
+                for j in [i - 1, i + 1] where presets.indices.contains(j) {
+                    let neighbour = presets[j]
+                    #expect(
+                        knob(preset) / 2 + width(name(neighbour), size: 12) / 2 <= segment,
+                        "\(name(preset)) knob covers \(name(neighbour)) in \(locale.identifier)")
+                }
+            }
+        }
+    }
+
     @Test("the card is the design width in both languages, compact and expanded")
     func cardWidth() {
         for locale in [english, chinese] {

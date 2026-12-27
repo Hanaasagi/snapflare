@@ -161,7 +161,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     /// One line of the menu: its name, its picture, and the key beside it.
     private func item(for item: MenuBarMenu.Item) -> NSMenuItem {
         let entry = NSMenuItem(
-            title: String(localized: String.LocalizationValue(item.titleKey), bundle: .snapflare),
+            title: String(
+                localized: String.LocalizationValue(item.titleKey),
+                bundle: .snapflare(matching: LanguageStore.shared.snapshot.uiLocale)),
             action: #selector(chosen(_:)), keyEquivalent: "")
         entry.target = self
         entry.representedObject = item.action.rawValue

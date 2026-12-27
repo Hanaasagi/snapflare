@@ -7,6 +7,7 @@ import Testing
 /// The alerts of the move to Applications are only built here, never shown. A key that is missing
 /// from the catalog would show up on screen as the key itself, so each test checks that no text
 /// still looks like one.
+@MainActor
 @Suite("InstallAlert")
 struct InstallAlertTests {
     private func localized(_ key: String) -> String {
