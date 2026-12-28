@@ -13,13 +13,16 @@ enum EditorTool: String, Sendable, CaseIterable {
     case spotlight
     case text
     case mosaic
+    /// The one global text watermark (M11.9, F-023). It draws nothing on the canvas: its card
+    /// sets the words, the color and the opacity, and the renderer tiles them over the picture.
+    case watermark
     /// Cuts the picture to a rectangle that a drag chooses (M10.2). It draws nothing.
     case crop
 
     /// What the tool draws; nil for the one that selects and the one that crops.
     var kind: AnnotationKind? {
         switch self {
-        case .select, .crop: nil
+        case .select, .crop, .watermark: nil
         case .arrow: .arrow
         case .line: .line
         case .rectangle: .rectangle

@@ -37,8 +37,8 @@ struct EditorStyleMemoryTests {
     }
 
     @Test(
-        "a tool that was chosen is the one a memory made afterwards gives, for every tool but the crop",
-        arguments: EditorTool.allCases.filter { $0 != .crop })
+        "a tool that was chosen is the one a memory made afterwards gives, for every tool but the crop and the watermark",
+        arguments: EditorTool.allCases.filter { $0 != .crop && $0 != .watermark })
     func toolRoundTrip(tool: EditorTool) {
         let temporary = TemporaryDefaults()
         defer { temporary.remove() }

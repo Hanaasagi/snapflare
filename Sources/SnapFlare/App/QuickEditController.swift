@@ -8,14 +8,15 @@ enum QuickEditResult: Equatable, Sendable {
     /// and on its pixels, and the annotations that the user made on that picture, in the same
     /// points. The picture is the display's or a window's: the one that asked for the editing
     /// knows which, and what the points are on the screen.
-    case confirmed(rect: CGRect, annotations: [Annotation])
+    case confirmed(rect: CGRect, annotations: [Annotation], watermark: WatermarkSettings)
     /// Pin to Screen (M11.4, F-020): the selection stays on the screen where it is, as a pin, and
     /// nothing is taken of it: it is not a screenshot. `rect` and `annotations` are what
     /// `confirmed` has, and `shownAt` is where the selection is on the display, in the points of
     /// the display counted from its top left, at the size it is shown: for the picture of a
     /// display it is `rect`, and for the picture of a window, which may be shown smaller, it is
     /// where and as large as the user sees that part of it.
-    case pinned(rect: CGRect, annotations: [Annotation], shownAt: CGRect)
+    case pinned(
+        rect: CGRect, annotations: [Annotation], shownAt: CGRect, watermark: WatermarkSettings)
     /// ✕, Esc, or the right button.
     case cancelled
 }
@@ -762,11 +763,16 @@ final class QuickEditController {
         guard !isFinished else { return false }
         if event.modifiers.isEmpty {
             if event.keyCode == Self.escapeKey {
+                // While the watermark's field has the keyboard, Esc is the field's (it ends the
+                // typing), as it is in the editor window; not a give-up of the screenshot.
+                guard !(state.tool == .watermark && isTypingInField()) else { return false }
                 escape()
                 return true
             }
             if Self.returnKeys.contains(event.keyCode) {
-                guard !state.isEditingText, !isComposing() else { return false }
+                guard !state.isEditingText, !isComposing(),
+                    !(state.tool == .watermark && isTypingInField())
+                else { return false }
                 confirm()
                 return true
             }
@@ -827,6 +833,12 @@ final class QuickEditController {
         }
         if dismissCard() {
             return
+        } else if state.isWatermarkDensityDragging {
+            state.cancelWatermarkDensityDrag()
+            return
+        } else if state.tool == .watermark && isTypingInField() {
+            state.endWatermarkText()
+            return
         } else if let drag = regionDrag {
             move(to: drag.original)
             endAdjusting()
@@ -848,7 +860,10 @@ final class QuickEditController {
     func confirm() {
         guard !isFinished, !isDragging, !auto.blocksOutput else { return }
         state.endTextEditing()
-        finish(.confirmed(rect: region, annotations: state.annotations))
+        state.endWatermarkText()
+        state.endWatermarkDensityDrag()
+        finish(
+            .confirmed(rect: region, annotations: state.annotations, watermark: state.watermark))
     }
 
     /// Pin to Screen (M11.4, F-020): the selection stays on the screen, where it is and as large
@@ -857,7 +872,12 @@ final class QuickEditController {
     func pin() {
         guard !isFinished, !isDragging, !auto.blocksOutput else { return }
         state.endTextEditing()
-        finish(.pinned(rect: region, annotations: state.annotations, shownAt: onDisplay(region)))
+        state.endWatermarkText()
+        state.endWatermarkDensityDrag()
+        finish(
+            .pinned(
+                rect: region, annotations: state.annotations, shownAt: onDisplay(region),
+                watermark: state.watermark))
     }
 
     /// ✕.

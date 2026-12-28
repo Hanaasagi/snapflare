@@ -1153,6 +1153,25 @@ struct SelectionSessionEditingTests {
         #expect(editing.display == Harness.whole.info)
     }
 
+    @Test("a selection with only a watermark is edited, not a plain region (M11.9)")
+    func watermarkOnlyIsEdited() throws {
+        let harness = harness()
+        harness.start()
+        choose(harness)
+        let editing = try #require(harness.surface.editings.first)
+        editing.state.selectTool(.watermark)
+        editing.state.watermarkTextLive("内部")
+
+        editing.confirm()
+
+        guard case .edited(_, _, let annotations, let watermark)? = harness.outcomes.first else {
+            Issue.record("not edited: \(harness.outcomes)")
+            return
+        }
+        #expect(annotations.isEmpty)
+        #expect(watermark.renderedText == "内部")
+    }
+
     @Test("without a plan the selection ends the session, as it always did")
     func withoutAPlan() {
         let harness = Harness(mode: .region, display: Harness.whole)
@@ -1226,7 +1245,8 @@ struct SelectionSessionEditingTests {
 
         editing.confirm()
 
-        guard case .edited(let display, let rect, let annotations)? = harness.outcomes.first else {
+        guard case .edited(let display, let rect, let annotations, _)? = harness.outcomes.first
+        else {
             Issue.record("not an edited outcome: \(harness.outcomes)")
             return
         }

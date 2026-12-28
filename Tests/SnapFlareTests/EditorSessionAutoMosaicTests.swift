@@ -77,14 +77,15 @@ struct EditorSessionAutoMosaicTests {
         var suggestedFolder: URL { URL(fileURLWithPath: "/nonexistent/snapflare-tests") }
 
         func copy(
-            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+            watermark: WatermarkSettings?
         ) async throws {
             copies.append(annotations)
         }
 
         func save(
             _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
-            to url: URL
+            watermark: WatermarkSettings?, to url: URL
         ) async throws {
             saves.append((annotations, url))
         }

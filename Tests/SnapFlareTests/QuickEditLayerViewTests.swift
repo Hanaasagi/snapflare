@@ -779,7 +779,10 @@ struct QuickEditLayerViewTests {
 
         rig.view.keyDown(with: key("\r", code: 36))
 
-        #expect(rig.results.results == [.confirmed(rect: selection, annotations: [])])
+        #expect(
+            rig.results.results == [
+                .confirmed(rect: selection, annotations: [], watermark: .standard)
+            ])
     }
 
     @Test("a key that nothing is for is taken here and does nothing")

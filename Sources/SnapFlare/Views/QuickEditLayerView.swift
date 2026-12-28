@@ -566,6 +566,7 @@ final class QuickEditLayerView: NSView {
         let state = controller.state
         canvas = EditorCanvasView(
             shot: controller.shot, state: state, handlesPointer: false, drawsSelection: false)
+        canvas.watermarkPicture = controller.region
         bar = QuickEditHostingView(
             rootView: AnyView(
                 QuickEditBar(controller: controller)
@@ -806,6 +807,11 @@ final class QuickEditLayerView: NSView {
         }
         let layout = controller.layout
         clip.show(region: layout.region, of: layout.pictureRegion)
+        // The watermark belongs to what will be delivered: the selection. It moves with it.
+        if canvas.watermarkPicture != layout.pictureRegion {
+            canvas.watermarkPicture = layout.pictureRegion
+            canvas.needsDisplay = true
+        }
         placeSizeLabel(for: layout)
         handles.show(layout, pictureFrame: controller.pictureFrame, zoom: controller.zoom)
         // The veil covers the selection, not the whole display, and goes with it; while the

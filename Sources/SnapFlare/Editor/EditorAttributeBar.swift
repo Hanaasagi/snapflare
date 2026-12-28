@@ -62,7 +62,7 @@ struct EditorAttributeBar: View {
     var body: some View {
         HStack(spacing: 12) {
             switch state.attributes {
-            case .nothing, .smartMosaic:
+            case .nothing, .smartMosaic, .watermark:
                 EmptyView()
             case .controls(let kind, let style):
                 let groups = kind.attributeGroups
@@ -98,7 +98,7 @@ struct EditorAttributeBar: View {
     private func colors(selected: AnnotationColor) -> some View {
         HStack(spacing: 2) {
             ForEach(AnnotationColor.allCases, id: \.self) { color in
-                Swatch(color: color, isSelected: color == selected) {
+                ColorSwatch(color: color, isSelected: color == selected) {
                     state.setColor(color)
                 }
             }
@@ -242,7 +242,7 @@ private struct IconChoice<Value: Hashable>: View {
 }
 
 /// One color of the palette. The picture is the color; VoiceOver and the tooltip say its name.
-private struct Swatch: View {
+struct ColorSwatch: View {
     let color: AnnotationColor
     let isSelected: Bool
     let action: () -> Void

@@ -230,8 +230,9 @@ struct QuickEditBarTests {
     func theButtonsDoWhatTheyAreFor() throws {
         let selection = CGRect(x: 300, y: 200, width: 400, height: 300)
         let expected: [QuickEditResult] = [
-            .pinned(rect: selection, annotations: [], shownAt: selection), .cancelled,
-            .confirmed(rect: selection, annotations: []),
+            .pinned(rect: selection, annotations: [], shownAt: selection, watermark: .standard),
+            .cancelled,
+            .confirmed(rect: selection, annotations: [], watermark: .standard),
         ]
         for (index, result) in expected.enumerated() {
             let editing = controller()

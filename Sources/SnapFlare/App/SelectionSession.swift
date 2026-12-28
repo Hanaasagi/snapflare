@@ -425,31 +425,36 @@ final class SelectionSession {
         switch result {
         case .cancelled:
             finish(.cancelled)
-        case .pinned(let rect, let annotations, let shownAt):
+        case .pinned(let rect, let annotations, let shownAt, let watermark):
             finish(
                 .pinned(
                     PinnedEdit(
                         display: display, shot: picture, rect: rect, annotations: annotations,
-                        frame: SelectionGeometry.globalRect(of: shownAt, in: display.frame))))
-        case .confirmed(let rect, let annotations):
+                        frame: SelectionGeometry.globalRect(of: shownAt, in: display.frame),
+                        watermark: watermark)))
+        case .confirmed(let rect, let annotations, let watermark):
             if let picked = pickedWindow {
-                if annotations.isEmpty, SelectionGeometry.isSameSelection(rect, picked.start) {
+                if annotations.isEmpty, !watermark.isPresent,
+                    SelectionGeometry.isSameSelection(rect, picked.start)
+                {
                     finish(.window(picked.candidate))
                 } else {
                     finish(
                         .editedWindow(
                             WindowEdit(
                                 window: picked.candidate, shot: picked.shot, rect: rect,
-                                annotations: annotations)))
+                                annotations: annotations, watermark: watermark)))
                 }
                 return
             }
             // The picture that was edited is the display's: its points are those of the display.
             let selected = SelectionGeometry.globalRect(of: rect, in: display.frame)
             finish(
-                annotations.isEmpty
+                annotations.isEmpty && !watermark.isPresent
                     ? .region(display: display, rect: selected)
-                    : .edited(display: display, rect: selected, annotations: annotations))
+                    : .edited(
+                        display: display, rect: selected, annotations: annotations,
+                        watermark: watermark))
         }
     }
 

@@ -106,7 +106,7 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
                 },
                 hasSheet: { [weak window] in window?.attachedSheet != nil },
                 isComposing: { [weak window] in
-                    (window?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
+                    (window?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
                 },
                 isTypingInField: { [weak window] in window?.hasFieldEditorFocus ?? false }),
             auto: auto)
@@ -122,6 +122,18 @@ final class EditorWindowController: NSObject, NSWindowDelegate {
             locale: LanguageStore.shared.snapshot.uiLocale)
         let layer = AttributeLayerController(
             window: window, state: state, anchors: content, presenter: panel, auto: auto)
+        panel.commands = { [weak panel, weak session] in
+            var commands =
+                session?.commands
+                ?? EditorCommands(state: state, hasSheet: { false }, copy: {}, save: {}, close: {})
+            commands.isTypingInField = {
+                (panel?.firstResponder as? NSTextView)?.isFieldEditor ?? false
+            }
+            commands.isComposing = {
+                (panel?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
+            }
+            return commands
+        }
         panel.onSizeChange = { [weak layer] in layer?.refresh() }
         panel.onCommittedSize = { [weak layer] size in layer?.noteCommittedSize(size) }
         self.layer = layer

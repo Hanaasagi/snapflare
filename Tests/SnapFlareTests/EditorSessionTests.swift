@@ -42,16 +42,50 @@ struct EditorSessionTests {
         var suggestedFileName: String { "Failing.png" }
         var suggestedFolder: URL { URL(fileURLWithPath: "/nonexistent/snapflare-tests") }
         func copy(
-            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+            watermark: WatermarkSettings?
         ) async throws {
             throw error
         }
         func save(
             _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
-            to url: URL
+            watermark: WatermarkSettings?, to url: URL
         ) async throws {
             throw error
         }
+    }
+
+    /// An exporter that writes down the watermark it was handed, to prove the session passes it.
+    private final class WatermarkRecorder: EditorExporting {
+        var watermarks: [WatermarkSettings?] = []
+        var suggestedFileName: String { "Recorded.png" }
+        var suggestedFolder: URL { URL(fileURLWithPath: "/nonexistent/snapflare-tests") }
+        func copy(
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+            watermark: WatermarkSettings?
+        ) async throws {
+            watermarks.append(watermark)
+        }
+        func save(
+            _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+            watermark: WatermarkSettings?, to url: URL
+        ) async throws {
+            watermarks.append(watermark)
+        }
+    }
+
+    @Test("copy and save hand the exporter the picture's watermark (M11.9)")
+    func exporterGetsTheWatermark() async throws {
+        let recorder = WatermarkRecorder()
+        let harness = try harness(exporter: recorder)
+        defer { harness.tearDown() }
+        harness.state.watermarkTextLive("内部")
+        harness.state.endWatermarkText()
+
+        harness.session.copy()
+        await harness.session.exportTask?.value
+
+        #expect(recorder.watermarks == [harness.state.watermark])
     }
 
     private struct Harness {

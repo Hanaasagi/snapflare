@@ -107,7 +107,7 @@ struct EditorStateMemoryTests {
 
     @Test("every tool that the user can choose comes back, the select tool too")
     func everyToolIsRemembered() {
-        for tool in EditorTool.allCases where tool != .crop {
+        for tool in EditorTool.allCases where tool != .crop && tool != .watermark {
             let temporary = TemporaryDefaults()
             defer { temporary.remove() }
             let first = window(temporary)

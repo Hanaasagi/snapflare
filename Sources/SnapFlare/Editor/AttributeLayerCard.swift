@@ -39,7 +39,7 @@ struct AttributeLayerCard: View {
     }
 
     var body: some View {
-        EditorAttributeBar(state: state)
+        row
             .padding(.horizontal, 12)
             .frame(height: AttributeLayerGeometry.cardHeight)
             .padding(edge == .above ? .bottom : .top, AttributeLayerGeometry.caretHeight)
@@ -52,5 +52,13 @@ struct AttributeLayerCard: View {
                     .stroke(Color.primary.opacity(0.18), lineWidth: 1)
             }
             .fixedSize()
+    }
+
+    @ViewBuilder private var row: some View {
+        if case .watermark = state.attributes {
+            WatermarkCard(state: state)
+        } else {
+            EditorAttributeBar(state: state)
+        }
     }
 }

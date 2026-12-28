@@ -69,10 +69,11 @@ private final class AttributeLayerHostingView: NSHostingView<AttributeLayerConte
 /// is a child of the editor window, so that it is where the editor is and goes with it, and can
 /// be above the bar, outside the editor window, where no view of the editor reaches.
 ///
-/// It never takes the keyboard. A click on it is a click on a control, and the editor window
-/// stays the key window, so a text that is being typed goes on where it was (probe, macOS 26.6.2:
-/// the controls of a child panel that cannot become key are clicked, the parent stays key, and
-/// its first responder is the same). The panel is not told where it is by the system: the
+/// It takes the keyboard only while the watermark's card is the one shown (M11.9, F-023): that
+/// card has a text field. Every other card is buttons and sliders only, and the panel stays out
+/// of the key path, so the editor window keeps the keyboard and a text that is being typed goes
+/// on where it was (probe, macOS 26.6.2: the controls of a child panel that cannot become key are
+/// clicked, the parent stays key, and its first responder is the same). The panel is not told where it is by the system: the
 /// controller says (`AttributeLayerGeometry`), after every move and resize of the window, since
 /// a child follows its parent's moves and not its size, and a frame that does not fit the screen
 /// is moved by the system into it.
@@ -147,8 +148,30 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
         onCommittedSize?(size)
     }
 
-    override var canBecomeKey: Bool { false }
+    /// The watermark's card has a text field, so the panel takes the keyboard while that tool is
+    /// on (M11.9, F-023). The other tools' cards are buttons and sliders only, and keep the
+    /// editor window the key window, as before.
+    override var canBecomeKey: Bool { state.attributes == .watermark }
     override var canBecomeMain: Bool { false }
+
+    /// The editor's shortcuts, forwarded while this panel is the key window: the field editor
+    /// takes the keys of typing, and the window's own shortcuts still work.
+    var commands: (@MainActor () -> EditorCommands)?
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if handle(event) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        if handle(event) { return }
+        super.keyDown(with: event)
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, let commands else { return false }
+        return commands().handle(EditorKeyEvent(event))
+    }
 
     /// Whole points, rounded up, so that the card is not cut at its edge and the layer is not put
     /// by a width that is half a point from the one it is made at.
@@ -170,9 +193,11 @@ final class AttributeLayerPanel: NSPanel, AttributeLayerPresenting {
         // A child window is ordered in with the window it is added to, so there is no `orderFront`
         // here; and `hide` took it off the window, which is what makes it a child again now.
         if parent == nil { editor?.addChildWindow(self, ordered: .above) }
+        if state.attributes == .watermark { makeKey() }
     }
 
     func hide() {
+        if isKeyWindow { editor?.makeKey() }
         editor?.removeChildWindow(self)
         orderOut(nil)
     }

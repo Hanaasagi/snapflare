@@ -242,7 +242,8 @@ enum Renderer {
     ///     at a time.
     static func render(
         _ shot: Shot, annotations: [Annotation], crop: CGRect? = nil,
-        decoration: Decoration? = nil, mosaics: MosaicEffects? = nil
+        decoration: Decoration? = nil, mosaics: MosaicEffects? = nil,
+        watermark: WatermarkSettings? = nil
     ) -> Shot? {
         let image = shot.image
         let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -255,10 +256,12 @@ enum Renderer {
         if let decoration {
             return renderDecorated(
                 shot, annotations: annotations, window: window, decoration: decoration,
-                mosaics: mosaics)
+                mosaics: mosaics, watermark: watermark)
         }
 
-        guard !annotations.isEmpty else {
+        // Nothing to draw: the pixels as they are. A watermark alone is enough to draw, and so
+        // is a watermark together with annotations (M11.9: the first guard dropped both).
+        guard !annotations.isEmpty || watermark?.isPresent == true else {
             guard window != whole else { return shot }
             // The pixels as they are: the cut shares them with the screenshot, and copies none.
             return image.cropping(to: window).map { Shot(image: $0, scale: shot.scale) }
@@ -290,6 +293,12 @@ enum Renderer {
         context.translateBy(x: -window.minX, y: window.maxY)
         context.scaleBy(x: shot.scale, y: -shot.scale)
         draw(annotations, in: context, mosaics: mosaics ?? MosaicEffects(shot: shot))
+        if let watermark {
+            let picture = CGRect(
+                x: window.minX / shot.scale, y: window.minY / shot.scale,
+                width: window.width / shot.scale, height: window.height / shot.scale)
+            WatermarkLayout.draw(watermark, picture: picture, in: context)
+        }
 
         guard let rendered = context.makeImage() else { return nil }
         return Shot(image: rendered, scale: shot.scale)
@@ -300,7 +309,7 @@ enum Renderer {
     /// pixels, so the picture is on the pixel grid and drawn as it is, never resampled.
     private static func renderDecorated(
         _ shot: Shot, annotations: [Annotation], window: CGRect, decoration: Decoration,
-        mosaics: MosaicEffects?
+        mosaics: MosaicEffects?, watermark: WatermarkSettings?
     ) -> Shot? {
         let image = shot.image
         let whole = CGRect(x: 0, y: 0, width: image.width, height: image.height)
@@ -352,6 +361,7 @@ enum Renderer {
         context.translateBy(x: margin - window.minX, y: CGFloat(height) - margin + window.minY)
         context.scaleBy(x: scale, y: -scale)
         draw(annotations, in: context, mosaics: mosaics ?? MosaicEffects(shot: shot))
+        if let watermark { WatermarkLayout.draw(watermark, picture: picture, in: context) }
         context.restoreGState()
 
         guard let rendered = context.makeImage() else { return nil }

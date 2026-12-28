@@ -196,7 +196,7 @@ final class SelectionOverlayController: SelectionSurface {
         pieces[index].editing = layer
 
         editing.isComposing = { [weak panel = piece.panel] in
-            (panel?.firstResponder as? EditorTextView)?.hasMarkedText() ?? false
+            (panel?.firstResponder as? NSTextView)?.hasMarkedText() ?? false
         }
         piece.panel.keyHandler = { [weak editing] event in editing?.handle(event) ?? false }
         if editing.showsWindowPicture {

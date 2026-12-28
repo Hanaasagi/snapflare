@@ -42,12 +42,14 @@ struct WindowEdit: Equatable, Sendable {
     /// What the user drew on the picture, in its points. There may be none: the selection was
     /// changed, and nothing else was done.
     let annotations: [Annotation]
+    /// The one global watermark of the editing (M11.9, F-023), drawn over the annotations.
+    var watermark: WatermarkSettings = .standard
 
     static func == (lhs: WindowEdit, rhs: WindowEdit) -> Bool {
         // The same picture, not the same pixels: a test compares what it handed in.
         lhs.window == rhs.window && lhs.shot.image === rhs.shot.image
             && lhs.shot.scale == rhs.shot.scale && lhs.rect == rhs.rect
-            && lhs.annotations == rhs.annotations
+            && lhs.annotations == rhs.annotations && lhs.watermark == rhs.watermark
     }
 }
 
@@ -69,12 +71,15 @@ struct PinnedEdit: Equatable, Sendable {
     /// Where the selection was on the screen, in AppKit's global coordinates and at the size it
     /// was shown, which is where and how large the pin is.
     let frame: CGRect
+    /// The one global watermark of the editing (M11.9, F-023), drawn over the annotations.
+    var watermark: WatermarkSettings = .standard
 
     static func == (lhs: PinnedEdit, rhs: PinnedEdit) -> Bool {
         // The same picture, not the same pixels: a test compares what it handed in.
         lhs.display == rhs.display && lhs.shot.image === rhs.shot.image
             && lhs.shot.scale == rhs.shot.scale && lhs.rect == rhs.rect
             && lhs.annotations == rhs.annotations && lhs.frame == rhs.frame
+            && lhs.watermark == rhs.watermark
     }
 }
 
@@ -91,7 +96,9 @@ enum SelectionOutcome: Equatable, Sendable {
     /// as for `region`, and `annotations` are what the user drew on the picture of the display,
     /// in its points counted from its top left, where they are on the picture. There is at least
     /// one: a selection that was not drawn on is a `region`.
-    case edited(display: DisplayInfo, rect: CGRect, annotations: [Annotation])
+    case edited(
+        display: DisplayInfo, rect: CGRect, annotations: [Annotation],
+        watermark: WatermarkSettings)
     /// A window was picked for a screenshot and then edited in place (M10.6, F-014, ADR-044): not
     /// the screen that was under it, but the picture of the window itself. A window that nothing
     /// was done to is a `window`, which is captured when the session is over.

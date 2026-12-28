@@ -20,6 +20,10 @@ final class EditorCanvasView: NSView {
     /// Whether the selected annotation is drawn with its frame and handles. The editing of a
     /// selection draws them itself, over the picture and not only inside it (F-014).
     private let drawsSelection: Bool
+    /// What the watermark is laid over, when it is not the whole picture the canvas holds: the
+    /// editing in place delivers the selection, so its watermark is centered on the selection,
+    /// not on the display the selection was cut from (M11.9). Nil uses `state.picture`.
+    var watermarkPicture: CGRect?
     /// The look of the selection, asked for each time it is drawn, so that a change in the
     /// settings of the system, such as Increase Contrast, is seen at once. A test or a preview
     /// puts in its own.
@@ -224,6 +228,7 @@ final class EditorCanvasView: NSView {
         mosaics.keep(only: Set(shown.map(\.id)))
         mosaics.keepBases(for: shown)
         Renderer.draw(shown, in: context, mosaics: mosaics)
+        WatermarkLayout.draw(state.watermark, picture: watermarkPicture ?? picture, in: context)
         drawAutoMarks(of: shown, in: context)
         if let chosen = state.cropSelection { drawCropDark(outside: chosen, in: context) }
         context.restoreGState()

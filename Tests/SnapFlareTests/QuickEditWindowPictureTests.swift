@@ -402,7 +402,7 @@ struct QuickEditWindowPictureTests {
 
         controller.confirm()
 
-        guard case .confirmed(let rect, let annotations)? = box.results.first else {
+        guard case .confirmed(let rect, let annotations, _)? = box.results.first else {
             Issue.record("no confirmation: \(box.results)")
             return
         }
@@ -434,6 +434,9 @@ struct QuickEditWindowPictureTests {
 
         controller.pin()
 
-        #expect(box.results == [.pinned(rect: region, annotations: [], shownAt: onDisplay)])
+        #expect(
+            box.results == [
+                .pinned(rect: region, annotations: [], shownAt: onDisplay, watermark: .standard)
+            ])
     }
 }

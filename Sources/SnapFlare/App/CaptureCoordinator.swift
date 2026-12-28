@@ -463,7 +463,7 @@ final class CaptureCoordinator {
                     let cut = Self.crop(source, to: rect)
                 else { throw CaptureEngine.Failure.displayNotFound }
                 shot = cut
-            case .edited(let display, let rect, let annotations):
+            case .edited(let display, let rect, let annotations, let watermark):
                 // The selection with what was drawn on it (F-014): the whole picture of the
                 // display with the annotations where they are, cut to the selection. A selection
                 // that is not drawn on never comes here, so a region is the same pixels as ever.
@@ -476,7 +476,9 @@ final class CaptureCoordinator {
                     let rendered = await Task.detached(
                         priority: .userInitiated,
                         operation: {
-                            Renderer.render(picture, annotations: annotations, crop: part)
+                            Renderer.render(
+                                picture, annotations: annotations, crop: part,
+                                watermark: watermark)
                         }
                     ).value
                 else { throw CaptureEngine.Failure.displayNotFound }
@@ -489,11 +491,14 @@ final class CaptureCoordinator {
                 let picture = edit.shot
                 let annotations = edit.annotations
                 let part = edit.rect
+                let watermark = edit.watermark
                 guard
                     let rendered = await Task.detached(
                         priority: .userInitiated,
                         operation: {
-                            Renderer.render(picture, annotations: annotations, crop: part)
+                            Renderer.render(
+                                picture, annotations: annotations, crop: part,
+                                watermark: watermark)
                         }
                     ).value
                 else { throw CaptureEngine.Failure.windowNotFound }
@@ -506,11 +511,14 @@ final class CaptureCoordinator {
                 let picture = edit.shot
                 let annotations = edit.annotations
                 let part = edit.rect
+                let watermark = edit.watermark
                 guard
                     let rendered = await Task.detached(
                         priority: .userInitiated,
                         operation: {
-                            Renderer.render(picture, annotations: annotations, crop: part)
+                            Renderer.render(
+                                picture, annotations: annotations, crop: part,
+                                watermark: watermark)
                         }
                     ).value
                 else { throw CaptureEngine.Failure.displayNotFound }

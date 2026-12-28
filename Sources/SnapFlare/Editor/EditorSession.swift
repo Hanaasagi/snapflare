@@ -7,11 +7,13 @@ import Foundation
 protocol EditorExporting {
     var suggestedFileName: String { get }
     var suggestedFolder: URL { get }
-    func copy(_ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?)
-        async throws
+    func copy(
+        _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+        watermark: WatermarkSettings?
+    ) async throws
     func save(
         _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
-        to url: URL
+        watermark: WatermarkSettings?, to url: URL
     ) async throws
 }
 
@@ -92,9 +94,10 @@ final class EditorSession {
     func copy() {
         guard canExport else { return }
         state.endTextEditing()
-        export { exporter, shot, annotations, crop, decoration in
+        export { exporter, shot, annotations, crop, decoration, watermark in
             try await exporter.copy(
-                shot, annotations: annotations, crop: crop, decoration: decoration)
+                shot, annotations: annotations, crop: crop, decoration: decoration,
+                watermark: watermark)
         }
     }
 
@@ -108,9 +111,10 @@ final class EditorSession {
         state.endTextEditing()
         hooks.chooseFile(exporter.suggestedFileName, exporter.suggestedFolder) { [weak self] url in
             guard let self, let url, !self.state.isBusy else { return }
-            self.export { exporter, shot, annotations, crop, decoration in
+            self.export { exporter, shot, annotations, crop, decoration, watermark in
                 try await exporter.save(
-                    shot, annotations: annotations, crop: crop, decoration: decoration, to: url)
+                    shot, annotations: annotations, crop: crop, decoration: decoration,
+                    watermark: watermark, to: url)
             }
         }
     }
@@ -131,7 +135,7 @@ final class EditorSession {
     private func export(
         _ work:
             @escaping @MainActor (
-                any EditorExporting, Shot, [Annotation], CGRect?, Decoration?
+                any EditorExporting, Shot, [Annotation], CGRect?, Decoration?, WatermarkSettings?
             ) async throws -> Void
     ) {
         // Before the editor is busy, which does not apply a crop. With nothing chosen the crop
@@ -141,9 +145,10 @@ final class EditorSession {
         let annotations = state.annotations
         let crop = state.crop
         let decoration = state.exportDecoration
+        let watermark = state.watermark
         exportTask = Task {
             do {
-                try await work(exporter, shot, annotations, crop, decoration)
+                try await work(exporter, shot, annotations, crop, decoration, watermark)
                 state.endExport()
                 hooks.closeWindow()
             } catch {
@@ -175,6 +180,7 @@ final class EditorSession {
     func windowShouldClose() -> Bool {
         guard !state.isBusy, !hooks.hasSheet() else { return false }
         state.endTextEditing()
+        state.endWatermarkText()
         guard state.hasEdits else { return true }
         hooks.confirmDiscard { [weak self] discard in
             if discard { self?.hooks.closeWindow() }

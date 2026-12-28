@@ -1042,3 +1042,56 @@ private struct CropButtonsBesideTheBar: View {
     CropButtonsBesideTheBar()
         .preferredColorScheme(.dark)
 }
+
+// MARK: Watermark (M11.9)
+
+@MainActor
+private func watermarkState(
+    _ text: String, opacity: Int, color: AnnotationColor, imageSize: CGSize
+) -> EditorState {
+    let state = PreviewEditor.state(
+        imageSize: imageSize,
+        viewport: CGSize(width: imageSize.width + 48, height: imageSize.height + 48),
+        tool: .watermark)
+    state.watermarkTextLive(text)
+    state.endWatermarkText()
+    state.setWatermarkOpacity(opacity)
+    state.setWatermarkColor(color)
+    return state
+}
+
+#Preview("Watermark: a small selection (702 × 386), subtle") {
+    canvas(
+        imageSize: CGSize(width: 702, height: 386),
+        viewport: CGSize(width: 750, height: 434),
+        state: watermarkState(
+            "test", opacity: 20, color: .red, imageSize: CGSize(width: 702, height: 386)))
+}
+
+#Preview("Watermark: a regular screenshot (1440 × 900)") {
+    canvas(
+        imageSize: CGSize(width: 1440, height: 900),
+        viewport: CGSize(width: 900, height: 620),
+        state: watermarkState(
+            "仅供内部使用", opacity: 20, color: .black,
+            imageSize: CGSize(width: 1440, height: 900)))
+}
+
+#Preview("Watermark: a long picture, only the visible part") {
+    canvas(
+        imageSize: CGSize(width: 400, height: 4000),
+        viewport: CGSize(width: 450, height: 600),
+        state: watermarkState(
+            "INTERNAL", opacity: 35, color: .blue, imageSize: CGSize(width: 400, height: 4000)))
+}
+
+#Preview("Watermark: a small selection, dark") {
+    canvas(
+        imageSize: CGSize(width: 702, height: 386),
+        viewport: CGSize(width: 750, height: 434),
+        state: watermarkState(
+            "test", opacity: 35, color: .white, imageSize: CGSize(width: 702, height: 386)),
+        page: true, blank: true, dark: true
+    )
+    .preferredColorScheme(.dark)
+}

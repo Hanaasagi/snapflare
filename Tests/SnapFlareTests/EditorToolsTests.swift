@@ -27,25 +27,26 @@ struct EditorToolsTests {
 
     // MARK: The tools
 
-    @Test("the tools are the ten of the bar, in its order, the crop last")
+    @Test("the tools are the eleven of the bar, in its order, the crop last")
     func order() {
         #expect(
             EditorTool.allCases == [
                 .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic,
-                .crop,
+                .watermark, .crop,
             ])
         #expect(
             EditorTool.allCases.map(\.rawValue) == [
                 "select", "arrow", "line", "rectangle", "ellipse", "pen", "spotlight", "text",
-                "mosaic", "crop",
+                "mosaic", "watermark", "crop",
             ])
     }
 
-    @Test("every tool but the select and the crop draws a kind of its own")
+    @Test("every tool but the select, the watermark and the crop draws a kind of its own")
     func kinds() {
         #expect(
             EditorTool.allCases.map(\.kind) == [
                 nil, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic, nil,
+                nil,
             ])
         let drawn = EditorTool.allCases.compactMap(\.kind)
         #expect(Set(drawn).count == drawn.count)

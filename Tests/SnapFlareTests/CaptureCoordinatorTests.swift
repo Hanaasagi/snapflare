@@ -2978,7 +2978,8 @@ struct QuickEditCaptureTests {
         harness.selection = { _, displays, _ in
             .edited(
                 display: displays[0].info, rect: CGRect(x: 20, y: 0, width: 20, height: 20),
-                annotations: [Self.fill(from: CGPoint(x: 30, y: 6), to: CGPoint(x: 40, y: 14))])
+                annotations: [Self.fill(from: CGPoint(x: 30, y: 6), to: CGPoint(x: 40, y: 14))],
+                watermark: .standard)
         }
 
         await harness.makeCoordinator().captureRegion()
@@ -3014,7 +3015,8 @@ struct QuickEditCaptureTests {
         harness.selection = { _, displays, _ in
             .edited(
                 display: displays[0].info, rect: CGRect(x: -40, y: 20, width: 40, height: 10),
-                annotations: [Self.fill(from: CGPoint(x: 10, y: 2), to: CGPoint(x: 20, y: 6))])
+                annotations: [Self.fill(from: CGPoint(x: 10, y: 2), to: CGPoint(x: 20, y: 6))],
+                watermark: .standard)
         }
 
         await harness.makeCoordinator().captureRegion()
@@ -3036,7 +3038,8 @@ struct QuickEditCaptureTests {
         harness.selection = { _, displays, _ in
             .edited(
                 display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 2, height: 2),
-                annotations: [Self.fill(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 1, y: 1))])
+                annotations: [Self.fill(from: CGPoint(x: 0, y: 0), to: CGPoint(x: 1, y: 1))],
+                watermark: .standard)
         }
 
         await harness.makeCoordinator().captureRegion()
@@ -3061,7 +3064,8 @@ struct QuickEditCaptureTests {
         harness.selection = { _, _, _ in
             .edited(
                 display: DisplayInfo(id: 99, frame: CGRect(x: 0, y: 0, width: 4, height: 2)),
-                rect: CGRect(x: 0, y: 0, width: 2, height: 2), annotations: [])
+                rect: CGRect(x: 0, y: 0, width: 2, height: 2), annotations: [],
+                watermark: .standard)
         }
 
         await harness.makeCoordinator().captureRegion()
@@ -3122,6 +3126,60 @@ struct QuickEditCaptureTests {
         let decoded = try TestPNG.decode(request.png.data())
         #expect(decoded.width == 20)
         #expect(decoded.height == 20)
+    }
+
+    /// The center of a small cut carries a whole watermark; the exact middle pixel can be an
+    /// anti-aliased glyph edge, so look at a small room around it.
+    private func hasWhiteCenter(_ image: CGImage, at center: CGPoint) -> Bool {
+        let pixels = RenderedImage(image)
+        for dx in -3...3 {
+            for dy in -3...3
+            where pixels.pixel(column: Int(center.x) + dx, row: Int(center.y) + dy).isWhite {
+                return true
+            }
+        }
+        return false
+    }
+
+    @Test("an edited selection with only a watermark still delivers the watermark (M11.9)")
+    func editedWatermarkOnly() async throws {
+        let harness = makeHarness()
+        harness.displays = [DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 40, height: 20))]
+        harness.capture = { _ in Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1) }
+        harness.selection = { _, displays, _ in
+            .edited(
+                display: displays[0].info, rect: CGRect(x: 0, y: 0, width: 40, height: 20),
+                annotations: [],
+                watermark: WatermarkSettings(text: "X", color: .white, opacity: 100))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let copied = try #require(harness.copiedShots.first)
+        #expect(hasWhiteCenter(copied.image, at: CGPoint(x: 20, y: 10)))
+    }
+
+    @Test("a pinned selection with only a watermark still shows the watermark (M11.9)")
+    func pinnedWatermarkOnly() async throws {
+        let harness = pinHarness()
+        harness.displays = [DisplayInfo(id: 1, frame: CGRect(x: 0, y: 0, width: 40, height: 20))]
+        harness.capture = { _ in Shot(image: TestImages.redBlue(width: 40, height: 20), scale: 1) }
+        let frame = CGRect(x: 0, y: 0, width: 40, height: 20)
+        harness.selection = { _, displays, _ in
+            .pinned(
+                PinnedEdit(
+                    display: displays[0].info, shot: displays[0].shot, rect: frame,
+                    annotations: [],
+                    frame: frame,
+                    watermark: WatermarkSettings(text: "X", color: .white, opacity: 100)))
+        }
+
+        await harness.makeCoordinator().captureRegion()
+        await harness.settle()
+
+        let request = try #require(harness.pins.first)
+        #expect(hasWhiteCenter(request.shot.image, at: CGPoint(x: 20, y: 10)))
     }
 
     @Test("a pin is not a screenshot: nothing is copied, flashed, shown, recorded or saved")

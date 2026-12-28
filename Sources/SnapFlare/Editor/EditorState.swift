@@ -15,6 +15,8 @@ enum EditorAttributes: Equatable, Sendable {
     /// The smart mosaic card (M11.7 supplement): a card target of its own, not a drawing tool.
     /// It takes the place of the tool's card while it is open, and gives it back when it closes.
     case smartMosaic
+    /// The card of the one global watermark (M11.9, F-023): the words, the opacity and the color.
+    case watermark
 }
 
 /// Everything that changes while an image is edited (F-005): the annotations, the crop, the tool,
@@ -100,6 +102,17 @@ final class EditorState: ObservableObject {
     /// it. The annotations keep the places they have on the screenshot: what is outside the crop
     /// is not shown and not saved, and comes back with an undo of the crop.
     @Published private(set) var crop: CGRect?
+
+    /// The one global text watermark of this picture (M11.9, F-023). It is not an annotation: it
+    /// is drawn over them, is not hit, and is not moved or resized. Only the text decides whether
+    /// there is one; the color and the opacity alone do not make a watermark.
+    @Published private(set) var watermark: WatermarkSettings = .standard
+    /// Whether the remembered watermark has been applied to this picture once. Reopening the card
+    /// does not apply it again, even after an undo took it off.
+    private var watermarkHistoryApplied = false
+    /// The watermark as it was when the words began to be typed, for one step of the history and
+    /// one write of the memory when the typing ends.
+    private var watermarkTextStart: WatermarkSettings?
 
     /// The rectangle that is being chosen with the crop tool, or nil. It is not a step of the
     /// history and not in it, and it is gone with the tool, with a crop, and with an undo or a
@@ -216,6 +229,7 @@ final class EditorState: ObservableObject {
         let annotations: [Annotation]
         let crop: CGRect?
         let smart: SmartMosaicSettings
+        let watermark: WatermarkSettings
     }
 
     private var viewport: CGSize
@@ -262,6 +276,8 @@ final class EditorState: ObservableObject {
         /// How each tool drew at the press: what is written to the memory at the release is what
         /// differs from it.
         let toolStyles: [AnnotationKind: AnnotationStyle]
+        /// The watermark as it was at the press, for the opacity slider's one step.
+        let watermark: WatermarkSettings
         /// Whether the drag has made its step of the history: at its first change.
         var hasStep = false
     }
@@ -626,7 +642,7 @@ final class EditorState: ObservableObject {
     var hasAnnotations: Bool { annotations.contains { !$0.isAuto } }
 
     /// Whether closing the window loses something: annotations the user made, or a crop.
-    var hasEdits: Bool { hasAnnotations || crop != nil }
+    var hasEdits: Bool { hasAnnotations || crop != nil || watermark.isPresent }
 
     /// How many regions the automatic mosaic put on that the user has not touched since (F-103).
     /// The button of the main bar shows it.
@@ -654,6 +670,7 @@ final class EditorState: ObservableObject {
 
     var attributes: EditorAttributes {
         if isSmartCardOpen { return .smartMosaic }
+        if tool == .watermark { return .watermark }
         if let editing = textEditing {
             return .controls(kind: .text, style: editing.annotation.style)
         }
@@ -691,9 +708,11 @@ final class EditorState: ObservableObject {
     func selectTool(_ tool: EditorTool) {
         guard !isBusy, drag == nil, adjusting == nil else { return }
         endTextEditing()
+        endWatermarkText()
         guard tool != self.tool else { return }
         if tool == .crop { toolBeforeCrop = self.tool }
         switchTool(to: tool)
+        if tool == .watermark { applyWatermarkHistoryIfNeeded() }
         selection = nil
         // The next window opens with the tool that the user chose last. The crop is a stop on the
         // way and not a tool to stay in: the memory leaves it out, and it ends with the tool from
@@ -718,14 +737,17 @@ final class EditorState: ObservableObject {
             return
         }
         guard wasOn, !wasTyping else { return }
-        if case .controls = attributes { isAttributeLayerFolded.toggle() }
+        switch attributes {
+        case .controls, .watermark: isAttributeLayerFolded.toggle()
+        default: break
+        }
     }
 
     /// Whether the layer of the attributes is on the screen: there is something to show, and the
     /// user did not put it away.
     var isAttributeLayerShown: Bool {
         switch attributes {
-        case .controls: return !isAttributeLayerFolded
+        case .controls, .watermark: return !isAttributeLayerFolded
         case .smartMosaic: return true
         case .nothing: return false
         }
@@ -734,7 +756,9 @@ final class EditorState: ObservableObject {
     /// The smart mosaic button: opens or closes its card, as a tool button folds its card. It does
     /// not change the drawing tool. Closing gives the tool's card back with its own fold state.
     func pressSmartCard() {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return }
         endTextEditing()
         isSmartCardOpen.toggle()
     }
@@ -764,7 +788,13 @@ final class EditorState: ObservableObject {
         guard !isBusy, drag == nil, adjusting == nil else { return }
         // A press on the canvas ends the typing of a text, and then does what it does.
         endTextEditing()
+        endWatermarkText()
         beforeDrag = annotations
+
+        if tool == .watermark {
+            selection = nil
+            return
+        }
 
         if tool == .crop {
             beginChoosing(at: point)
@@ -1139,9 +1169,12 @@ final class EditorState: ObservableObject {
     /// What waited for the typing to end runs after the undo, not before it: the step that is
     /// undone is the user's, and not a result that came in meanwhile.
     func undo() {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return }
         defer { settle() }
         finishTextEditing()
+        endWatermarkText()
         nudging = nil
         guard let previous = undoStack.popLast() else { return }
         redoStack.append(snapshot)
@@ -1150,9 +1183,12 @@ final class EditorState: ObservableObject {
 
     /// The same for what waited as with `undo()`; it would also end what could be redone.
     func redo() {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return }
         defer { settle() }
         finishTextEditing()
+        endWatermarkText()
         nudging = nil
         guard let next = redoStack.popLast() else { return }
         undoStack.append(snapshot)
@@ -1161,7 +1197,7 @@ final class EditorState: ObservableObject {
 
     /// What a step of the history would keep of the editor as it is.
     private var snapshot: Snapshot {
-        Snapshot(annotations: annotations, crop: crop, smart: smartSettings)
+        Snapshot(annotations: annotations, crop: crop, smart: smartSettings, watermark: watermark)
     }
 
     /// The annotations and the crop of a step of the history. What was chosen for a crop and not
@@ -1169,6 +1205,7 @@ final class EditorState: ObservableObject {
     private func restore(_ step: Snapshot) {
         annotations = step.annotations
         smartSettings = step.smart
+        watermark = step.watermark
         smartRevision += 1
         setCrop(step.crop)
         cropSelection = nil
@@ -1183,7 +1220,17 @@ final class EditorState: ObservableObject {
 
     /// A step with the smart choices as they were before the change.
     private func record(_ before: [Annotation], smart: SmartMosaicSettings) {
-        undoStack.append(Snapshot(annotations: before, crop: crop, smart: smart))
+        undoStack.append(
+            Snapshot(annotations: before, crop: crop, smart: smart, watermark: watermark))
+        redoStack.removeAll()
+        nudging = nil
+    }
+
+    /// A step of the history for a change of the watermark: the annotations as they are, and the
+    /// watermark as it was before the change.
+    private func recordWatermark(before: WatermarkSettings) {
+        undoStack.append(
+            Snapshot(annotations: annotations, crop: crop, smart: smartSettings, watermark: before))
         redoStack.removeAll()
         nudging = nil
     }
@@ -1195,7 +1242,9 @@ final class EditorState: ObservableObject {
     }
 
     func deleteSelection() {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return }
         endTextEditing()
         guard let selected = selectedAnnotation else { return }
         record(annotations)
@@ -1287,7 +1336,9 @@ final class EditorState: ObservableObject {
     /// a drawing tool on, a drag on it would draw another annotation instead of moving it. The
     /// tool is not a step of the history, so undoing the paste does not bring the old tool back.
     func paste() {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return }
         endTextEditing()
         guard var copy = copied else { return }
         copy.pasted += 1
@@ -1382,7 +1433,8 @@ final class EditorState: ObservableObject {
     func beginAdjusting() {
         guard !isBusy, drag == nil, adjusting == nil else { return }
         adjusting = Adjusting(
-            annotations: annotations, redoStack: redoStack, toolStyles: toolStyles)
+            annotations: annotations, redoStack: redoStack, toolStyles: toolStyles,
+            watermark: watermark)
     }
 
     /// The drag of the slider ends: the release, or the slider going away in the middle of it.
@@ -1392,13 +1444,17 @@ final class EditorState: ObservableObject {
         guard let finished = adjusting else { return }
         adjusting = nil
         if finished.hasStep, annotations == finished.annotations,
+            watermark == finished.watermark,
             undoStack.last
-                == Snapshot(annotations: finished.annotations, crop: crop, smart: smartSettings)
+                == Snapshot(
+                    annotations: finished.annotations, crop: crop, smart: smartSettings,
+                    watermark: finished.watermark)
         {
             undoStack.removeLast()
             redoStack = finished.redoStack
         }
         rememberToolStyles(changedFrom: finished.toolStyles)
+        if watermark != finished.watermark { memory?.setWatermark(watermark) }
         settle()
     }
 
@@ -1461,6 +1517,108 @@ final class EditorState: ObservableObject {
             guard appliesTo(kind) else { return }
             change(&toolStyles[kind, default: AnnotationStyle()])
         }
+    }
+
+    // MARK: Watermark
+
+    /// Whether there is a watermark to draw and to export. Only the stripped text decides it.
+    var isWatermarkPresent: Bool { watermark.isPresent }
+
+    /// The words as the user types them, for the field and the live preview. It is not a step of
+    /// the history and not written to the memory: the typing is one when it ends.
+    func watermarkTextLive(_ raw: String) {
+        guard !isBusy else { return }
+        if watermarkTextStart == nil { watermarkTextStart = watermark }
+        watermark.text = String(raw.prefix(WatermarkSettings.textLimit))
+    }
+
+    /// Ends the typing of the watermark's words: one step of the history and one write of the
+    /// memory if they changed. The field losing the keyboard, the card folding, another tool, a
+    /// press on the canvas and an export all end it.
+    func endWatermarkText() {
+        guard let start = watermarkTextStart else { return }
+        watermarkTextStart = nil
+        guard watermark != start else { return }
+        recordWatermark(before: start)
+        memory?.setWatermark(watermark)
+    }
+
+    /// The density lever: sparse or dense. A click is one step of the history and is remembered
+    /// at once, as the color is; a drag previews and commits one step when it ends.
+    func setWatermarkDensity(_ density: WatermarkDensity) {
+        beginWatermarkDensityDrag()
+        previewWatermarkDensity(density)
+        endWatermarkDensityDrag()
+    }
+
+    private var densityDragBefore: WatermarkSettings?
+
+    /// Whether a drag of the density lever is under way: the same contract as the smart mosaic's
+    /// lever, so history and the keyboard wait for it and Esc puts it back.
+    var isWatermarkDensityDragging: Bool { densityDragBefore != nil }
+
+    func beginWatermarkDensityDrag() {
+        guard !isBusy, drag == nil, adjusting == nil, densityDragBefore == nil else { return }
+        endWatermarkText()
+        densityDragBefore = watermark
+    }
+
+    /// Esc during a drag: the watermark goes back to what it was, no step, no write.
+    func cancelWatermarkDensityDrag() {
+        guard let before = densityDragBefore else { return }
+        densityDragBefore = nil
+        watermark = before
+    }
+
+    func previewWatermarkDensity(_ density: WatermarkDensity) {
+        guard !isBusy else { return }
+        watermark.density = density
+    }
+
+    func endWatermarkDensityDrag() {
+        guard let before = densityDragBefore else { return }
+        densityDragBefore = nil
+        guard watermark != before else { return }
+        recordWatermark(before: before)
+        memory?.setWatermark(watermark)
+        settle()
+    }
+
+    /// A color of the palette. It is one step of the history and is remembered at once.
+    func setWatermarkColor(_ color: AnnotationColor) {
+        guard !isBusy, drag == nil else { return }
+        endWatermarkText()
+        guard watermark.color != color else { return }
+        let before = watermark
+        watermark.color = color
+        recordWatermark(before: before)
+        memory?.setWatermark(watermark)
+    }
+
+    /// The opacity, in percent. A whole drag of the slider is one step (`beginAdjusting()`); a
+    /// single change is one step and is remembered at once.
+    func setWatermarkOpacity(_ percent: Int) {
+        guard !isBusy, drag == nil else { return }
+        let value = min(
+            max(percent, WatermarkSettings.opacityRange.lowerBound),
+            WatermarkSettings.opacityRange.upperBound)
+        guard watermark.opacity != value else { return }
+        recordStyleStep()
+        watermark.opacity = value
+        if adjusting == nil { memory?.setWatermark(watermark) }
+    }
+
+    /// The first click of the watermark tool on this picture applies what is remembered, once.
+    /// Reopening the card does not apply it again, even after an undo took it off.
+    private func applyWatermarkHistoryIfNeeded() {
+        guard !watermarkHistoryApplied else { return }
+        watermarkHistoryApplied = true
+        guard let memory else { return }
+        let remembered = memory.watermark()
+        guard remembered != watermark else { return }
+        let before = watermark
+        watermark = remembered
+        recordWatermark(before: before)
     }
 
     // MARK: Crop
@@ -1552,6 +1710,8 @@ final class EditorState: ObservableObject {
     /// back.
     func beginExport() {
         endTextEditing()
+        endWatermarkText()
+        endWatermarkDensityDrag()
         if drag != nil { cancelDrag() }
         isBusy = true
         // A drag of a slider that is on ends here, and the changes that it still makes do not
@@ -1626,7 +1786,9 @@ final class EditorState: ObservableObject {
     /// effect, or the fallback when the session was off. One step of the history.
     @discardableResult
     func selectSmartPreset(_ preset: SmartPreset, customFallback: Set<SensitiveCategory>) -> Bool {
-        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil else { return false }
+        guard !isBusy, drag == nil, adjusting == nil, smartLeverBefore == nil,
+            densityDragBefore == nil
+        else { return false }
         endTextEditing()
         record(annotations)
         let previous = smartSettings.selectedCategories
@@ -1749,7 +1911,8 @@ final class EditorState: ObservableObject {
     }
 
     private var isIdle: Bool {
-        !isBusy && drag == nil && textEditing == nil && adjusting == nil && smartLeverBefore == nil
+        !isBusy && drag == nil && textEditing == nil && adjusting == nil
+            && smartLeverBefore == nil && densityDragBefore == nil
     }
 
     /// Runs what waits, one after the other, as long as the state is idle: one of them may start

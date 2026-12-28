@@ -180,7 +180,9 @@ struct QRCodeButtonTests {
 
         // Between the mosaic tool and the crop there is room for two buttons, the automatic
         // mosaic and the codes, a gap of 4 on each side of each, and no divider (M11.7).
-        #expect(abs(crop.minX - mosaic.maxX - (4 + 28 + 4 + 28 + 4)) < 0.5, "\(mosaic) \(crop)")
+        #expect(
+            abs(crop.minX - mosaic.maxX - (4 + 28 + 4 + 28 + 4 + 28 + 4)) < 0.5, "\(mosaic) \(crop)"
+        )
 
         // What is drawn when the codes are shown is in that room, and is in no other place.
         let rest = try #require(RenderedImage(mainBar(quiet, state: state)))
@@ -279,7 +281,8 @@ struct QRCodeButtonTests {
         // 4, and a divider of 13 with a gap of 4. That is where the button ends, and a divider
         // between it and the mosaic tool would move the mosaic tool left.
         let end = quiet.width - (8 + 28 + 4 + 28 + 4 + 28 + 4 + 13 + 4 + 28 + 4 + 28 + 4 + 13 + 4)
-        #expect(abs(Double(end) - (mosaic.maxX + 4 + 28 + 4 + 28)) <= 1, "\(end) \(mosaic)")
+        #expect(
+            abs(Double(end) - (mosaic.maxX + 4 + 28 + 4 + 28 + 4 + 28)) <= 1, "\(end) \(mosaic)")
     }
 
     /// A click on the button of the codes of a bar, which is right of the automatic mosaic,

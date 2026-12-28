@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 
 @testable import SnapFlare
@@ -207,11 +208,81 @@ struct QuickEditControllerTests {
         #expect(memory.lastTool() == .mosaic)
     }
 
+    private func watermarkDefaults() -> UserDefaults {
+        UserDefaults(
+            suiteName: "io.github.hanaasagi.snapflare.tests.quickwatermark.\(UUID().uuidString)")!
+    }
+
+    @Test("✓ ends the watermark typing and remembers it, as the editor's export does")
+    func confirmCommitsTheWatermark() throws {
+        let defaults = watermarkDefaults()
+        defer { defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "") }
+        let memory = EditorStyleMemory(defaults: defaults)
+        let controller = make(memory: memory)
+        let box = result(of: controller)
+        controller.state.selectTool(.watermark)
+        controller.state.watermarkTextLive("内部")
+
+        controller.confirm()
+
+        #expect(memory.watermark().text == "内部")
+        guard case .confirmed(_, _, let watermark)? = box.results.first else {
+            Issue.record("no confirmation: \(box.results)")
+            return
+        }
+        #expect(watermark.renderedText == "内部")
+    }
+
+    @Test("cancel discards uncommitted watermark typing, does not overwrite the memory")
+    func cancelDoesNotOverwriteTheWatermark() throws {
+        let defaults = watermarkDefaults()
+        defer { defaults.removePersistentDomain(forName: defaults.volatileDomainNames.first ?? "") }
+        let memory = EditorStyleMemory(defaults: defaults)
+        memory.setWatermark(WatermarkSettings(text: "旧", color: .red, opacity: 20))
+        let controller = make(memory: memory)
+        controller.state.selectTool(.watermark)
+        controller.state.watermarkTextLive("新")
+
+        controller.cancel()
+
+        #expect(memory.watermark().text == "旧")
+    }
+
+    @Test("Esc while the watermark field has the keyboard is the field's, not a give-up")
+    func escWhileWatermarkTyping() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.state.selectTool(.watermark)
+        controller.state.watermarkTextLive("x")
+        controller.isTypingInField = { true }
+
+        #expect(!controller.handle(key(escapeKey)))
+        #expect(!controller.isFinished)
+        #expect(box.results.isEmpty)
+
+        controller.isTypingInField = { false }
+        #expect(controller.handle(key(escapeKey)))
+        #expect(controller.isFinished)
+    }
+
+    @Test("Esc during a density drag puts the density back, not the screenshot away")
+    func escDuringDensityDrag() {
+        let controller = make()
+        let box = result(of: controller)
+        controller.state.beginWatermarkDensityDrag()
+        controller.state.previewWatermarkDensity(.dense)
+
+        #expect(controller.handle(key(escapeKey)))
+        #expect(!controller.isFinished)
+        #expect(box.results.isEmpty)
+        #expect(controller.state.watermark.density == .sparse)
+    }
+
     @Test("the bar has every tool of the editor but the crop")
     func tools() {
         #expect(QuickEditController.tools == EditorTool.allCases.filter { $0 != .crop })
         #expect(!QuickEditController.tools.contains(.crop))
-        #expect(QuickEditController.tools.count == 9)
+        #expect(QuickEditController.tools.count == 10)
     }
 
     // MARK: The selection
@@ -407,7 +478,7 @@ struct QuickEditControllerTests {
 
         // Counted from the top left of the picture, which is the display: not the global points
         // that the display is at, which whoever asked for the editing turns them into.
-        guard case .confirmed(let rect, let annotations)? = box.results.first else {
+        guard case .confirmed(let rect, let annotations, _)? = box.results.first else {
             Issue.record("no confirmation: \(box.results)")
             return
         }
@@ -427,7 +498,7 @@ struct QuickEditControllerTests {
 
         controller.confirm()
 
-        guard case .confirmed(_, let annotations)? = box.results.first else {
+        guard case .confirmed(_, let annotations, _)? = box.results.first else {
             Issue.record("no confirmation: \(box.results)")
             return
         }
@@ -441,7 +512,7 @@ struct QuickEditControllerTests {
 
         controller.confirm()
 
-        guard case .confirmed(_, let annotations)? = box.results.first else {
+        guard case .confirmed(_, let annotations, _)? = box.results.first else {
             Issue.record("no confirmation: \(box.results)")
             return
         }
@@ -458,7 +529,7 @@ struct QuickEditControllerTests {
 
         controller.pin()
 
-        guard case .pinned(let rect, let annotations, let shownAt)? = box.results.first else {
+        guard case .pinned(let rect, let annotations, let shownAt, _)? = box.results.first else {
             Issue.record("no pin: \(box.results)")
             return
         }
@@ -481,7 +552,7 @@ struct QuickEditControllerTests {
 
         controller.pin()
 
-        guard case .pinned(_, let annotations, _)? = box.results.first else {
+        guard case .pinned(_, let annotations, _, _)? = box.results.first else {
             Issue.record("no pin: \(box.results)")
             return
         }
@@ -513,7 +584,9 @@ struct QuickEditControllerTests {
         controller.pin()
 
         #expect(
-            box.results == [.pinned(rect: selection, annotations: [], shownAt: selection)])
+            box.results == [
+                .pinned(rect: selection, annotations: [], shownAt: selection, watermark: .standard)
+            ])
     }
 
     @Test("✕ gives the screenshot up, and an ending is told once")

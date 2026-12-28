@@ -37,6 +37,9 @@ final class EditorStyleMemory {
     /// The key the folder that the last picture was chosen from is stored under: its path.
     static let customImageFolderKey = "editor.customImageFolder"
 
+    /// The key the watermark is stored under (M11.9, F-023): its text, color and opacity.
+    static let watermarkKey = "editor.watermark"
+
     /// The one that every window of the app is given, so that a picture that was chosen in one
     /// is in the next. It is made when it is first asked for, and it reads and writes the
     /// preferences of the app.
@@ -153,7 +156,7 @@ final class EditorStyleMemory {
     /// in a picture, not a tool to start a window with.
     func lastTool() -> EditorTool {
         guard let name = defaults.string(forKey: Self.lastToolKey),
-            let tool = EditorTool(rawValue: name), tool != .crop
+            let tool = EditorTool(rawValue: name), tool != .crop, tool != .watermark
         else { return .arrow }
         return tool
     }
@@ -161,8 +164,36 @@ final class EditorStyleMemory {
     /// Remembers the tool that was chosen, from now on. The crop is not remembered: what was
     /// remembered before it stays.
     func setLastTool(_ tool: EditorTool) {
-        guard tool != .crop else { return }
+        guard tool != .crop, tool != .watermark else { return }
         defaults.set(tool.rawValue, forKey: Self.lastToolKey)
+    }
+
+    // MARK: Watermark
+
+    /// The remembered watermark, or the factory one. The text is kept as the user typed it; a
+    /// color that is not one of the palette, or an opacity outside the range, is the factory value.
+    func watermark() -> WatermarkSettings {
+        guard let stored = defaults.dictionary(forKey: Self.watermarkKey) else {
+            return .standard
+        }
+        let factory = WatermarkSettings.standard
+        return WatermarkSettings(
+            text: stored["text"] as? String ?? factory.text,
+            color: Self.choice(stored["color"], factory.color),
+            opacity: Self.number(
+                stored["opacity"], in: WatermarkSettings.opacityRange, else: factory.opacity),
+            density: Self.choice(stored["density"], factory.density))
+    }
+
+    /// Remembers the watermark from now on. It is written when the user commits a change, as the
+    /// other tools' styles are; undo and redo do not write it.
+    func setWatermark(_ settings: WatermarkSettings) {
+        defaults.set(
+            [
+                "text": settings.text, "color": settings.color.rawValue,
+                "opacity": settings.opacity, "density": settings.density.rawValue,
+            ],
+            forKey: Self.watermarkKey)
     }
 
     // MARK: Decoration

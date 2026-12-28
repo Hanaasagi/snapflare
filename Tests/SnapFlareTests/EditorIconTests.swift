@@ -5,7 +5,7 @@ import Testing
 @testable import SnapFlare
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8, M11.3 and
-/// M11.4): twenty-nine drawings in the asset catalog, found by name, that take the color of the button
+/// M11.4, M11.9): thirty drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
@@ -14,10 +14,11 @@ import Testing
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The twenty-nine pictures of the specification, by name.
+    /// The thirty pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
-        "tool.spotlight", "tool.text", "tool.mosaic", "tool.crop", "action.undo", "action.redo",
+        "tool.spotlight", "tool.text", "tool.mosaic", "tool.watermark", "tool.crop",
+        "action.undo", "action.redo",
         "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
         "fill.ellipse.solid", "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
@@ -121,7 +122,7 @@ struct EditorIconTests {
             smart.minX >= 0 && smart.minY >= 0 && smart.maxX <= 24 && smart.maxY <= 24, "\(smart)")
     }
 
-    @Test("Each of the twenty-nine pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the thirty pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)

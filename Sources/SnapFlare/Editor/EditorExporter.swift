@@ -63,14 +63,15 @@ final class EditorExporter {
     /// screenshot (`ClipboardWriter`).
     func copy(
         _ shot: Shot, annotations: [Annotation], crop: CGRect? = nil,
-        decoration: Decoration? = nil
+        decoration: Decoration? = nil, watermark: WatermarkSettings? = nil
     ) async throws {
         #if DEBUG
             let clock = ContinuousClock()
             let start = clock.now
         #endif
         let rendered = try await Self.render(
-            shot, annotations: annotations, crop: crop, decoration: decoration)
+            shot, annotations: annotations, crop: crop, decoration: decoration,
+            watermark: watermark)
         #if DEBUG
             let drawn = clock.now
         #endif
@@ -95,7 +96,7 @@ final class EditorExporter {
     ///   picture cannot be made.
     func save(
         _ shot: Shot, annotations: [Annotation], crop: CGRect? = nil,
-        decoration: Decoration? = nil, to url: URL
+        decoration: Decoration? = nil, watermark: WatermarkSettings? = nil, to url: URL
     ) async throws {
         try await Task.detached(priority: .userInitiated) {
             #if DEBUG
@@ -104,7 +105,8 @@ final class EditorExporter {
             #endif
             guard
                 let rendered = Renderer.render(
-                    shot, annotations: annotations, crop: crop, decoration: decoration)
+                    shot, annotations: annotations, crop: crop, decoration: decoration,
+                    watermark: watermark)
             else {
                 throw Failure.renderFailed
             }
@@ -139,10 +141,13 @@ final class EditorExporter {
     }
 
     private static func render(
-        _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?
+        _ shot: Shot, annotations: [Annotation], crop: CGRect?, decoration: Decoration?,
+        watermark: WatermarkSettings?
     ) async throws -> Shot {
         let rendered = await Task.detached(priority: .userInitiated) {
-            Renderer.render(shot, annotations: annotations, crop: crop, decoration: decoration)
+            Renderer.render(
+                shot, annotations: annotations, crop: crop, decoration: decoration,
+                watermark: watermark)
         }.value
         guard let rendered else { throw Failure.renderFailed }
         return rendered

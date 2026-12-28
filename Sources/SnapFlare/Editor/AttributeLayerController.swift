@@ -125,7 +125,7 @@ final class AttributeLayerController {
         switch state.attributes {
         case .smartMosaic:
             anchor = anchors.smartButtonFrameOnScreen()
-        case .controls:
+        case .controls, .watermark:
             anchor = state.isAttributeLayerShown ? anchors.frameOnScreen(of: state.tool) : nil
         case .nothing:
             anchor = nil
