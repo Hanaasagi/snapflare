@@ -19,16 +19,22 @@ struct RecorderLook: Equatable {
 
     @MainActor
     init(
-        kind: HotKeyAction, binding: HotKeyBinding?, isRecording: Bool, names: KeyNames,
-        locale: Locale
+        kind: HotKeyAction, binding: HotKeyBinding?, isRecording: Bool,
+        recordingModifiers: HotKeyBinding.Modifiers = [], names: KeyNames, locale: Locale
     ) {
         self.isRecording = isRecording
         accessibilityLabel = SettingsText.recorderLabel(for: kind, locale: locale)
         if isRecording {
-            text = RecentsText.string("settings.shortcuts.recorder.prompt", locale: locale)
             isPlaceholder = true
-            caps = []
-            prompt = text
+            if recordingModifiers.isEmpty {
+                text = RecentsText.string("settings.shortcuts.recorder.prompt", locale: locale)
+                caps = []
+                prompt = text
+            } else {
+                caps = Self.modifierCaps(recordingModifiers)
+                prompt = nil
+                text = caps.joined()
+            }
         } else if let binding {
             text = names.string(for: binding)
             isPlaceholder = false
@@ -54,6 +60,16 @@ struct RecorderLook: Equatable {
         result.append(names.name(of: binding.keyCode))
         return result
     }
+
+    /// The caps of the modifiers held while recording (no key yet), in the macOS order.
+    static func modifierCaps(_ modifiers: HotKeyBinding.Modifiers) -> [String] {
+        var result: [String] = []
+        if modifiers.contains(.control) { result.append("⌃") }
+        if modifiers.contains(.option) { result.append("⌥") }
+        if modifiers.contains(.shift) { result.append("⇧") }
+        if modifiers.contains(.command) { result.append("⌘") }
+        return result
+    }
 }
 
 /// The control that shows the shortcut and starts recording a new one (F-009, M11.10 v2): a row of
@@ -67,6 +83,16 @@ final class RecorderField: NSView {
     static let size = NSSize(width: 140, height: 28)
 
     var onPress: () -> Void = {}
+
+    /// Whether the pointer rests on the field; the whole area lightens slightly on hover.
+    private var isHovered = false
+
+    /// The key-cap face: a very light gray (light) / medium gray (dark), not pure white.
+    private static let capFill = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor(white: 0.23, alpha: 1)
+            : NSColor(red: 0.94, green: 0.94, blue: 0.96, alpha: 1)
+    }
 
     var look = RecorderLook(
         kind: .fullScreen, binding: nil, isRecording: false, names: .live, locale: .current
@@ -92,6 +118,25 @@ final class RecorderField: NSView {
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        needsDisplay = true
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        needsDisplay = true
+    }
+
     override func mouseDown(with event: NSEvent) { onPress() }
 
     override func accessibilityPerformPress() -> Bool {
@@ -100,48 +145,118 @@ final class RecorderField: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let font = NSFont.systemFont(ofSize: 12)
-        let capHeight: CGFloat = 22
-        let gap: CGFloat = 3
-        let hPad: CGFloat = 7
+        let font = NSFont.systemFont(ofSize: 13)
+        let capHeight: CGFloat = 25
+        let gap: CGFloat = 5
+        let hPad: CGFloat = 8
         func capWidth(_ s: String) -> CGFloat {
             let w = (s as NSString).size(withAttributes: [.font: font]).width
             return max(ceil(w) + hPad * 2, capHeight)
+        }
+        func capsWidth(_ caps: [String]) -> CGFloat {
+            caps.map(capWidth).reduce(0, +) + gap * CGFloat(max(caps.count - 1, 0))
+        }
+        func drawCaps(_ caps: [String]) {
+            let widths = caps.map(capWidth)
+            let total = widths.reduce(0, +) + gap * CGFloat(caps.count - 1)
+            var x = bounds.maxX - total
+            for (s, w) in zip(caps, widths) {
+                drawCap(
+                    s, font: font, color: .labelColor,
+                    rect: NSRect(x: x, y: bounds.midY - capHeight / 2, width: w, height: capHeight),
+                    raised: true)
+                x += w + gap
+            }
+        }
+        // Recording: a clean focused field (subtle accent fill + focus ring). With modifiers held,
+        // their caps show live; otherwise the "press a shortcut" prompt.
+        if look.isRecording {
+            let rect = bounds.insetBy(dx: 2, dy: 3)
+            let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
+            NSColor.controlAccentColor.withAlphaComponent(0.10).setFill()
+            path.fill()
+            NSColor.keyboardFocusIndicatorColor.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+            if look.caps.isEmpty {
+                let attr = NSAttributedString(
+                    string: look.prompt ?? look.text,
+                    attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+                let sz = attr.size()
+                attr.draw(at: NSPoint(x: rect.midX - sz.width / 2, y: rect.midY - sz.height / 2))
+            } else {
+                drawModifierPreview(look.caps, in: rect)
+            }
+            return
+        }
+        // The visible control hugs the right edge: the bound caps, or the single "record" prompt
+        // cap. Hover lightens just that control (the whole reserved field stays clickable), so an
+        // unbound row never shows a wide empty box beside its narrow button.
+        let contentWidth =
+            look.caps.isEmpty ? capWidth(look.prompt ?? look.text) : capsWidth(look.caps)
+        if isHovered {
+            let r = NSRect(
+                x: bounds.maxX - contentWidth - 5, y: bounds.midY - (capHeight + 2) / 2,
+                width: contentWidth + 5, height: capHeight + 2)
+            NSColor.labelColor.withAlphaComponent(0.07).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
         }
         if look.caps.isEmpty {
             let s = look.prompt ?? look.text
             let w = capWidth(s)
             drawCap(
                 s, font: font, color: .secondaryLabelColor,
-                rect: NSRect(x: bounds.midX - w / 2, y: bounds.midY - capHeight / 2,
-                             width: w, height: capHeight))
+                rect: NSRect(
+                    x: bounds.maxX - w, y: bounds.midY - capHeight / 2, width: w, height: capHeight),
+                raised: false)
         } else {
-            let widths = look.caps.map(capWidth)
-            let total = widths.reduce(0, +) + gap * CGFloat(look.caps.count - 1)
-            var x = bounds.midX - total / 2
-            for (s, w) in zip(look.caps, widths) {
-                drawCap(
-                    s, font: font, color: .labelColor,
-                    rect: NSRect(x: x, y: bounds.midY - capHeight / 2, width: w, height: capHeight))
-                x += w + gap
-            }
-        }
-        if look.isRecording {
-            let ring = NSBezierPath(
-                roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 7, yRadius: 7)
-            NSColor.keyboardFocusIndicatorColor.setStroke()
-            ring.lineWidth = 3
-            ring.stroke()
+            drawCaps(look.caps)
         }
     }
 
-    private func drawCap(_ s: String, font: NSFont, color: NSColor, rect: NSRect) {
+    /// The modifier keys held while recording: plain system symbols (no cap fill, stroke, corner or
+    /// shadow) centered as a group inside the focus ring, which the field draws once around them.
+    /// Only a registered combination becomes raised key caps; a preview never looks like a binding.
+    private func drawModifierPreview(_ symbols: [String], in rect: NSRect) {
+        let font = NSFont.systemFont(ofSize: 15)
+        let spacing: CGFloat = 5
+        let attrs: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: NSColor.labelColor,
+        ]
+        let sizes = symbols.map { ($0 as NSString).size(withAttributes: attrs) }
+        let total = sizes.reduce(0) { $0 + $1.width } + spacing * CGFloat(symbols.count - 1)
+        var x = rect.midX - total / 2
+        for (s, sz) in zip(symbols, sizes) {
+            (s as NSString).draw(
+                at: NSPoint(x: x, y: rect.midY - sz.height / 2), withAttributes: attrs)
+            x += sz.width + spacing
+        }
+    }
+
+    /// One key cap. A bound key is a raised white key (soft shadow under it); the empty prompt is
+    /// a flat button. The text is drawn without the shadow.
+    private func drawCap(_ s: String, font: NSFont, color: NSColor, rect: NSRect, raised: Bool) {
         let path = NSBezierPath(roundedRect: rect, xRadius: 5, yRadius: 5)
-        NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
-        path.fill()
-        NSColor.separatorColor.setStroke()
-        path.lineWidth = 1
-        path.stroke()
+        if raised {
+            NSGraphicsContext.saveGraphicsState()
+            let shadow = NSShadow()
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.15)
+            shadow.shadowOffset = NSSize(width: 0, height: -1.5)
+            shadow.shadowBlurRadius = 2
+            shadow.set()
+            Self.capFill.setFill()
+            path.fill()
+            NSGraphicsContext.restoreGraphicsState()
+            NSColor.separatorColor.setStroke()
+            path.lineWidth = 0.5
+            path.stroke()
+        } else {
+            Self.capFill.setFill()
+            path.fill()
+            NSColor.separatorColor.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+        }
         let attr = NSAttributedString(
             string: s, attributes: [.font: font, .foregroundColor: color])
         let sz = attr.size()
@@ -178,7 +293,7 @@ struct ShortcutRecorderView: NSViewRepresentable {
         let isRecording = settings.isRecording(kind)
         field.look = RecorderLook(
             kind: kind, binding: settings.binding(for: kind), isRecording: isRecording,
-            names: names, locale: locale)
+            recordingModifiers: settings.recordingModifiers, names: names, locale: locale)
         context.coordinator.recordingChanged(to: isRecording)
     }
 
@@ -223,6 +338,10 @@ struct ShortcutRecorderView: NSViewRepresentable {
         /// Acts on an event of the monitor. Returns true when the event is taken and goes no
         /// further: a key press is the recorder's. A click goes on to what was clicked.
         func take(_ event: NSEvent) -> Bool {
+            if event.type == .flagsChanged {
+                settings.setRecordingModifiers(HotKeyBinding.Modifiers(event.modifierFlags))
+                return false
+            }
             if let input = RecorderInput(event: event) {
                 settings.handle(input)
                 return true

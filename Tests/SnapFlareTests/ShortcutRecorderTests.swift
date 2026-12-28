@@ -116,10 +116,44 @@ struct ShortcutRecorderTests {
                 kind: .fullScreen, binding: binding, isRecording: true, names: Self.names,
                 locale: Self.english)
 
-            #expect(look.text == "Press a shortcut…")
+            #expect(look.text == "Press a shortcut")
             #expect(look.isPlaceholder)
             #expect(look.isRecording)
         }
+    }
+
+    @Test("holding modifiers while recording shows their caps live, before a key is pressed")
+    func lookWhileHoldingModifiers() {
+        let look = RecorderLook(
+            kind: .fullScreen, binding: .fullScreen, isRecording: true,
+            recordingModifiers: [.command, .shift], names: Self.names, locale: Self.english)
+        #expect(look.isRecording)
+        #expect(look.isPlaceholder)
+        #expect(look.caps == ["⇧", "⌘"])
+        #expect(look.prompt == nil)
+        #expect(look.text == "⇧⌘")
+    }
+
+    @Test("the live modifier caps follow the macOS order ⌃⌥⇧⌘")
+    func modifierCapsInOrder() {
+        #expect(
+            RecorderLook.modifierCaps([.command, .control, .shift, .option]) == [
+                "⌃", "⌥", "⇧", "⌘",
+            ])
+        #expect(RecorderLook.modifierCaps([]) == [])
+    }
+
+    @Test("a modifier press while recording is shown live and goes on, not swallowed")
+    func flagsChangedShowsModifiers() throws {
+        let recorder = Recorder()
+        let event = try #require(
+            NSEvent.keyEvent(
+                with: .flagsChanged, location: .zero, modifierFlags: [.command, .shift],
+                timestamp: 0, windowNumber: 0, context: nil, characters: "",
+                charactersIgnoringModifiers: "", isARepeat: false, keyCode: UInt16(kVK_Shift)))
+        let taken = recorder.coordinator.take(event)
+        #expect(taken == false)
+        #expect(recorder.settings.recordingModifiers == [.command, .shift])
     }
 
     @Test("the control speaks Simplified Chinese when asked to")
@@ -132,7 +166,7 @@ struct ShortcutRecorderTests {
             locale: Self.chinese)
 
         #expect(unset.text == "未设置")
-        #expect(recording.text == "请按下快捷键…")
+        #expect(recording.text == "请按快捷键")
         #expect(unset.accessibilityLabel == "全屏截图快捷键")
     }
 

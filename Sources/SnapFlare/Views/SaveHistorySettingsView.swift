@@ -12,18 +12,20 @@ struct SaveHistoryPage: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
     @State private var pending: SaveTo?
+    @State private var pathHover = false
 
     /// The choice in the "Save to" menu. `.other` is an action (open the folder panel), not a state.
     enum SaveTo: Hashable { case system, other, custom }
 
     var body: some View {
         let location = settings.location
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             VStack(alignment: .leading, spacing: 8) {
                 SettingsGroup(
                     title: "settings.general.location.title",
                     help: "settings.general.location.format",
-                    helpExtra: "settings.general.location.protected"
+                    helpExtra: "settings.general.location.protected",
+                    helpNote: "settings.general.location.followSystem.help",
                 ) {
                     SettingsRow(label: "settings.general.location.saveTo") {
                         Picker(selection: saveToBinding) {
@@ -46,9 +48,18 @@ struct SaveHistoryPage: View {
                         Image(systemName: "folder").foregroundStyle(.secondary)
                         Text(location.path)
                             .font(.system(size: 13))
+                            .foregroundStyle(
+                                pathHover && location.revealURL != nil
+                                    ? Color.accentColor : Color.primary
+                            )
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .help(location.path)
+                            .contentShape(Rectangle())
+                            .onHover { pathHover = $0 }
+                            .onTapGesture {
+                                if location.revealURL != nil { settings.reveal() }
+                            }
                         Spacer(minLength: 8)
                         Button {
                             settings.reveal()
@@ -60,7 +71,8 @@ struct SaveHistoryPage: View {
                                         .font(.system(size: 8, weight: .bold))
                                         .padding(1.5)
                                         .background(
-                                            Circle().fill(Color(nsColor: .controlBackgroundColor)))
+                                            Circle().fill(Color(nsColor: .controlBackgroundColor))
+                                        )
                                         .offset(x: 3, y: 3)
                                 }
                                 .foregroundStyle(Color.accentColor)
@@ -70,7 +82,8 @@ struct SaveHistoryPage: View {
                         .buttonStyle(.borderless)
                         .disabled(location.revealURL == nil)
                         .help(Text("settings.general.location.reveal", bundle: .snapflare))
-                        .accessibilityLabel(Text("settings.general.location.reveal", bundle: .snapflare))
+                        .accessibilityLabel(
+                            Text("settings.general.location.reveal", bundle: .snapflare))
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
@@ -85,16 +98,13 @@ struct SaveHistoryPage: View {
                     }
                     .font(.system(size: 12))
                     .foregroundStyle(.orange)
-                } else {
-                    Text(
-                        location.source == .system
-                            ? LocalizedStringKey("settings.general.location.source.system")
-                            : LocalizedStringKey("settings.general.location.source.custom"),
-                        bundle: .snapflare
-                    )
-                    .font(.system(size: 12))
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                } else if location.source == .custom {
+                    // Following the system is explained in the group's help; only an independent
+                    // folder needs a standing note here, to say it does not touch the system.
+                    Text("settings.general.location.source.custom", bundle: .snapflare)
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
 

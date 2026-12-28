@@ -9,10 +9,10 @@ struct QuickEditSettingsView: View {
         SettingsRow(
             label: "settings.general.quickEdit.toggle",
             help: "settings.general.quickEdit.help",
-            showsHelp: settings.isOn
-        ) {
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
-        }
+            showsHelp: settings.isOn,
+            labelAction: { settings.set(!settings.isOn) },
+            control: { Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch) }
+        )
     }
 
     private var isOn: Binding<Bool> {
@@ -31,7 +31,8 @@ extension QuickEditSettings {
     SettingsCard { QuickEditSettingsView(settings: .preview()) }.padding(20).frame(width: 468)
 }
 #Preview("Quick edit: on") {
-    SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }.padding(20).frame(width: 468)
+    SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }.padding(20).frame(
+        width: 468)
 }
 #Preview("Quick edit: on, dark") {
     SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }

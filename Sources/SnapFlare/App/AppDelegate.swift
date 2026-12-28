@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import SwiftUI
 
 /// Owns what lives as long as the app: the permission state, the preferences and what Settings
 /// changes in them, the recent screenshots, the capture flow, the drawer of the recent
@@ -186,15 +187,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var firstLaunchGuide = FirstLaunchGuide(
         location: { .of(Bundle.main.bundleURL) }, permission: permission,
         preferences: preferences)
-    /// Opens the Settings window, which the app has no view on screen to start from (F-015,
-    /// ADR-049).
-    private let settingsOpener = SettingsOpener()
+    /// The Settings window we own and configure once (F-009, M11.10 v2; ADR-059 revision 2). The
+    /// app has no view on screen to start from, so the launcher shows this window (F-015).
+    private lazy var settingsWindow = SettingsWindowController(
+        content: { [unowned self] pageChanged in
+            NSHostingView(
+                rootView: LanguageRoot {
+                    SettingsView(
+                        permission: permission, shortcuts: shortcuts, general: general, about: .live,
+                        onPageChange: pageChanged)
+                })
+        },
+        onClose: { SettingsLauncher.live.settingsClosed() })
     /// What the app does when the user opens it again from Spotlight, Finder or the Dock: Settings,
     /// and after the capture when one is going on (F-015).
     private lazy var reopen = ReopenRouter(
         isCapturing: { [unowned self] in coordinator.isCapturing },
         openSettings: { [unowned self] in
-            SettingsLauncher.live.open(openSettings: { settingsOpener.open() })
+            SettingsLauncher.live.open(openSettings: { settingsWindow.show() })
         })
     /// The pictures of the drawer's tiles, made as the tiles come on screen.
     private lazy var thumbnails = RecentThumbnails.live(store: .live)
@@ -291,7 +301,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The rest of the start, for the copy that goes on running.
     private func finishLaunching() {
-        settingsOpener.start()
         // Opening the app again makes it the front app before it is told so; this remembers the
         // app the user came from, for Settings to give the keyboard back to.
         FrontApplicationTracker.live.start()

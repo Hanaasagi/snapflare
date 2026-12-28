@@ -2,8 +2,11 @@ import SwiftUI
 
 /// The app scene. Started by `SnapFlareLauncher`, which is why this type is public.
 ///
-/// The app has no icon in the menu bar and none in the Dock (F-015). Its only scene is Settings,
-/// which the user reaches by opening the app again (`AppDelegate.applicationShouldHandleReopen`).
+/// The app has no icon in the menu bar and none in the Dock (F-015). The Settings window is a
+/// custom `SettingsWindowController` window the app owns (ADR-059 revision 2), reached by opening
+/// the app again (`AppDelegate.applicationShouldHandleReopen`). SwiftUI still requires a scene, so
+/// a dormant `Settings` scene is kept; its window is ordered out at launch (`LaunchWindows`) and
+/// never shown — the controller's window is the one the user sees.
 public struct SnapFlareApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -35,12 +38,7 @@ public struct SnapFlareApp: App {
         // .windowResizability(.contentSize)
 
         Settings {
-            LanguageRoot {
-                SettingsView(
-                    permission: appDelegate.permission, shortcuts: appDelegate.shortcuts,
-                    general: appDelegate.general, about: .live,
-                    onClose: { SettingsLauncher.live.settingsClosed() })
-            }
+            EmptyView()
         }
     }
 }

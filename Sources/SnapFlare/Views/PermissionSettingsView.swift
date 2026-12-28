@@ -15,7 +15,8 @@ struct PermissionCard: View {
         .current(showsRestartHint: state.showsRestartHint)
     }
     private var paneName: String {
-        let key = PermissionGuideVersion.current.hasAudioOnlyList
+        let key =
+            PermissionGuideVersion.current.hasAudioOnlyList
             ? "permission.pane.screen.modern" : "permission.pane.screen.legacy"
         return RecentsText.string(key, locale: locale)
     }
@@ -86,7 +87,7 @@ struct PermissionCard: View {
                 bundle: .snapflare
             )
             .font(.system(size: 13))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(.primary)
         }
     }
 

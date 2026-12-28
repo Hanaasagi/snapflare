@@ -49,8 +49,8 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
 /// Still the framework's `Settings` scene, so reopening, the Space it comes to and giving the
 /// keyboard back are unchanged (ADR-016, ADR-049, ADR-059). The shell is a `NavigationSplitView`
 /// with a sidebar `List` and a `navigationTitle` — the combination that carries the system glass
-/// (a plain `HStack` sidebar renders flat, measured by the M11.10 probe). `SettingsWindowObserver`
-/// pins the window to 660 × 420 with a unified toolbar and disables minimize and zoom.
+/// (a plain `HStack` sidebar renders flat, measured by the M11.10 probe). `SettingsWindowController`
+/// owns the window and pins it to 660 × 420 with a hidden title bar and no minimize or zoom.
 struct SettingsView: View {
     static let width: CGFloat = 660
     static let contentHeight: CGFloat = 420
@@ -62,22 +62,23 @@ struct SettingsView: View {
     @ObservedObject var general: GeneralSettings
     let about: AboutInfo
     var names: KeyNames = .live
-    var onClose: () -> Void = {}
+    /// Reports the selected page so the window controller can keep the window title in step.
+    var onPageChange: (SettingsPage) -> Void = { _ in }
 
     @State private var page: SettingsPage
-    @Environment(\.locale) private var locale
 
     init(
         permission: PermissionState, shortcuts: ShortcutSettings, general: GeneralSettings,
-        about: AboutInfo, names: KeyNames = .live, onClose: @escaping () -> Void = {},
-        initialPage: SettingsPage = .general
+        about: AboutInfo, names: KeyNames = .live,
+        initialPage: SettingsPage = .general,
+        onPageChange: @escaping (SettingsPage) -> Void = { _ in }
     ) {
         self.permission = permission
         self.shortcuts = shortcuts
         self.general = general
         self.about = about
         self.names = names
-        self.onClose = onClose
+        self.onPageChange = onPageChange
         _page = State(initialValue: initialPage)
     }
 
@@ -91,16 +92,13 @@ struct SettingsView: View {
                 page: page, permission: permission, shortcuts: shortcuts, general: general,
                 about: about, names: names
             )
-            .navigationTitle(Text(verbatim: RecentsText.string(page.titleKey, locale: locale)))
-            // Removing the sidebar toggle leaves the toolbar empty, which collapses it and turns
-            // the page name into a centered window title with a separator line. A tiny invisible
-            // item keeps the toolbar (and the left-aligned title) alive.
-            .toolbar {
-                ToolbarItem(placement: .automatic) { Color.clear.frame(width: 1, height: 1) }
-            }
+            // The page name is drawn in the content (left-aligned with the rows, no separator),
+            // so the window toolbar is hidden; the sidebar toggle goes with it.
+            .toolbar(.hidden, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)
-        .background(SettingsWindowObserver(onClose: onClose))
+        .onAppear { onPageChange(page) }
+        .onChange(of: page) { _, new in onPageChange(new) }
     }
 }
 
@@ -115,8 +113,11 @@ struct SettingsSidebar: View {
         List(selection: $selection) {
             ForEach(SettingsPage.allCases) { page in
                 HStack(spacing: 8) {
-                    Image(systemName: page.symbol).frame(width: 16)
+                    Image(systemName: page.symbol)
+                        .font(.system(size: 16))
+                        .frame(width: 16)
                     Text(LocalizedStringKey(page.titleKey), bundle: .snapflare)
+                        .fontWeight(.medium)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
@@ -132,6 +133,7 @@ struct SettingsSidebar: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: 18) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             Button(action: quit) {
                 HStack(spacing: 8) {
@@ -165,6 +167,23 @@ struct SettingsDetail: View {
     var names: KeyNames
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(LocalizedStringKey(page.titleKey), bundle: .snapflare)
+                    .font(.system(size: 17, weight: .semibold))
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 20)
+            .padding(.trailing, 17)
+            .frame(height: 54)
+            pageBody
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.settingsPage)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    @ViewBuilder private var pageBody: some View {
         Group {
             if page == .about {
                 // A ScrollView too, so the toolbar's scroll-edge stays soft (no hard separator
@@ -184,15 +203,13 @@ struct SettingsDetail: View {
                         case .about: EmptyView()
                         }
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 8)
+                    .padding(.leading, 20)
+                    .padding(.trailing, 17)
                     .padding(.bottom, 22)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .windowBackgroundColor))
     }
 }
 

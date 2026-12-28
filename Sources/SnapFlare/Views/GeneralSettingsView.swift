@@ -9,7 +9,7 @@ struct GeneralPage: View {
     @ObservedObject var permission: PermissionState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 22) {
             SettingsCard {
                 QuickEditSettingsView(settings: settings.quickEdit)
                 SettingsRowDivider()
@@ -74,12 +74,16 @@ extension GeneralSettings {
     ).padding(22).frame(width: 500)
 }
 #Preview("General: dark") {
-    GeneralPage(settings: .preview(quickEdit: .preview(isOn: true)),
-                permission: PermissionState(permission: .fixed(.granted)))
-        .padding(22).frame(width: 500).preferredColorScheme(.dark)
+    GeneralPage(
+        settings: .preview(quickEdit: .preview(isOn: true)),
+        permission: PermissionState(permission: .fixed(.granted))
+    )
+    .padding(22).frame(width: 500).preferredColorScheme(.dark)
 }
 #Preview("General: Simplified Chinese") {
-    GeneralPage(settings: .preview(menuBar: .preview(isOn: false)),
-                permission: PermissionState(permission: .fixed(.denied)))
-        .padding(22).frame(width: 500).environment(\.locale, Locale(identifier: "zh-Hans"))
+    GeneralPage(
+        settings: .preview(menuBar: .preview(isOn: false)),
+        permission: PermissionState(permission: .fixed(.denied))
+    )
+    .padding(22).frame(width: 500).environment(\.locale, Locale(identifier: "zh-Hans"))
 }

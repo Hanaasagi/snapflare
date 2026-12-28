@@ -81,13 +81,20 @@ struct SettingsViewTests {
     @Test("the pages are General, Save & History, Shortcuts and About, in that order")
     func pages() {
         #expect(SettingsPage.allCases == [.general, .saveHistory, .shortcuts, .about])
-        #expect(SettingsPage.allCases.map(\.symbol) == ["gearshape", "folder", "keyboard", "info.circle"])
+        #expect(
+            SettingsPage.allCases.map(\.symbol) == [
+                "gearshape", "folder", "keyboard", "info.circle",
+            ])
     }
 
     @Test("every page has a name in English and in Simplified Chinese")
     func pageNames() {
-        let english = SettingsPage.allCases.map { RecentsText.string($0.titleKey, locale: Self.english) }
-        let chinese = SettingsPage.allCases.map { RecentsText.string($0.titleKey, locale: Self.chinese) }
+        let english = SettingsPage.allCases.map {
+            RecentsText.string($0.titleKey, locale: Self.english)
+        }
+        let chinese = SettingsPage.allCases.map {
+            RecentsText.string($0.titleKey, locale: Self.chinese)
+        }
         #expect(english == ["General", "Save & History", "Shortcuts", "About"])
         #expect(chinese == ["通用", "保存与历史", "快捷键", "关于"])
     }
@@ -112,28 +119,13 @@ struct SettingsViewTests {
         #expect(SettingsView.sidebarWidth + SettingsView.detailWidth == SettingsView.width)
     }
 
-    @Test("the observer pins the window to 660 by 420, unified toolbar, no minimize or zoom")
-    func windowPinnedByObserver() {
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable],
-            backing: .buffered, defer: false)
-        let observer = SettingsWindowObserver.ObserverView()
-        window.contentView?.addSubview(observer)
-        observer.configureWindow()
-        #expect(window.contentMinSize == NSSize(width: 660, height: 420))
-        #expect(window.contentMaxSize == NSSize(width: 660, height: 420))
-        #expect(window.toolbarStyle == .unified)
-        #expect(window.styleMask.contains(.fullSizeContentView))
-        #expect(window.standardWindowButton(.miniaturizeButton)?.isEnabled == false)
-        #expect(window.standardWindowButton(.zoomButton)?.isEnabled == false)
-    }
-
     // MARK: - About
 
     private static func solid(_ color: NSColor, side: CGFloat = 512) -> NSImage {
         NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
-            color.setFill(); rect.fill(); return true
+            color.setFill()
+            rect.fill()
+            return true
         }
     }
 
@@ -160,8 +152,9 @@ struct SettingsViewTests {
     func aboutDefaultIcon() throws {
         let info = AboutInfo(infoDictionary: nil)
         let given = try #require(
-            RenderedImage(AboutPage(info: info, icon: NSApplication.shared.applicationIconImage ?? NSImage())
-                .frame(width: 500, height: 380)))
+            RenderedImage(
+                AboutPage(info: info, icon: NSApplication.shared.applicationIconImage ?? NSImage())
+                    .frame(width: 500, height: 380)))
         let page = try #require(RenderedImage(AboutPage(info: info).frame(width: 500, height: 380)))
         #expect(page.differences(from: given, in: CGRect(x: 0, y: 0, width: 500, height: 380)) == 0)
     }
@@ -179,8 +172,10 @@ struct SettingsViewTests {
 
     @Test("the permission card shows more when the permission is missing: the guide and button")
     func permissionShowsMoreWhenDenied() {
-        let granted = size(of: detail(PermissionCard(state: PermissionState(permission: .fixed(.granted)))))
-        let denied = size(of: detail(PermissionCard(state: PermissionState(permission: .fixed(.denied)))))
+        let granted = size(
+            of: detail(PermissionCard(state: PermissionState(permission: .fixed(.granted)))))
+        let denied = size(
+            of: detail(PermissionCard(state: PermissionState(permission: .fixed(.denied)))))
         #expect(denied.height > granted.height)
     }
 
@@ -194,11 +189,21 @@ struct SettingsViewTests {
 
     // MARK: - Shortcuts
 
-    @Test("recording adds the line that says how to cancel and clear")
-    func recordingAddsALine() {
-        let idle = size(of: detail(ShortcutsPage(settings: .preview())))
-        let recording = size(of: detail(ShortcutsPage(settings: .previewRecording())))
-        #expect(recording.height > idle.height)
+    @Test("recording keeps the row height and leaves the other rows where they were")
+    func recordingKeepsTheLayout() {
+        let idle = detail(ShortcutsPage(settings: .preview()))
+        let recording = detail(ShortcutsPage(settings: .previewRecording()))
+        // The hint is inline (or at the foot of the card), never a new line under the row, so the
+        // page is no taller and every recorder stays at the same height (F-009, M11.10).
+        #expect(size(of: recording).height == size(of: idle).height)
+        #expect(recorderMiddles(of: recording) == recorderMiddles(of: idle))
+    }
+
+    @Test("the recording hint is inline when it fits and at the foot of the card when it does not")
+    func recordingHintPlacement() {
+        #expect(RecordingHintPlacement.decide(available: 435, inlineIdeal: 350) == .inline)
+        #expect(RecordingHintPlacement.decide(available: 435, inlineIdeal: 435) == .inline)
+        #expect(RecordingHintPlacement.decide(available: 435, inlineIdeal: 454) == .foot)
     }
 
     @Test("a notice under the control makes the page taller")
@@ -231,8 +236,10 @@ struct SettingsViewTests {
         guard middles.count == 5 else { return }
         let steps = zip(middles, middles.dropFirst()).map { $1 - $0 }
         #expect(steps[0] > steps[1])
-        #expect(abs(steps[1] - steps[2]) < 0.5)
-        #expect(abs(steps[2] - steps[3]) < 0.5)
+        // The hairline (0.5 pt) dividers round to whole pixels at the test's 1x scale, so uniform
+        // rows land within 1 pt of each other (on a 2x display 0.5 pt is one pixel, exact).
+        #expect(abs(steps[1] - steps[2]) < 1.5)
+        #expect(abs(steps[2] - steps[3]) < 1.5)
     }
 
     @Test("the notice about a combination that was taken makes the page taller")
@@ -250,7 +257,8 @@ struct SettingsViewTests {
     @Test("a chosen folder that is gone adds the line that says where screenshots go instead")
     func missingFolderAddsALine() {
         let present = size(of: detail(SaveHistoryPage(settings: .preview(custom: "/Somewhere"))))
-        let gone = size(of: detail(SaveHistoryPage(settings: .preview(custom: "/Somewhere", exists: false))))
+        let gone = size(
+            of: detail(SaveHistoryPage(settings: .preview(custom: "/Somewhere", exists: false))))
         #expect(gone.height > present.height)
     }
 
@@ -268,21 +276,27 @@ struct SettingsViewTests {
     func saveToAndDaysMenus() {
         let menus = popUps(of: SaveHistoryPage(settings: .preview()))
         #expect(menus.count == 2)
-        #expect(menus[0] == PopUp(titles: ["Follow System", "Other Location…"], chosen: "Follow System"))
+        #expect(
+            menus[0]
+                == PopUp(titles: ["Follow System", "Other Location…"], chosen: "Follow System"))
         #expect(menus[1] == PopUp(titles: Self.fivePresets, chosen: "7 days"))
     }
 
     @Test("a chosen folder is offered in the Save to menu and selected")
     func saveToShowsTheChosenFolder() {
         let menus = popUps(of: SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Shots")))
-        #expect(menus[0] == PopUp(titles: ["Follow System", "Other Location…", "Shots"], chosen: "Shots"))
+        #expect(
+            menus[0]
+                == PopUp(titles: ["Follow System", "Other Location…", "Shots"], chosen: "Shots"))
     }
 
     @Test("the retention pop-up shows the days that are in effect, whichever of the five they are")
     func daysMenuShowsTheDays() {
         for (days, title) in [(1, "1 day"), (30, "30 days"), (90, "90 days")] {
             let page = SaveHistoryPage(settings: .preview(recents: .preview(days: days)))
-            #expect(popUps(of: page)[1] == PopUp(titles: Self.fivePresets, chosen: title), "\(days) days")
+            #expect(
+                popUps(of: page)[1] == PopUp(titles: Self.fivePresets, chosen: title),
+                "\(days) days")
         }
     }
 
@@ -291,7 +305,9 @@ struct SettingsViewTests {
         let page = SaveHistoryPage(settings: .preview(recents: .preview(days: 14)))
         #expect(
             popUps(of: page)[1]
-                == PopUp(titles: ["1 day", "7 days", "14 days", "30 days", "60 days", "90 days"], chosen: "14 days"))
+                == PopUp(
+                    titles: ["1 day", "7 days", "14 days", "30 days", "60 days", "90 days"],
+                    chosen: "14 days"))
     }
 
     @Test("a page built again from the view it was built from shows the days in effect now")
@@ -364,7 +380,8 @@ struct SettingsViewTests {
 
     @Test("the General and Save & History pages have no text field")
     func noTextField() {
-        #expect(editableTexts(of: GeneralPage(settings: .preview(), permission: Self.granted)) == [])
+        #expect(
+            editableTexts(of: GeneralPage(settings: .preview(), permission: Self.granted)) == [])
         #expect(editableTexts(of: SaveHistoryPage(settings: .preview())) == [])
     }
 }

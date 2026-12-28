@@ -144,6 +144,32 @@ struct ShortcutSettingsTests {
 
     // MARK: - Recording
 
+    @Test("the live modifier feedback only lives while recording, and clears on every way out")
+    func recordingModifiersLifecycle() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        // Not recording yet: a modifier report is ignored.
+        settings.setRecordingModifiers([.command])
+        #expect(settings.recordingModifiers == [])
+        settings.beginRecording(.fullScreen)
+        settings.setRecordingModifiers([.command, .shift])
+        #expect(settings.recordingModifiers == [.command, .shift])
+        // Cancelling clears it, and beginning again starts empty.
+        settings.cancelRecording()
+        #expect(settings.recordingModifiers == [])
+        settings.beginRecording(.fullScreen)
+        #expect(settings.recordingModifiers == [])
+        // Accepting a combination clears it.
+        settings.setRecordingModifiers([.option])
+        settings.handle(.accept(.fullScreen))
+        #expect(settings.recordingModifiers == [])
+        // Clearing the binding clears it too.
+        settings.beginRecording(.fullScreen)
+        settings.setRecordingModifiers([.option])
+        settings.handle(.clear)
+        #expect(settings.recordingModifiers == [])
+    }
+
     @Test("recording pauses every hot key, so no combination in use can take a screenshot")
     func recordingPausesAllHotKeys() {
         let fake = Fake()

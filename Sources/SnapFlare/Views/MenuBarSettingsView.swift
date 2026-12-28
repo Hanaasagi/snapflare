@@ -9,10 +9,10 @@ struct MenuBarSettingsView: View {
         SettingsRow(
             label: "settings.general.menuBar.toggle",
             help: "settings.general.menuBar.help",
-            showsHelp: !settings.isOn
-        ) {
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
-        }
+            showsHelp: !settings.isOn,
+            labelAction: { settings.set(!settings.isOn) },
+            control: { Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch) }
+        )
     }
 
     private var isOn: Binding<Bool> {
@@ -31,7 +31,8 @@ extension MenuBarSettings {
     SettingsCard { MenuBarSettingsView(settings: .preview()) }.padding(20).frame(width: 468)
 }
 #Preview("Menu bar: off") {
-    SettingsCard { MenuBarSettingsView(settings: .preview(isOn: false)) }.padding(20).frame(width: 468)
+    SettingsCard { MenuBarSettingsView(settings: .preview(isOn: false)) }.padding(20).frame(
+        width: 468)
 }
 #Preview("Menu bar: off, dark") {
     SettingsCard { MenuBarSettingsView(settings: .preview(isOn: false)) }

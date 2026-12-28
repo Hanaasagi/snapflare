@@ -5329,13 +5329,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save to"
+            "value": "Save location"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存到"
+            "value": "保存位置"
           }
         }
       }
@@ -5482,13 +5482,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copies and saves the screenshot after you confirm. Scrolling capture excepted."
+            "value": "Adjust the selection or add annotations before saving. Scrolling capture excepted."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确认后复制并保存截图。滚动截图除外。"
+            "value": "保存前可调整选区或添加标注。滚动截图除外。"
           }
         }
       }
@@ -5918,6 +5918,40 @@
         }
       }
     },
+    "settings.shortcuts.hint.cancel": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.hint.clear": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "clear"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除"
+          }
+        }
+      }
+    },
     "settings.shortcuts.notInEffect": {
       "extractionState": "manual",
       "localizations": {
@@ -6077,13 +6111,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Press a shortcut…"
+            "value": "Press a shortcut"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请按下快捷键…"
+            "value": "请按快捷键"
           }
         }
       }
@@ -6822,6 +6856,23 @@
           }
         }
       }
+    },
+    "settings.general.location.followSystem.help": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With “Follow System”, SnapFlare uses the macOS screenshot save location. Press ⇧⌘5 to change it under Options."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择「跟随系统」时，SnapFlare 使用 macOS 截屏的保存位置。按 ⇧⌘5 可在「选项」中更改。"
+          }
+        }
+      },
+      "extractionState": "manual"
     }
   },
   "version": "1.0"

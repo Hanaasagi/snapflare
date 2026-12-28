@@ -37,6 +37,8 @@ final class ShortcutSettings: ObservableObject {
     @Published private(set) var notInEffect: Set<Kind> = []
     /// The capture whose shortcut is being recorded. At most one at a time.
     @Published private(set) var recording: Kind?
+    /// The modifier keys held while recording, shown live in the recorder before a key is pressed.
+    @Published private(set) var recordingModifiers: HotKeyBinding.Modifiers = []
     /// The notice of the page, and the row it goes under. There is at most one at a time.
     @Published private(set) var notice: Notice?
     @Published private(set) var noticeKind: Kind?
@@ -108,6 +110,13 @@ final class ShortcutSettings: ObservableObject {
         clearNotice()
         if recording == nil { pauseHotKeys() }
         recording = kind
+        recordingModifiers = []
+    }
+
+    /// Updates the live modifier feedback while recording (the recorder shows the keys held).
+    func setRecordingModifiers(_ modifiers: HotKeyBinding.Modifiers) {
+        guard recording != nil else { return }
+        if recordingModifiers != modifiers { recordingModifiers = modifiers }
     }
 
     /// Acts on a key press. Does nothing when nothing is being recorded.
@@ -118,6 +127,7 @@ final class ShortcutSettings: ObservableObject {
             cancelRecording()
         case .clear:
             recording = nil
+            recordingModifiers = []
             bindings[kind] = nil
             notInEffect.remove(kind)
             clearNotice()
@@ -127,6 +137,7 @@ final class ShortcutSettings: ObservableObject {
             post(.notAShortcut, under: kind)
         case .accept(let new):
             recording = nil
+            recordingModifiers = []
             attempt(kind, new)
         }
     }
@@ -136,6 +147,7 @@ final class ShortcutSettings: ObservableObject {
     func cancelRecording() {
         guard recording != nil else { return }
         recording = nil
+        recordingModifiers = []
         clearNotice()
         restoreSavedShortcuts()
     }
