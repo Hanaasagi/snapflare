@@ -1,0 +1,149 @@
+import AppKit
+import SwiftUI
+
+/// The Save & History page (F-009, M11.10 v2): the screenshot save location as a "Save to" menu
+/// (Follow System / Other Location… / the chosen folder) with the effective path and a Finder
+/// button under it, then the recent screenshots' retention, capacity and clearing.
+///
+/// The location supports an independent folder and can return to following the system, and changing
+/// it does not touch the system screenshot setting (`ScreenshotLocation`), so the menu branch of the
+/// redesign applies. Clearing keeps the current confirmation and behavior.
+struct SaveHistoryPage: View {
+    @ObservedObject var settings: GeneralSettings
+    @Environment(\.locale) private var locale
+    @State private var pending: SaveTo?
+
+    /// The choice in the "Save to" menu. `.other` is an action (open the folder panel), not a state.
+    enum SaveTo: Hashable { case system, other, custom }
+
+    var body: some View {
+        let location = settings.location
+        VStack(alignment: .leading, spacing: 18) {
+            VStack(alignment: .leading, spacing: 8) {
+                SettingsGroup(
+                    title: "settings.general.location.title",
+                    help: "settings.general.location.format",
+                    helpExtra: "settings.general.location.protected"
+                ) {
+                    SettingsRow(label: "settings.general.location.saveTo") {
+                        Picker(selection: saveToBinding) {
+                            Text("settings.general.location.followSystem", bundle: .snapflare)
+                                .tag(SaveTo.system)
+                            Text("settings.general.location.other", bundle: .snapflare)
+                                .tag(SaveTo.other)
+                            if location.source == .custom {
+                                Text(verbatim: folderName(location.path)).tag(SaveTo.custom)
+                            }
+                        } label: {
+                            Text("settings.general.location.saveTo.a11y", bundle: .snapflare)
+                        }
+                        .labelsHidden()
+                        .pickerStyle(.menu)
+                        .fixedSize()
+                    }
+                    SettingsRowDivider()
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder").foregroundStyle(.secondary)
+                        Text(location.path)
+                            .font(.system(size: 13))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                            .help(location.path)
+                        Spacer(minLength: 8)
+                        Button {
+                            settings.reveal()
+                        } label: {
+                            Image(systemName: "folder")
+                                .font(.system(size: 14))
+                                .overlay(alignment: .bottomTrailing) {
+                                    Image(systemName: "magnifyingglass")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(1.5)
+                                        .background(
+                                            Circle().fill(Color(nsColor: .controlBackgroundColor)))
+                                        .offset(x: 3, y: 3)
+                                }
+                                .foregroundStyle(Color.accentColor)
+                                .frame(width: 24, height: 24)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(location.revealURL == nil)
+                        .help(Text("settings.general.location.reveal", bundle: .snapflare))
+                        .accessibilityLabel(Text("settings.general.location.reveal", bundle: .snapflare))
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .frame(minHeight: 44, alignment: .center)
+                }
+                if let using = location.fallbackPath {
+                    Label {
+                        Text(SettingsText.locationMissing(using: using, locale: locale))
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(.orange)
+                } else {
+                    Text(
+                        location.source == .system
+                            ? LocalizedStringKey("settings.general.location.source.system")
+                            : LocalizedStringKey("settings.general.location.source.custom"),
+                        bundle: .snapflare
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            RecentsSettingsView(settings: settings.recents)
+        }
+        .onChange(of: pending) { _, choice in
+            guard let choice else { return }
+            switch choice {
+            case .system: settings.useSystem()
+            case .other: settings.choose()
+            case .custom: break
+            }
+            pending = nil
+        }
+        .onAppear { settings.refresh() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in settings.refresh() }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
+        ) { _ in settings.refresh() }
+    }
+
+    private var saveToBinding: Binding<SaveTo> {
+        Binding(
+            get: { pending ?? (settings.location.source == .system ? .system : .custom) },
+            set: { pending = $0 })
+    }
+
+    private func folderName(_ path: String) -> String {
+        (path as NSString).lastPathComponent
+    }
+}
+
+#Preview("Save & History: follows the system") {
+    SaveHistoryPage(settings: .preview()).padding(22).frame(width: 500)
+}
+#Preview("Save & History: a chosen folder") {
+    SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Pictures/Screenshots"))
+        .padding(22).frame(width: 500)
+}
+#Preview("Save & History: the chosen folder is gone") {
+    SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Pictures/Gone", exists: false))
+        .padding(22).frame(width: 500)
+}
+#Preview("Save & History: dark") {
+    SaveHistoryPage(settings: .preview()).padding(22).frame(width: 500).preferredColorScheme(.dark)
+}
+#Preview("Save & History: Simplified Chinese") {
+    SaveHistoryPage(settings: .preview()).padding(22).frame(width: 500)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}

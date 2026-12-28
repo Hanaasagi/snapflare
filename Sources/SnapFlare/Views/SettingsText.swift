@@ -46,6 +46,21 @@ enum SettingsText {
         }
     }
 
+    /// The inline guide on the Permission page when access is missing: open System Settings to the
+    /// named pane and allow SnapFlare. `pane` is the name of the pane on this macOS.
+    static func permissionGuide(pane: String, locale: Locale) -> String {
+        String(
+            format: RecentsText.string("settings.permission.guide", locale: locale), pane)
+    }
+
+    /// What VoiceOver calls the Restore Default icon of an action: "Reset Capture to its default
+    /// shortcut".
+    static func resetA11y(for kind: HotKeyAction, locale: Locale) -> String {
+        String(
+            format: RecentsText.string("settings.shortcuts.reset.a11y", locale: locale),
+            actionName(for: kind, locale: locale))
+    }
+
     /// What an action is called next to its shortcut: "Capture", "Window capture", "Recent
     /// screenshots".
     static func actionName(for kind: HotKeyAction, locale: Locale) -> String {

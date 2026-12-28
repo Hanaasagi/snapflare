@@ -1,23 +1,17 @@
 import SwiftUI
 
-/// The section of the General tab of Settings about editing in place after a selection: one
-/// switch and a line that says what it does (F-009, F-014).
+/// The edit-in-place row of the General page (F-009, F-014, M11.10): one switch, with what it does
+/// shown under it only while it is on.
 struct QuickEditSettingsView: View {
     @ObservedObject var settings: QuickEditSettings
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("settings.general.quickEdit.title", bundle: .snapflare)
-                .font(.headline)
-
-            Toggle(isOn: isOn) {
-                Text("settings.general.quickEdit.toggle", bundle: .snapflare)
-            }
-
-            Text("settings.general.quickEdit.help", bundle: .snapflare)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        SettingsRow(
+            label: "settings.general.quickEdit.toggle",
+            help: "settings.general.quickEdit.help",
+            showsHelp: settings.isOn
+        ) {
+            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch)
         }
     }
 
@@ -27,42 +21,23 @@ struct QuickEditSettingsView: View {
 }
 
 extension QuickEditSettings {
-    /// A section for previews: nothing is stored.
+    /// A row for previews: nothing is stored.
     static func preview(isOn: Bool = false) -> QuickEditSettings {
         QuickEditSettings(isOn: isOn, save: { _ in })
     }
 }
 
 #Preview("Quick edit: off") {
-    QuickEditSettingsView(settings: .preview())
-        .padding(20)
-        .frame(width: SettingsView.width)
+    SettingsCard { QuickEditSettingsView(settings: .preview()) }.padding(20).frame(width: 468)
 }
-
 #Preview("Quick edit: on") {
-    QuickEditSettingsView(settings: .preview(isOn: true))
-        .padding(20)
-        .frame(width: SettingsView.width)
+    SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }.padding(20).frame(width: 468)
 }
-
 #Preview("Quick edit: on, dark") {
-    QuickEditSettingsView(settings: .preview(isOn: true))
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .preferredColorScheme(.dark)
+    SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }
+        .padding(20).frame(width: 468).preferredColorScheme(.dark)
 }
-
-#Preview("Quick edit: off, Simplified Chinese") {
-    QuickEditSettingsView(settings: .preview())
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Quick edit: on, Simplified Chinese, dark") {
-    QuickEditSettingsView(settings: .preview(isOn: true))
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-        .preferredColorScheme(.dark)
+#Preview("Quick edit: on, Simplified Chinese") {
+    SettingsCard { QuickEditSettingsView(settings: .preview(isOn: true)) }
+        .padding(20).frame(width: 468).environment(\.locale, Locale(identifier: "zh-Hans"))
 }

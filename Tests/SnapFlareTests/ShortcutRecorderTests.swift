@@ -161,7 +161,7 @@ struct ShortcutRecorderTests {
         let field = RecorderField()
 
         #expect(field.intrinsicContentSize == RecorderField.size)
-        #expect(RecorderField.size == NSSize(width: 150, height: 24))
+        #expect(RecorderField.size == NSSize(width: 140, height: 28))
     }
 
     @Test("VoiceOver gets the label and the value of the look, and a button role")
@@ -395,7 +395,7 @@ struct ShortcutRecorderTests {
         // The hosting view goes at the end of the pool. Changing the settings while it does used
         // to crash: the views observe them, and SwiftUI is taking those views down.
         autoreleasepool {
-            let host = NSHostingView(rootView: ShortcutSettingsView(settings: settings))
+            let host = NSHostingView(rootView: ShortcutsPage(settings: settings))
             _ = host.fittingSize
         }
 

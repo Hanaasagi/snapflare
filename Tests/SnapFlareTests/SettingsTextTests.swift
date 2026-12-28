@@ -119,11 +119,11 @@ struct SettingsTextTests {
     func captureDetail() {
         #expect(
             SettingsText.detail(for: .region, locale: english)
-                == "After you press it, drag to choose an area. Press Space to switch to a scrolling capture, and again to switch back."
+                == "Drag to select an area. Press Space to switch between region and scrolling capture."
         )
         #expect(
             SettingsText.detail(for: .region, locale: chinese)
-                == "按下后拖动框选区域；按空格切换到滚动截图，再按一次切回区域。")
+                == "拖动选择区域。按空格键可在选区截图和滚动截图之间切换。")
     }
 
     @Test("the other rows have nothing to add under them")
@@ -162,8 +162,8 @@ struct SettingsTextTests {
             ),
             (
                 "settings.general.recents.help",
-                "Older recent screenshots are deleted. Only the copies SnapFlare keeps are deleted, never the screenshots you saved to a folder. The copies together are also capped at 1 GB.",
-                "超过这个时间的最近截图会被删除。只删除 SnapFlare 保存的副本，你保存到文件夹里的截图不受影响。所有副本合计还有 1 GB 的上限。"
+                "The copies are capped at 1 GB in total. Expiry or manual clearing does not affect saved files.",
+                "副本总量上限为 1 GB。到期或手动清空时，不影响已保存的文件。"
             ),
         ]
 
@@ -262,7 +262,7 @@ struct SettingsTextTests {
                 "After you quit, the screenshot shortcuts stop working.",
                 "退出后，截图快捷键将停止工作。"
             ),
-            ("settings.general.recents.clear", "Clear Recent Screenshots…", "清空最近截图…"),
+            ("settings.general.recents.clear", "Clear…", "清空…"),
             (
                 "alert.clearRecents.title", "Clear all recent screenshots?",
                 "清空全部最近截图？"

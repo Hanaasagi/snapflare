@@ -5051,6 +5051,57 @@
         }
       }
     },
+    "settings.general.group.app": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
+    "settings.general.group.capture": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图"
+          }
+        }
+      }
+    },
+    "settings.general.group.permission": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permission"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限"
+          }
+        }
+      }
+    },
     "settings.general.language.help": {
       "extractionState": "manual",
       "localizations": {
@@ -5125,13 +5176,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose…"
+            "value": "Change…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择…"
+            "value": "更改…"
+          }
+        }
+      }
+    },
+    "settings.general.location.followSystem": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Follow System"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跟随系统"
           }
         }
       }
@@ -5142,13 +5210,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Screenshots are saved as PNG and named like macOS screenshots."
+            "value": "Screenshots are saved as PNG, named the same way as macOS screenshots."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "截图保存为 PNG，命名与 macOS 自带截屏一致。"
+            "value": "截图以 PNG 格式保存，文件名与 macOS 截屏的命名规则一致。"
           }
         }
       }
@@ -5166,6 +5234,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "所选文件夹不存在，截图暂时保存到 %@。"
+          }
+        }
+      }
+    },
+    "settings.general.location.other": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other Location…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他位置…"
           }
         }
       }
@@ -5210,13 +5295,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The first time SnapFlare saves to a protected folder such as Documents or Downloads, macOS may ask for permission."
+            "value": "The first time you save to a folder like Documents or Downloads, macOS may ask for access."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "第一次保存到“文稿”“下载”等受保护的文件夹时，macOS 可能会请求授权。"
+            "value": "首次保存到“文稿”或“下载”等文件夹时，macOS 可能会请求访问权限。"
           }
         }
       }
@@ -5238,19 +5323,53 @@
         }
       }
     },
+    "settings.general.location.saveTo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save to"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存到"
+          }
+        }
+      }
+    },
+    "settings.general.location.saveTo.a11y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screenshot save location"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图保存位置"
+          }
+        }
+      }
+    },
     "settings.general.location.source.custom": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "A folder you chose"
+            "value": "Only for SnapFlare."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自选的文件夹"
+            "value": "仅用于 SnapFlare。"
           }
         }
       }
@@ -5261,13 +5380,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Same as the macOS screenshot location, set in the Screenshot app (⇧⌘5 › Options)"
+            "value": "Uses the same save location as system screenshots."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "与系统截屏一致，在“截屏”App（⇧⌘5 › 选项）里设置"
+            "value": "与系统截屏使用相同的保存位置。"
           }
         }
       }
@@ -5312,13 +5431,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When off, open SnapFlare again from Spotlight to reach Settings."
+            "value": "Reopen SnapFlare settings with Spotlight."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关闭后，用 Spotlight 再次打开 SnapFlare 可以进入设置。"
+            "value": "可通过 Spotlight 重新打开 SnapFlare 设置。"
           }
         }
       }
@@ -5346,13 +5465,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Show SnapFlare in the menu bar"
+            "value": "Show icon in the menu bar"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在菜单栏中显示 SnapFlare"
+            "value": "在菜单栏中显示图标"
           }
         }
       }
@@ -5363,13 +5482,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After you select an area, capture the full screen or pick a window, adjust and annotate it in place; the screenshot is copied and saved when you click ✓. Scrolling capture is not affected."
+            "value": "Copies and saves the screenshot after you confirm. Scrolling capture excepted."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选好区域、截取全屏或选好窗口之后，先调整、添加标注，点 ✓ 才复制并保存。滚动截图不受影响。"
+            "value": "确认后复制并保存截图。滚动截图除外。"
           }
         }
       }
@@ -5397,13 +5516,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Edit in place before the screenshot is saved"
+            "value": "Quick edit after capture"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "保存截图之前先在原处编辑"
+            "value": "截图后快速编辑"
           }
         }
       }
@@ -5448,13 +5567,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Clear Recent Screenshots…"
+            "value": "Clear…"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "清空最近截图…"
+            "value": "清空…"
           }
         }
       }
@@ -5465,13 +5584,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Older recent screenshots are deleted. Only the copies SnapFlare keeps are deleted, never the screenshots you saved to a folder. The copies together are also capped at 1 GB."
+            "value": "The copies are capped at 1 GB in total. Expiry or manual clearing does not affect saved files."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "超过这个时间的最近截图会被删除。只删除 SnapFlare 保存的副本，你保存到文件夹里的截图不受影响。所有副本合计还有 1 GB 的上限。"
+            "value": "副本总量上限为 1 GB。到期或手动清空时，不影响已保存的文件。"
           }
         }
       }
@@ -5489,6 +5608,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "保留时长"
+          }
+        }
+      }
+    },
+    "settings.general.recents.local": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recent screenshot copies"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近截图副本"
           }
         }
       }
@@ -5561,6 +5697,23 @@
         }
       }
     },
+    "settings.help.a11y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Help"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "帮助"
+          }
+        }
+      }
+    },
     "settings.key.space": {
       "extractionState": "manual",
       "localizations": {
@@ -5578,6 +5731,74 @@
         }
       }
     },
+    "settings.permission.badge.a11y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Screen Recording not allowed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "屏幕录制未允许"
+          }
+        }
+      }
+    },
+    "settings.permission.denied": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow SnapFlare to access the screen so it can take screenshots."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请允许 SnapFlare 访问屏幕，以便截图。"
+          }
+        }
+      }
+    },
+    "settings.permission.guide": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open System Settings › Privacy & Security › “%@”, and allow SnapFlare to access the screen."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“系统设置”中打开“隐私与安全性”›“%@”，允许 SnapFlare 访问屏幕。"
+          }
+        }
+      }
+    },
+    "settings.permission.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If macOS asks again whether SnapFlare can access the screen, choose Allow."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果 macOS 再次询问是否允许访问屏幕，请选择“允许”。"
+          }
+        }
+      }
+    },
     "settings.permission.name": {
       "extractionState": "manual",
       "localizations": {
@@ -5591,6 +5812,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在系统设置里，这一项在 macOS 15 及以后叫“屏幕与系统音频录制”，更早的系统叫“屏幕录制”。"
+          }
+        }
+      }
+    },
+    "settings.permission.purpose": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used to capture the screen, windows and selected areas."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于截取屏幕、窗口和选定区域。"
           }
         }
       }
@@ -5850,6 +6088,23 @@
         }
       }
     },
+    "settings.shortcuts.recorder.record": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Record Shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "录制快捷键"
+          }
+        }
+      }
+    },
     "settings.shortcuts.recorder.unset": {
       "extractionState": "manual",
       "localizations": {
@@ -5873,13 +6128,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "After you press it, drag to choose an area. Press Space to switch to a scrolling capture, and again to switch back."
+            "value": "Drag to select an area. Press Space to switch between region and scrolling capture."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按下后拖动框选区域；按空格切换到滚动截图，再按一次切回区域。"
+            "value": "拖动选择区域。按空格键可在选区截图和滚动截图之间切换。"
           }
         }
       }
@@ -5918,6 +6173,23 @@
         }
       }
     },
+    "settings.shortcuts.reset.a11y": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset %@ to its default shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将%@恢复为默认快捷键"
+          }
+        }
+      }
+    },
     "settings.shortcuts.scroll.label": {
       "extractionState": "manual",
       "localizations": {
@@ -5941,13 +6213,30 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If another app also reacts when you press it, or nothing happens, choose a different combination."
+            "value": "If another app also responds, or nothing happens when you press the shortcut, choose a different combination."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "按下后如果有别的应用同时响应，或没有反应，请更换组合。"
+            "value": "如果其他应用也有响应，或按下快捷键后没有反应，请更换组合键。"
+          }
+        }
+      }
+    },
+    "settings.shortcuts.troubleshoot.link": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcuts not working?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷键没有反应？"
           }
         }
       }
@@ -6016,6 +6305,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "权限"
+          }
+        }
+      }
+    },
+    "settings.tab.saveHistory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save & History"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存与历史"
           }
         }
       }

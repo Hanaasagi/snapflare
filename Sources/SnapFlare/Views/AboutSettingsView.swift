@@ -1,41 +1,43 @@
 import AppKit
 import SwiftUI
 
-/// The About tab of Settings: the app's icon, name and version (F-009).
-struct AboutSettingsView: View {
-    /// The side of the icon, in points. The picture has room round the plate for its shadow, so
-    /// the plate itself is a little smaller.
-    static let iconSide: CGFloat = 96
+/// The About page of the redesigned Settings (F-009, M11.10): the app icon, name and version,
+/// centered in the space under the title and biased a little upward. No card. The version can be
+/// selected and copied.
+struct AboutPage: View {
+    /// The side of the icon, in points.
+    static let iconSide: CGFloat = 80
 
     let info: AboutInfo
-    /// The picture at the top: the icon in the bundle of the app (ADR-039). A bare executable, such
-    /// as `swift run` starts, has none, and the system gives it the generic one.
+    /// The picture: the icon in the bundle of the app (ADR-039). A bare executable has none.
     var icon: NSImage = NSApplication.shared.applicationIconImage ?? NSImage()
     @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(spacing: 8) {
-            // The picture is far larger than the icon is shown, so it has to be told to shrink.
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
             Image(nsImage: icon)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: Self.iconSide, height: Self.iconSide)
                 .accessibilityHidden(true)
             Text("app.name", bundle: .snapflare)
-                .font(.title2.bold())
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 12)
             Text(SettingsText.version(info, locale: locale))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .padding(.top, 6)
+            Spacer(minLength: 0)
+            Spacer(minLength: 0)
         }
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
-extension AboutSettingsView {
-    /// The icon in `Resources/AppIcon`, for the Previews. A Preview does not run from an app bundle,
-    /// which is where the system finds the icon of an app, so it would show the generic one. When
-    /// the file cannot be read, that is what it shows.
+extension AboutPage {
+    /// The icon in `Resources/AppIcon`, for the Previews. A Preview does not run from an app bundle.
     fileprivate static func previewIcon(file: StaticString = #filePath) -> NSImage {
         let root = URL(fileURLWithPath: "\(file)")
             .deletingLastPathComponent()  // Views
@@ -48,45 +50,27 @@ extension AboutSettingsView {
 }
 
 #Preview("About: with a version") {
-    AboutSettingsView(
+    AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
-        ]), icon: AboutSettingsView.previewIcon())
+        ]), icon: AboutPage.previewIcon()
+    ).frame(width: 516, height: 400)
 }
-
 #Preview("About: version unknown") {
-    AboutSettingsView(
-        info: AboutInfo(infoDictionary: nil), icon: AboutSettingsView.previewIcon())
+    AboutPage(info: AboutInfo(infoDictionary: nil), icon: AboutPage.previewIcon())
+        .frame(width: 516, height: 400)
 }
-
 #Preview("About: dark") {
-    AboutSettingsView(
+    AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
-        ]), icon: AboutSettingsView.previewIcon()
-    )
-    .preferredColorScheme(.dark)
+        ]), icon: AboutPage.previewIcon()
+    ).frame(width: 516, height: 400).preferredColorScheme(.dark)
 }
-
 #Preview("About: Simplified Chinese") {
-    AboutSettingsView(
+    AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
-        ]), icon: AboutSettingsView.previewIcon()
-    )
-    .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("About: version unknown, Simplified Chinese") {
-    AboutSettingsView(
-        info: AboutInfo(infoDictionary: nil), icon: AboutSettingsView.previewIcon()
-    )
-    .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("About: the icon the system gives when there is none of its own") {
-    AboutSettingsView(
-        info: AboutInfo(infoDictionary: [
-            "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
-        ]))
+        ]), icon: AboutPage.previewIcon()
+    ).frame(width: 516, height: 400).environment(\.locale, Locale(identifier: "zh-Hans"))
 }

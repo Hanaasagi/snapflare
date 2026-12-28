@@ -1,31 +1,33 @@
 import Carbon.HIToolbox
 import SwiftUI
 
-/// The shortcut tab of Settings: the shortcuts of the four captures and of the drawer of the
-/// recent screenshots, recorded here (F-009, F-013).
+/// The Shortcuts page of the redesigned Settings (F-009, F-013, M11.10): one card with the five
+/// actions, each a name, a recorder and a per-row Restore Default icon that only shows when the
+/// binding differs from the default. The region capture's standing hint spans its row; the
+/// troubleshooting note moved into a help popover under the card.
 ///
-/// The five are listed alike. The window and the scrolling captures have no shortcut until the
-/// user records one, and the page does not say so or ask for one: a row that is not set is plain
-/// to see (F-012).
-struct ShortcutSettingsView: View {
+/// Recording, clearing, the conflict notices and retry keep the existing behavior
+/// (`ShortcutSettings`); the redesign only changes the layout.
+struct ShortcutsPage: View {
     @ObservedObject var settings: ShortcutSettings
     var names: KeyNames = .live
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(HotKeyAction.allCases, id: \.self) { kind in
-                ShortcutRow(settings: settings, kind: kind, names: names)
+            SettingsCard {
+                ForEach(Array(HotKeyAction.allCases.enumerated()), id: \.element) { index, kind in
+                    if index > 0 { SettingsRowDivider() }
+                    ShortcutRow(settings: settings, kind: kind, names: names)
+                }
             }
-
-            Text("settings.shortcuts.troubleshoot", bundle: .snapflare)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                SettingsHelpLink(
+                    label: "settings.shortcuts.troubleshoot.link",
+                    text: "settings.shortcuts.troubleshoot")
+                Spacer(minLength: 0)
+            }
         }
-        .padding(20)
-        .frame(width: SettingsView.width, alignment: .leading)
-        .fixedSize(horizontal: false, vertical: true)
-        // Leaving the tab lets go of the keyboard, and the notice has been read.
+        // Leaving the page lets go of the keyboard, and the notice has been read.
         .onDisappear {
             settings.cancelRecording()
             settings.clearNotice()
@@ -33,9 +35,9 @@ struct ShortcutSettingsView: View {
     }
 }
 
-/// One action of the page: its name, its recorder and Restore Default, and what there is to say
-/// under it: the hint while it records, the notice that is about it, the warning that its shortcut
-/// is not in effect.
+/// One action: its name, its recorder and the Restore Default icon (or an empty 28 pt slot), and
+/// what there is to say under it: the standing hint, the recording prompt, the notice, the warning
+/// that its shortcut is not in effect.
 private struct ShortcutRow: View {
     @ObservedObject var settings: ShortcutSettings
     let kind: HotKeyAction
@@ -46,26 +48,23 @@ private struct ShortcutRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text(SettingsText.actionName(for: kind, locale: locale))
-                Spacer(minLength: 0)
+                    .font(.system(size: 13))
+                Spacer(minLength: 12)
                 ShortcutRecorderView(settings: settings, kind: kind, names: names)
                     .frame(width: RecorderField.size.width, height: RecorderField.size.height)
-                Button {
-                    settings.resetToDefault(kind)
-                } label: {
-                    Text("settings.shortcuts.reset", bundle: .snapflare)
-                }
-                .disabled(!settings.canReset(kind) || settings.isRecording)
+                resetSlot
             }
 
             if let detail = SettingsText.detail(for: kind, locale: locale) {
                 Text(detail)
-                    .font(.footnote)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             if settings.isRecording(kind) {
                 Text("settings.shortcuts.recorder.hint", bundle: .snapflare)
-                    .font(.footnote)
+                    .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             if settings.noticeKind == kind, let notice = settings.notice {
@@ -73,9 +72,10 @@ private struct ShortcutRow: View {
                     SettingsText.message(
                         for: notice, shortcut: { names.string(for: $0) }, locale: locale)
                 )
-                .font(.callout)
+                .font(.system(size: 12))
                 .foregroundStyle(color(of: notice))
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             if settings.isNotInEffect(kind), let binding = settings.binding(for: kind) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -83,7 +83,7 @@ private struct ShortcutRow: View {
                         SettingsText.notInEffect(
                             shortcut: names.string(for: binding), locale: locale)
                     )
-                    .font(.callout)
+                    .font(.system(size: 12))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -95,6 +95,29 @@ private struct ShortcutRow: View {
                 }
             }
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .frame(minHeight: 48, alignment: .center)
+    }
+
+    /// The Restore Default icon, shown only when the binding differs from the default. The 28 pt
+    /// slot is always there, so the recorder does not jump; empty, it is not clickable or focusable.
+    private var resetSlot: some View {
+        ZStack {
+            if settings.canReset(kind), !settings.isRecording {
+                Button {
+                    settings.resetToDefault(kind)
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help(Text("settings.shortcuts.reset", bundle: .snapflare))
+                .accessibilityLabel(Text(SettingsText.resetA11y(for: kind, locale: locale)))
+            }
+        }
+        .frame(width: 28, height: 28)
     }
 
     /// A combination that was turned down is red. One that was taken from another capture is
@@ -114,8 +137,7 @@ extension ShortcutSettings {
             kind.defaultBinding.map { (kind, $0) }
         })
 
-    /// A shortcut on every row: the defaults, and one the user set for each action that has
-    /// none.
+    /// A shortcut on every row: the defaults, and one the user set for each action that has none.
     static let previewEvery: [Kind: HotKeyBinding] = previewDefaults.merging([
         .window: HotKeyBinding(keyCode: UInt32(kVK_ANSI_S), modifiers: [.control, .option]),
         .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option]),
@@ -131,11 +153,6 @@ extension ShortcutSettings {
     ]
 
     /// A page for previews: nothing is registered or saved anywhere.
-    ///
-    /// - Parameters:
-    ///   - bindings: The saved shortcuts; a capture that is not in it has none.
-    ///   - systemShortcuts: The combinations macOS keeps for itself.
-    ///   - refusing: A combination macOS refuses to register.
     static func preview(
         _ bindings: [Kind: HotKeyBinding] = previewDefaults, systemShortcuts: [HotKeyBinding] = [],
         refusing: HotKeyBinding? = nil
@@ -183,126 +200,31 @@ extension ShortcutSettings {
     }
 }
 
-#Preview("Shortcuts: defaults, the window and the scrolling capture have none") {
-    ShortcutSettingsView(settings: .preview())
+#Preview("Shortcuts: defaults") {
+    ShortcutsPage(settings: .preview()).padding(24).frame(width: 516)
 }
-
-#Preview("Shortcuts: defaults, Simplified Chinese") {
-    ShortcutSettingsView(settings: .preview())
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
 #Preview("Shortcuts: all set") {
-    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewEvery))
+    ShortcutsPage(settings: .preview(ShortcutSettings.previewEvery)).padding(24).frame(width: 516)
 }
-
-#Preview("Shortcuts: scrolling shortcut set") {
-    ShortcutSettingsView(
-        settings: .preview(
-            ShortcutSettings.previewDefaults.merging([
-                .scroll: HotKeyBinding(keyCode: UInt32(kVK_ANSI_F), modifiers: [.control, .option])
-            ]) { $1 }))
+#Preview("Shortcuts: function keys, no modifier") {
+    ShortcutsPage(settings: .preview(ShortcutSettings.previewFunctionKeys)).padding(24).frame(width: 516)
 }
-
-#Preview("Shortcuts: all set, Simplified Chinese") {
-    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewEvery))
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Shortcuts: one not set") {
-    ShortcutSettingsView(
-        settings: .preview(ShortcutSettings.previewEvery.filter { $0.key != .region }))
-}
-
-#Preview("Shortcuts: other combinations") {
-    ShortcutSettingsView(
-        settings: .preview([
-            .region: HotKeyBinding(keyCode: UInt32(kVK_F13), modifiers: [.command, .shift]),
-            .window: HotKeyBinding(keyCode: UInt32(kVK_F14), modifiers: [.command, .shift]),
-            .fullScreen: HotKeyBinding(keyCode: UInt32(kVK_F15), modifiers: [.command, .shift]),
-            .scroll: HotKeyBinding(keyCode: UInt32(kVK_F16), modifiers: [.command, .shift]),
-            .recents: HotKeyBinding(keyCode: UInt32(kVK_F17), modifiers: [.command, .shift]),
-        ]))
-}
-
-/// The state the rule of ADR-038 made possible: function keys with no modifier at all.
-#Preview("Shortcuts: function keys with no modifier") {
-    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewFunctionKeys))
-}
-
-#Preview("Shortcuts: function keys with no modifier, Simplified Chinese") {
-    ShortcutSettingsView(settings: .preview(ShortcutSettings.previewFunctionKeys))
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
 #Preview("Shortcuts: recording") {
-    ShortcutSettingsView(settings: .previewRecording())
+    ShortcutsPage(settings: .previewRecording()).padding(24).frame(width: 516)
 }
-
-#Preview("Shortcuts: not a shortcut on its own") {
-    let settings = ShortcutSettings.previewRecording(.window)
-    settings.handle(.notAShortcut)
-    return ShortcutSettingsView(settings: settings)
-}
-
-#Preview("Shortcuts: macOS keeps it") {
-    ShortcutSettingsView(settings: .previewSystem())
-}
-
-#Preview("Shortcuts: macOS refused it") {
-    let settings = ShortcutSettings.preview(refusing: .previewRefused)
-    settings.beginRecording(.window)
-    settings.handle(.accept(.previewRefused))
-    return ShortcutSettingsView(settings: settings)
-}
-
 #Preview("Shortcuts: taken from another capture") {
-    ShortcutSettingsView(settings: .previewTaken())
+    ShortcutsPage(settings: .previewTaken()).padding(24).frame(width: 516)
 }
-
 #Preview("Shortcuts: not in effect") {
     let settings = ShortcutSettings.preview()
     settings.registrationFailedAtLaunch(.region)
-    return ShortcutSettingsView(settings: settings)
+    return ShortcutsPage(settings: settings).padding(24).frame(width: 516)
 }
-
-#Preview("Shortcuts: refused, and another not in effect") {
-    let settings = ShortcutSettings.preview(refusing: .previewRefused)
-    settings.registrationFailedAtLaunch(.region)
-    settings.registrationFailedAtLaunch(.fullScreen)
-    settings.beginRecording(.window)
-    settings.handle(.accept(.previewRefused))
-    return ShortcutSettingsView(settings: settings)
-}
-
-#Preview("Shortcuts: taken, dark") {
-    ShortcutSettingsView(settings: .previewTaken())
+#Preview("Shortcuts: dark") {
+    ShortcutsPage(settings: .preview(ShortcutSettings.previewEvery)).padding(24).frame(width: 516)
         .preferredColorScheme(.dark)
 }
-
-#Preview("Shortcuts: recording, dark") {
-    ShortcutSettingsView(settings: .previewRecording())
-        .preferredColorScheme(.dark)
-}
-
-#Preview("Shortcuts: macOS keeps it, dark") {
-    ShortcutSettingsView(settings: .previewSystem())
-        .preferredColorScheme(.dark)
-}
-
-#Preview("Shortcuts: taken, Simplified Chinese") {
-    ShortcutSettingsView(settings: .previewTaken())
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Shortcuts: not in effect, Simplified Chinese") {
-    let settings = ShortcutSettings.preview()
-    settings.registrationFailedAtLaunch(.region)
-    return ShortcutSettingsView(settings: settings)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
-}
-
-#Preview("Shortcuts: macOS keeps it, Simplified Chinese") {
-    ShortcutSettingsView(settings: .previewSystem())
+#Preview("Shortcuts: Simplified Chinese") {
+    ShortcutsPage(settings: .preview()).padding(24).frame(width: 516)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

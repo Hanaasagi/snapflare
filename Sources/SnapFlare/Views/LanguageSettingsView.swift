@@ -1,37 +1,23 @@
 import SwiftUI
 
-/// The section of the General tab about the language the interface speaks (F-009, ADR-057): a
-/// pop-up of "follow the system" and the languages the app ships, each under its own name, and a
-/// line that says a choice takes effect at once.
-///
-/// A choice counts at once, as everything in Settings does, and needs no restart: the store
-/// publishes the new language and every window speaks it (`LanguageRoot`).
+/// The language row of the General page (F-009, ADR-057, M11.10): a pop-up of "follow the system"
+/// and the languages the app ships, each under its own name. A choice takes effect at once and
+/// needs no restart (`LanguageRoot`); the redesign drops the old "takes effect at once" line.
 struct LanguageSettingsView: View {
     @ObservedObject var store: LanguageStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("settings.general.language.title", bundle: .snapflare)
-                .font(.headline)
-
-            HStack(spacing: 8) {
-                Picker(selection: selection) {
-                    ForEach(LanguagePreference.allCases) { preference in
-                        name(of: preference).tag(preference)
-                    }
-                } label: {
-                    Text("settings.general.language.menu.a11y", bundle: .snapflare)
+        SettingsRow(label: "settings.general.language.title") {
+            Picker(selection: selection) {
+                ForEach(LanguagePreference.allCases) { preference in
+                    name(of: preference).tag(preference)
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                Spacer(minLength: 0)
+            } label: {
+                Text("settings.general.language.menu.a11y", bundle: .snapflare)
             }
-
-            Text("settings.general.language.help", bundle: .snapflare)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
         }
     }
 
@@ -52,40 +38,17 @@ struct LanguageSettingsView: View {
 }
 
 #Preview("Language: follow the system") {
-    LanguageSettingsView(store: .preview())
-        .padding(20)
-        .frame(width: SettingsView.width)
+    SettingsCard { LanguageSettingsView(store: .preview()) }.padding(20).frame(width: 468)
 }
-
-#Preview("Language: English") {
-    LanguageSettingsView(store: .preview(.english))
-        .padding(20)
-        .frame(width: SettingsView.width)
-}
-
 #Preview("Language: Simplified Chinese") {
-    LanguageSettingsView(store: .preview(.simplifiedChinese))
-        .padding(20)
-        .frame(width: SettingsView.width)
+    SettingsCard { LanguageSettingsView(store: .preview(.simplifiedChinese)) }
+        .padding(20).frame(width: 468)
 }
-
-#Preview("Language: follow the system, dark") {
-    LanguageSettingsView(store: .preview())
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .preferredColorScheme(.dark)
+#Preview("Language: dark") {
+    SettingsCard { LanguageSettingsView(store: .preview()) }
+        .padding(20).frame(width: 468).preferredColorScheme(.dark)
 }
-
-#Preview("Language: Simplified Chinese, dark") {
-    LanguageSettingsView(store: .preview(.simplifiedChinese))
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .preferredColorScheme(.dark)
-}
-
 #Preview("Language: the page speaks Chinese") {
-    LanguageSettingsView(store: .preview(.simplifiedChinese, systemLanguage: "zh-Hans"))
-        .padding(20)
-        .frame(width: SettingsView.width)
-        .environment(\.locale, Locale(identifier: "zh-Hans"))
+    SettingsCard { LanguageSettingsView(store: .preview(.simplifiedChinese, systemLanguage: "zh-Hans")) }
+        .padding(20).frame(width: 468).environment(\.locale, Locale(identifier: "zh-Hans"))
 }
