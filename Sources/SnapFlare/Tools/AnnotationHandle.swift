@@ -14,6 +14,8 @@ enum AnnotationHandle: Sendable, Hashable {
     // The two ends of an arrow.
     case start
     case end
+    // The middle of an arrow: it bends the line into a curve (M11.11). A line has none.
+    case bend
     // The one handle of a text: it gives its words another size, and does not stretch its box.
     case textSize
 }

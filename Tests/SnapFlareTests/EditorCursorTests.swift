@@ -464,7 +464,15 @@ struct EditorCursorTests {
         #expect(EditorCursor.at(point(103, 99), in: state) == .crosshair)
         // A handle is 20 points wide, 10 to each side, and then it is the line again.
         #expect(EditorCursor.at(point(109.9, 100), in: state) == .crosshair)
-        #expect(EditorCursor.at(point(200, 150), in: state) == .move)
+        // The middle of the line is the bend handle now (M11.11); a quarter along it is the body.
+        #expect(EditorCursor.at(point(200, 150), in: state) == .crosshair)
+        #expect(EditorCursor.at(point(150, 125), in: state) == .move)
         #expect(EditorCursor.at(point(200, 100), in: state) == .arrow)
+    }
+
+    @Test("the middle handle of an arrow pulls any way, as its ends do (M11.11)")
+    func bendHandle() {
+        #expect(EditorCursor.cursor(for: .bend) == .crosshair)
+        #expect(EditorCursor.cursor(for: .bend) == EditorCursor.cursor(for: .start))
     }
 }

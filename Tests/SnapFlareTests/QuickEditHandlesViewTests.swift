@@ -720,4 +720,33 @@ struct QuickEditHandlesViewTests {
 
         #expect(view.hitTest(CGPoint(x: 100, y: 100)) == nil)
     }
+
+    @Test("the layers draw a bent arrow as the painter does, its dashed guide and all")
+    func bentArrowMatchesThePainter() {
+        let view = makeView()
+        var bent = Annotation(
+            id: 1, kind: .arrow, start: CGPoint(x: 40.5, y: 60.5), end: CGPoint(x: 200.5, y: 60.5),
+            style: AnnotationStyle(color: .red, width: .medium))
+        bent.bend = CGPoint(x: 120.5, y: 140.5)
+        show(view, layout(marks: false, object: object(bent)))
+        let layers = render(view)
+        let painter = painted {
+            ChromePainter.draw(
+                ObjectChrome(of: bent, unit: 1), unit: 1,
+                style: ChromePainter.Style(accent: accent), in: $0)
+        }
+        #expect(share(of: layers, differingFrom: painter) < 0.0006)
+
+        // Straightening it takes the guide away again: nothing of it is left on the screen.
+        var straight = bent
+        straight.bend = nil
+        show(view, layout(marks: false, object: object(straight)))
+        let after = render(view)
+        let plain = painted {
+            ChromePainter.draw(
+                ObjectChrome(of: straight, unit: 1), unit: 1,
+                style: ChromePainter.Style(accent: accent), in: $0)
+        }
+        #expect(share(of: after, differingFrom: plain) < 0.0006)
+    }
 }

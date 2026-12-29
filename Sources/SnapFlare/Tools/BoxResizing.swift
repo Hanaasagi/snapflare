@@ -61,7 +61,7 @@ enum BoxResizing {
         case .right: (1, 0)
         case .bottom: (0, 1)
         case .left: (-1, 0)
-        case .start, .end, .textSize: nil
+        case .start, .end, .bend, .textSize: nil
         }
     }
 

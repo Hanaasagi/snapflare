@@ -598,9 +598,10 @@ struct EditorStateTests {
         state.paste()
         let pasted = try #require(state.annotations.last)
 
-        // From the middle of the copy, 30 points to the right and 20 down.
-        let middle = point(100 + step, 75 + step)
-        drag(state, from: middle, to: point(middle.x + 30, middle.y + 20))
+        // From a quarter along the copy, 30 points to the right and 20 down. Not its middle:
+        // that is the bend handle now (M11.11), which would bend it instead of moving it.
+        let quarter = point(75 + step, 62.5 + step)
+        drag(state, from: quarter, to: point(quarter.x + 30, quarter.y + 20))
 
         #expect(state.annotations.count == 2)
         let moved = try #require(state.annotations.last)

@@ -114,7 +114,7 @@ enum EditorCursor: Equatable {
         // The handle of a text is on its bottom right corner, and pulls along that diagonal.
         case .topLeft, .bottomRight, .textSize: .resizeTopLeftBottomRight
         case .topRight, .bottomLeft: .resizeTopRightBottomLeft
-        case .start, .end: .crosshair
+        case .start, .end, .bend: .crosshair
         }
     }
 }

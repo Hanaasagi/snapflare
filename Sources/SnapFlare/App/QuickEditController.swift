@@ -632,8 +632,7 @@ final class QuickEditController {
         }
         guard isDrawing else { return }
         state.pointerDragged(
-            to: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained,
-            centered: centered)
+            to: dragPoint(point), constrained: constrained, centered: centered)
         layoutChanged.send()
     }
 
@@ -646,11 +645,18 @@ final class QuickEditController {
             return
         }
         guard isDrawing else { return }
+        let spot = dragPoint(point)
         isDrawing = false
-        state.pointerUp(
-            at: QuickEditGeometry.clamped(inPicture(point), to: region), constrained: constrained,
-            centered: centered)
+        state.pointerUp(at: spot, constrained: constrained, centered: centered)
         layoutChanged.send()
+    }
+
+    /// Where the mouse that is down goes in the picture: inside the selection, except when it is
+    /// bending an arrow — the arc may be pulled out of the selection, and what is outside is cut
+    /// when the picture is taken (M11.11, L4 2026-12-29).
+    private func dragPoint(_ point: CGPoint) -> CGPoint {
+        let spot = inPicture(point)
+        return state.isBending ? spot : QuickEditGeometry.clamped(spot, to: region)
     }
 
     /// Whether the mouse that is down is changing the selection or drawing.

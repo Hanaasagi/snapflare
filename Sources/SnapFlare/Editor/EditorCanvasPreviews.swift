@@ -1095,3 +1095,142 @@ private func watermarkState(
     )
     .preferredColorScheme(.dark)
 }
+
+// MARK: The bend of an arrow (M11.11)
+
+/// An arrow across the canvas, selected, with its middle handle dragged to `bend`; nil leaves it
+/// straight. It is bent the way the mouse does it, so what is shown is what the app makes.
+@MainActor
+private func bentArrow(
+    to bend: CGPoint?, from start: CGPoint = CGPoint(x: 120, y: 200),
+    to end: CGPoint = CGPoint(x: 620, y: 200),
+    style: AnnotationStyle = AnnotationStyle(color: .red, width: .medium)
+) -> EditorState {
+    let middle = CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+    let state = PreviewEditor.state(
+        strokes: [PreviewEditor.Stroke(tool: .arrow, from: start, to: end, style: style)],
+        tool: .select, select: middle)
+    guard let bend else { return state }
+    state.pointerDown(at: middle)
+    state.pointerDragged(to: bend, constrained: false)
+    state.pointerUp(at: bend, constrained: false)
+    return state
+}
+
+#Preview("Arrow bent: the middle handle off the curve, with a dashed guide to it") {
+    canvas(state: bentArrow(to: CGPoint(x: 370, y: 340)))
+}
+
+#Preview("Arrow bent, dark: the guide is the accent color, so it shows on a dark page") {
+    canvas(state: bentArrow(to: CGPoint(x: 370, y: 340))).preferredColorScheme(.dark)
+}
+
+#Preview("Arrow bent: the mouse on the middle handle, which is larger") {
+    let state = bentArrow(to: CGPoint(x: 370, y: 340))
+    state.pointerMoved(to: spot(of: .bend, in: state))
+    return canvas(state: state)
+}
+
+#Preview("Arrow bent: the middle handle pressed, filled with the accent color") {
+    let state = bentArrow(to: CGPoint(x: 370, y: 340))
+    state.pointerDown(at: spot(of: .bend, in: state))
+    return canvas(state: state)
+}
+
+#Preview("Arrow straight: the middle handle is on the line, and there is no guide") {
+    canvas(state: bentArrow(to: nil))
+}
+
+#Preview("Arrow bent at 50%: the handles, the guide and the thin line are as large as at 100%") {
+    let state = bentArrow(to: CGPoint(x: 370, y: 340))
+    state.userZoomed(to: 0.5)
+    return canvas(state: state)
+}
+
+#Preview("Arrow bent at 200%: the handles, the guide and the thin line are as large as at 100%") {
+    let state = bentArrow(to: CGPoint(x: 370, y: 340))
+    state.userZoomed(to: 2)
+    return canvas(state: state)
+}
+
+#Preview("Arrow bent, Increase Contrast: the thin line and the guide are two points wide") {
+    canvas(state: bentArrow(to: CGPoint(x: 370, y: 340)), contrast: true)
+}
+
+#Preview("Arrow bent, retina: the lines are a point wide, which is two pixels") {
+    canvas(scale: 2, state: bentArrow(to: CGPoint(x: 370, y: 340)))
+}
+
+#Preview("Arrow too short to bend: 30 points, so only its two ends have handles") {
+    canvas(state: bentArrow(to: nil, from: CGPoint(x: 300, y: 200), to: CGPoint(x: 330, y: 200)))
+}
+
+/// Three arrows bent different ways, one of them selected: the arc reaches half as far as the
+/// handle, and the head points the way the curve arrives.
+@MainActor
+private func bentArrows() -> EditorState {
+    let strokes = [
+        PreviewEditor.Stroke(
+            tool: .arrow, from: CGPoint(x: 80, y: 90), to: CGPoint(x: 700, y: 90),
+            style: AnnotationStyle(color: .red, width: .thin)),
+        PreviewEditor.Stroke(
+            tool: .arrow, from: CGPoint(x: 80, y: 230), to: CGPoint(x: 700, y: 230),
+            style: AnnotationStyle(color: .blue, width: .medium)),
+        PreviewEditor.Stroke(
+            tool: .arrow, from: CGPoint(x: 80, y: 420), to: CGPoint(x: 700, y: 420),
+            style: AnnotationStyle(color: .green, width: .thick)),
+    ]
+    let bends = [CGPoint(x: 390, y: 180), CGPoint(x: 250, y: 140), CGPoint(x: 520, y: 300)]
+    let state = PreviewEditor.state(strokes: strokes, tool: .select)
+    for (index, stroke) in strokes.enumerated() {
+        let middle = CGPoint(x: (stroke.from.x + stroke.to.x) / 2, y: stroke.from.y)
+        // A click selects it, then the middle handle is there to take hold of.
+        state.pointerDown(at: middle)
+        state.pointerUp(at: middle, constrained: false)
+        state.pointerDown(at: middle)
+        state.pointerDragged(to: bends[index], constrained: false)
+        state.pointerUp(at: bends[index], constrained: false)
+    }
+    return state
+}
+
+#Preview("Arrows bent: three widths, up and down, the last one selected") {
+    canvas(state: bentArrows())
+}
+
+#Preview("Arrows bent, dark") {
+    canvas(state: bentArrows()).preferredColorScheme(.dark)
+}
+
+/// An arrow bent by its middle handle and then reshaped by dragging its tip to `tip`: the control
+/// point stays where it was, so the arc changes with the chord (M11.11).
+@MainActor
+private func reshapedArrow(tip: CGPoint) -> EditorState {
+    let state = bentArrow(to: CGPoint(x: 370, y: 340))
+    state.pointerDown(at: CGPoint(x: 620, y: 200))
+    state.pointerDragged(to: tip, constrained: false)
+    state.pointerUp(at: tip, constrained: false)
+    return state
+}
+
+#Preview("Arrow bent, then its tip dragged up: the control point stays, so the arc deepens") {
+    canvas(state: reshapedArrow(tip: CGPoint(x: 620, y: 120)))
+}
+
+#Preview("Arrow bent, then its tip dragged past the control point: a hook, the head follows") {
+    canvas(state: reshapedArrow(tip: CGPoint(x: 300, y: 260)))
+}
+
+#Preview(
+    "Arrow bent, its tip dragged right in: a short chord keeps the middle handle and the guide"
+) {
+    canvas(state: reshapedArrow(tip: CGPoint(x: 150, y: 230)))
+}
+
+#Preview("Arrow bent far: the handle is out of the picture, so the arc is cut at its edge") {
+    canvas(state: bentArrow(to: CGPoint(x: 370, y: 900)))
+}
+
+#Preview("Arrow bent into a hook with the middle handle: nothing is clamped along the line") {
+    canvas(state: bentArrow(to: CGPoint(x: 900, y: 330)))
+}

@@ -306,4 +306,58 @@ struct ChromePainterTests {
         #expect(isDarkened(image.pixel(column: 10, row: 3)))
         #expect(isBackground(image.pixel(column: 10, row: 5)))
     }
+
+    // MARK: The guide of a bent arrow (M11.11)
+
+    private func bentArrow(bend: CGPoint?) -> Annotation {
+        var made = annotation(
+            .arrow, from: CGPoint(x: 40.5, y: 40.5), to: CGPoint(x: 160.5, y: 40.5))
+        made.bend = bend
+        return made
+    }
+
+    @Test("a bent arrow has a dashed guide from the middle of the line to its middle handle")
+    func bendTether() {
+        let bent = bentArrow(bend: CGPoint(x: 100.5, y: 100.5))
+        let picture = render {
+            ChromePainter.draw(ObjectChrome(of: bent, unit: 1), unit: 1, style: style, in: $0)
+        }
+        // Down x = 100.5 from the middle of the chord at 40.5: three points on, three off.
+        #expect(isAccent(picture.pixel(column: 100, row: 42)))
+        #expect(isBackground(picture.pixel(column: 100, row: 45)))
+        #expect(isAccent(picture.pixel(column: 100, row: 48)))
+        #expect(isBackground(picture.pixel(column: 100, row: 51)))
+        // One point wide, so the column to its left is the picture.
+        #expect(isBackground(picture.pixel(column: 99, row: 42)))
+        // The guide stops at the handle: below it there is nothing.
+        #expect(isBackground(picture.pixel(column: 100, row: 110)))
+    }
+
+    @Test("a straight arrow has no guide, and with more contrast the guide is two points wide")
+    func bendTetherStates() {
+        let straight = bentArrow(bend: nil)
+        let plain = render {
+            ChromePainter.draw(ObjectChrome(of: straight, unit: 1), unit: 1, style: style, in: $0)
+        }
+        // Nothing below the line: the middle handle is on it, and there is no guide.
+        #expect(isBackground(plain.pixel(column: 100, row: 60)))
+
+        let bent = bentArrow(bend: CGPoint(x: 100.5, y: 100.5))
+        let picture = render {
+            ChromePainter.draw(ObjectChrome(of: bent, unit: 1), unit: 1, style: style, in: $0)
+        }
+        let strong = render {
+            ChromePainter.draw(
+                ObjectChrome(of: bent, unit: 1), unit: 1,
+                style: ChromePainter.Style(accent: accent, increasesContrast: true), in: $0)
+        }
+        // Two points wide instead of one, so it reaches into the column to its left, where the
+        // usual one leaves the picture alone.
+        #expect(isAccent(strong.pixel(column: 100, row: 42)))
+        #expect(!isBackground(strong.pixel(column: 99, row: 42)))
+        #expect(isBackground(picture.pixel(column: 99, row: 42)))
+        // The dashes are the same three points; the round ends of a thicker line only make the
+        // gaps a little narrower.
+        #expect(!isAccent(strong.pixel(column: 100, row: 45)))
+    }
 }

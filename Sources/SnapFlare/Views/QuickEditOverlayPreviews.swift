@@ -14,6 +14,9 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
     var strokes: [PreviewEditor.Stroke] = []
     /// A point to click with the select tool, to select what is there.
     var select: CGPoint?
+    /// Where the middle handle of the selected arrow is dragged to, in the points of the picture:
+    /// the arrow is bent, and its dashed guide is drawn (M11.11). Nil leaves it straight.
+    var bend: CGPoint?
     /// Whether a handle of the selection is being dragged: the bar and the card are away.
     var adjusting = false
     /// How far the bar was carried from where it goes by itself.
@@ -60,6 +63,14 @@ struct QuickEditOverlayPreview: NSViewRepresentable {
         let state = PreviewEditor.state(
             imageSize: editedSize, viewport: editedSize, strokes: strokes,
             autoRegions: autoRegions, tool: tool, select: select, pixelScale: 2)
+        if let bend, let selected = state.selectedAnnotation, selected.kind == .arrow {
+            let middle = CGPoint(
+                x: (selected.start.x + selected.end.x) / 2,
+                y: (selected.start.y + selected.end.y) / 2)
+            state.pointerDown(at: middle)
+            state.pointerDragged(to: bend, constrained: false)
+            state.pointerUp(at: bend, constrained: false)
+        }
         let controller = QuickEditController(
             display: DisplayInfo(id: 1, frame: CGRect(origin: .zero, size: size)),
             shot: Shot(image: windowPicture ?? picture, scale: 2), region: region,
@@ -437,4 +448,29 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
 #Preview("Quick edit: the smart mosaic card open, custom, Simplified Chinese") {
     QuickEditOverlayPreview(
         dark: false, locale: Locale(identifier: "zh_Hans_CN"), smartCardOpen: true)
+}
+
+#Preview("Bent arrow: the middle handle off the curve, its dashed guide, the card of the arrow") {
+    QuickEditOverlayPreview(
+        dark: false,
+        strokes: [
+            PreviewEditor.Stroke(
+                tool: .arrow, from: CGPoint(x: 200, y: 140), to: CGPoint(x: 440, y: 140),
+                style: AnnotationStyle(color: .red, width: .medium))
+        ],
+        select: CGPoint(x: 320, y: 140),
+        bend: CGPoint(x: 320, y: 215))
+}
+
+#Preview("Bent arrow, dark: the mouse on the middle handle, which is larger") {
+    QuickEditOverlayPreview(
+        dark: true,
+        strokes: [
+            PreviewEditor.Stroke(
+                tool: .arrow, from: CGPoint(x: 200, y: 140), to: CGPoint(x: 440, y: 140),
+                style: AnnotationStyle(color: .blue, width: .thick))
+        ],
+        select: CGPoint(x: 320, y: 140),
+        bend: CGPoint(x: 320, y: 215),
+        hoverHandle: .bend)
 }

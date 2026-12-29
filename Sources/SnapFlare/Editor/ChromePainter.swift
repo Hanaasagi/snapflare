@@ -87,6 +87,20 @@ enum ChromePainter {
             }
         }
 
+        if let tether = chrome.tether {
+            // The guide of a bent arrow: dashed, so it is not taken for part of the arrow, and
+            // under the handles, so the round one covers its end (M11.11).
+            let dash = SelectionChrome.bendTetherDash * unit
+            context.setStrokeColor(style.accent)
+            context.setLineWidth(style.hairlineWidth * unit)
+            context.setLineCap(.round)
+            context.setLineDash(phase: 0, lengths: [dash, dash])
+            context.move(to: tether.from)
+            context.addLine(to: tether.to)
+            context.strokePath()
+            context.setLineDash(phase: 0, lengths: [])
+        }
+
         for handle in chrome.handles {
             drawDisc(
                 handle, isActive: handle.handle == active, isPressed: isPressed, unit: unit,

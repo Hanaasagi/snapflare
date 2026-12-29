@@ -102,7 +102,12 @@ enum Renderer {
             // The line ends where the head begins, so it does not show through the tip.
             context.setLineCap(.round)
             context.move(to: annotation.start)
-            context.addLine(to: head.base)
+            if let shaft = annotation.arrowTrim?.shaft {
+                // A bent arrow: the curve up to the back of the head, which is on it (M11.11).
+                context.addQuadCurve(to: shaft.end, control: shaft.control)
+            } else {
+                context.addLine(to: head.base)
+            }
             context.strokePath()
             context.move(to: head.tip)
             context.addLine(to: head.first)

@@ -24,6 +24,13 @@ struct ObjectChrome: Equatable, Sendable {
         let band: CGRect
     }
 
+    /// The guide line of a bent arrow (M11.11): from the middle of the chord to the middle handle,
+    /// which is off the curve. Dashed, so it reads as a helper and not as part of the arrow.
+    struct Tether: Equatable, Sendable {
+        let from: CGPoint
+        let to: CGPoint
+    }
+
     /// What a press takes: a handle, which can be a corner, an end or the size of a text, or an
     /// edge, which only a shape has.
     enum Grab: Equatable, Sendable {
@@ -40,6 +47,9 @@ struct ObjectChrome: Equatable, Sendable {
     let handles: [Handle]
     /// The strips of the edges that are long enough to be taken.
     let edges: [Edge]
+    /// The dashed guide line of a bent arrow; nil for everything else, and for an arrow that is
+    /// straight or too short to have a middle handle.
+    let tether: Tether?
 
     init(of annotation: Annotation, unit: CGFloat) {
         switch annotation.kind {
@@ -52,11 +62,14 @@ struct ObjectChrome: Equatable, Sendable {
         }
     }
 
-    private init(frame: CGRect?, path: [CGPoint], handles: [Handle], edges: [Edge]) {
+    private init(
+        frame: CGRect?, path: [CGPoint], handles: [Handle], edges: [Edge], tether: Tether? = nil
+    ) {
         self.frame = frame
         self.path = path
         self.handles = handles
         self.edges = edges
+        self.tether = tether
     }
 
     // MARK: Taking hold
@@ -94,6 +107,11 @@ struct ObjectChrome: Equatable, Sendable {
         var tip = annotation.end
         let span = hypot(tip.x - tail.x, tip.y - tail.y)
         let least = SelectionChrome.minimumLineSpan * unit
+        // A bent arrow is drawn along its curve, and its ends are where they are: the curve is not
+        // a thread however near its ends are, so nothing is stretched (M11.11).
+        if let curve = annotation.curve {
+            return bent(curve, unit: unit)
+        }
         if span < least {
             // Along the line, from its middle; a line of no length has no direction, and goes
             // along the x axis.
@@ -105,13 +123,40 @@ struct ObjectChrome: Equatable, Sendable {
         }
         let diameter = SelectionChrome.lineEndDiameter * unit
         let reach = SelectionChrome.lineEndReach * unit
+        var handles = [
+            Handle(handle: .end, center: tip, diameter: diameter, reach: reach),
+            Handle(handle: .start, center: tail, diameter: diameter, reach: reach),
+        ]
+        // Only an arrow bends, and while it is straight its middle handle is on the line, between
+        // the two ends: too short a line and the three squares would crowd. A bent arrow has its
+        // handle off the line, so it keeps it however short the chord is.
+        if annotation.kind == .arrow, span >= SelectionChrome.minimumSpanForBend * unit {
+            let middle = CGPoint(x: (tail.x + tip.x) / 2, y: (tail.y + tip.y) / 2)
+            handles.append(
+                Handle(handle: .bend, center: middle, diameter: diameter, reach: reach))
+        }
+        return ObjectChrome(frame: nil, path: [tail, tip], handles: handles, edges: [])
+    }
+
+    /// A bent arrow: the thin line along the curve, the two ends, the middle handle on the control
+    /// point, and the dashed guide from the middle of the chord to it (M11.11).
+    ///
+    /// The middle handle is always there: it is off the line, so it does not crowd the ends however
+    /// short the chord is — dragging an end in towards the other must not take the handle and the
+    /// guide away (L4, 2026-12-29). Where it lands on an end, the end is taken first.
+    private static func bent(_ curve: ArrowCurve, unit: CGFloat) -> ObjectChrome {
+        let diameter = SelectionChrome.lineEndDiameter * unit
+        let reach = SelectionChrome.lineEndReach * unit
+        let handles = [
+            Handle(handle: .end, center: curve.end, diameter: diameter, reach: reach),
+            Handle(handle: .start, center: curve.start, diameter: diameter, reach: reach),
+            Handle(handle: .bend, center: curve.control, diameter: diameter, reach: reach),
+        ]
         return ObjectChrome(
-            frame: nil, path: [tail, tip],
-            handles: [
-                Handle(handle: .end, center: tip, diameter: diameter, reach: reach),
-                Handle(handle: .start, center: tail, diameter: diameter, reach: reach),
-            ],
-            edges: [])
+            frame: nil,
+            path: curve.flattened(tolerance: SelectionChrome.hairlineCurveTolerance * unit),
+            handles: handles, edges: [],
+            tether: Tether(from: curve.chordMiddle, to: curve.control))
     }
 
     /// A shape and a text: the frame, the corners and the strips.

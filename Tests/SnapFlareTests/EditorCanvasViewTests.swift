@@ -646,7 +646,7 @@ struct EditorCanvasViewTests {
         #expect(isGreen(pixel(image, 100.5, 150)))
     }
 
-    @Test("an arrow has two handles, at its two ends")
+    @Test("an arrow has three handles: its two ends and its middle (M11.11)")
     func arrowHandles() throws {
         let state = makeState()
         draw(state, .arrow, from: CGPoint(x: 100, y: 100), to: CGPoint(x: 300, y: 100))
@@ -654,7 +654,11 @@ struct EditorCanvasViewTests {
         let image = try render(makeView(state))
         #expect(pixel(image, 100, 100).isWhite)
         #expect(pixel(image, 300, 100).isWhite)
-        #expect(!pixel(image, 200, 100).isWhite)
+        // While the arrow is straight its middle handle is on the middle of the line.
+        #expect(pixel(image, 200, 100).isWhite)
+        // A quarter along it is the line itself, with no handle on it: the thin line of the
+        // selection is over it, and no white disc.
+        #expect(!pixel(image, 150, 100).isWhite)
     }
 
     @Test("a handle is as large on the screen at every zoom: 8 points, so fewer when zoomed in")

@@ -520,4 +520,32 @@ struct QuickEditChromeTests {
         drawRectangle(in: controller)
         #expect(controller.layout.scene(height: 700).highlight?.label == nil)
     }
+
+    // MARK: The bend of an arrow (M11.11)
+
+    @Test("bending an arrow is not kept inside the selection; dragging its end still is")
+    func bendLeavesTheSelection() throws {
+        let controller = make()
+        // An arrow across the middle of the selection, which is (300, 200) to (700, 500).
+        controller.pointerDown(at: CGPoint(x: 350, y: 300))
+        controller.pointerDragged(to: CGPoint(x: 500, y: 300))
+        controller.pointerUp(at: CGPoint(x: 650, y: 300))
+        let drawn = try #require(controller.state.annotations.last)
+        #expect(drawn.kind == .arrow)
+
+        // The middle handle is at (500, 300); the mouse goes to 700, below the selection.
+        controller.pointerDown(at: CGPoint(x: 500, y: 300))
+        #expect(controller.state.isBending)
+        controller.pointerDragged(to: CGPoint(x: 500, y: 700))
+        controller.pointerUp(at: CGPoint(x: 500, y: 700))
+        let bent = try #require(controller.state.annotations.last)
+        #expect(bent.bend == CGPoint(x: 500, y: 700))
+
+        // The end is still kept inside the selection: 700 is past its bottom of 500.
+        controller.pointerDown(at: CGPoint(x: 650, y: 300))
+        controller.pointerDragged(to: CGPoint(x: 650, y: 700))
+        controller.pointerUp(at: CGPoint(x: 650, y: 700))
+        let ended = try #require(controller.state.annotations.last)
+        #expect(ended.end.y == 500)
+    }
 }

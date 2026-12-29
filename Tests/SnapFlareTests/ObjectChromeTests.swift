@@ -216,17 +216,24 @@ struct ObjectChromeTests {
 
     // MARK: A line
 
-    @Test("a line has two round ends, 10 points across and taken in 20, and a thin line between")
+    @Test("a line has two round ends, an arrow a middle one as well, 10 across and taken in 20")
     func lineEnds() {
         for kind in [AnnotationKind.arrow, .line] {
             let chrome = ObjectChrome(
                 of: annotation(kind, from: point(10, 10), to: point(110, 40)), unit: 1)
             #expect(chrome.frame == nil, "\(kind)")
             #expect(chrome.edges.isEmpty)
-            #expect(chrome.handles.map(\.handle) == [.end, .start])
-            #expect(chrome.handles.map(\.center) == [point(110, 40), point(10, 10)])
+            // Only an arrow bends (M11.11): while it is straight its middle handle is on the
+            // middle of the line, and a line has none at all.
+            let handles: [AnnotationHandle] =
+                kind == .arrow ? [.end, .start, .bend] : [.end, .start]
+            #expect(chrome.handles.map(\.handle) == handles, "\(kind)")
+            var centers = [point(110, 40), point(10, 10)]
+            if kind == .arrow { centers.append(point(60, 25)) }
+            #expect(chrome.handles.map(\.center) == centers, "\(kind)")
             #expect(chrome.handles.allSatisfy { $0.diameter == 10 && $0.reach == 10 })
             #expect(chrome.path == [point(10, 10), point(110, 40)])
+            #expect(chrome.tether == nil, "\(kind)")
         }
     }
 
@@ -239,8 +246,10 @@ struct ObjectChromeTests {
         #expect(chrome.grab(at: point(10, 10)) == .handle(.start))
         #expect(chrome.grab(at: point(0, 0)) == .handle(.start))
         #expect(chrome.grab(at: point(-0.5, 10)) == nil)
-        // The line between them is not a handle: it moves the arrow, and that is the body.
-        #expect(chrome.grab(at: point(60, 25)) == nil)
+        // The line between them is not a handle: it moves the arrow, and that is the body. Its
+        // middle is the bend handle now (M11.11), so a quarter along it is the body.
+        #expect(chrome.grab(at: point(35, 17.5)) == nil)
+        #expect(chrome.grab(at: point(60, 25)) == .handle(.bend))
         // At 200% the squares are 10 image points across.
         let zoomed = ObjectChrome(
             of: annotation(.arrow, from: point(10, 10), to: point(110, 40)), unit: 0.5)
@@ -334,5 +343,100 @@ struct ObjectChromeTests {
         let chrome = ObjectChrome(of: text, unit: 1)
         #expect(chrome.frame == CGRect(x: 1, y: 1, width: 28, height: 28))
         #expect(chrome.handles.map(\.center) == [point(29, 29)])
+    }
+
+    // MARK: The bend of an arrow (M11.11)
+
+    private func arrow(
+        from start: CGPoint, to end: CGPoint, bend: CGPoint?, kind: AnnotationKind = .arrow
+    ) -> Annotation {
+        var made = annotation(kind, from: start, to: end)
+        made.bend = bend
+        return made
+    }
+
+    @Test("a bent arrow has its middle handle on the control point and a guide to it")
+    func bendHandle() throws {
+        let bent = arrow(from: point(20, 50), to: point(220, 50), bend: point(120, 110))
+        let chrome = ObjectChrome(of: bent, unit: 1)
+        #expect(chrome.frame == nil)
+        #expect(chrome.handles.map(\.handle) == [.end, .start, .bend])
+        #expect(chrome.handles.map(\.center) == [point(220, 50), point(20, 50), point(120, 110)])
+        #expect(chrome.handles.allSatisfy { $0.diameter == 10 && $0.reach == 10 })
+        // The guide goes from the middle of the chord to the handle, which is off the curve.
+        let tether = try #require(chrome.tether)
+        #expect(tether.from == point(120, 50))
+        #expect(tether.to == point(120, 110))
+        // The thin line follows the curve: it reaches halfway to the handle, no further.
+        #expect(chrome.path.first == point(20, 50))
+        #expect(chrome.path.last == point(220, 50))
+        #expect(chrome.path.count > 2)
+        let apex = try #require(chrome.path.map(\.y).max())
+        #expect(abs(apex - 80) <= 0.25)
+        #expect(chrome.grab(at: point(120, 110)) == .handle(.bend))
+    }
+
+    @Test("a straight arrow shorter than 44 points of the screen has no middle handle")
+    func shortArrowHasNoBend() {
+        for span in [CGFloat(43), 20, 4] {
+            let straight = arrow(from: point(20, 50), to: point(20 + span, 50), bend: nil)
+            let chrome = ObjectChrome(of: straight, unit: 1)
+            #expect(chrome.handles.map(\.handle) == [.end, .start], "\(span)")
+            #expect(chrome.tether == nil, "\(span)")
+        }
+        // 44 is enough: the middle is 22 from each end, clear of both their squares of 20.
+        let enough = arrow(from: point(20, 50), to: point(64, 50), bend: nil)
+        let chrome = ObjectChrome(of: enough, unit: 1)
+        #expect(chrome.handles.map(\.handle) == [.end, .start, .bend])
+        #expect(chrome.tether == nil)
+    }
+
+    @Test("a bent arrow keeps its middle handle and its guide however short its chord is")
+    func shortBentArrowKeepsItsHandle() {
+        // Dragging an end in towards the other must not take the handle and the guide away: the
+        // handle is off the line, so it crowds nothing (L4, 2026-12-29).
+        for span in [CGFloat(43), 20, 4] {
+            let bent = arrow(
+                from: point(20, 50), to: point(20 + span, 50), bend: point(20 + span / 2, 90))
+            let chrome = ObjectChrome(of: bent, unit: 1)
+            #expect(chrome.handles.map(\.handle) == [.end, .start, .bend], "\(span)")
+            #expect(chrome.tether != nil, "\(span)")
+            #expect(chrome.path.count > 2, "\(span)")
+            #expect(chrome.grab(at: point(20 + span / 2, 90)) == .handle(.bend), "\(span)")
+        }
+    }
+
+    @Test("the 44 points are of the screen: at 200% they are 22 of the image")
+    func bendThresholdAtZoom() {
+        let shown = arrow(from: point(20, 50), to: point(50, 50), bend: nil)
+        let chrome = ObjectChrome(of: shown, unit: 0.5)
+        #expect(chrome.handles.map(\.handle) == [.end, .start, .bend])
+        #expect(chrome.handles.allSatisfy { $0.diameter == 5 && $0.reach == 5 })
+        let hidden = arrow(from: point(20, 50), to: point(40, 50), bend: nil)
+        #expect(ObjectChrome(of: hidden, unit: 0.5).handles.count == 2)
+        // Bent, it is there at any length and any zoom.
+        let bent = arrow(from: point(20, 50), to: point(24, 50), bend: point(22, 90))
+        #expect(ObjectChrome(of: bent, unit: 0.5).handles.count == 3)
+    }
+
+    @Test("a line has no middle handle and no guide, whatever it holds")
+    func lineHasNoBend() {
+        let line = arrow(
+            from: point(20, 50), to: point(220, 50), bend: point(120, 110), kind: .line)
+        let chrome = ObjectChrome(of: line, unit: 1)
+        #expect(chrome.handles.map(\.handle) == [.end, .start])
+        #expect(chrome.tether == nil)
+        #expect(chrome.path == [point(20, 50), point(220, 50)])
+        #expect(chrome.grab(at: point(120, 110)) == nil)
+        #expect(chrome.grab(at: point(120, 50)) == nil)
+    }
+
+    @Test("where the middle handle and an end overlap, the nearer one is taken")
+    func bendAgainstAnEnd() {
+        let bent = arrow(from: point(20, 50), to: point(220, 50), bend: point(215, 58))
+        let chrome = ObjectChrome(of: bent, unit: 1)
+        #expect(chrome.grab(at: point(218, 54)) == .handle(.end))
+        #expect(chrome.grab(at: point(215, 58)) == .handle(.bend))
+        #expect(chrome.grab(at: point(213, 62)) == .handle(.bend))
     }
 }

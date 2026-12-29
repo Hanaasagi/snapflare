@@ -190,6 +190,8 @@ final class QuickEditHandlesView: NSView {
     private let halo = CAShapeLayer()
     private let frameLine = CAShapeLayer()
     private let hairline = CAShapeLayer()
+    /// The dashed guide from the middle of the chord to the middle handle of a bent arrow.
+    private let tether = CAShapeLayer()
     private let discs = (0..<4).map { _ in CAShapeLayer() }
 
     override init(frame: NSRect) {
@@ -220,6 +222,9 @@ final class QuickEditHandlesView: NSView {
         hairline.lineCap = .round
         hairline.lineJoin = .round
         objectGroup.addSublayer(hairline)
+        tether.fillColor = nil
+        tether.lineCap = .round
+        objectGroup.addSublayer(tether)
         for disc in discs {
             disc.shadowColor = CGColor(gray: 0, alpha: 1)
             disc.shadowOpacity = 0.3
@@ -345,7 +350,7 @@ final class QuickEditHandlesView: NSView {
             .scaledBy(x: zoom, y: zoom).concatenating(flip)
         func inLayer(_ point: CGPoint) -> CGPoint { point.applying(toLayer) }
 
-        for shape in [halo, frameLine, hairline] + discs { shape.frame = bounds }
+        for shape in [halo, frameLine, hairline, tether] + discs { shape.frame = bounds }
 
         if let frame = chrome.frame {
             let path = CGPath(rect: frame, transform: &toLayer)
@@ -385,6 +390,20 @@ final class QuickEditHandlesView: NSView {
                 hairline.lineWidth = width
             }
             hairline.path = path
+        }
+
+        if let guide = chrome.tether {
+            let path = CGMutablePath()
+            path.move(to: inLayer(guide.from))
+            path.addLine(to: inLayer(guide.to))
+            tether.isHidden = false
+            tether.path = path
+            tether.strokeColor = style.accent
+            tether.lineWidth = style.hairlineWidth
+            let dash = SelectionChrome.bendTetherDash
+            tether.lineDashPattern = [NSNumber(value: Double(dash)), NSNumber(value: Double(dash))]
+        } else {
+            tether.isHidden = true
         }
 
         let ring: CGFloat = style.increasesContrast ? 2 : 1.5

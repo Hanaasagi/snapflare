@@ -172,11 +172,17 @@ struct Annotation: Sendable, Equatable, Identifiable {
     /// The smart mosaic target this region came from, if any. It survives a user edit so that a
     /// deletion can still keep that target excluded for this picture. Nil for user-made kinds.
     var autoTargetID: Int?
+    /// Where an arrow bends towards (M11.11): the control point of its curve, nil for a straight
+    /// one. The curve does not go through it — its middle is halfway between the middle of the
+    /// line and this point — and the handle the mouse takes is drawn on it. **Only an arrow uses
+    /// it**; everything reads it through `Annotation.curve`, which is nil for the other kinds.
+    var bend: CGPoint?
 
     /// The same annotation under another identity: what a paste makes. A copy is the user's: they
     /// made it.
     func with(id: ID) -> Annotation {
         Annotation(
-            id: id, kind: kind, start: start, end: end, points: points, text: text, style: style)
+            id: id, kind: kind, start: start, end: end, points: points, text: text, style: style,
+            bend: bend)
     }
 }

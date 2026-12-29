@@ -23,6 +23,7 @@ extension Annotation {
         moved.start = CGPoint(x: start.x + dx, y: start.y + dy)
         moved.end = CGPoint(x: end.x + dx, y: end.y + dy)
         moved.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+        moved.bend = bend.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
         // A region that did not go anywhere is still the automatic mosaic's.
         if dx != 0 || dy != 0 { moved.isAuto = false }
         return moved
@@ -65,15 +66,18 @@ extension Annotation {
     ///     goes along a multiple of 45°.
     ///   - fromCenter: ⌥ is held: the middle stays, and the other side or end goes the opposite
     ///     way.
+    ///   - unit: The size of a point of the screen in image points, 1 / zoom. Only the middle
+    ///     handle of an arrow uses it: letting go near the line makes it straight again, and that
+    ///     nearness is felt on the screen (M11.11).
     func resized(
         _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect,
-        proportional: Bool = false, fromCenter: Bool = false
+        proportional: Bool = false, fromCenter: Bool = false, unit: CGFloat = 1
     ) -> Annotation {
         switch kind {
         case .arrow, .line:
             return resizedArrow(
                 handle, to: point, within: bounds, proportional: proportional,
-                fromCenter: fromCenter)
+                fromCenter: fromCenter, unit: unit)
         case .rectangle, .ellipse, .region, .spotlight:
             return resizedBox(
                 handle, to: point, within: bounds, proportional: proportional,
@@ -85,8 +89,16 @@ extension Annotation {
 
     private func resizedArrow(
         _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect, proportional: Bool,
-        fromCenter: Bool
+        fromCenter: Bool, unit: CGFloat
     ) -> Annotation {
+        // The middle handle bends the arrow; only an arrow has one (M11.11).
+        if handle == .bend {
+            guard kind == .arrow else { return self }
+            var bent = self
+            bent.bend = ArrowBending.control(
+                from: start, to: end, handleAt: point, symmetric: proportional, unit: unit)
+            return bent
+        }
         guard handle == .start || handle == .end else { return self }
         if proportional || fromCenter {
             guard
@@ -97,7 +109,7 @@ extension Annotation {
             var resized = self
             resized.start = ends.start
             resized.end = ends.end
-            return resized
+            return withBendKept(resized)
         }
         let fixed = handle == .start ? end : start
         let loose = handle == .start ? start : end
@@ -129,7 +141,19 @@ extension Annotation {
         } else {
             resized.end = target
         }
-        return resized
+        return withBendKept(resized)
+    }
+
+    /// The arrow with its control point left where it was (M11.11): **dragging an end changes the
+    /// arc**, because the curve is worked out from the new ends and the same control point. Pulling
+    /// an end towards the control point flattens the arc, pulling it away deepens it, and taking it
+    /// past the control point makes a hook — the head always points the way the curve arrives.
+    /// A line keeps no control point at all.
+    private func withBendKept(_ resized: Annotation) -> Annotation {
+        guard kind != .arrow else { return resized }
+        var straight = resized
+        straight.bend = nil
+        return straight
     }
 
     private func resizedBox(

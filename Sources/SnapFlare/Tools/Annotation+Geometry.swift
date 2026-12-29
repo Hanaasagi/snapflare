@@ -3,6 +3,11 @@ import CoreGraphics
 /// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
 /// image points.
 extension Annotation {
+    /// How far the polyline that a bent arrow is hit against may be from the curve, in image
+    /// points (M11.11). A twentieth of a point is far below both the reach of the mouse, which is
+    /// 6 points of the screen, and a pixel, so the edge of the hit is where the painted line ends.
+    private static let curveHitTolerance: CGFloat = 0.05
+
     /// The width of the line, or of the brush of a mosaic, in image points. A spotlight has no
     /// line, whatever the style says: it is a hole in the dim, and the edge of the hole is all
     /// there is of it.
@@ -27,15 +32,31 @@ extension Annotation {
             }
             return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         }
+        // A bent arrow is as large as its curve, which reaches beyond the line between its ends
+        // (M11.11). The control point is not in it: the curve goes only halfway towards it.
+        if let curve { return curve.bounds }
         return CGRect(
             x: min(start.x, end.x), y: min(start.y, end.y),
             width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
-    /// The head of an arrow; nil for the other kinds, and for an arrow of no length.
+    /// The head of an arrow; nil for the other kinds, and for an arrow of no length. A bent arrow
+    /// takes it from where its shaft stops (M11.11), so the head points the way the curve arrives
+    /// and its back is on the curve.
     var arrowHead: ArrowHead? {
         guard kind == .arrow else { return nil }
+        if let trim = arrowTrim {
+            return ArrowHead(from: trim.base, to: end, lineWidth: lineWidth)
+        }
         return ArrowHead(from: start, to: end, lineWidth: lineWidth)
+    }
+
+    /// The shaft of a bent arrow: its curve up to where the head begins, and the point it stops at
+    /// (M11.11). Nil for a straight arrow — whose shaft is the line from `start` to the back of the
+    /// head — and for every other kind.
+    var arrowTrim: ArrowCurve.Trimmed? {
+        guard let curve else { return nil }
+        return curve.trimmed(fromTip: ArrowHead.baseLength + ArrowHead.lengthPerWidth * lineWidth)
     }
 
     /// The smallest rectangle around all that is painted of the annotation: the line with half its
@@ -48,10 +69,10 @@ extension Annotation {
         if kind == .text || kind == .region { return box }
         let half = lineWidth / 2
         guard let head = arrowHead else { return box.insetBy(dx: -half, dy: -half) }
-        let xs = [start.x, head.tip.x, head.first.x, head.second.x]
-        let ys = [start.y, head.tip.y, head.first.y, head.second.y]
-        let minX = xs.min() ?? start.x
-        let minY = ys.min() ?? start.y
+        let xs = [box.minX, box.maxX, head.tip.x, head.first.x, head.second.x]
+        let ys = [box.minY, box.maxY, head.tip.y, head.first.y, head.second.y]
+        let minX = xs.min() ?? box.minX
+        let minY = ys.min() ?? box.minY
         return CGRect(
             x: minX - half, y: minY - half,
             width: (xs.max() ?? minX) - minX + 2 * half,
@@ -75,7 +96,13 @@ extension Annotation {
             guard let head = arrowHead else {
                 return max(0, Plane.distance(from: point, to: start) - half)
             }
-            let line = Plane.distance(from: point, toSegmentFrom: start, to: head.base)
+            let line: CGFloat
+            if let shaft = arrowTrim?.shaft {
+                line = Plane.distance(
+                    from: point, toPolyline: shaft.flattened(tolerance: Self.curveHitTolerance))
+            } else {
+                line = Plane.distance(from: point, toSegmentFrom: start, to: head.base)
+            }
             let triangle = Plane.distance(
                 from: point, toTriangle: head.tip, head.first, head.second)
             return max(0, min(line - half, triangle))

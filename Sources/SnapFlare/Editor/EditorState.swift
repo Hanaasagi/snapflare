@@ -237,6 +237,14 @@ final class EditorState: ObservableObject {
     /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
     private var copied: Copied?
     private var drag: Drag?
+
+    /// Whether the mouse is bending the selected arrow by its middle handle (M11.11). The quick
+    /// edit lets this one drag go outside the selection: the depth of the arc is not the region's
+    /// to decide (L4, 2026-12-29). Every other drag is kept inside as it always was.
+    var isBending: Bool {
+        if case .resizing(_, .bend, _)? = drag { return true }
+        return false
+    }
     /// A drag of a slider of the attribute card, from the press to the release (M10.8): see
     /// `beginAdjusting()`.
     private var adjusting: Adjusting?
@@ -885,6 +893,15 @@ final class EditorState: ObservableObject {
         switch handle {
         case .start: place = annotation.start
         case .end: place = annotation.end
+        // The middle handle of an arrow is on its control point, or on the middle of the line
+        // while it is straight (M11.11). Without this the offset would be nothing and the handle
+        // would jump to the mouse.
+        case .bend:
+            place =
+                annotation.bend
+                ?? CGPoint(
+                    x: (annotation.start.x + annotation.end.x) / 2,
+                    y: (annotation.start.y + annotation.end.y) / 2)
         case .textSize: place = CGPoint(x: annotation.box.maxX, y: annotation.box.maxY)
         default: place = position(of: handle, in: annotation.box) ?? point
         }
@@ -926,7 +943,7 @@ final class EditorState: ObservableObject {
             replace(
                 original.resized(
                     handle, to: point.shifted(by: grab), within: picture, proportional: constrained,
-                    fromCenter: centered))
+                    fromCenter: centered, unit: 1 / zoom.scale))
         case .sizing(let original, let grab):
             replace(Self.resized(text: original, to: point.shifted(by: grab)))
         case .choosing(let start):

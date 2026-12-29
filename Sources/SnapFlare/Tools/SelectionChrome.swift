@@ -52,6 +52,24 @@ enum SelectionChrome {
     /// something to take hold of on each of them.
     static let minimumLineSpan: CGFloat = 24
 
+    // MARK: The bend of an arrow (M11.11)
+
+    /// A **straight** arrow shorter than this has no middle handle: its handle is on the line,
+    /// between the ends, and three squares of 20 would crowd. The same number as an edge that is
+    /// too short to take, for the same reason: at 44 the middle is 22 from each end, clear of both
+    /// their squares. A bent arrow keeps its handle and its guide whatever its length: the handle
+    /// is off the line (L4, 2026-12-29).
+    static let minimumSpanForBend: CGFloat = 44
+    /// The middle handle dragged this near the line between the ends makes the arrow straight
+    /// again. Measured across the line, so it can be let go anywhere along it.
+    static let bendSnapToStraight: CGFloat = 4
+    /// The dashes of the guide line from the middle of the chord to the middle handle: as long on
+    /// as off. It is the only dashed thing the object family draws.
+    static let bendTetherDash: CGFloat = 3
+    /// How far the polyline of the thin line along a curve may be from the curve. A quarter of a
+    /// point of the screen is finer than the line is wide.
+    static let hairlineCurveTolerance: CGFloat = 0.25
+
     // MARK: The frame family
 
     /// The arm of a bracket, along the edge of the region, and how thick the marks are, at rest

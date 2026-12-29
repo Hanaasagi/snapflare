@@ -197,4 +197,19 @@ struct AnnotationTests {
             }
         }
     }
+
+    @Test("a copy of an arrow keeps its bend (M11.11)")
+    func copyKeepsBend() {
+        var arrow = Annotation(
+            id: 1, kind: .arrow, start: CGPoint(x: 0, y: 0), end: CGPoint(x: 100, y: 0),
+            style: AnnotationStyle())
+        arrow.bend = CGPoint(x: 50, y: 40)
+        let copy = arrow.with(id: 7)
+        #expect(copy.id == 7)
+        #expect(copy.bend == CGPoint(x: 50, y: 40))
+        #expect(copy.curve == arrow.curve)
+        // A straight one stays straight.
+        arrow.bend = nil
+        #expect(arrow.with(id: 8).bend == nil)
+    }
 }
