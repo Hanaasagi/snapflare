@@ -12,6 +12,7 @@ import AppKit
 @MainActor
 final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     private let onClose: () -> Void
+    private weak var splitView: NSSplitView?
 
     /// - Parameters:
     ///   - content: Makes the content view, given a callback that reports the selected page so the
@@ -23,7 +24,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     ) {
         self.onClose = onClose
         let size = NSSize(width: SettingsView.width, height: SettingsView.contentHeight)
-        let window = NSWindow(
+        let window = SidebarFixedWindow(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered, defer: false)
@@ -42,6 +43,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.setContentSize(size)
         window.contentMinSize = size
         window.contentMaxSize = size
+        // A self-owned NSWindow starts at the screen origin (bottom-left); center it so the
+        // settings window opens in the middle of the screen instead of the corner.
+        window.center()
         SettingsWindowSpace.apply(to: window)
         super.init(window: window)
         window.delegate = self
@@ -49,6 +53,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             self?.window?.setAccessibilityTitle(
                 RecentsText.string(page.titleKey, locale: LanguageStore.shared.snapshot.uiLocale))
         }
+        DispatchQueue.main.async { [weak self] in self?.lockSidebarDivider() }
     }
 
     @available(*, unavailable)
@@ -59,9 +64,57 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
         SettingsWindowSpace.apply(to: window)
         window.makeKeyAndOrderFront(nil)
+        lockSidebarDivider()
     }
 
     func windowWillClose(_ notification: Notification) {
         onClose()
     }
+
+    /// Fixes the sidebar width by telling the window the divider's hot zone; the window swallows
+    /// mouse events there (see `SettingsWindow.sendEvent`). `NavigationSplitView` ignores column
+    /// bounds and the visibility lock while dragging, and AppKit forbids changing the managed split
+    /// view's delegate or holding its position, so the block is applied at the window we own.
+    private func lockSidebarDivider() {
+        guard let window = window as? SidebarFixedWindow,
+            let split = Self.find(NSSplitView.self, in: window.contentView),
+            let divider = Self.findNamed("NSSplitDividerView", in: split)
+        else { return }
+        window.dividerBand = (divider.frame.minX - 6)...(divider.frame.minX + 12)
+    }
+
+    private static func find<T: NSView>(_ kind: T.Type, in view: NSView?) -> T? {
+        guard let view else { return nil }
+        if let match = view as? T { return match }
+        for sub in view.subviews { if let match = find(kind, in: sub) { return match } }
+        return nil
+    }
+
+    private static func findNamed(_ name: String, in view: NSView?) -> NSView? {
+        guard let view else { return nil }
+        if String(describing: type(of: view)) == name { return view }
+        for sub in view.subviews { if let match = findNamed(name, in: sub) { return match } }
+        return nil
+    }
+}
+
+/// The settings window. It swallows mouse events that land on the sidebar divider's hot zone so
+/// the divider cannot be dragged (the glass sidebar stays a fixed width); everything else passes
+/// through untouched.
+private final class SidebarFixedWindow: NSWindow {
+    var dividerBand: ClosedRange<CGFloat>?
+
+    override func sendEvent(_ event: NSEvent) {
+        if let band = dividerBand,
+            SidebarFixedWindow.dividerEvents.contains(event.type),
+            band.contains(event.locationInWindow.x)
+        {
+            return
+        }
+        super.sendEvent(event)
+    }
+
+    private static let dividerEvents: [NSEvent.EventType] = [
+        .leftMouseDown, .leftMouseDragged, .leftMouseUp, .mouseMoved, .cursorUpdate,
+    ]
 }

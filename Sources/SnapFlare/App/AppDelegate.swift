@@ -194,7 +194,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NSHostingView(
                 rootView: LanguageRoot {
                     SettingsView(
-                        permission: permission, shortcuts: shortcuts, general: general, about: .live,
+                        permission: permission, shortcuts: shortcuts, general: general,
+                        about: .live,
                         onPageChange: pageChanged)
                 })
         },

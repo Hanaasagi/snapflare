@@ -51,8 +51,8 @@ extension GeneralSettings {
                 desktop: { home.appendingPathComponent("Desktop", isDirectory: true) },
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
-            pickFolder: { nil }, reveal: { _ in }, recents: recents, quickEdit: quickEdit,
-            menuBar: menuBar, language: language, quit: quit)
+            pickFolder: { nil }, reveal: { _ in }, recents: recents,
+            quickEdit: quickEdit, menuBar: menuBar, language: language, quit: quit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

@@ -190,16 +190,18 @@ final class RecorderField: NSView {
             return
         }
         // The visible control hugs the right edge: the bound caps, or the single "record" prompt
-        // cap. Hover lightens just that control (the whole reserved field stays clickable), so an
-        // unbound row never shows a wide empty box beside its narrow button.
+        // cap. Hover draws a flat, symmetric halo around just that control (the whole reserved
+        // field stays clickable): even padding on every side, no shadow, so it reads as a gentle
+        // highlight rather than a raised box offset from the button.
         let contentWidth =
             look.caps.isEmpty ? capWidth(look.prompt ?? look.text) : capsWidth(look.caps)
         if isHovered {
+            let pad: CGFloat = 3
             let r = NSRect(
-                x: bounds.maxX - contentWidth - 5, y: bounds.midY - (capHeight + 2) / 2,
-                width: contentWidth + 5, height: capHeight + 2)
-            NSColor.labelColor.withAlphaComponent(0.07).setFill()
-            NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+                x: bounds.maxX - contentWidth - pad, y: bounds.midY - (capHeight + 4) / 2,
+                width: contentWidth + pad * 2, height: capHeight + 4)
+            NSColor.labelColor.withAlphaComponent(0.06).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 7, yRadius: 7).fill()
         }
         if look.caps.isEmpty {
             let s = look.prompt ?? look.text

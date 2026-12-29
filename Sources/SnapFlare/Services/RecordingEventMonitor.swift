@@ -23,7 +23,9 @@ final class RecordingEventMonitor {
     init(
         install: @escaping (@escaping Handler) -> Any? = { handler in
             NSEvent.addLocalMonitorForEvents(
-                matching: [.keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown],
+                matching: [
+                    .keyDown, .flagsChanged, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+                ],
                 handler: handler)
         },
         remove: @escaping (Any) -> Void = { NSEvent.removeMonitor($0) }

@@ -23,7 +23,7 @@ struct LanguageToolbarPicker: View {
                 }
             }
         } label: {
-            HStack(spacing: 5) {
+            HStack(spacing: 4) {
                 Image(systemName: "globe")
                 currentName
             }

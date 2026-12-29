@@ -69,6 +69,10 @@ struct SettingsView: View {
     var onPageChange: (SettingsPage) -> Void = { _ in }
 
     @State private var page: SettingsPage
+    /// Kept at `.all`: dragging the divider must never collapse the sidebar, because the page
+    /// title is drawn in the content and a collapsed sidebar would put it under the window
+    /// buttons. Any attempt to collapse is snapped back.
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
 
     init(
         permission: PermissionState, shortcuts: ShortcutSettings, general: GeneralSettings,
@@ -86,9 +90,11 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $columnVisibility) {
             SettingsSidebar(selection: $page, permission: permission, quit: { general.quit() })
-                .navigationSplitViewColumnWidth(Self.sidebarWidth)
+                // Draggable, bounded: the sidebar can be widened by dragging the divider, up to
+                // a cap that keeps the detail usable (the layout is checked at both extremes).
+                .navigationSplitViewColumnWidth(min: 150, ideal: Self.sidebarWidth, max: 300)
                 // No sidebar toggle: collapsing the sidebar leaves the in-content page title under
                 // the window buttons (the layout the product owner saw broken). The toolbar stays
                 // because the language picker is in it, so the sidebar glass still reaches the top.
@@ -100,6 +106,9 @@ struct SettingsView: View {
             )
         }
         .navigationSplitViewStyle(.balanced)
+        .onChange(of: columnVisibility) { _, new in
+            if new != .all { columnVisibility = .all }
+        }
         // The language picker at the top-right of the window, on every page (F-009, M11.10).
         // On the split view, not the detail: on the detail it lands at the detail's leading edge.
         .toolbar {

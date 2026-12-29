@@ -11,11 +11,7 @@ import SwiftUI
 struct SaveHistoryPage: View {
     @ObservedObject var settings: GeneralSettings
     @Environment(\.locale) private var locale
-    @State private var pending: SaveTo?
     @State private var pathHover = false
-
-    /// The choice in the "Save to" menu. `.other` is an action (open the folder panel), not a state.
-    enum SaveTo: Hashable { case system, other, custom }
 
     var body: some View {
         let location = settings.location
@@ -28,20 +24,42 @@ struct SaveHistoryPage: View {
                     helpNote: "settings.general.location.followSystem.help",
                 ) {
                     SettingsRow(label: "settings.general.location.saveTo") {
-                        Picker(selection: saveToBinding) {
-                            Text("settings.general.location.followSystem", bundle: .snapflare)
-                                .tag(SaveTo.system)
-                            Text("settings.general.location.other", bundle: .snapflare)
-                                .tag(SaveTo.other)
+                        // A menu of actions, not a picker of values: "Other Location…" opens the
+                        // folder panel directly from its action (as any Mac app does), and the
+                        // checkmark is drawn from the real state so it never lands on the action.
+                        Menu {
+                            Button {
+                                settings.useSystem()
+                            } label: {
+                                HStack {
+                                    Text(
+                                        "settings.general.location.followSystem", bundle: .snapflare
+                                    )
+                                    if location.source == .system {
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
+                            }
+                            Button {
+                                settings.choose()
+                            } label: {
+                                Text("settings.general.location.other", bundle: .snapflare)
+                            }
                             if location.source == .custom {
-                                Text(verbatim: folderName(location.path)).tag(SaveTo.custom)
+                                Button {
+                                } label: {
+                                    HStack {
+                                        Text(verbatim: folderName(location.path))
+                                        Image(systemName: "checkmark")
+                                    }
+                                }
                             }
                         } label: {
-                            Text("settings.general.location.saveTo.a11y", bundle: .snapflare)
+                            saveToLabel
                         }
-                        .labelsHidden()
-                        .pickerStyle(.menu)
                         .fixedSize()
+                        .accessibilityLabel(
+                            Text("settings.general.location.saveTo.a11y", bundle: .snapflare))
                     }
                     SettingsRowDivider()
                     HStack(spacing: 8) {
@@ -110,15 +128,6 @@ struct SaveHistoryPage: View {
 
             RecentsSettingsView(settings: settings.recents)
         }
-        .onChange(of: pending) { _, choice in
-            guard let choice else { return }
-            switch choice {
-            case .system: settings.useSystem()
-            case .other: settings.choose()
-            case .custom: break
-            }
-            pending = nil
-        }
         .onAppear { settings.refresh() }
         .onReceive(
             NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
@@ -128,10 +137,13 @@ struct SaveHistoryPage: View {
         ) { _ in settings.refresh() }
     }
 
-    private var saveToBinding: Binding<SaveTo> {
-        Binding(
-            get: { pending ?? (settings.location.source == .system ? .system : .custom) },
-            set: { pending = $0 })
+    /// The menu's closed label: the state in effect (follow the system, or the chosen folder).
+    @ViewBuilder private var saveToLabel: some View {
+        if settings.location.source == .system {
+            Text("settings.general.location.followSystem", bundle: .snapflare)
+        } else {
+            Text(verbatim: folderName(settings.location.path))
+        }
     }
 
     private func folderName(_ path: String) -> String {

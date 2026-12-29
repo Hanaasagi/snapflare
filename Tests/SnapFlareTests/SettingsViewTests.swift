@@ -67,6 +67,12 @@ struct SettingsViewTests {
         }
     }
 
+    /// The closed label of the "Save to" menu (a `Menu` of actions, bridged to an `NSButton`
+    /// with a pull-down menu, not an `NSPopUpButton`).
+    private func saveToTitle(of view: some View) -> String? {
+        controls(NSPopUpButton.self, in: laidOut(view)).first?.title
+    }
+
     private func editableTexts(of view: some View) -> [String] {
         controls(NSTextField.self, in: laidOut(view)).filter(\.isEditable).map(\.stringValue)
     }
@@ -286,20 +292,17 @@ struct SettingsViewTests {
 
     @Test("the Save & History page has a Save to menu and a retention menu")
     func saveToAndDaysMenus() {
-        let menus = popUps(of: SaveHistoryPage(settings: .preview()))
+        let page = SaveHistoryPage(settings: .preview())
+        let menus = popUps(of: page)
         #expect(menus.count == 2)
-        #expect(
-            menus[0]
-                == PopUp(titles: ["Follow System", "Other Location…"], chosen: "Follow System"))
         #expect(menus[1] == PopUp(titles: Self.fivePresets, chosen: "7 days"))
+        #expect(saveToTitle(of: page) == "Follow System")
     }
 
     @Test("a chosen folder is offered in the Save to menu and selected")
     func saveToShowsTheChosenFolder() {
-        let menus = popUps(of: SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Shots")))
-        #expect(
-            menus[0]
-                == PopUp(titles: ["Follow System", "Other Location…", "Shots"], chosen: "Shots"))
+        let page = SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Shots"))
+        #expect(saveToTitle(of: page) == "Shots")
     }
 
     @Test("the retention pop-up shows the days that are in effect, whichever of the five they are")

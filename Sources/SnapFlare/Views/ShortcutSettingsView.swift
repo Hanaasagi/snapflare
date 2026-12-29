@@ -65,6 +65,7 @@ private struct ShortcutRow: View {
     /// fits; otherwise it goes to the foot of the card (reported up to `ShortcutsPage`).
     @State private var availableWidth: CGFloat = 0
     @State private var inlineIdealWidth: CGFloat = 0
+    @State private var resetHover = false
 
     private static let hSpacing: CGFloat = 12
     private static let minSpacer: CGFloat = 8
@@ -191,8 +192,14 @@ private struct ShortcutRow: View {
         } label: {
             Image(systemName: "arrow.counterclockwise")
                 .font(.system(size: 14))
+                .foregroundStyle(resetHover ? Color.primary : Color.secondary)
                 .frame(width: 24, height: 24)
+                .background(
+                    resetHover ? Color.secondary.opacity(0.12) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                )
                 .contentShape(Rectangle())
+                .onHover { resetHover = $0 }
         }
         .buttonStyle(.borderless)
         .help(Text("settings.shortcuts.reset", bundle: .snapflare))
