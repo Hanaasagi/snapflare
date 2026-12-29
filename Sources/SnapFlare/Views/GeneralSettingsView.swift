@@ -1,9 +1,10 @@
 import AppKit
 import SwiftUI
 
-/// The General page of the Settings window (F-009, M11.10 v2): one card with the three preferences
-/// (edit in place, menu-bar icon, language), then a "Permission" group with the Screen Recording
-/// row. The old standalone Permission page moved here; the permission entry lands on this page.
+/// The General page of the Settings window (F-009, M11.10 v2): one card with two preferences
+/// (edit in place, menu-bar icon), then a "Permission" group with the Screen Recording row. The
+/// language picker lives in the window toolbar (`LanguageToolbarPicker`), reachable from every
+/// page. The old standalone Permission page moved here; the permission entry lands on this page.
 struct GeneralPage: View {
     @ObservedObject var settings: GeneralSettings
     @ObservedObject var permission: PermissionState
@@ -14,8 +15,6 @@ struct GeneralPage: View {
                 QuickEditSettingsView(settings: settings.quickEdit)
                 SettingsRowDivider()
                 MenuBarSettingsView(settings: settings.menuBar)
-                SettingsRowDivider()
-                LanguageSettingsView(store: settings.language)
             }
             SettingsGroup(title: "settings.general.group.permission") {
                 PermissionCard(state: permission)

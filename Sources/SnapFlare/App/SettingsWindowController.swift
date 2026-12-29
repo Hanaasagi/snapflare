@@ -27,7 +27,13 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.titled, .closable, .fullSizeContentView],
             backing: .buffered, defer: false)
-        window.titleVisibility = .hidden
+        // The title is visible but blank: a visible title reserves the toolbar's title region so
+        // the language picker (.primaryAction) sits at the top-right. With .hidden the picker packs
+        // to the leading edge (measured by the 2026-12-29 sidebar probe, DP vs D). The page name is
+        // drawn in the content, so the displayed title stays a space; the page name is kept as the
+        // accessibility title (set in the content callback below).
+        window.titleVisibility = .visible
+        window.title = " "
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
         window.isReleasedWhenClosed = false
@@ -40,8 +46,8 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         super.init(window: window)
         window.delegate = self
         window.contentView = content { [weak self] page in
-            self?.window?.title = RecentsText.string(
-                page.titleKey, locale: LanguageStore.shared.snapshot.uiLocale)
+            self?.window?.setAccessibilityTitle(
+                RecentsText.string(page.titleKey, locale: LanguageStore.shared.snapshot.uiLocale))
         }
     }
 

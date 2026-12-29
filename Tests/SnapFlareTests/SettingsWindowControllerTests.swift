@@ -14,14 +14,17 @@ struct SettingsWindowControllerTests {
         SettingsWindowController(content: { _ in NSView() }, onClose: onClose)
     }
 
-    @Test("the window is fixed at 660 by 420, full-size content, hidden title, no separator")
+    @Test("the window is fixed at 660 by 420, full-size content, blank visible title, no separator")
     func windowConfiguration() throws {
         let controller = makeController()
         let window = try #require(controller.window)
         #expect(window.contentMinSize == NSSize(width: 660, height: 420))
         #expect(window.contentMaxSize == NSSize(width: 660, height: 420))
         #expect(window.styleMask.contains(.fullSizeContentView))
-        #expect(window.titleVisibility == .hidden)
+        // A visible but blank title reserves the toolbar's title region so the language picker
+        // (.primaryAction) right-aligns; the page name is drawn in the content.
+        #expect(window.titleVisibility == .visible)
+        #expect(window.title == " ")
         #expect(window.titlebarAppearsTransparent)
         #expect(window.titlebarSeparatorStyle == .none)
         #expect(window.standardWindowButton(.miniaturizeButton)?.isEnabled == false)
@@ -57,7 +60,7 @@ struct SettingsWindowControllerTests {
         #expect(closes == 1)
     }
 
-    @Test("the page change keeps the window title in step for accessibility")
+    @Test("the page change keeps the accessibility title in step (the displayed title stays blank)")
     func titleFollowsThePage() throws {
         var report: ((SettingsPage) -> Void)?
         let controller = SettingsWindowController(
@@ -67,6 +70,9 @@ struct SettingsWindowControllerTests {
             }, onClose: {})
         let window = try #require(controller.window)
         report?(.about)
-        #expect(window.title == RecentsText.string("settings.tab.about", locale: LanguageStore.shared.snapshot.uiLocale))
+        #expect(window.title == " ")
+        let about = RecentsText.string(
+            "settings.tab.about", locale: LanguageStore.shared.snapshot.uiLocale)
+        #expect(window.accessibilityTitle() == about)
     }
 }

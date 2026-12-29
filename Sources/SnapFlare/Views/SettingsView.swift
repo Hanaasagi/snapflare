@@ -42,15 +42,18 @@ enum SettingsPage: String, CaseIterable, Identifiable, Hashable {
     }
 }
 
-/// The content of the Settings window (F-009, M11.10 v2): a fixed 660 × 420 window with the system
-/// sidebar (Liquid Glass on macOS 26) reaching the top-left under the window buttons, and the page
-/// name shown once by the native toolbar title. There is no separate title strip and no drawn line.
+/// The content of the Settings window (F-009, M11.10 v2): a fixed 660 × 420 window whose system
+/// sidebar (Liquid Glass on macOS 26, when built with the real SDK stamp) reaches the top-left so
+/// the window buttons sit on the glass. The native window toolbar is left in place (not hidden):
+/// hiding it pulls the sidebar's top below the title-bar region, off the glass (measured by the
+/// 2026-12-29 sidebar probe, F-27 vs D-27). The page name is still drawn in the content, left-aligned
+/// with the rows.
 ///
-/// Still the framework's `Settings` scene, so reopening, the Space it comes to and giving the
-/// keyboard back are unchanged (ADR-016, ADR-049, ADR-059). The shell is a `NavigationSplitView`
-/// with a sidebar `List` and a `navigationTitle` — the combination that carries the system glass
-/// (a plain `HStack` sidebar renders flat, measured by the M11.10 probe). `SettingsWindowController`
-/// owns the window and pins it to 660 × 420 with a hidden title bar and no minimize or zoom.
+/// Reopening, the Space it comes to and giving the keyboard back are unchanged (ADR-016, ADR-049,
+/// ADR-059). The shell is a `NavigationSplitView` with a sidebar `List` — the combination that
+/// carries the system glass (a plain `HStack` sidebar renders flat, measured by the M11.10 probe).
+/// `SettingsWindowController` owns the window and pins it to 660 × 420 with a hidden title bar and
+/// no minimize or zoom.
 struct SettingsView: View {
     static let width: CGFloat = 660
     static let contentHeight: CGFloat = 420
@@ -86,17 +89,24 @@ struct SettingsView: View {
         NavigationSplitView {
             SettingsSidebar(selection: $page, permission: permission, quit: { general.quit() })
                 .navigationSplitViewColumnWidth(Self.sidebarWidth)
+                // No sidebar toggle: collapsing the sidebar leaves the in-content page title under
+                // the window buttons (the layout the product owner saw broken). The toolbar stays
+                // because the language picker is in it, so the sidebar glass still reaches the top.
                 .toolbar(removing: .sidebarToggle)
         } detail: {
             SettingsDetail(
                 page: page, permission: permission, shortcuts: shortcuts, general: general,
                 about: about, names: names
             )
-            // The page name is drawn in the content (left-aligned with the rows, no separator),
-            // so the window toolbar is hidden; the sidebar toggle goes with it.
-            .toolbar(.hidden, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)
+        // The language picker at the top-right of the window, on every page (F-009, M11.10).
+        // On the split view, not the detail: on the detail it lands at the detail's leading edge.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                LanguageToolbarPicker(store: general.language)
+            }
+        }
         .onAppear { onPageChange(page) }
         .onChange(of: page) { _, new in onPageChange(new) }
     }

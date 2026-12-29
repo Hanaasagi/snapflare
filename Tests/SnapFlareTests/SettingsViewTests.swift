@@ -263,13 +263,25 @@ struct SettingsViewTests {
     }
 
     private static let fivePresets = ["1 day", "7 days", "30 days", "60 days", "90 days"]
-    private static let languageMenu = PopUp(
-        titles: ["Follow System", "English", "简体中文"], chosen: "Follow System")
-
-    @Test("the General page offers the language: follow the system and the shipped languages")
+    @Test("the toolbar picker names follow-the-system and each shipped language")
     func languageMenu() {
+        for preference in LanguagePreference.allCases {
+            let host = laidOut(LanguageToolbarPicker(store: .preview(preference)))
+            let button = controls(NSButton.self, in: host).first
+            #expect(button?.title == Self.languageName(preference), "\(preference)")
+            #expect(button?.menu != nil, "\(preference)")
+        }
+    }
+
+    private static func languageName(_ preference: LanguagePreference) -> String {
+        preference.endonym
+            ?? RecentsText.string("settings.general.language.system", locale: english)
+    }
+
+    @Test("the General page no longer carries the language row (it is in the window toolbar)")
+    func generalHasNoLanguageRow() {
         let page = GeneralPage(settings: .preview(), permission: Self.granted)
-        #expect(popUps(of: page) == [Self.languageMenu])
+        #expect(popUps(of: page).isEmpty)
     }
 
     @Test("the Save & History page has a Save to menu and a retention menu")
