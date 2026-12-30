@@ -12,7 +12,7 @@ struct IconAlertPanelTests {
     private let content = CaptureAlert.Content(
         title: "Screen Recording needed",
         message: "SnapFlare needs Screen Recording to capture the screen.",
-        buttons: ["Open System Settings…", "Cancel"], centersIcon: true)
+        buttons: ["Open System Settings…", "Cancel"])
 
     private func panel(onChoose: @escaping (Int) -> Void = { _ in }) -> IconAlertPanel {
         IconAlertPanel(content: content, icon: IconAlertViewTests.icon(), onChoose: onChoose)

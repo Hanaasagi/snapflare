@@ -35,11 +35,6 @@ struct CaptureAlertTests {
             ])
     }
 
-    @Test("the permission alert has the icon of the app at the top, in the middle")
-    func permissionNeededIconInTheMiddle() {
-        #expect(CaptureAlert.permissionNeeded.content.centersIcon)
-    }
-
     @Test("the permission alert can be written in another language, as a preview shows it")
     func permissionInAnotherLanguage() {
         let chinese = CaptureAlert.permissionContent(locale: Locale(identifier: "zh-Hans"))
@@ -50,7 +45,6 @@ struct CaptureAlertTests {
         }
         for content in [chinese, english] {
             expectResolved(content)
-            #expect(content.centersIcon)
             #expect(content.buttons.count == 2)
         }
         #expect(
@@ -59,8 +53,8 @@ struct CaptureAlertTests {
         #expect(english.buttons.allSatisfy { !hasHan($0) })
     }
 
-    @Test("every other alert is the system's, with its icon at the left: they were not asked for")
-    func otherAlertsAreTheSystems() {
+    @Test("the failure and information alerts delete nothing: no destructive button")
+    func informativeAlertsDeleteNothing() {
         struct Boom: LocalizedError {
             var errorDescription: String? { "boom happened" }
         }
@@ -70,13 +64,12 @@ struct CaptureAlertTests {
             .captureFailed(CaptureEngine.Failure.displayNotFound), .saveFailed(failure),
             .dragFailed(Boom()), .recentFailed(Boom()), .recentCopyFailed(Boom()),
             .trashFailed(file: folder, error: Boom()), .renderFailed, .editorSaveFailed(failure),
-            .editFailed(Boom()), .recentPinFailed(Boom()), .shortenRetention(days: 3, count: 5),
-            .clearRecents(count: 5), .hotKeyUnavailable(.fullScreen),
+            .editFailed(Boom()), .recentPinFailed(Boom()), .hotKeyUnavailable(.fullScreen),
             .hotKeyTakenBySystem(.fullScreen),
         ]
 
         for alert in alerts {
-            #expect(!alert.content.centersIcon, "\(alert)")
+            #expect(alert.content.destructiveButton == nil, "\(alert)")
         }
     }
 
@@ -426,5 +419,14 @@ struct CaptureAlertTests {
         #expect(clear.title != shorten.title)
         #expect(clear.message != shorten.message)
         #expect(clear.buttons != shorten.buttons)
+    }
+
+    @Test("clearing and shortening are destructive; informative alerts are not")
+    func destructive() {
+        #expect(CaptureAlert.clearRecents(count: 5).content.destructiveButton == 0)
+        #expect(CaptureAlert.shortenRetention(days: 3, count: 5).content.destructiveButton == 0)
+        #expect(CaptureAlert.permissionNeeded.content.destructiveButton == nil)
+        #expect(CaptureAlert.renderFailed.content.destructiveButton == nil)
+        #expect(CaptureAlert.hotKeyUnavailable(.fullScreen).content.destructiveButton == nil)
     }
 }

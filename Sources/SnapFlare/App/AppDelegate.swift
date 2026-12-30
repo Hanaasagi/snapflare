@@ -43,13 +43,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 among: recents.records.map(\.capturedAt), now: Date(),
                 comparedTo: .keeping(days: current))
         },
-        confirm: { days, count in
-            CaptureAlert.shortenRetention(days: days, count: count).run() == 0
+        confirm: { [unowned self] days, count in
+            guard let window = settingsSheetWindow() else { return false }
+            let content = CaptureAlert.shortenRetention(days: days, count: count).content
+            return await SheetAlert.present(content, on: window) == 0
         },
         applied: { [unowned self] in Task { await recents.prune() } },
         count: { [unowned self] in recents.records.count },
         clearAll: { [unowned self] in recents.clear() },
-        confirmClear: { count in CaptureAlert.clearRecents(count: count).run() == 0 }
+        confirmClear: { [unowned self] count in
+            guard let window = settingsSheetWindow() else { return false }
+            let content = CaptureAlert.clearRecents(count: count).content
+            return await SheetAlert.present(content, on: window) == 0
+        }
     )
     /// Whether a selection is edited in place before it is delivered (F-014): the General page
     /// has the switch, and the capture flow reads the same preference when a capture begins.
@@ -187,6 +193,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var firstLaunchGuide = FirstLaunchGuide(
         location: { .of(Bundle.main.bundleURL) }, permission: permission,
         preferences: preferences)
+    /// The window the settings confirmations hang their sheet on (`SheetAlert`). A method, not a
+    /// direct read of the lazy `settingsWindow` in the retention closures: those closures feed
+    /// `general`, which feeds the settings window's content, so reading the window straight from
+    /// them would be a lazy-initialization cycle (retention → general → settingsWindow → retention).
+    private func settingsSheetWindow() -> NSWindow? { settingsWindow.window }
+
     /// The Settings window we own and configure once (F-009, M11.10 v2; ADR-059 revision 2). The
     /// app has no view on screen to start from, so the launcher shows this window (F-015).
     private lazy var settingsWindow = SettingsWindowController(

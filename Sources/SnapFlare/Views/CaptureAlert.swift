@@ -1,23 +1,22 @@
-import AppKit
+import Foundation
 
 /// The alerts of the capture flow.
 ///
-/// `content` is plain text so it can be tested; `run()` puts it on screen. Alerts are system
-/// dialogs on purpose, except the one that says Screen Recording is needed (`centersIcon`):
-/// they are one-off interactions, and the capture path itself stays fast.
+/// `content` is plain text so it can be tested. How it is put on screen is a separate choice,
+/// made where the alert is raised: a system dialog (`SystemAlert`) when the app has no window of
+/// its own on screen, the centered-icon card (`IconAlertPanel`) for the permission alert, a sheet
+/// on the settings window (`SheetAlert`) for the questions asked there. They are one-off
+/// interactions, and the capture path itself stays fast.
 enum CaptureAlert {
     struct Content: Equatable {
         let title: String
         let message: String
         /// Button titles. The first one is the default button.
         let buttons: [String]
-        /// A warning shows the app icon with a sign on it, a question or an explanation does not.
-        var style: NSAlert.Style = .warning
-        /// Whether the app icon is at the top, in the middle, in a window of our own
-        /// (`IconAlertPanel`), instead of at the top left, in the system's alert. macOS 26 has no
-        /// setting to move the icon of its alert. Only the alert that says Screen Recording is
-        /// needed has it; `style` is not used for it.
-        var centersIcon = false
+        /// The index of the button that deletes something, if any: it is drawn red so a
+        /// destructive choice never looks like a safe primary action. The settings questions
+        /// delete with the first button; nil when nothing is deleted.
+        var destructiveButton: Int?
 
         /// The index of the button that Return presses: the first one.
         var defaultButton: Int { 0 }
@@ -136,7 +135,8 @@ enum CaptureAlert {
                 message: SettingsText.shortenMessage(count: count, locale: Self.locale),
                 buttons: [
                     Self.text("alert.shortenRetention.delete"), Self.text("alert.button.cancel"),
-                ]
+                ],
+                destructiveButton: 0
             )
         case .clearRecents(let count):
             return Content(
@@ -144,7 +144,8 @@ enum CaptureAlert {
                 message: SettingsText.clearMessage(count: count, locale: Self.locale),
                 buttons: [
                     Self.text("alert.clearRecents.clear"), Self.text("alert.button.cancel"),
-                ]
+                ],
+                destructiveButton: 0
             )
         case .hotKeyUnavailable(let binding, let shortcut):
             return Content(
@@ -165,8 +166,9 @@ enum CaptureAlert {
         }
     }
 
-    /// What the alert that says Screen Recording is needed says, with its icon in the middle. The
-    /// words are the user's language, or those of `locale` for a preview.
+    /// What the alert that says Screen Recording is needed says. The words are the user's
+    /// language, or those of `locale` for a preview. It is shown as the centered-icon card
+    /// (`IconAlertPanel`), chosen where it is raised.
     @MainActor
     static func permissionContent(locale: Locale? = nil) -> Content {
         let language = locale ?? Self.locale
@@ -176,8 +178,7 @@ enum CaptureAlert {
         return Content(
             title: text("alert.permission.title"),
             message: text("permission.hint.denied") + "\n\n" + text("permission.hint.restart"),
-            buttons: [text("permission.action.openSettings"), text("alert.button.cancel")],
-            centersIcon: true)
+            buttons: [text("permission.action.openSettings"), text("alert.button.cancel")])
     }
 
     @MainActor
@@ -242,33 +243,13 @@ enum CaptureAlert {
 }
 
 extension CaptureAlert {
-    /// Shows the alert and returns the index of the button the user pressed.
+    /// Shows the alert as a system dialog and returns the index of the button the user pressed.
+    /// This is the context-less default: the app has no window of its own on screen (a capture
+    /// shortcut, the install flow). The permission alert is shown as the centered-icon card
+    /// (`IconAlertPanel`) and the settings questions as a sheet on the settings window
+    /// (`SheetAlert`), each chosen where it is raised.
     @MainActor
     func run() -> Int {
-        content.run()
-    }
-}
-
-extension CaptureAlert.Content {
-    /// Shows the alert and returns the index of the button the user pressed. The alerts of the
-    /// install flow (`InstallAlert`) are shown the same way. A system alert, unless the content
-    /// asks for the icon in the middle (`centersIcon`).
-    @MainActor
-    func run() -> Int {
-        if centersIcon { return IconAlertPanel.run(self) }
-        let alert = NSAlert()
-        alert.alertStyle = style
-        alert.messageText = title
-        alert.informativeText = message
-        for button in buttons {
-            alert.addButton(withTitle: button)
-        }
-        if let cancel = cancelButton {
-            alert.buttons[cancel].keyEquivalent = "\u{1b}"
-        }
-        // A menu bar app is not active when a hot key fires, and nothing else brings the alert up.
-        NSApplication.shared.activate()
-        let response = alert.runModal()
-        return response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        SystemAlert(content).run()
     }
 }

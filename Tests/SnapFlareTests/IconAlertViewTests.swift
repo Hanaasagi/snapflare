@@ -16,7 +16,7 @@ struct IconAlertViewTests {
         title: "Screen Recording needed",
         message:
             "Short.\n\nSnapFlare needs Screen Recording to capture the screen. What it captures stays on this Mac.",
-        buttons: ["Open System Settings…", "Cancel"], centersIcon: true)
+        buttons: ["Open System Settings…", "Cancel"])
 
     /// A solid magenta square: nothing else on the alert is that color, so where it is drawn is
     /// where the icon is.
@@ -168,7 +168,7 @@ struct IconAlertViewTests {
     func titleOfTwoLines() throws {
         let content = CaptureAlert.Content(
             title: "Short\nA much longer second line of the title",
-            message: "Words.", buttons: ["OK"], centersIcon: true)
+            message: "Words.", buttons: ["OK"])
         let shown = try shown(content)
         let icon = try #require(shown.iconBox())
 
@@ -192,7 +192,7 @@ struct IconAlertViewTests {
             title: Self.permission.title,
             message: Array(repeating: "A sentence of the text, one of many.", count: 40)
                 .joined(separator: " "),
-            buttons: Self.permission.buttons, centersIcon: true)
+            buttons: Self.permission.buttons)
 
         #expect(host(long).fittingSize.height > host(Self.permission).fittingSize.height + 200)
     }
@@ -201,7 +201,7 @@ struct IconAlertViewTests {
     func buttonsAreThere() {
         func content(_ buttons: [String]) -> CaptureAlert.Content {
             CaptureAlert.Content(
-                title: "T", message: "M", buttons: buttons, centersIcon: true)
+                title: "T", message: "M", buttons: buttons)
         }
 
         let one = host(content(["One"])).fittingSize.height
@@ -250,7 +250,7 @@ struct IconAlertViewTests {
     func oneButton() {
         var chosen: [Int] = []
         let single = CaptureAlert.Content(
-            title: "T", message: "M", buttons: ["OK"], centersIcon: true)
+            title: "T", message: "M", buttons: ["OK"])
         let window = window(for: single) { chosen.append($0) }
 
         _ = window.performKeyEquivalent(with: Self.key(53, characters: "\u{1b}", in: window))

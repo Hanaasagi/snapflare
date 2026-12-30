@@ -27,8 +27,7 @@ enum InstallAlert: Equatable {
                 message: Self.text(String.LocalizationValue(message)),
                 buttons: [
                     Self.text("install.move.button.move"), Self.text("install.move.button.keep"),
-                ],
-                style: .informational)
+                ])
         case .failed(let failure):
             return CaptureAlert.Content(
                 title: Self.text("install.move.fail.title"),
@@ -62,9 +61,16 @@ enum InstallAlert: Equatable {
         return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
     }
 
-    /// Shows the alert and returns the index of the button the user pressed.
+    /// The move is a question, not a warning: the system shows no sign on the icon.
+    var style: NSAlert.Style {
+        if case .askToMove = self { return .informational }
+        return .warning
+    }
+
+    /// Shows the alert as a system dialog and returns the index of the button the user pressed.
+    /// The install flow runs before the app has a window of its own, so it is a dialog, not a sheet.
     @MainActor
     func run() -> Int {
-        content.run()
+        SystemAlert(content, style: style).run()
     }
 }

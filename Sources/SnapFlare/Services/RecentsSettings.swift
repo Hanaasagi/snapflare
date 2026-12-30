@@ -22,11 +22,11 @@ final class RecentsSettings: ObservableObject {
 
     private let save: @MainActor (Int) -> Void
     private let affected: @MainActor (_ days: Int, _ current: Int) -> Int
-    private let confirm: @MainActor (_ days: Int, _ count: Int) -> Bool
+    private let confirm: @MainActor (_ days: Int, _ count: Int) async -> Bool
     private let applied: @MainActor () -> Void
     private let count: @MainActor () -> Int
     private let clearAll: @MainActor () -> Void
-    private let confirmClear: @MainActor (_ count: Int) -> Bool
+    private let confirmClear: @MainActor (_ count: Int) async -> Bool
 
     /// - Parameters:
     ///   - days: The days that are in effect.
@@ -45,11 +45,11 @@ final class RecentsSettings: ObservableObject {
         days: Int,
         save: @escaping @MainActor (Int) -> Void,
         affected: @escaping @MainActor (_ days: Int, _ current: Int) -> Int,
-        confirm: @escaping @MainActor (_ days: Int, _ count: Int) -> Bool,
+        confirm: @escaping @MainActor (_ days: Int, _ count: Int) async -> Bool,
         applied: @escaping @MainActor () -> Void,
         count: @escaping @MainActor () -> Int = { 0 },
         clearAll: @escaping @MainActor () -> Void = {},
-        confirmClear: @escaping @MainActor (_ count: Int) -> Bool = { _ in true }
+        confirmClear: @escaping @MainActor (_ count: Int) async -> Bool = { _ in true }
     ) {
         self.days = RecentRetention.clamped(days: days)
         self.save = save
@@ -74,12 +74,12 @@ final class RecentsSettings: ObservableObject {
     /// whether the days are that many now: false means the user declined the question, and the
     /// pop-up has to show the days in effect again.
     @discardableResult
-    func choose(_ requested: Int) -> Bool {
+    func choose(_ requested: Int) async -> Bool {
         let target = RecentRetention.clamped(days: requested)
         guard target != days else { return true }
         if target < days {
             let count = affected(target, days)
-            if count > 0, !confirm(target, count) { return false }
+            if count > 0, !(await confirm(target, count)) { return false }
         }
         save(target)
         days = target
@@ -98,13 +98,13 @@ final class RecentsSettings: ObservableObject {
     /// nothing, and the count is read again: the button was off or on for a number that is out of
     /// date.
     @discardableResult
-    func clear() -> Bool {
+    func clear() async -> Bool {
         let current = count()
         guard current > 0 else {
             refresh()
             return false
         }
-        guard confirmClear(current) else { return false }
+        guard await confirmClear(current) else { return false }
         clearAll()
         // The records go one after the other, behind this call, and none is left for the user to
         // clear again. One that could not be deleted stays, and the next `refresh()` finds it.

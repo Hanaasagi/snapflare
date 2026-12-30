@@ -326,11 +326,11 @@ struct SettingsViewTests {
     }
 
     @Test("a page built again from the view it was built from shows the days in effect now")
-    func daysMenuAfterTheDaysChanged() {
+    func daysMenuAfterTheDaysChanged() async {
         let recents = RecentsSettings.preview(days: 7)
         let section = RecentsSettingsView(settings: recents)
         #expect(popUps(of: section).map(\.chosen) == ["7 days"])
-        #expect(recents.choose(30))
+        #expect(await recents.choose(30))
         #expect(popUps(of: section).map(\.chosen) == ["30 days"])
     }
 

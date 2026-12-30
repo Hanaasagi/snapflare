@@ -22,15 +22,15 @@ struct InstallAlertTests {
         }
     }
 
-    @Test("the alerts of the move are the system's, with the icon at the left")
-    func systemAlerts() {
+    @Test("the alerts of the move delete nothing: no destructive button")
+    func noDestructiveButton() {
         let alerts: [InstallAlert] = [
             .askToMove(.mountedReadOnly), .askToMove(.translocated),
             .failed(.notWritable), .openFailed(reason: "boom"),
         ]
 
         for alert in alerts {
-            #expect(!alert.content.centersIcon, "\(alert)")
+            #expect(alert.content.destructiveButton == nil, "\(alert)")
         }
     }
 
@@ -45,7 +45,7 @@ struct InstallAlertTests {
             content.buttons == [
                 localized("install.move.button.move"), localized("install.move.button.keep"),
             ])
-        #expect(content.style == .informational)
+        #expect(InstallAlert.askToMove(.mountedReadOnly).style == .informational)
     }
 
     @Test("from the made-up place, the question says that the place is temporary")
@@ -74,7 +74,7 @@ struct InstallAlertTests {
         #expect(content.title == localized("install.move.fail.title"))
         #expect(content.message == localized("install.move.fail.notWritable"))
         #expect(content.buttons == [localized("alert.button.ok")])
-        #expect(content.style == .warning)
+        #expect(InstallAlert.failed(.notWritable).style == .warning)
     }
 
     @Test("a newer copy in Applications is named by its version")

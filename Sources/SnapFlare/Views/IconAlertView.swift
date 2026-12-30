@@ -6,13 +6,13 @@ import SwiftUI
 ///
 /// The system's alert has the icon at the top left, and macOS 26 has no setting to move it. This is
 /// the same alert, with the same words and the same buttons (`CaptureAlert.Content`), as a card
-/// in a window of its own (`IconAlertPanel`), for the alerts that ask for it (`centersIcon`): the
-/// one that says Screen Recording is needed, which is the first thing a new user is shown.
+/// in a window of its own (`IconAlertPanel`): the one that says Screen Recording is needed, which
+/// is the first thing a new user is shown, shown app-modally with the icon in the middle.
 ///
 /// The card is made as the card of the permission guide is: glass on macOS 26 and later, the
 /// material of the notice before it, and a hairline on its edge. The first button is the default
-/// one, in the accent color, and Return presses it; the last of two or more cancels, and Escape
-/// presses it. Those keys are the card's (`.keyboardShortcut`), so that they work in whatever
+/// one, in the accent color — red when it deletes something (`destructiveButton`) — and Return
+/// presses it; the last of two or more cancels, and Escape presses it. Those keys are the card's (`.keyboardShortcut`), so that they work in whatever
 /// window the card is in, and a test can press them.
 struct IconAlertView: View {
     let content: CaptureAlert.Content
@@ -71,8 +71,8 @@ struct IconAlertView: View {
         .accessibilityElement(children: .contain)
     }
 
-    /// The button at `index`: the default one in the accent color, the one that cancels with the
-    /// look of the rest, and each as wide as the card allows.
+    /// The button at `index`: the default one in the accent color (red when it deletes something),
+    /// the one that cancels with the look of the rest, and each as wide as the card allows.
     @ViewBuilder
     private func button(_ title: String, at index: Int) -> some View {
         let label = Text(title).frame(maxWidth: .infinity)
@@ -81,6 +81,9 @@ struct IconAlertView: View {
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 .keyboardShortcut(.defaultAction)
+                .tint(
+                    index == content.destructiveButton
+                        ? Color(nsColor: .systemRed) : .accentColor)
         } else if index == content.cancelButton {
             Button(action: { onChoose(index) }) { label }
                 .buttonStyle(.bordered)
@@ -158,5 +161,5 @@ private let english = Locale(identifier: "en")
             title: "Something went wrong while it was working",
             message: Array(repeating: "A sentence of the text, one of many.", count: 12)
                 .joined(separator: " "),
-            buttons: ["OK"], centersIcon: true))
+            buttons: ["OK"]))
 }

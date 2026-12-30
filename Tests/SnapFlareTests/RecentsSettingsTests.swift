@@ -99,10 +99,10 @@ struct RecentsSettingsTests {
     }
 
     @Test("they are offered only while they are in effect: another choice takes them off")
-    func unusualDaysGoWithTheChoice() {
+    func unusualDaysGoWithTheChoice() async {
         let settings = make(days: 14)
 
-        #expect(settings.choose(30))
+        #expect(await settings.choose(30))
 
         #expect(settings.choices == RecentsSettings.presets)
     }
@@ -110,11 +110,11 @@ struct RecentsSettingsTests {
     // MARK: - Choosing
 
     @Test("more days are saved and applied without asking, and nothing is counted")
-    func longerWithoutAsking() {
+    func longerWithoutAsking() async {
         world.affected = 5
         let settings = make()
 
-        #expect(settings.choose(30))
+        #expect(await settings.choose(30))
 
         #expect(world.saved == [30])
         #expect(settings.days == 30)
@@ -124,11 +124,11 @@ struct RecentsSettingsTests {
     }
 
     @Test("fewer days that delete nothing are saved without asking")
-    func shorterThatDeletesNothing() {
+    func shorterThatDeletesNothing() async {
         world.affected = 0
         let settings = make()
 
-        #expect(settings.choose(1))
+        #expect(await settings.choose(1))
 
         #expect(world.counted == [.init(days: 1, current: 7)])
         #expect(world.asked.isEmpty)
@@ -138,11 +138,11 @@ struct RecentsSettingsTests {
     }
 
     @Test("fewer days that delete screenshots ask first, and are saved when the user agrees")
-    func shorterThatDeletesAsks() {
+    func shorterThatDeletesAsks() async {
         world.affected = 4
         let settings = make()
 
-        #expect(settings.choose(1))
+        #expect(await settings.choose(1))
 
         #expect(world.asked == [.init(days: 1, count: 4)])
         #expect(world.saved == [1])
@@ -151,12 +151,12 @@ struct RecentsSettingsTests {
     }
 
     @Test("declining leaves the days as they were, and says so, for the pop-up to show them again")
-    func declining() {
+    func declining() async {
         world.affected = 4
         world.answer = false
         let settings = make()
 
-        #expect(!settings.choose(1))
+        #expect(!(await settings.choose(1)))
 
         #expect(world.asked.count == 1)
         #expect(world.saved.isEmpty)
@@ -165,22 +165,22 @@ struct RecentsSettingsTests {
     }
 
     @Test("days that are none of the five stay in effect, and on offer, when a choice is declined")
-    func decliningKeepsUnusualDays() {
+    func decliningKeepsUnusualDays() async {
         world.affected = 2
         world.answer = false
         let settings = make(days: 14)
 
-        #expect(!settings.choose(1))
+        #expect(!(await settings.choose(1)))
 
         #expect(settings.days == 14)
         #expect(settings.choices == [1, 7, 14, 30, 60, 90])
     }
 
     @Test("choosing the days that are in effect does nothing: nothing is counted, saved or applied")
-    func theSameDays() {
+    func theSameDays() async {
         let settings = make()
 
-        #expect(settings.choose(7))
+        #expect(await settings.choose(7))
 
         #expect(world.saved.isEmpty)
         #expect(world.counted.isEmpty)
@@ -189,41 +189,41 @@ struct RecentsSettingsTests {
     }
 
     @Test("a number outside 1 to 365 is brought into it before it is asked about or saved")
-    func outsideTheRange() {
+    func outsideTheRange() async {
         let settings = make()
 
-        #expect(settings.choose(999))
+        #expect(await settings.choose(999))
         #expect(world.saved == [365])
         #expect(settings.days == 365)
 
         world.affected = 2
-        #expect(settings.choose(0))
+        #expect(await settings.choose(0))
         #expect(world.asked == [.init(days: 1, count: 2)])
         #expect(world.saved == [365, 1])
         #expect(settings.days == 1)
     }
 
     @Test("the days in effect are what the next choice is counted against")
-    func countedAgainstTheDaysInEffect() {
+    func countedAgainstTheDaysInEffect() async {
         let settings = make()
-        #expect(settings.choose(30))
+        #expect(await settings.choose(30))
         world.affected = 1
 
-        #expect(settings.choose(7))
+        #expect(await settings.choose(7))
 
         #expect(world.counted == [.init(days: 7, current: 30)])
         #expect(world.asked == [.init(days: 7, count: 1)])
     }
 
     @Test("after a declined choice the next one is asked about again")
-    func askedAgainAfterDeclining() {
+    func askedAgainAfterDeclining() async {
         world.affected = 3
         world.answer = false
         let settings = make()
-        #expect(!settings.choose(1))
+        #expect(!(await settings.choose(1)))
 
         world.answer = true
-        #expect(settings.choose(1))
+        #expect(await settings.choose(1))
 
         #expect(world.asked == [.init(days: 1, count: 3), .init(days: 1, count: 3)])
         #expect(world.saved == [1])
@@ -240,11 +240,11 @@ struct RecentsSettingsTests {
     }
 
     @Test("clearing asks how many are about to go, and deletes them all when the user agrees")
-    func clearingAsksThenDeletes() {
+    func clearingAsksThenDeletes() async {
         world.recentCount = 4
         let settings = make()
 
-        #expect(settings.clear())
+        #expect(await settings.clear())
 
         #expect(world.askedToClear == [4])
         #expect(world.cleared == 1)
@@ -252,12 +252,12 @@ struct RecentsSettingsTests {
     }
 
     @Test("declining deletes nothing and keeps the count")
-    func decliningToClear() {
+    func decliningToClear() async {
         world.recentCount = 4
         world.clearAnswer = false
         let settings = make()
 
-        #expect(!settings.clear())
+        #expect(!(await settings.clear()))
 
         #expect(world.askedToClear == [4])
         #expect(world.cleared == 0)
@@ -265,34 +265,34 @@ struct RecentsSettingsTests {
     }
 
     @Test("with none to clear nothing is asked and nothing is deleted")
-    func clearingNothing() {
+    func clearingNothing() async {
         let settings = make()
 
-        #expect(!settings.clear())
+        #expect(!(await settings.clear()))
 
         #expect(world.askedToClear.isEmpty)
         #expect(world.cleared == 0)
     }
 
     @Test("a count that was out of date is read again when a click finds there are none")
-    func staleCountIsReadAgain() {
+    func staleCountIsReadAgain() async {
         world.recentCount = 4
         let settings = make()
         world.recentCount = 0
 
-        #expect(!settings.clear())
+        #expect(!(await settings.clear()))
 
         #expect(settings.recentCount == 0)
         #expect(world.askedToClear.isEmpty)
     }
 
     @Test("a count that was out of date is not what is asked about: the number now is")
-    func staleCountIsNotAsked() {
+    func staleCountIsNotAsked() async {
         world.recentCount = 4
         let settings = make()
         world.recentCount = 6
 
-        #expect(settings.clear())
+        #expect(await settings.clear())
 
         #expect(world.askedToClear == [6])
     }
@@ -312,12 +312,12 @@ struct RecentsSettingsTests {
     }
 
     @Test("the button is off while the records go, and looking again finds the ones that stayed")
-    func whatStaysIsFoundAgain() {
+    func whatStaysIsFoundAgain() async {
         world.recentCount = 4
         world.staysAfterClearing = 2
         let settings = make()
 
-        settings.clear()
+        await settings.clear()
         #expect(settings.recentCount == 0)
 
         settings.refresh()
@@ -325,11 +325,11 @@ struct RecentsSettingsTests {
     }
 
     @Test("clearing leaves the days alone: nothing is saved, counted or applied")
-    func clearingLeavesTheDays() {
+    func clearingLeavesTheDays() async {
         world.recentCount = 4
         let settings = make()
 
-        settings.clear()
+        await settings.clear()
 
         #expect(settings.days == 7)
         #expect(world.saved.isEmpty)

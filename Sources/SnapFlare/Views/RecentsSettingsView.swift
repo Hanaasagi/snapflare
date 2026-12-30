@@ -32,7 +32,7 @@ struct RecentsSettingsView: View {
                 SettingsRowDivider()
                 SettingsRow(label: "settings.general.recents.local") {
                     Button {
-                        settings.clear()
+                        Task { await settings.clear() }
                     } label: {
                         Text("settings.general.recents.clear", bundle: .snapflare)
                     }
@@ -47,8 +47,10 @@ struct RecentsSettingsView: View {
         }
         .onChange(of: pending) { _, chosen in
             guard let chosen else { return }
-            settings.choose(chosen)
-            pending = nil
+            Task {
+                await settings.choose(chosen)
+                pending = nil
+            }
         }
     }
 

@@ -42,7 +42,7 @@ struct CapturePresenter {
 extension CapturePresenter {
     static let live = CapturePresenter(
         flash: { ScreenFlash.show(on: $0) },
-        showPermissionNeeded: { CaptureAlert.permissionNeeded.run() == 0 },
+        showPermissionNeeded: { IconAlertPanel.run(CaptureAlert.permissionNeeded.content) == 0 },
         showFailure: { _ = CaptureAlert.captureFailed($0).run() },
         showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() },
         showThumbnail: { ThumbnailController.shared.show($0) },
