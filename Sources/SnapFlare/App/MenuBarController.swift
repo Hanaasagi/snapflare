@@ -10,21 +10,32 @@ protocol MenuBarStatus: AnyObject {
     func hide()
 }
 
-/// The real thing: a status item whose picture is the system's viewfinder, as a template so the
-/// menu bar gives it its own color, light or dark.
+/// The real thing: a status item whose picture is our own mark, as a template so the menu bar
+/// gives it its own color, light or dark. The asset carries a dark variant whose thin lines are
+/// strengthened; the catalog picks the variant by the appearance the menu bar draws with, so no
+/// appearance is judged here (F-022, `m11-6-menubar-mark`).
 @MainActor
 final class MenuBarStatusItem: MenuBarStatus {
-    /// The symbol the app had before M11.1 took the icon away. Our own logo does not survive
-    /// 18 pt: its lines are a tenth of a point there (F-022, `m11-6-menubar-mark`).
-    static let symbol = "camera.viewfinder"
+    /// The mark's name in the asset catalog.
+    static let imageName = "SnapFlareMenuBar"
+    /// The side of the mark in points, the size it was drawn for.
+    static let iconSide: CGFloat = 22
 
     private var item: NSStatusItem?
 
+    /// The mark as the menu bar wants it: a template at its drawn size. The light and dark
+    /// variants of the asset ride along; the system picks between them when it draws.
+    static func mark() -> NSImage? {
+        let image = Bundle.snapflare.image(forResource: NSImage.Name(imageName))
+        image?.isTemplate = true
+        image?.size = NSSize(width: iconSide, height: iconSide)
+        image?.accessibilityDescription = "SnapFlare"
+        return image
+    }
+
     func show(_ menu: NSMenu) {
         let item = item ?? NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        let image = NSImage(systemSymbolName: Self.symbol, accessibilityDescription: "SnapFlare")
-        image?.isTemplate = true
-        item.button?.image = image
+        item.button?.image = Self.mark()
         item.button?.toolTip = "SnapFlare"
         item.menu = menu
         self.item = item
