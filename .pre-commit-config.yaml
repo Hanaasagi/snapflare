@@ -1,0 +1,32 @@
+# Git hooks managed by prek (pre-commit compatible).
+# Install once per clone: prek install
+
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
+repos:
+  - repo: local
+    hooks:
+      # Rewrite files in place; if anything changes, the commit is aborted
+      # so the fixes can be staged first.
+      - id: make-format
+        name: make format
+        entry: make format
+        language: system
+        pass_filenames: false
+        files: ^(Sources|Tests)/.*\.swift$|^\.swift-format$
+        stages: [pre-commit]
+      - id: make-lint
+        name: make lint
+        entry: make lint
+        language: system
+        pass_filenames: false
+        files: ^(Sources|Tests)/.*\.swift$|^\.swift-format$
+        stages: [pre-commit]
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [--verbose, feat, fix, chore, docs, refactor]
