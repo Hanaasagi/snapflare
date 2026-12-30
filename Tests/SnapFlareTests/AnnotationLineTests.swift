@@ -106,7 +106,7 @@ struct AnnotationLineTests {
     @Test("the painted box is the two ends with half the width to each side: there is no head")
     func paintedBounds() {
         let flat = line()
-        #expect(flat.arrowHead == nil)
+        #expect(flat.arrowFigure == nil)
         #expect(flat.paintedBounds == CGRect(x: 8, y: 8, width: 104, height: 4))
         let slanted = line(from: point(10, 10), to: point(110, 60), width: .thick)
         #expect(slanted.paintedBounds == CGRect(x: 6, y: 6, width: 108, height: 58))

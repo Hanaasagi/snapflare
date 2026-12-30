@@ -6,6 +6,9 @@ import SwiftUI
 /// strength.
 enum AttributeGroup: Hashable, Sendable {
     /// The two effects of a mosaic, as two pictures.
+    /// Which shaft and head an arrow is drawn with (M11.12). Only an arrow has it, last, where
+    /// the fill of a shape is.
+    case arrowStyle
     case effect
     /// How strong the mosaic is, as a block to drag.
     case strength
@@ -39,6 +42,9 @@ extension AnnotationKind {
         // Only a rectangle or an ellipse has an inside, and a text has its background.
         if canFill { groups.append(.fill) }
         if hasBackground { groups.append(.background) }
+        // The style of an arrow is last, where the fill of a shape is: the two pictures that say
+        // which of the two it is (M11.12, 2026-12-30).
+        if usesArrowStyle { groups.append(.arrowStyle) }
         return groups
     }
 }
@@ -82,6 +88,7 @@ struct EditorAttributeBar: View {
         -> some View
     {
         switch group {
+        case .arrowStyle: arrowStyles(selected: style.arrowStyle)
         case .effect: effects(selected: style.effect)
         case .strength: strengths(selected: style.strength)
         case .color: colors(selected: style.color)
@@ -104,6 +111,23 @@ struct EditorAttributeBar: View {
             }
         }
         .named("editor.attr.color")
+    }
+
+    /// The two styles of an arrow, as two pictures of an arrow (M11.12): a line with a triangle,
+    /// and a band with a head whose back is cut in. No word, as the rest of the card.
+    private func arrowStyles(selected: ArrowStyle) -> some View {
+        IconChoice(
+            values: ArrowStyle.allCases, selected: selected, label: "editor.attr.arrowStyle",
+            icon: { Self.arrowStyleIcon($0) }, name: { "editor.arrowStyle.\($0.rawValue)" },
+            choose: { state.setArrowStyle($0) })
+    }
+
+    /// The picture of a style of an arrow.
+    static func arrowStyleIcon(_ style: ArrowStyle) -> EditorIcon {
+        switch style {
+        case .stroked: .arrowStroked
+        case .tapered: .arrowTapered
+        }
     }
 
     /// The two ways to make a mosaic, as two pictures: blocks, and a square whose edge fades. The
@@ -736,4 +760,28 @@ private func previewState(dim: SpotlightDim) -> EditorState {
     .frame(width: 600)
     .environment(\.locale, Locale(identifier: "zh-Hans"))
     .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute layer: arrow, the tapered style chosen") {
+    let state = PreviewEditor.state()
+    state.setArrowStyle(.tapered)
+    return AttributeLayerCard(state: state)
+        .frame(width: 600)
+}
+
+#Preview("Attribute layer: arrow, tapered, dark") {
+    let state = PreviewEditor.state()
+    state.setArrowStyle(.tapered)
+    state.setColor(.yellow)
+    return AttributeLayerCard(state: state)
+        .frame(width: 600)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute layer: arrow, tapered, Simplified Chinese") {
+    let state = PreviewEditor.state()
+    state.setArrowStyle(.tapered)
+    return AttributeLayerCard(state: state)
+        .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

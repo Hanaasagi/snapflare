@@ -83,14 +83,16 @@ struct RendererCurveTests {
     @Test("the shaft does not show through the tip: it stops at the back of the head")
     func shaftStopsAtHead() throws {
         let annotation = arrow(bend: point(100, 60))
-        let trim = try #require(annotation.arrowTrim)
-        let head = try #require(annotation.arrowHead)
+        let figure = try #require(annotation.arrowFigure)
+        let back = CGPoint(
+            x: (figure.head[1].x + figure.head[2].x) / 2,
+            y: (figure.head[1].y + figure.head[2].y) / 2)
         // The back of the head is the point the shaft ends at, so there is no seam and no overlap.
-        #expect(abs(trim.base.x - head.base.x) < 1e-6)
-        #expect(abs(trim.base.y - head.base.y) < 1e-6)
-        #expect(head.tip == annotation.end)
+        #expect(abs(back.x - figure.shaft.end.x) < 1e-6)
+        #expect(abs(back.y - figure.shaft.end.y) < 1e-6)
+        #expect(figure.head[0] == annotation.end)
         // The head is as long as a straight arrow's: 22 points for a medium line.
-        #expect(abs(hypot(head.tip.x - head.base.x, head.tip.y - head.base.y) - 22) < 1e-6)
+        #expect(abs(hypot(figure.head[0].x - back.x, figure.head[0].y - back.y) - 22) < 1e-6)
     }
 
     @Test("a straight arrow is drawn exactly as it was")
@@ -130,13 +132,18 @@ struct RendererCurveTests {
     @Test("a thicker bent arrow has a longer head and a wider shaft")
     func widths() throws {
         let thick = arrow(bend: point(100, 60), width: .thick)
-        let head = try #require(thick.arrowHead)
-        #expect(abs(hypot(head.tip.x - head.base.x, head.tip.y - head.base.y) - 38) < 1e-6)
+        let thickFigure = try #require(thick.arrowFigure)
+        let thickLength = hypot(
+            thickFigure.head[0].x - thickFigure.shaft.end.x,
+            thickFigure.head[0].y - thickFigure.shaft.end.y)
+        #expect(abs(thickLength - 38) < 1e-6)
         let picture = try rendered([thick])
         #expect(greenNear(picture, column: 200, row: 85, reach: 4))
         let thin = arrow(bend: point(100, 60), width: .thin)
-        let thinHead = try #require(thin.arrowHead)
-        let thinLength = hypot(thinHead.tip.x - thinHead.base.x, thinHead.tip.y - thinHead.base.y)
+        let thinFigure = try #require(thin.arrowFigure)
+        let thinLength = hypot(
+            thinFigure.head[0].x - thinFigure.shaft.end.x,
+            thinFigure.head[0].y - thinFigure.shaft.end.y)
         #expect(abs(thinLength - 14) < 1e-6)
     }
 
@@ -146,10 +153,9 @@ struct RendererCurveTests {
             id: 2, kind: .arrow, start: point(50, 50), end: point(56, 50),
             style: AnnotationStyle(color: .green, width: .medium))
         tiny.bend = point(53, 54)
-        let trim = try #require(tiny.arrowTrim)
-        #expect(trim.base == tiny.start)
-        let head = try #require(tiny.arrowHead)
-        #expect(head.tip == tiny.end)
+        let figure = try #require(tiny.arrowFigure)
+        #expect(figure.shaft.end == tiny.start)
+        #expect(figure.head[0] == tiny.end)
         // It is drawn: something of the color is there, and it does not reach far away.
         let picture = try rendered([tiny])
         #expect(greenNear(picture, column: 112, row: 100, reach: 6))

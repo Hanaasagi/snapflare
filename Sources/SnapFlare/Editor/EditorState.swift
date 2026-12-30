@@ -1387,6 +1387,12 @@ final class EditorState: ObservableObject {
         changeStyle(appliesTo: \.usesColor) { $0.color = color }
     }
 
+    /// Which shaft and head the arrow is drawn with (M11.12): the one selected, or the one the
+    /// next arrow will have.
+    func setArrowStyle(_ style: ArrowStyle) {
+        changeStyle(appliesTo: \.usesArrowStyle) { $0.arrowStyle = style }
+    }
+
     /// The width of a line, or the brush of a mosaic. Not for a text, which has a size instead.
     func setWidth(_ width: AnnotationWidth) {
         changeStyle(appliesTo: \.usesWidth) { $0.width = width }

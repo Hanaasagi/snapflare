@@ -5,7 +5,7 @@ import Testing
 @testable import SnapFlare
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8, M11.3 and
-/// M11.4, M11.9): thirty drawings in the asset catalog, found by name, that take the color of the button
+/// M11.4, M11.9): thirty-one drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
@@ -14,7 +14,7 @@ import Testing
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The thirty pictures of the specification, by name.
+    /// The thirty-one pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
         "tool.spotlight", "tool.text", "tool.mosaic", "tool.watermark", "tool.crop",
@@ -23,6 +23,7 @@ struct EditorIconTests {
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
         "fill.ellipse.solid", "fill.text.solid", "effect.pixelate", "effect.blur", "attr.dim",
         "action.copy", "action.openLink", "action.chevronDown", "action.pin",
+        "arrow.stroked", "arrow.tapered",
     ]
 
     /// Pixels to a unit of the drawing, which is 24 units wide and high.
@@ -122,7 +123,7 @@ struct EditorIconTests {
             smart.minX >= 0 && smart.minY >= 0 && smart.maxX <= 24 && smart.maxY <= 24, "\(smart)")
     }
 
-    @Test("Each of the thirty pictures is in the catalog, as a template, 24 units square")
+    @Test("Each of the thirty-one pictures is in the catalog, as a template, 24 units square")
     func catalog() throws {
         for name in Self.names {
             let image = try picture(name)
@@ -159,6 +160,8 @@ struct EditorIconTests {
         #expect(EditorIcon.solidRectangle.assetName == "fill.rectangle.solid")
         #expect(EditorIcon.solidEllipse.assetName == "fill.ellipse.solid")
         #expect(EditorIcon.boxedText.assetName == "fill.text.solid")
+        #expect(EditorIcon.arrowStroked.assetName == "arrow.stroked")
+        #expect(EditorIcon.arrowTapered.assetName == "arrow.tapered")
         #expect(EditorIcon.pixelate.assetName == "effect.pixelate")
         #expect(EditorIcon.blur.assetName == "effect.blur")
         #expect(EditorIcon.dim.assetName == "attr.dim")
@@ -170,7 +173,7 @@ struct EditorIconTests {
         let used = EditorIcon.all.map(\.assetName)
         #expect(Set(used).count == used.count, "an icon is listed twice")
         #expect(Set(Self.names).isSuperset(of: used), "an icon without a picture")
-        #expect(used.count == EditorTool.allCases.count + 19)
+        #expect(used.count == EditorTool.allCases.count + 21)
         for tool in EditorTool.allCases {
             #expect(used.contains("tool.\(tool.rawValue)"), "\(tool) has no icon")
         }

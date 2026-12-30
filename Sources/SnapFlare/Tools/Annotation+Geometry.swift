@@ -3,11 +3,6 @@ import CoreGraphics
 /// Where an annotation is, what the mouse hits and what it can take hold of. Everything is in
 /// image points.
 extension Annotation {
-    /// How far the polyline that a bent arrow is hit against may be from the curve, in image
-    /// points (M11.11). A twentieth of a point is far below both the reach of the mouse, which is
-    /// 6 points of the screen, and a pixel, so the edge of the hit is where the painted line ends.
-    private static let curveHitTolerance: CGFloat = 0.05
-
     /// The width of the line, or of the brush of a mosaic, in image points. A spotlight has no
     /// line, whatever the style says: it is a hole in the dim, and the edge of the hole is all
     /// there is of it.
@@ -40,25 +35,6 @@ extension Annotation {
             width: abs(end.x - start.x), height: abs(end.y - start.y))
     }
 
-    /// The head of an arrow; nil for the other kinds, and for an arrow of no length. A bent arrow
-    /// takes it from where its shaft stops (M11.11), so the head points the way the curve arrives
-    /// and its back is on the curve.
-    var arrowHead: ArrowHead? {
-        guard kind == .arrow else { return nil }
-        if let trim = arrowTrim {
-            return ArrowHead(from: trim.base, to: end, lineWidth: lineWidth)
-        }
-        return ArrowHead(from: start, to: end, lineWidth: lineWidth)
-    }
-
-    /// The shaft of a bent arrow: its curve up to where the head begins, and the point it stops at
-    /// (M11.11). Nil for a straight arrow — whose shaft is the line from `start` to the back of the
-    /// head — and for every other kind.
-    var arrowTrim: ArrowCurve.Trimmed? {
-        guard let curve else { return nil }
-        return curve.trimmed(fromTip: ArrowHead.baseLength + ArrowHead.lengthPerWidth * lineWidth)
-    }
-
     /// The smallest rectangle around all that is painted of the annotation: the line with half its
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
     /// line. The outline of a selection is drawn around it. A text has no line: it is its box,
@@ -67,16 +43,10 @@ extension Annotation {
     /// of the picture, is not counted in: the box is where the hole is.
     var paintedBounds: CGRect {
         if kind == .text || kind == .region { return box }
+        // An arrow is whatever its figure paints, in either style (M11.12).
+        if let figure = arrowFigure { return figure.bounds }
         let half = lineWidth / 2
-        guard let head = arrowHead else { return box.insetBy(dx: -half, dy: -half) }
-        let xs = [box.minX, box.maxX, head.tip.x, head.first.x, head.second.x]
-        let ys = [box.minY, box.maxY, head.tip.y, head.first.y, head.second.y]
-        let minX = xs.min() ?? box.minX
-        let minY = ys.min() ?? box.minY
-        return CGRect(
-            x: minX - half, y: minY - half,
-            width: (xs.max() ?? minX) - minX + 2 * half,
-            height: (ys.max() ?? minY) - minY + 2 * half)
+        return box.insetBy(dx: -half, dy: -half)
     }
 
     // MARK: Hitting
@@ -93,19 +63,9 @@ extension Annotation {
         let half = lineWidth / 2
         switch kind {
         case .arrow:
-            guard let head = arrowHead else {
-                return max(0, Plane.distance(from: point, to: start) - half)
-            }
-            let line: CGFloat
-            if let shaft = arrowTrim?.shaft {
-                line = Plane.distance(
-                    from: point, toPolyline: shaft.flattened(tolerance: Self.curveHitTolerance))
-            } else {
-                line = Plane.distance(from: point, toSegmentFrom: start, to: head.base)
-            }
-            let triangle = Plane.distance(
-                from: point, toTriangle: head.tip, head.first, head.second)
-            return max(0, min(line - half, triangle))
+            // The figure knows its own shape, in either style (M11.12).
+            if let figure = arrowFigure { return figure.distance(to: point) }
+            return max(0, Plane.distance(from: point, to: start) - half)
         case .line:
             return max(0, Plane.distance(from: point, toSegmentFrom: start, to: end) - half)
         case .rectangle:
@@ -130,82 +90,5 @@ extension Annotation {
     private func painted(signedDistance signed: CGFloat) -> CGFloat {
         let half = lineWidth / 2
         return style.isFilled ? max(0, signed - half) : max(0, abs(signed) - half)
-    }
-}
-
-/// Distances in the plane. A negative distance is inside.
-private enum Plane {
-    static func distance(from point: CGPoint, to other: CGPoint) -> CGFloat {
-        hypot(point.x - other.x, point.y - other.y)
-    }
-
-    static func distance(
-        from point: CGPoint, toSegmentFrom start: CGPoint, to end: CGPoint
-    ) -> CGFloat {
-        let dx = end.x - start.x
-        let dy = end.y - start.y
-        let lengthSquared = dx * dx + dy * dy
-        guard lengthSquared > 0 else { return distance(from: point, to: start) }
-        // How far along the segment the point is closest to it, kept on the segment.
-        let along = ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared
-        let t = min(max(along, 0), 1)
-        return distance(from: point, to: CGPoint(x: start.x + t * dx, y: start.y + t * dy))
-    }
-
-    /// The distance to the nearest of the segments between the points, one after the other;
-    /// infinite when there are no points, so that nothing is hit.
-    static func distance(from point: CGPoint, toPolyline points: [CGPoint]) -> CGFloat {
-        guard var previous = points.first else { return .infinity }
-        var nearest = distance(from: point, to: previous)
-        for next in points.dropFirst() {
-            nearest = min(nearest, distance(from: point, toSegmentFrom: previous, to: next))
-            previous = next
-        }
-        return nearest
-    }
-
-    /// 0 inside the triangle, the distance to its nearest edge outside.
-    static func distance(
-        from point: CGPoint, toTriangle a: CGPoint, _ b: CGPoint, _ c: CGPoint
-    ) -> CGFloat {
-        let first = side(point, a, b)
-        let second = side(point, b, c)
-        let third = side(point, c, a)
-        let hasNegative = first < 0 || second < 0 || third < 0
-        let hasPositive = first > 0 || second > 0 || third > 0
-        if !(hasNegative && hasPositive) { return 0 }
-        return min(
-            distance(from: point, toSegmentFrom: a, to: b),
-            distance(from: point, toSegmentFrom: b, to: c),
-            distance(from: point, toSegmentFrom: c, to: a))
-    }
-
-    /// Which side of the line from `q` to `r` the point `p` is on.
-    private static func side(_ p: CGPoint, _ q: CGPoint, _ r: CGPoint) -> CGFloat {
-        (p.x - r.x) * (q.y - r.y) - (q.x - r.x) * (p.y - r.y)
-    }
-
-    /// Negative inside the rectangle (how far from the nearest edge), positive outside.
-    static func signedDistance(from point: CGPoint, toRectangle rect: CGRect) -> CGFloat {
-        let dx = max(rect.minX - point.x, point.x - rect.maxX)
-        let dy = max(rect.minY - point.y, point.y - rect.maxY)
-        if dx <= 0 && dy <= 0 { return max(dx, dy) }
-        return hypot(max(dx, 0), max(dy, 0))
-    }
-
-    /// The same for the ellipse inside `box`: f ÷ |∇f| for f = (x/a)² + (y/b)² − 1, which is the
-    /// distance to the edge to first order. Inside it is not more than the radius of the
-    /// largest circle that fits, so the middle of a flat ellipse is not "far" from its edge.
-    static func signedDistance(from point: CGPoint, toEllipseIn box: CGRect) -> CGFloat {
-        let a = box.width / 2
-        let b = box.height / 2
-        guard a > 0, b > 0 else { return signedDistance(from: point, toRectangle: box) }
-        let x = point.x - box.midX
-        let y = point.y - box.midY
-        let f = (x * x) / (a * a) + (y * y) / (b * b) - 1
-        let gradient = hypot(2 * x / (a * a), 2 * y / (b * b))
-        let deepest = -min(a, b)
-        guard gradient > 1e-9 else { return deepest }
-        return max(f / gradient, deepest)
     }
 }

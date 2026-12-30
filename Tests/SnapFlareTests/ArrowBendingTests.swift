@@ -45,7 +45,8 @@ struct ArrowBendingTests {
         let bent = arrow(bend: point(500, 160))
         let curve = try #require(bent.curve)
         #expect(curve.bounds.maxX > bent.end.x)
-        let head = try #require(bent.arrowHead)
+        let figure = try #require(bent.arrowFigure)
+        let head = (tip: figure.head[0], base: figure.shaft.end)
         #expect(head.base.x > head.tip.x)
         // Right on the line, however far along, is still straight.
         #expect(control(at: point(900, 100)) == nil)
@@ -127,7 +128,8 @@ struct ArrowBendingTests {
         let curve = try #require(hooked.curve)
         // The curve goes past the tip and comes back to it: that is the hook.
         #expect(curve.bounds.maxX > hooked.end.x + 20)
-        let head = try #require(hooked.arrowHead)
+        let figure = try #require(hooked.arrowFigure)
+        let head = (tip: figure.head[0], base: figure.shaft.end)
         #expect(head.tip == point(110, 130))
         // It points the way the curve arrives — up and to the left — so its back is down and right.
         #expect(head.base.x > head.tip.x)

@@ -132,7 +132,7 @@ struct AnnotationSpotlightTests {
             #expect(annotation.paintedBounds == annotation.box, "\(width)")
         }
         #expect(spotlight().box == CGRect(x: 10, y: 10, width: 100, height: 50))
-        #expect(spotlight().arrowHead == nil)
+        #expect(spotlight().arrowFigure == nil)
     }
 
     @Test("it is hit on its edge, inside it and outside it, and not in the middle or further off")

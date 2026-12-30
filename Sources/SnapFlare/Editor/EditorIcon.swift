@@ -44,6 +44,11 @@ enum EditorIcon: Hashable, Sendable {
     /// The T is the T of the tool, the same size in the same place, so that the pair reads as the
     /// same letter with and without a box.
     case boxedText
+    /// The two styles of an arrow (M11.12): a line of even width with a solid triangle, and a
+    /// band that grows to a wide neck with a head whose back is cut in. Each is the arrow itself,
+    /// small, so the pair reads as one thing in two states.
+    case arrowStroked
+    case arrowTapered
     /// The two effects of the mosaic (M10.8): big blocks, and a square whose edge fades out.
     case pixelate
     case blur
@@ -85,6 +90,8 @@ enum EditorIcon: Hashable, Sendable {
         case .solidRectangle: "fill.rectangle.solid"
         case .solidEllipse: "fill.ellipse.solid"
         case .boxedText: "fill.text.solid"
+        case .arrowStroked: "arrow.stroked"
+        case .arrowTapered: "arrow.tapered"
         case .pixelate: "effect.pixelate"
         case .blur: "effect.blur"
         case .dim: "attr.dim"
@@ -103,6 +110,7 @@ enum EditorIcon: Hashable, Sendable {
                 .confirm,
             ]
             + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
+            + [.arrowStroked, .arrowTapered]
             + [.copy, .openLink, .chevronDown, .pin]
     }
 }

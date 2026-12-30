@@ -221,6 +221,7 @@ final class EditorStyleMemory {
             "effect": style.effect.rawValue,
             "strength": style.strength.percent,
             "dim": style.dim.percent,
+            "arrowStyle": style.arrowStyle.rawValue,
         ]
     }
 
@@ -252,6 +253,7 @@ final class EditorStyleMemory {
                 stored["strength"], in: MosaicStrength.range, else: factory.strength.percent))
         style.dim = SpotlightDim(
             percent: number(stored["dim"], in: SpotlightDim.range, else: factory.dim.percent))
+        style.arrowStyle = choice(stored["arrowStyle"], factory.arrowStyle)
         return style
     }
 

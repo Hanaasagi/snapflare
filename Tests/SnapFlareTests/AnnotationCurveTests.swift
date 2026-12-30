@@ -42,10 +42,10 @@ struct AnnotationCurveTests {
     func paintedBounds() throws {
         let bent = arrow(bend: point(100, 120))
         let painted = bent.paintedBounds
-        let head = try #require(bent.arrowHead)
-        #expect(painted.minX <= min(bent.start.x, head.first.x, head.second.x) - 2)
+        let head = try #require(bent.arrowFigure).head
+        #expect(painted.minX <= min(bent.start.x, head[1].x, head[2].x) - 2)
         #expect(painted.maxY >= bent.box.maxY + 2)
-        #expect(painted.maxX >= head.tip.x + 2)
+        #expect(painted.maxX >= head[0].x + 2)
         // It is larger than the box of the two ends, which is what a straight arrow has.
         #expect(painted.height > arrow(bend: nil).paintedBounds.height)
         // The control point itself is outside what is painted: the curve does not reach it.
@@ -72,14 +72,14 @@ struct AnnotationCurveTests {
     @Test("the head is hit where the shaft is not, and the tip is the tip")
     func hitHead() throws {
         let bent = arrow(bend: point(100, 120))
-        let head = try #require(bent.arrowHead)
+        let head = try #require(bent.arrowFigure).head
         let inside = point(
-            (head.tip.x + head.first.x + head.second.x) / 3,
-            (head.tip.y + head.first.y + head.second.y) / 3)
+            (head[0].x + head[1].x + head[2].x) / 3,
+            (head[0].y + head[1].y + head[2].y) / 3)
         #expect(bent.isHit(at: inside, tolerance: 0))
-        #expect(bent.isHit(at: head.tip, tolerance: 0))
+        #expect(bent.isHit(at: head[0], tolerance: 0))
         // Further along the direction of arrival there is nothing.
-        let beyond = point(head.tip.x + 12, head.tip.y - 4)
+        let beyond = point(head[0].x + 12, head[0].y - 4)
         #expect(!bent.isHit(at: beyond, tolerance: 2))
     }
 
@@ -89,8 +89,7 @@ struct AnnotationCurveTests {
         let plain = arrow(bend: nil, kind: .line)
         #expect(withValue.box == plain.box)
         #expect(withValue.paintedBounds == plain.paintedBounds)
-        #expect(withValue.arrowHead == nil)
-        #expect(withValue.arrowTrim == nil)
+        #expect(withValue.arrowFigure == nil)
         for p in [point(100, 25), point(100, 72.5), point(50, 25), point(10, 25)] {
             #expect(withValue.isHit(at: p, tolerance: 6) == plain.isHit(at: p, tolerance: 6))
         }

@@ -221,24 +221,30 @@ struct EditorBarsTests {
         }
     }
 
-    @Test("The card of the pen is the one of the arrow, and the mosaic has its own")
+    @Test(
+        "The card of the pen is the line's, the arrow's has the style too, the mosaic has its own")
     func strokeCards() {
         for language in Self.languages {
             let arrow = ideal(AttributeLayerCard(state: state()), language: language)
             let pen = ideal(AttributeLayerCard(state: state(tool: .pen)), language: language)
-            #expect(pen == arrow, "\(language)")
+            let line = ideal(AttributeLayerCard(state: state(tool: .line)), language: language)
+            #expect(pen == line, "\(language)")
+            // The arrow has one group more: its two styles (M11.12).
+            #expect(arrow.width > pen.width, "\(language)")
 
             let mosaic = ideal(AttributeLayerCard(state: state(tool: .mosaic)), language: language)
             #expect(mosaic.width != arrow.width, "\(language)")
         }
     }
 
-    @Test("The card of the line is the arrow's: a color and a width, and no fill")
+    @Test("The card of the line is a color and a width, without the styles of the arrow")
     func lineCard() {
         for language in Self.languages {
             let arrow = ideal(AttributeLayerCard(state: state()), language: language)
             let line = ideal(AttributeLayerCard(state: state(tool: .line)), language: language)
-            #expect(line == arrow, "\(language)")
+            let pen = ideal(AttributeLayerCard(state: state(tool: .pen)), language: language)
+            #expect(line == pen, "\(language)")
+            #expect(line.width < arrow.width, "\(language)")
         }
     }
 
@@ -425,9 +431,12 @@ struct EditorBarsTests {
         let ellipse = ideal(AttributeLayerCard(state: state(tool: .ellipse)), language: "en").width
         let pen = ideal(AttributeLayerCard(state: state(tool: .pen)), language: "en").width
         let text = ideal(AttributeLayerCard(state: state(tool: .text)), language: "en").width
-        #expect(rectangle > arrow)
+        // Both the fill of a shape and the style of an arrow are one group of two pictures, so
+        // those two cards are as wide as each other, and wider than a pen's (M11.12).
+        #expect(rectangle == arrow)
         #expect(ellipse == rectangle)
-        #expect(pen == arrow)
-        #expect(text > arrow)
+        #expect(pen < arrow)
+        #expect(text < arrow)
+        #expect(text > pen)
     }
 }

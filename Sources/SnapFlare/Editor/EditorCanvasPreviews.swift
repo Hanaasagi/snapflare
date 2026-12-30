@@ -1234,3 +1234,51 @@ private func reshapedArrow(tip: CGPoint) -> EditorState {
 #Preview("Arrow bent into a hook with the middle handle: nothing is clamped along the line") {
     canvas(state: bentArrow(to: CGPoint(x: 900, y: 330)))
 }
+
+// MARK: The two styles of an arrow (M11.12)
+
+/// Three arrows of the three widths in one style, bent when asked; the last one is selected.
+@MainActor
+private func styledArrows(_ style: ArrowStyle, bent: Bool) -> EditorState {
+    let widths: [AnnotationWidth] = [.thin, .medium, .thick]
+    let colors: [AnnotationColor] = [.red, .blue, .green]
+    let strokes = widths.enumerated().map { index, width in
+        PreviewEditor.Stroke(
+            tool: .arrow, from: CGPoint(x: 80, y: CGFloat(90 + index * 160)),
+            to: CGPoint(x: 700, y: CGFloat(90 + index * 160)),
+            style: AnnotationStyle(color: colors[index], width: width, arrowStyle: style))
+    }
+    let state = PreviewEditor.state(strokes: strokes, tool: .select)
+    for (index, stroke) in strokes.enumerated() {
+        let middle = CGPoint(x: (stroke.from.x + stroke.to.x) / 2, y: stroke.from.y)
+        state.pointerDown(at: middle)
+        state.pointerUp(at: middle, constrained: false)
+        if bent {
+            let handle = CGPoint(x: middle.x + CGFloat(index * 60 - 60), y: middle.y + 110)
+            state.pointerDown(at: middle)
+            state.pointerDragged(to: handle, constrained: false)
+            state.pointerUp(at: handle, constrained: false)
+        }
+    }
+    return state
+}
+
+#Preview("Arrow styles: stroked, the three widths") {
+    canvas(state: styledArrows(.stroked, bent: false))
+}
+
+#Preview("Arrow styles: tapered, the three widths") {
+    canvas(state: styledArrows(.tapered, bent: false))
+}
+
+#Preview("Arrow styles: tapered, the three widths, bent") {
+    canvas(state: styledArrows(.tapered, bent: true))
+}
+
+#Preview("Arrow styles: tapered, dark") {
+    canvas(state: styledArrows(.tapered, bent: false)).preferredColorScheme(.dark)
+}
+
+#Preview("Arrow styles: tapered and bent, selected, with its handles and guide") {
+    canvas(state: styledArrows(.tapered, bent: true), contrast: true)
+}

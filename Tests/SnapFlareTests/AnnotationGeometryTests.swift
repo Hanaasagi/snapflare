@@ -64,15 +64,17 @@ struct AnnotationGeometryTests {
         #expect(arrow.box == CGRect(x: 10, y: 10, width: 100, height: 0))
     }
 
-    @Test("only an arrow has a head")
-    func arrowHead() {
-        #expect(arrow.arrowHead != nil)
-        #expect(shape(.rectangle).arrowHead == nil)
-        #expect(shape(.ellipse).arrowHead == nil)
-        // The head follows the width of the line of the annotation: 38 points long for a thick one.
+    @Test("only an arrow has a figure")
+    func arrowFigure() throws {
+        #expect(arrow.arrowFigure != nil)
+        #expect(shape(.rectangle).arrowFigure == nil)
+        #expect(shape(.ellipse).arrowFigure == nil)
+        // The head follows the width of the line of the annotation: 38 points long for a thick one,
+        // so the shaft stops at 72.
         var thick = arrow
         thick.style.width = .thick
-        #expect(thick.arrowHead?.base.x == 72)
+        let stop = try #require(thick.arrowFigure).shaft.end
+        #expect(abs(stop.x - 72) < 1e-6)
     }
 
     @Test("the painted bounds hold the line with its width, and for an arrow the head's corners")
@@ -212,7 +214,7 @@ struct AnnotationGeometryTests {
     @Test("an arrow of no length is a dot as wide as its line")
     func arrowOfNoLength() {
         let dot = annotation(.arrow, from: CGPoint(x: 10, y: 10), to: CGPoint(x: 10, y: 10))
-        #expect(dot.arrowHead == nil)
+        #expect(dot.arrowFigure == nil)
         expectDistance(dot, 10, 10, is: 0)
         expectDistance(dot, 11, 10, is: 0)
         expectDistance(dot, 15, 10, is: 3)
@@ -248,7 +250,7 @@ struct AnnotationGeometryTests {
 
     @Test("a stroke has no head, and its painted bounds are its box with half the width round it")
     func strokePaintedBounds() {
-        #expect(stroke(zigzag).arrowHead == nil)
+        #expect(stroke(zigzag).arrowFigure == nil)
         #expect(stroke(zigzag).paintedBounds == CGRect(x: 8, y: 8, width: 104, height: 34))
         #expect(
             stroke(.mosaic, zigzag).paintedBounds == CGRect(x: -4, y: -4, width: 128, height: 58))

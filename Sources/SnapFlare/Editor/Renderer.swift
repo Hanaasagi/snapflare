@@ -98,22 +98,21 @@ enum Renderer {
 
         switch annotation.kind {
         case .arrow:
-            guard let head = annotation.arrowHead else { return }
-            // The line ends where the head begins, so it does not show through the tip.
-            context.setLineCap(.round)
-            context.move(to: annotation.start)
-            if let shaft = annotation.arrowTrim?.shaft {
-                // A bent arrow: the curve up to the back of the head, which is on it (M11.11).
-                context.addQuadCurve(to: shaft.end, control: shaft.control)
-            } else {
-                context.addLine(to: head.base)
+            // The figure has the shaft, the head and the paths of either style (M11.12). The
+            // shaft stops where the head begins, so it does not show through the tip.
+            guard let figure = annotation.arrowFigure else { return }
+            switch figure.style {
+            case .stroked:
+                context.setLineCap(.round)
+                context.setLineWidth(figure.strokeWidth)
+                context.addPath(figure.shaftPath)
+                context.strokePath()
+                context.addPath(figure.headPath)
+                context.fillPath()
+            case .tapered:
+                context.addPath(figure.fillPath)
+                context.fillPath()
             }
-            context.strokePath()
-            context.move(to: head.tip)
-            context.addLine(to: head.first)
-            context.addLine(to: head.second)
-            context.closePath()
-            context.fillPath()
         case .line:
             context.setLineCap(.round)
             context.move(to: annotation.start)

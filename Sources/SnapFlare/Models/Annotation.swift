@@ -51,6 +51,10 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     /// Whether the dim of the style is used: how dark the picture is outside the box. Only a
     /// spotlight has one.
     var usesDim: Bool { self == .spotlight }
+
+    /// Whether the arrow style of the style is used: which shaft and head it is drawn with
+    /// (M11.12). Only an arrow has one.
+    var usesArrowStyle: Bool { self == .arrow }
 }
 
 /// A color of the palette, as sRGB with each component from 0 to 1.
@@ -142,6 +146,8 @@ struct AnnotationStyle: Sendable, Equatable {
     var strength: MosaicStrength = .medium
     /// How dark the picture is outside a spotlight. Only a spotlight has one.
     var dim: SpotlightDim = .medium
+    /// Which shaft and head an arrow is drawn with (M11.12). Only an arrow has one.
+    var arrowStyle: ArrowStyle = .stroked
 }
 
 /// One thing drawn on a screenshot (F-005). Its coordinates are image points: the origin is the

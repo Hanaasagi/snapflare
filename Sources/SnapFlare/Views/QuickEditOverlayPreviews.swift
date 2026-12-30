@@ -474,3 +474,15 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
         bend: CGPoint(x: 320, y: 215),
         hoverHandle: .bend)
 }
+
+#Preview("Tapered arrow: the card has the two styles first") {
+    QuickEditOverlayPreview(
+        dark: false,
+        strokes: [
+            PreviewEditor.Stroke(
+                tool: .arrow, from: CGPoint(x: 200, y: 140), to: CGPoint(x: 440, y: 140),
+                style: AnnotationStyle(color: .red, width: .medium, arrowStyle: .tapered))
+        ],
+        select: CGPoint(x: 320, y: 140),
+        bend: CGPoint(x: 320, y: 215))
+}

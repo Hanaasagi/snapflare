@@ -54,7 +54,8 @@ struct EditorAttributeBarTests {
     @Test("every kind has its groups, left to right: the card says nothing the kind cannot set")
     func groups() {
         let expected: [AnnotationKind: [AttributeGroup]] = [
-            .arrow: [.color, .width], .line: [.color, .width], .pen: [.color, .width],
+            .arrow: [.color, .width, .arrowStyle], .line: [.color, .width],
+            .pen: [.color, .width],
             .rectangle: [.color, .width, .fill], .ellipse: [.color, .width, .fill],
             .text: [.color, .textSize, .background],
             .mosaic: [.effect, .strength, .brush], .region: [.effect, .strength],
@@ -131,7 +132,7 @@ struct EditorAttributeBarTests {
         // takes or gives from one system to the next. Neither language has a word on the card,
         // so one set of numbers is the width of both.
         let expected: [(name: String, state: EditorState, width: CGFloat)] = [
-            ("arrow", state(tool: .arrow), 327), ("line", state(tool: .line), 327),
+            ("arrow", state(tool: .arrow), 410), ("line", state(tool: .line), 327),
             ("pen", state(tool: .pen), 327), ("rectangle", state(tool: .rectangle), 410),
             ("ellipse", state(tool: .ellipse), 410), ("text", state(tool: .text), 381),
             ("mosaic", state(tool: .mosaic), 332), ("spotlight", state(tool: .spotlight), 156),

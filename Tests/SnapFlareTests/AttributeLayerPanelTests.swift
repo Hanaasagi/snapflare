@@ -99,18 +99,20 @@ struct AttributeLayerPanelTests {
         panel.onSizeChange = { told += 1 }
         let arrow = panel.fittingSize()
 
-        state.selectTool(.rectangle)
-        let rectangle = cardSize(state)
-        #expect(rectangle.width > arrow.width)
+        // The pen has no style group, so its card is narrower than the arrow's (M11.12: the arrow
+        // and a shape are now as wide as each other, both having one group of two pictures).
+        state.selectTool(.pen)
+        let pen = cardSize(state)
+        #expect(pen.width < arrow.width)
 
         // SwiftUI updates the hosting view in a turn of the run loop; the panel tells that it did.
         var size = arrow
         let deadline = Date().addingTimeInterval(20)
-        while size != rectangle, Date() < deadline {
+        while size != pen, Date() < deadline {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.005))
             size = panel.fittingSize()
         }
-        #expect(size == rectangle)
+        #expect(size == pen)
         #expect(told > 0)
     }
 
