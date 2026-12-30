@@ -232,10 +232,11 @@ struct QuickEditHandlesViewTests {
         show(view, layout(marks: false))
 
         #expect(view.marks == nil)
-        #expect(view.layer?.sublayers?.first?.opacity == 0)
+        let marksLayer = { view.layer?.sublayers?.first { $0.name == "marks" } }
+        #expect(marksLayer()?.opacity == 0)
         show(view, layout())
         #expect(view.marks != nil)
-        #expect(view.layer?.sublayers?.first?.opacity == 1)
+        #expect(marksLayer()?.opacity == 1)
     }
 
     @Test("a selection at the edge of the display has its marks inside it, a side at a time")

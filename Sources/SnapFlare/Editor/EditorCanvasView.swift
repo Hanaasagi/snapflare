@@ -67,6 +67,8 @@ final class EditorCanvasView: NSView {
             frame: CGRect(
                 origin: .zero, size: EditorCanvasGeometry.canvasSize(forPicture: state.frame)))
 
+        wantsLayer = true
+        layer?.addSublayer(cropFlow.layer)
         if handlesPointer {
             let layer = EditorCanvasEventView(state: state, isCovered: isCovered)
             layer.frame = bounds
@@ -109,8 +111,53 @@ final class EditorCanvasView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
+    /// The blue flow on the crop selection (F-024), constant in screen points at any zoom.
+    private let cropFlow = SelectionFlowDriver()
+
     /// The origin is at the top left, as for the points of the annotations.
     override var isFlipped: Bool { true }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { cropFlow.disappear() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncCropFlowBacking()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncCropFlowBacking()
+    }
+
+    /// Sublayers do not inherit the backing scale; match it so the flow is crisp on Retina.
+    private func syncCropFlowBacking() {
+        cropFlow.setBackingScale(
+            window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
+    }
+
+    /// The crop selection in the canvas's own coordinates, where the flow layer sits. The crop
+    /// itself is drawn in picture coordinates inside a context translated by the canvas offset,
+    /// so the flow must use the same offset (F-024); nil choices give a zero rect.
+    static func cropFlowRect(for chosen: CGRect?, picture: CGRect) -> CGRect {
+        chosen.map { EditorCanvasGeometry.canvasRect(forImageRect: $0, picture: picture) } ?? .zero
+    }
+
+    /// Maps the crop tool's state onto the flow (F-024): it plays while the crop selection is
+    /// visible, constant in screen points by dividing by the magnification.
+    private func updateCropFlow() {
+        guard window != nil else {
+            cropFlow.disappear()
+            return
+        }
+        cropFlow.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let chosen = state.tool == .crop ? state.cropSelection : nil
+        cropFlow.update(
+            rect: Self.cropFlowRect(for: chosen, picture: state.frame), visible: chosen != nil,
+            scale: magnification)
+    }
 
     /// The border is left empty: the scroll view paints the color of the page behind the canvas,
     /// and behind the empty part of the window, so that the two are the same color by
@@ -199,6 +246,7 @@ final class EditorCanvasView: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        updateCropFlow()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
         let picture = state.picture
         let frame = state.frame
@@ -405,6 +453,7 @@ final class EditorCanvasView: NSView {
     }
 
     private func cropSelectionChanged(_ change: EditorState.CropSelectionChange) {
+        updateCropFlow()
         guard
             let rect = Self.cropSelectionDirtyRect(
                 from: change.before, to: change.after, picture: state.frame,

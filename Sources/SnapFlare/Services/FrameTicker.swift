@@ -17,13 +17,22 @@ protocol FrameTicker: AnyObject {
 final class DisplayLinkTicker: NSObject, FrameTicker {
     private var link: CADisplayLink?
     private var handler: (@MainActor () -> Void)?
+    private let preferred: Float
+
+    /// - Parameter preferred: the frame rate to aim for; a decorative flow needs less than the
+    ///   pointer-following guide, so it can ask for 60 and halve its redraw cost.
+    init(preferred: Float = 120) {
+        self.preferred = preferred
+        super.init()
+    }
 
     func start(_ handler: @escaping @MainActor () -> Void) {
         stop()
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         self.handler = handler
         let link = screen.displayLink(target: self, selector: #selector(fired(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 30, maximum: 120, preferred: preferred)
         link.add(to: .main, forMode: .common)
         self.link = link
     }

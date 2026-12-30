@@ -204,6 +204,8 @@ final class QuickEditController {
     private(set) var isAdjusting = false
     /// Whether the mouse carries the bar.
     private(set) var isDraggingBar = false
+    /// The flow phase handed off from the session's drag selection (F-024); nil fades in fresh.
+    var flowPhase: CGFloat?
     private(set) var isFinished = false
 
     /// The display, in its own points.

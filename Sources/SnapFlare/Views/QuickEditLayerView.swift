@@ -193,6 +193,10 @@ final class QuickEditHandlesView: NSView {
     /// The dashed guide from the middle of the chord to the middle handle of a bent arrow.
     private let tether = CAShapeLayer()
     private let discs = (0..<4).map { _ in CAShapeLayer() }
+    /// The blue flow round the selection (F-024), under the marks.
+    private let flow = SelectionFlowDriver()
+    /// The phase handed off from the session's drag selection, if any (F-024).
+    var initialFlowPhase: CGFloat?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -212,7 +216,9 @@ final class QuickEditHandlesView: NSView {
         markFill.fillColor = CGColor(gray: 1, alpha: 1)
         markGroup.addSublayer(markFill)
         markGroup.opacity = 0
+        markGroup.name = "marks"
         root.addSublayer(markGroup)
+        root.insertSublayer(flow.layer, below: markGroup)
 
         for shape in [halo, frameLine] {
             shape.fillColor = nil
@@ -274,6 +280,7 @@ final class QuickEditHandlesView: NSView {
     func show(_ layout: QuickEditLayout, pictureFrame: CGRect, zoom: CGFloat) {
         shown = (layout, pictureFrame, zoom)
         region = layout.region
+        updateFlow(layout)
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let style = self.style ?? ChromePainter.Style.system
             CATransaction.begin()
@@ -283,6 +290,39 @@ final class QuickEditHandlesView: NSView {
             CATransaction.commit()
         }
         fade(markGroup, toVisible: marks != nil)
+    }
+
+    /// Maps the editing state onto the flow (F-024): it plays while the selection is visible —
+    /// idle, dragged or annotated — and only reduced motion stills it.
+    private func updateFlow(_ layout: QuickEditLayout) {
+        // The flow animates only on screen; offscreen (a Preview or a test render) it stays still.
+        guard window != nil else {
+            flow.disappear()
+            return
+        }
+        flow.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        flow.update(
+            rect: layout.region.applying(flip), visible: true, handoffPhase: initialFlowPhase)
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        if newWindow == nil { flow.disappear() }
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        syncFlowBacking()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        syncFlowBacking()
+    }
+
+    /// Sublayers do not inherit the backing scale; match it so the flow is crisp on Retina.
+    private func syncFlowBacking() {
+        flow.setBackingScale(window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2)
     }
 
     // MARK: The selection
@@ -619,6 +659,7 @@ final class QuickEditLayerView: NSView {
         addSubview(clip)
         addSubview(sizeLabel)
         handles.frame = bounds
+        handles.initialFlowPhase = controller.flowPhase
         addSubview(handles)
         addSubview(autoOverlay)
         addSubview(bar)

@@ -61,6 +61,8 @@ final class SelectionOverlayController: SelectionSurface {
         let events: SelectionEventView
         /// The editing of the selection, once it has begun on this display (F-014).
         var editing: QuickEditLayerView?
+        /// The blue flow on the drag selection (F-024); plays while dragging.
+        let flow: SelectionFlowDriver
     }
 
     /// How often window mode asks for the mouse position, per second. Window mode is not sure to
@@ -144,10 +146,23 @@ final class SelectionOverlayController: SelectionSurface {
         // The hint is for the moment before the user begins: a selection on any display ends it
         // on all of them.
         isChoosing = scenes.values.contains { $0.highlight != nil }
-        for piece in pieces {
-            piece.picture.scene = scenes[piece.id] ?? SelectionScene()
+        for (index, piece) in pieces.enumerated() {
+            let scene = scenes[piece.id] ?? SelectionScene()
+            piece.picture.scene = scene
+            updateFlow(at: index, scene: scene)
         }
         applyHint()
+    }
+
+    /// The drag selection's flow (F-024): plays while a region is being dragged, stops otherwise.
+    private func updateFlow(at index: Int, scene: SelectionScene) {
+        let piece = pieces[index]
+        let onScreen = piece.picture.window != nil
+        let region =
+            (piece.editing == nil && onScreen)
+            ? scene.highlight.flatMap({ $0.kind == .region ? $0.rect : nil }) : nil
+        piece.flow.reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        piece.flow.update(rect: region ?? .zero, visible: region != nil)
     }
 
     func show(purpose: SelectionPurpose) {
@@ -186,6 +201,9 @@ final class SelectionOverlayController: SelectionSurface {
             piece.panel.takesKey = piece.id == editing.display.id
         }
         let piece = pieces[index]
+        // Hand the flow's phase to the editing so it continues without a fresh fade (F-024).
+        editing.flowPhase = piece.flow.phase
+        piece.flow.disappear()
         let layer = QuickEditLayerView(controller: editing, locale: locale)
         let picture = piece.picture
         let height = piece.frame.height
@@ -217,6 +235,7 @@ final class SelectionOverlayController: SelectionSurface {
         for piece in pieces {
             piece.events.releaseCursor()
             piece.editing?.releaseCursor()
+            piece.flow.disappear()
             piece.panel.orderOut(nil)
         }
         for piece in pieces {
@@ -283,9 +302,12 @@ final class SelectionOverlayController: SelectionSurface {
         container.addSubview(events)
         panel.contentView = container
         panel.setFrame(display.frame, display: false)
+        let flow = SelectionFlowDriver()
+        flow.setBackingScale(display.scale)
+        picture.layer?.addSublayer(flow.layer)
         return Piece(
             id: display.id, frame: display.frame, panel: panel, picture: picture, hint: hintView,
-            magnifier: magnifier, events: events)
+            magnifier: magnifier, events: events, flow: flow)
     }
 
     private func makeHintView(_ hint: SelectionText.Hint, in size: CGSize) -> NSView {
