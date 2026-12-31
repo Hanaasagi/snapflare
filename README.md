@@ -93,4 +93,6 @@ To install SnapFlare in `/Applications`, quit the app and run `make install`. Th
 
 ## License
 
-[MIT](LICENSE)
+SnapFlare is licensed under the [GNU General Public License version 3](LICENSE) (`GPL-3.0-only`).
+
+Copyright © 2026 Hanaasagi.

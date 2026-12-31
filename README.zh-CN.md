@@ -93,4 +93,6 @@ open .build/app/SnapFlare.app
 
 ## 许可证
 
-[MIT](LICENSE)
+SnapFlare 采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`）。
+
+Copyright © 2026 Hanaasagi.
