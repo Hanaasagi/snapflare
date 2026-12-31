@@ -6,7 +6,7 @@ WARN_FLAGS := -Xswiftc -warnings-as-errors
 BUNDLE_ID := io.github.hanaasagi.snapflare
 
 .PHONY: help build build-release test run app install dmg lint format check clean \
-	reset-permission reset-guide
+	reset-permission reset-guide reset-all
 
 help:
 	@printf '%s\n' \
@@ -22,7 +22,8 @@ help:
 		'make check            Run lint, both builds, and tests' \
 		'make clean            Remove SwiftPM build artifacts' \
 		'make reset-permission Take the Screen Recording permission back from the app (tccutil)' \
-		'make reset-guide      Make the app forget it showed the permission guide (defaults delete)'
+		'make reset-guide      Make the app forget it showed the permission guide (defaults delete)' \
+		'make reset-all        Full factory reset of everything the app keeps for this user (quit first)'
 
 build:
 	swift build $(WARN_FLAGS)
@@ -77,3 +78,11 @@ reset-permission:
 # the next start. There is nothing to forget until the guide has been shown once.
 reset-guide:
 	defaults delete $(BUNDLE_ID) permissionGuideShown || echo 'permissionGuideShown was not set: nothing to forget'
+
+# Full factory reset (the user runs it; quit SnapFlare first). Removes everything the app keeps for
+# this user — the whole preferences domain (including settings.schemaVersion and permissionGuideShown),
+# the recent screenshots' private copies and the instance lock, the window state, the caches, the
+# drag-out folder, and the Screen Recording permission. It never touches the screenshot files the
+# user saved, and does not remove the installed app. Supersedes reset-permission and reset-guide.
+reset-all:
+	scripts/reset-all.sh
