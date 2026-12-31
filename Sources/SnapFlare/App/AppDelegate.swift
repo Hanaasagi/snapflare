@@ -24,8 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Shared with every scene, so the popover and Settings always agree. Opening System Settings
     /// from it starts the permission guide, where the app is installed.
     lazy var permission = PermissionState(guide: .live(permissionGuide))
-    /// Read once, now: from then on the app's own values are the truth (F-009).
-    private let preferences = AppPreferences()
+    /// The formal preference cache, created only once the settings are ready (F-025): from then on
+    /// the app's own values are the truth (F-009). Nil until `startServices`; every reader is lazy
+    /// and first touched after readiness.
+    private var preferences: AppPreferences!
     /// Where screenshot files go: the saver and the General page both ask it, so they agree.
     private lazy var location = ScreenshotLocation.live(customFolder: { [preferences] in
         preferences.screenshotFolder
@@ -63,8 +65,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Whether the menu bar keeps an icon of SnapFlare (F-022): the General page has the switch,
     /// and the status item follows it at once.
     private lazy var menuBar = MenuBarSettings.live(preferences: preferences)
-    /// The language the whole app speaks, shared by every window (F-009, ADR-057).
-    private let language = LanguageStore.shared
+    /// The language the whole app speaks, shared by every window (F-009, ADR-057). Bound to the
+    /// formal cache at readiness (F-025); nil until `startServices`.
+    private var language: LanguageStore!
+    /// Whether the settings are ready and the services have started (F-025). A reopen that arrives
+    /// before then is merged into one and delivered after readiness.
+    private var isReady = false
+    private var pendingReopen = false
     /// The General page: the folder screenshots are saved in, how long the recent screenshots
     /// are kept, whether a selection is edited in place, and whether the menu bar keeps an icon.
     lazy var general = GeneralSettings.live(
@@ -312,12 +319,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // and a start is for the notice, not for Settings. It is ordered out, not closed, so that
         // the first request for Settings brings up this same window (F-015).
         LaunchWindows.hideOpenedByTheFramework(NSApp.windows)
-        // Before the rest of the start, and so before the notice that says the app is running: an
-        // app that is in a disk image or in a place that macOS has made up asks whether to move
-        // itself to Applications, and when it does, the copy there is the one that runs (F-016).
-        InstallFlow.current().run { [unowned self] outcome in
-            guard outcome == .keepRunning else { return }
-            finishLaunching()
+        // The settings gate (F-025): a read-only check before the install flow, the install flow
+        // itself (an app in a disk image or a made-up place asks to move to Applications, F-016),
+        // then the config prepared under the lock. Only when all three pass do the services start;
+        // a protection alert retries the check or quits, leaving the data as it was.
+        SettingsStartup(
+            manager: SettingsMigrationManager.live(),
+            install: { finish in InstallFlow.current().run(then: finish) },
+            holdsLock: { SnapFlareEntry.holdsInstanceLock },
+            retryLock: { SnapFlareEntry.retryInstanceLock() },
+            protect: { [unowned self] in self.showProtection($0) },
+            start: { [unowned self] in self.startServices() },
+            quit: { NSApp.terminate(nil) }
+        ).run()
+    }
+
+    /// Shows a protection alert (F-025) and maps the answer. The version-too-high alert only quits;
+    /// the other two retry first and quit last. A closed window quits.
+    private func showProtection(
+        _ protection: SettingsMigrationManager.Protection
+    ) -> SettingsStartup.Response {
+        let alert: CaptureAlert =
+            switch protection {
+            case .tooNew: .settingsTooNew
+            case .needsLock: .settingsLocked
+            case .failed: .settingsFailed
+            }
+        let answer = SystemAlert(alert.content).run()
+        if protection == .tooNew { return .quit }
+        return answer == 1 ? .quit : .retry
+    }
+
+    /// Creates the formal caches once the settings are ready, then starts the services (F-025).
+    private func startServices() {
+        preferences = AppPreferences()
+        LanguageStore.shared = .live(preferences: preferences)
+        language = LanguageStore.shared
+        isReady = true
+        finishLaunching()
+        if pendingReopen {
+            pendingReopen = false
+            reopen.reopened()
         }
     }
 
@@ -372,8 +414,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ sender: NSApplication, hasVisibleWindows flag: Bool
     ) -> Bool {
         // `flag` is not asked: for an app like this one it does not say whether the user is
-        // looking at a window of it.
-        reopen.reopened()
+        // looking at a window of it. Before the settings are ready, merge the request into one and
+        // deliver it after readiness (F-025).
+        if isReady {
+            reopen.reopened()
+        } else {
+            pendingReopen = true
+        }
         return false
     }
 

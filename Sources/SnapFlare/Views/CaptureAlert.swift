@@ -65,6 +65,12 @@ enum CaptureAlert {
     /// The capture shortcut is also a macOS system shortcut, so the app never receives it.
     /// `shortcut` is as above.
     case hotKeyTakenBySystem(HotKeyBinding, shortcut: String? = nil)
+    /// The stored settings are a newer format than this build reads (F-025). Quit only.
+    case settingsTooNew
+    /// A conversion is needed but another copy holds the lock (F-025). Retry or quit.
+    case settingsLocked
+    /// The settings version is corrupt or a migration failed (F-025). Retry or quit.
+    case settingsFailed
 
     @MainActor
     var content: Content {
@@ -163,6 +169,39 @@ enum CaptureAlert {
                 message: Self.text("alert.hotKeyTaken.message"),
                 buttons: [Self.text("alert.button.ok")]
             )
+        case .settingsTooNew:
+            return Self.settingsContent(.tooNew)
+        case .settingsLocked:
+            return Self.settingsContent(.needsLock)
+        case .settingsFailed:
+            return Self.settingsContent(.failed)
+        }
+    }
+
+    /// What the three protections of the settings startup say (F-025), in the user's language or
+    /// `locale` for a test. The version-too-high alert only quits; the other two retry first.
+    @MainActor
+    static func settingsContent(
+        _ protection: SettingsMigrationManager.Protection, locale: Locale? = nil
+    ) -> Content {
+        let language = locale ?? Self.locale
+        func text(_ key: String.LocalizationValue) -> String {
+            String(localized: key, bundle: .snapflare(matching: language), locale: language)
+        }
+        let quit = text("alert.button.quit")
+        switch protection {
+        case .tooNew:
+            return Content(
+                title: text("settings.tooNew.title"), message: text("settings.tooNew.message"),
+                buttons: [quit])
+        case .needsLock:
+            return Content(
+                title: text("settings.locked.title"), message: text("settings.locked.message"),
+                buttons: [text("alert.button.tryAgain"), quit])
+        case .failed:
+            return Content(
+                title: text("settings.failed.title"), message: text("settings.failed.message"),
+                buttons: [text("alert.button.tryAgain"), quit])
         }
     }
 

@@ -67,7 +67,7 @@ final class AppPreferences: @unchecked Sendable {
                 permissionGuideShown: Self.permissionGuideShown(in: defaults),
                 magnifierColorFormat: Self.magnifierColorFormat(in: defaults),
                 menuBarIconVisible: Self.menuBarIconVisible(in: defaults),
-                uiLanguage: Self.uiLanguage(in: defaults)))
+                uiLanguage: Self.storedUILanguage(in: defaults)))
     }
 
     /// The shortcuts of the actions that have one.
@@ -226,7 +226,9 @@ final class AppPreferences: @unchecked Sendable {
         defaults.object(forKey: menuBarIconVisibleKey) as? Bool ?? true
     }
 
-    private static func uiLanguage(in defaults: UserDefaults) -> LanguagePreference {
+    /// The stored language choice, read without building the preference cache: for text shown
+    /// before the settings are ready (F-025). A value that is not a known language follows the system.
+    static func storedUILanguage(in defaults: UserDefaults) -> LanguagePreference {
         LanguagePreference(rawValue: defaults.string(forKey: uiLanguageKey) ?? "") ?? .system
     }
 

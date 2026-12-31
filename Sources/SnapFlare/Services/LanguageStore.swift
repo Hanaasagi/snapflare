@@ -25,8 +25,10 @@ final class LanguageStore: ObservableObject {
         let uiLocale: Locale
     }
 
-    /// The app-wide instance: the stored choice and the languages the bundle ships.
-    static let shared = LanguageStore.live(preferences: AppPreferences())
+    /// The app-wide instance. Before the settings are ready it is a read-only store that parses the
+    /// stored choice without building the preference cache (F-025); at readiness the startup replaces
+    /// it with `.live(preferences:)`, bound to the one formal cache, so there is a single writer.
+    static var shared = LanguageStore.readOnly()
 
     /// The locale the app speaks now, readable from any thread — for `LocalizedError` and
     /// other text built outside the main actor. Kept in step with `snapshot`.
@@ -105,6 +107,32 @@ final class LanguageStore: ObservableObject {
         }
         return Snapshot(
             preference: preference, language: language, uiLocale: Locale(identifier: identifier))
+    }
+
+    /// A store that reads the stored choice directly, without the preference cache: for the second
+    /// copy's notice and anything shown before the settings are ready (F-025). Selecting still stores
+    /// the choice, written straight to the defaults.
+    static func readOnly(in defaults: UserDefaults = .standard) -> LanguageStore {
+        LanguageStore(
+            preference: AppPreferences.storedUILanguage(in: defaults),
+            available: Bundle.snapflare.localizations.filter { $0 != "Base" },
+            systemLanguage: {
+                Bundle.snapflare.preferredLocalizations.first ?? LanguageResolver.fallback
+            },
+            currentLocale: { .current },
+            save: { defaults.set($0.rawValue, forKey: AppPreferences.uiLanguageKey) })
+    }
+
+    /// The locale for text shown before the settings are ready (the install question): the stored
+    /// choice resolved once, without building a store or the preference cache (F-025).
+    static func readOnlyLocale(in defaults: UserDefaults = .standard) -> Locale {
+        resolve(
+            AppPreferences.storedUILanguage(in: defaults),
+            available: Bundle.snapflare.localizations.filter { $0 != "Base" },
+            systemLanguage: Bundle.snapflare.preferredLocalizations.first
+                ?? LanguageResolver.fallback,
+            currentLocale: .current
+        ).uiLocale
     }
 
     /// The store as the app has it: the stored choice, the shipped languages, and the system's.

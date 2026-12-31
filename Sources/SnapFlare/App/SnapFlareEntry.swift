@@ -15,6 +15,10 @@ public enum SnapFlareEntry {
     /// would let another copy start.
     @MainActor private static var heldLock: InstanceLock?
 
+    /// Whether this copy actually holds the single-instance lock. A failed attempt still runs the
+    /// app, but without the lock: a conversion of the settings must not write then (F-025).
+    @MainActor private(set) static var holdsInstanceLock = false
+
     /// Runs the start. It does not return: it ends in the run loop of the app or of the notice,
     /// or in `exit`.
     @MainActor
@@ -40,6 +44,14 @@ public enum SnapFlareEntry {
         }
     }
 
+    /// Tries to take the lock again, for a settings conversion that found it missing (F-025). True
+    /// when this copy holds it now.
+    @MainActor
+    static func retryInstanceLock() -> Bool {
+        if holdsInstanceLock { return true }
+        return takeLock() == .acquired
+    }
+
     /// One try to take the lock. A lock that cannot be tried is logged, and the app starts
     /// anyway: a failure of the guard must not keep the user from the app.
     @MainActor
@@ -47,6 +59,7 @@ public enum SnapFlareEntry {
         switch InstanceLock.attempt(at: InstanceLock.liveFile) {
         case .acquired(let lock):
             heldLock = lock
+            holdsInstanceLock = true
             return .acquired
         case .busy:
             return .busy

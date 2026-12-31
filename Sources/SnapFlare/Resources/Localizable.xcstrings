@@ -52,6 +52,23 @@
         }
       }
     },
+    "alert.button.quit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退出"
+          }
+        }
+      }
+    },
     "alert.button.tryAgain": {
       "extractionState": "manual",
       "localizations": {
@@ -5204,6 +5221,40 @@
         }
       }
     },
+    "settings.failed.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To protect your saved settings, SnapFlare has paused starting. If it still cannot open after retrying, quit and check whether a newer version is available."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为保护已有设置，SnapFlare 已暂停启动。如果重试后仍然无法打开，请退出并检查是否有可用的新版本。"
+          }
+        }
+      }
+    },
+    "settings.failed.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings cannot be loaded right now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法载入设置"
+          }
+        }
+      }
+    },
     "settings.general.group.app": {
       "extractionState": "manual",
       "localizations": {
@@ -5901,6 +5952,40 @@
         }
       }
     },
+    "settings.locked.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Quit the other running copies of SnapFlare, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请退出其他正在运行的 SnapFlare 副本，然后重试。"
+          }
+        }
+      }
+    },
+    "settings.locked.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Settings cannot be updated right now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂时无法更新设置"
+          }
+        }
+      }
+    },
     "settings.permission.badge.a11y": {
       "extractionState": "manual",
       "localizations": {
@@ -6543,6 +6628,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "快捷键"
+          }
+        }
+      }
+    },
+    "settings.tooNew.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This version cannot read the saved settings. Quit and open a newer version."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前版本无法读取已保存的设置。请退出并打开较新版本。"
+          }
+        }
+      }
+    },
+    "settings.tooNew.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please use a newer version of SnapFlare"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请使用较新版本的 SnapFlare"
           }
         }
       }

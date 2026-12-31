@@ -57,7 +57,9 @@ enum InstallAlert: Equatable {
 
     @MainActor
     private static func text(_ key: String.LocalizationValue) -> String {
-        let locale = LanguageStore.shared.snapshot.uiLocale
+        // Read the stored choice directly: the install question is shown before the settings are
+        // ready, and must not build the shared store or the preference cache (F-025).
+        let locale = LanguageStore.readOnlyLocale()
         return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
     }
 
