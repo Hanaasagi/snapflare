@@ -22,6 +22,13 @@ struct SettingsTextTests {
         #expect(SettingsText.version(unknown, locale: chinese) == "版本未知")
     }
 
+    @Test("the source commit is shown small under the version, the same in both languages")
+    func commit() {
+        #expect(SettingsText.commit("8e56dd5", locale: english) == "· 8e56dd5")
+        #expect(SettingsText.commit("8e56dd5", locale: chinese) == "· 8e56dd5")
+        #expect(SettingsText.commit("8e56dd5-dirty", locale: english) == "· 8e56dd5-dirty")
+    }
+
     @Test("the missing folder warning names where the screenshots go")
     func locationMissing() {
         #expect(

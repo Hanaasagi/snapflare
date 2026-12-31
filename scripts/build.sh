@@ -38,6 +38,20 @@ cp -R "$BIN_DIR/$RESOURCE_BUNDLE" "$APP/Contents/Resources/$RESOURCE_BUNDLE"
 # committed, so building the app does not need to make it.
 cp "$ROOT/Resources/AppIcon/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
+# The exact source this build came from, for traceability. The build number (CFBundleVersion)
+# stays a plain integer; the commit is extra provenance, shown small on the About page. A scratch
+# copy made by `git archive` has no .git, so this is skipped there. A dirty working tree is marked,
+# since the binary may include uncommitted work.
+COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || true)"
+if [[ -n "$COMMIT" ]]; then
+    if [[ -n "$(git -C "$ROOT" status --porcelain 2>/dev/null)" ]]; then
+        COMMIT="$COMMIT-dirty"
+    fi
+    /usr/libexec/PlistBuddy -c "Add :SnapFlareGitCommit string $COMMIT" "$APP/Contents/Info.plist" \
+        > /dev/null 2>&1 \
+        || /usr/libexec/PlistBuddy -c "Set :SnapFlareGitCommit $COMMIT" "$APP/Contents/Info.plist"
+fi
+
 # SwiftPM links with the deployment target as the SDK version (sdk 14.0 although the SDK is a
 # newer one), and macOS 26 and later draw a binary like that in the compatibility look they keep
 # for apps built before them: smaller traffic lights, a shorter title bar, older controls.

@@ -29,6 +29,13 @@ struct AboutPage: View {
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .padding(.top, 6)
+            if let commit = info.commit {
+                Text(SettingsText.commit(commit, locale: locale))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .textSelection(.enabled)
+                    .padding(.top, 2)
+            }
             Spacer(minLength: 0)
             Spacer(minLength: 0)
         }
@@ -53,6 +60,7 @@ extension AboutPage {
     AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
+            "SnapFlareGitCommit": "8e56dd5",
         ]), icon: AboutPage.previewIcon()
     ).frame(width: 516, height: 400)
 }
@@ -60,10 +68,18 @@ extension AboutPage {
     AboutPage(info: AboutInfo(infoDictionary: nil), icon: AboutPage.previewIcon())
         .frame(width: 516, height: 400)
 }
+#Preview("About: no commit") {
+    AboutPage(
+        info: AboutInfo(infoDictionary: [
+            "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
+        ]), icon: AboutPage.previewIcon()
+    ).frame(width: 516, height: 400)
+}
 #Preview("About: dark") {
     AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
+            "SnapFlareGitCommit": "8e56dd5",
         ]), icon: AboutPage.previewIcon()
     ).frame(width: 516, height: 400).preferredColorScheme(.dark)
 }
@@ -71,6 +87,7 @@ extension AboutPage {
     AboutPage(
         info: AboutInfo(infoDictionary: [
             "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
+            "SnapFlareGitCommit": "8e56dd5",
         ]), icon: AboutPage.previewIcon()
     ).frame(width: 516, height: 400).environment(\.locale, Locale(identifier: "zh-Hans"))
 }

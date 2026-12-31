@@ -16,6 +16,23 @@ struct AboutInfoTests {
         #expect(info.numbers?.build == "7")
     }
 
+    @Test("the source commit comes from the custom key the build script writes")
+    func commit() {
+        let info = AboutInfo(infoDictionary: [
+            "CFBundleShortVersionString": "0.1.0", "CFBundleVersion": "1",
+            "SnapFlareGitCommit": "8e56dd5-dirty",
+        ])
+        #expect(info.commit == "8e56dd5-dirty")
+        // A build that did not record a commit (a scratch copy, a bare executable) has none.
+        #expect(AboutInfo(infoDictionary: nil).commit == nil)
+        #expect(
+            AboutInfo(infoDictionary: ["CFBundleVersion": "1"]).commit == nil)
+        #expect(
+            AboutInfo(infoDictionary: ["SnapFlareGitCommit": ""]).commit == nil)
+        #expect(
+            AboutInfo(infoDictionary: ["SnapFlareGitCommit": 7]).commit == nil)
+    }
+
     @Test("a bare executable has no Info.plist, so the version is unknown")
     func noInfoPlist() {
         let info = AboutInfo(infoDictionary: nil)

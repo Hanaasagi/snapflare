@@ -15,6 +15,11 @@ enum SettingsText {
             numbers.version, numbers.build)
     }
 
+    /// The source commit, shown small under the version: "· 8e56dd5".
+    static func commit(_ sha: String, locale: Locale) -> String {
+        String(format: RecentsText.string("settings.about.commit", locale: locale), sha)
+    }
+
     /// "The chosen folder doesn’t exist, so screenshots are saved to ~/Desktop for now."
     static func locationMissing(using folder: String, locale: Locale) -> String {
         String(
