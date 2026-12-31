@@ -6,7 +6,7 @@ WARN_FLAGS := -Xswiftc -warnings-as-errors
 BUNDLE_ID := io.github.hanaasagi.snapflare
 
 .PHONY: help build build-release test run app install dmg lint format check clean \
-	reset-permission reset-guide reset-all bump
+	reset-permission reset-guide reset-all bump release test-release
 
 help:
 	@printf '%s\n' \
@@ -24,7 +24,11 @@ help:
 		'make reset-permission Take the Screen Recording permission back from the app (tccutil)' \
 		'make reset-guide      Make the app forget it showed the permission guide (defaults delete)' \
 		'make reset-all        Full factory reset of everything the app keeps for this user (quit first)' \
-		'make bump -- --minor  Bump the version (major/minor/patch/build/X.Y.Z), commit and tag; --dry-run to preview'
+		'make bump -- --minor  Bump the version (major/minor/patch/build/X.Y.Z), commit and tag; --dry-run to preview' \
+		'make release -- --patch  Bump, package, push master and tag, publish on GitHub and verify downloads' \
+		'make release -- 1.1.0 --dry-run  Preview locally; use --draft to push but stop before publication' \
+		'make release -- --resume  Continue from the annotated version tag at HEAD' \
+		'make test-release     Exercise release automation offline in temporary repositories'
 
 build:
 	swift build $(WARN_FLAGS)
@@ -97,3 +101,16 @@ ifneq (,$(filter bump,$(MAKECMDGOALS)))
 endif
 bump:
 	@scripts/bump-version.sh $(BUMP_ARGS)
+
+# As with bump, make treats the arguments after -- as additional targets.
+ifeq ($(firstword $(MAKECMDGOALS)),release)
+  export RELEASE_ARGS := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))
+  ifneq ($(strip $(RELEASE_ARGS)),)
+    $(RELEASE_ARGS): ; @:
+  endif
+endif
+release:
+	@python3 scripts/release.py
+
+test-release:
+	@python3 scripts/tests/test_release.py

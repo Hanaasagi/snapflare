@@ -41,6 +41,7 @@ current_build="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$PLIST")"
 # --- what to do ------------------------------------------------------------------------------
 mode=""
 explicit=""
+print_tag=0
 for arg in "$@"; do
     case "$arg" in
         --major | --minor | --patch | --build)
@@ -48,6 +49,7 @@ for arg in "$@"; do
             mode="$arg"
             ;;
         --dry-run) DRY=1 ;;
+        --print-tag) print_tag=1 ;;
         -h | --help)
             usage
             exit 0
@@ -107,6 +109,11 @@ if [[ "$mode" != "--build" && "$cmp" == "0" ]]; then
 fi
 
 tag="v$new_version+$new_build"
+# Give the release preflight the same version calculation without parsing progress messages.
+if [[ "$print_tag" == 1 ]]; then
+    printf '%s\n' "$tag"
+    exit 0
+fi
 subject="$new_version"
 [[ "$mode" != "--build" ]] || subject="$new_version (build $new_build)"
 message="chore(release): $subject"
