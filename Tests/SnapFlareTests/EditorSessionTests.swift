@@ -11,6 +11,7 @@ import Testing
 @MainActor
 @Suite("EditorSession")
 struct EditorSessionTests {
+    private let english = Locale(identifier: "en")
     /// What the session asked of the window, and what the test lets the user answer.
     private final class Window {
         var closed = 0
@@ -172,7 +173,9 @@ struct EditorSessionTests {
     }
 
     private func localized(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: .snapflare)
+        String(
+            localized: String.LocalizationValue(key), bundle: .snapflare(matching: english),
+            locale: english)
     }
 
     private func key(_ characters: String, code: UInt16, command: Bool = true) -> EditorKeyEvent {
@@ -224,7 +227,10 @@ struct EditorSessionTests {
         h.session.copy()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(h.state.annotations.count == 1)
         #expect(!h.state.isBusy)
@@ -240,8 +246,11 @@ struct EditorSessionTests {
         h.session.copy()
         await h.session.exportTask?.value
 
-        let content = try #require(h.window.alerts.first?.content)
-        #expect(content == CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content)
+        let content = try #require(h.window.alerts.first?.content(in: english))
+        #expect(
+            content
+                == CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content(
+                    in: english))
         #expect(h.window.closed == 0)
         #expect(h.state.annotations.count == 1)
         #expect(!h.state.isBusy)
@@ -341,7 +350,7 @@ struct EditorSessionTests {
         h.session.save()
         await h.session.exportTask?.value
 
-        let content = try #require(h.window.alerts.first?.content)
+        let content = try #require(h.window.alerts.first?.content(in: english))
         #expect(content.title == localized("alert.saveFailed.title"))
         #expect(content.message.contains("Locked"))
         // Not allowed to write there: the alert says how to allow it.
@@ -362,7 +371,10 @@ struct EditorSessionTests {
         h.session.save()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(!h.state.isBusy)
     }
@@ -477,7 +489,10 @@ struct EditorSessionTests {
         h.session.copy()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(h.state.crop == crop)
     }
@@ -614,7 +629,10 @@ struct EditorSessionTests {
         h.session.copy()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(h.state.crop == chosen)
         h.state.undo()
@@ -633,7 +651,10 @@ struct EditorSessionTests {
         h.session.save()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(h.state.crop == chosen)
         h.state.undo()
@@ -754,7 +775,10 @@ struct EditorSessionTests {
         h.session.copy()
         await h.session.exportTask?.value
 
-        #expect(h.window.alerts.map(\.content) == [CaptureAlert.renderFailed.content])
+        #expect(
+            h.window.alerts.map { $0.content(in: english) } == [
+                CaptureAlert.renderFailed.content(in: english)
+            ])
         #expect(h.window.closed == 0)
         #expect(h.state.isDecorated)
         #expect(h.state.decorationStyle == style)

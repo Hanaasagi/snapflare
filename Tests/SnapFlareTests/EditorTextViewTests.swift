@@ -183,9 +183,13 @@ struct EditorTextViewTests {
 
     @Test("VoiceOver is told what it is, with the words of the catalog")
     func accessibility() {
-        let label = String(localized: "editor.text.a11y", bundle: .snapflare)
+        let english = Locale(identifier: "en")
+        let label = String(
+            localized: "editor.text.a11y", bundle: .snapflare(matching: english), locale: english)
         #expect(!label.isEmpty)
-        #expect(view().accessibilityLabel() == label)
+        let subject = view()
+        subject.locale = english
+        #expect(subject.accessibilityLabel() == label)
     }
 
     @Test("each view has a history of its own, which is not the window's")

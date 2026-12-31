@@ -19,8 +19,16 @@ enum EditorCloseAlert {
     }
 
     @MainActor
-    static var content: Content {
-        Content(
+    static var content: Content { content() }
+
+    /// The words in the user's language, or those of `locale` for a test.
+    @MainActor
+    static func content(in locale: Locale? = nil) -> Content {
+        let language = locale ?? LanguageStore.shared.snapshot.uiLocale
+        func text(_ key: String.LocalizationValue) -> String {
+            String(localized: key, bundle: .snapflare(matching: language), locale: language)
+        }
+        return Content(
             title: text("editor.close.title"), message: text("editor.close.message"),
             buttons: [
                 Button(title: text("editor.close.keep"), isDestructive: false),
@@ -50,9 +58,4 @@ enum EditorCloseAlert {
         }
     }
 
-    @MainActor
-    private static func text(_ key: String.LocalizationValue) -> String {
-        let locale = LanguageStore.shared.snapshot.uiLocale
-        return String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
-    }
 }

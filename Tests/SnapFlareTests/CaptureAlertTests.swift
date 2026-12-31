@@ -9,8 +9,11 @@ import Testing
 @MainActor
 @Suite("CaptureAlert")
 struct CaptureAlertTests {
+    private let english = Locale(identifier: "en")
     private func localized(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: .snapflare)
+        String(
+            localized: String.LocalizationValue(key), bundle: .snapflare(matching: english),
+            locale: english)
     }
 
     private func expectResolved(_ content: CaptureAlert.Content) {
@@ -25,7 +28,7 @@ struct CaptureAlertTests {
 
     @Test("the permission alert explains the permission and offers System Settings first")
     func permissionNeeded() {
-        let content = CaptureAlert.permissionNeeded.content
+        let content = CaptureAlert.permissionNeeded.content(in: english)
         expectResolved(content)
         #expect(content.message.contains(localized("permission.hint.denied")))
         #expect(content.message.contains(localized("permission.hint.restart")))
@@ -69,7 +72,7 @@ struct CaptureAlertTests {
         ]
 
         for alert in alerts {
-            #expect(alert.content.destructiveButton == nil, "\(alert)")
+            #expect(alert.content(in: english).destructiveButton == nil, "\(alert)")
         }
     }
 
@@ -87,7 +90,8 @@ struct CaptureAlertTests {
 
     @Test("a missing display gets its own explanation")
     func displayGone() {
-        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.displayNotFound).content
+        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.displayNotFound).content(
+            in: english)
         expectResolved(content)
         #expect(content.title == localized("alert.captureFailed.title"))
         #expect(content.message == localized("alert.captureFailed.displayGone"))
@@ -96,7 +100,8 @@ struct CaptureAlertTests {
 
     @Test("a window that is gone gets its own explanation, under the same title")
     func windowGone() {
-        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.windowNotFound).content
+        let content = CaptureAlert.captureFailed(CaptureEngine.Failure.windowNotFound).content(
+            in: english)
         expectResolved(content)
         #expect(content.title == localized("alert.captureFailed.title"))
         #expect(content.message == localized("alert.captureFailed.windowGone"))
@@ -105,7 +110,8 @@ struct CaptureAlertTests {
 
     @Test("a clipboard failure says the copy failed")
     func clipboardFailure() {
-        let content = CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content
+        let content = CaptureAlert.captureFailed(ClipboardWriter.Failure.writeFailed).content(
+            in: english)
         expectResolved(content)
         #expect(content.title == localized("alert.clipboardFailed.title"))
         #expect(content.message == localized("alert.clipboardFailed.message"))
@@ -119,7 +125,7 @@ struct CaptureAlertTests {
             (ScrollFailure.captureKeepsFailing, "alert.scrollFailed.captureFailing"),
         ])
     func scrollFailure(failure: ScrollFailure, key: String) {
-        let content = CaptureAlert.captureFailed(failure).content
+        let content = CaptureAlert.captureFailed(failure).content(in: english)
 
         expectResolved(content)
         #expect(!content.message.hasPrefix("alert."))
@@ -131,7 +137,7 @@ struct CaptureAlertTests {
     @Test("the three explanations of a scrolling capture differ from each other")
     func scrollFailuresDiffer() {
         let messages = [ScrollFailure.displayChanged, .areaUnusable, .captureKeepsFailing]
-            .map { CaptureAlert.captureFailed($0).content.message }
+            .map { CaptureAlert.captureFailed($0).content(in: english).message }
 
         #expect(Set(messages).count == 3)
     }
@@ -141,7 +147,7 @@ struct CaptureAlertTests {
         struct Boom: LocalizedError {
             var errorDescription: String? { "boom happened" }
         }
-        let content = CaptureAlert.captureFailed(Boom()).content
+        let content = CaptureAlert.captureFailed(Boom()).content(in: english)
         #expect(content.title == localized("alert.captureFailed.title"))
         #expect(content.message == "boom happened")
     }
@@ -153,7 +159,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: cause)
 
-        let content = CaptureAlert.saveFailed(failure).content
+        let content = CaptureAlert.saveFailed(failure).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.saveFailed.title"))
@@ -172,7 +178,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: CocoaError(.fileWriteNoPermission))
 
-        let content = CaptureAlert.saveFailed(failure).content
+        let content = CaptureAlert.saveFailed(failure).content(in: english)
 
         expectResolved(content)
         #expect(content.message.hasSuffix(localized("alert.saveFailed.permissionHint")))
@@ -180,7 +186,7 @@ struct CaptureAlertTests {
 
     @Test("the registration failure names the shortcut and offers a retry first")
     func hotKeyUnavailable() {
-        let content = CaptureAlert.hotKeyUnavailable(.fullScreen).content
+        let content = CaptureAlert.hotKeyUnavailable(.fullScreen).content(in: english)
         expectResolved(content)
         #expect(content.title.contains("⌃⌥D"))
         #expect(
@@ -191,7 +197,7 @@ struct CaptureAlertTests {
 
     @Test("the system conflict names the shortcut and only needs an acknowledgement")
     func hotKeyTakenBySystem() {
-        let content = CaptureAlert.hotKeyTakenBySystem(.fullScreen).content
+        let content = CaptureAlert.hotKeyTakenBySystem(.fullScreen).content(in: english)
         expectResolved(content)
         #expect(content.title.contains("⌃⌥D"))
         #expect(content.buttons == [localized("alert.button.ok")])
@@ -202,8 +208,9 @@ struct CaptureAlertTests {
         // A key with no name in a US layout reads "Key 124" there: the user chose it in Settings.
         let arrow = HotKeyBinding(keyCode: 124, modifiers: [.control, .option])
 
-        let unavailable = CaptureAlert.hotKeyUnavailable(arrow, shortcut: "⌃⌥→").content
-        let taken = CaptureAlert.hotKeyTakenBySystem(arrow, shortcut: "⌃⌥→").content
+        let unavailable = CaptureAlert.hotKeyUnavailable(arrow, shortcut: "⌃⌥→").content(
+            in: english)
+        let taken = CaptureAlert.hotKeyTakenBySystem(arrow, shortcut: "⌃⌥→").content(in: english)
 
         #expect(unavailable.title.contains("⌃⌥→"))
         #expect(!unavailable.title.contains("Key 124"))
@@ -215,8 +222,10 @@ struct CaptureAlertTests {
     func hotKeyAlertsFallBack() {
         let arrow = HotKeyBinding(keyCode: 124, modifiers: [.control, .option])
 
-        #expect(CaptureAlert.hotKeyUnavailable(arrow).content.title.contains("Key 124"))
-        #expect(CaptureAlert.hotKeyTakenBySystem(arrow).content.title.contains("Key 124"))
+        #expect(
+            CaptureAlert.hotKeyUnavailable(arrow).content(in: english).title.contains("Key 124"))
+        #expect(
+            CaptureAlert.hotKeyTakenBySystem(arrow).content(in: english).title.contains("Key 124"))
     }
 
     @Test("a failed drag-out gives the system's description of the error and needs only an OK")
@@ -225,7 +234,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.dragFailed(Boom()).content
+        let content = CaptureAlert.dragFailed(Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.dragFailed.title"))
@@ -243,7 +252,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.recentFailed(Boom()).content
+        let content = CaptureAlert.recentFailed(Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.recentFailed.title"))
@@ -260,7 +269,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.recentCopyFailed(Boom()).content
+        let content = CaptureAlert.recentCopyFailed(Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.clipboardFailed.title"))
@@ -278,7 +287,7 @@ struct CaptureAlertTests {
         }
         let file = URL(fileURLWithPath: "/Users/tester/Desktop/Shot 1.png")
 
-        let content = CaptureAlert.trashFailed(file: file, error: Boom()).content
+        let content = CaptureAlert.trashFailed(file: file, error: Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.trashFailed.title"))
@@ -294,7 +303,7 @@ struct CaptureAlertTests {
 
     @Test("an image that cannot be drawn says so, and that trying again may work")
     func renderFailed() {
-        let content = CaptureAlert.renderFailed.content
+        let content = CaptureAlert.renderFailed.content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.renderFailed.title"))
@@ -309,7 +318,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: cause)
 
-        let content = CaptureAlert.editorSaveFailed(failure).content
+        let content = CaptureAlert.editorSaveFailed(failure).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.saveFailed.title"))
@@ -328,7 +337,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: CocoaError(.fileWriteNoPermission))
 
-        let content = CaptureAlert.editorSaveFailed(failure).content
+        let content = CaptureAlert.editorSaveFailed(failure).content(in: english)
 
         expectResolved(content)
         #expect(content.message.hasSuffix(localized("alert.saveFailed.permissionHint")))
@@ -340,7 +349,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.editFailed(Boom()).content
+        let content = CaptureAlert.editFailed(Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.editFailed.title"))
@@ -356,7 +365,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.recentPinFailed(Boom()).content
+        let content = CaptureAlert.recentPinFailed(Boom()).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.recentPinFailed.title"))
@@ -372,17 +381,17 @@ struct CaptureAlertTests {
 
     @Test("keeping fewer days asks first: Delete is the default button and Cancel is the last one")
     func shortenRetention() {
-        let content = CaptureAlert.shortenRetention(days: 3, count: 5).content
+        let content = CaptureAlert.shortenRetention(days: 3, count: 5).content(in: english)
 
         expectResolved(content)
         #expect(
             content.title
                 == SettingsText.shortenTitle(
-                    days: 3, locale: LanguageStore.shared.snapshot.uiLocale))
+                    days: 3, locale: english))
         #expect(
             content.message
                 == SettingsText.shortenMessage(
-                    count: 5, locale: LanguageStore.shared.snapshot.uiLocale))
+                    count: 5, locale: english))
         #expect(content.title.contains("3"))
         #expect(content.message.contains("5"))
         #expect(
@@ -395,14 +404,14 @@ struct CaptureAlertTests {
     @Test(
         "clearing the recent screenshots asks first: Clear is the default button, Cancel the last")
     func clearRecents() {
-        let content = CaptureAlert.clearRecents(count: 5).content
+        let content = CaptureAlert.clearRecents(count: 5).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.clearRecents.title"))
         #expect(
             content.message
                 == SettingsText.clearMessage(
-                    count: 5, locale: LanguageStore.shared.snapshot.uiLocale))
+                    count: 5, locale: english))
         #expect(content.message.contains("5"))
         #expect(
             content.buttons == [
@@ -413,8 +422,8 @@ struct CaptureAlertTests {
 
     @Test("the question about clearing is not the one about fewer days")
     func clearRecentsIsItsOwnQuestion() {
-        let clear = CaptureAlert.clearRecents(count: 5).content
-        let shorten = CaptureAlert.shortenRetention(days: 3, count: 5).content
+        let clear = CaptureAlert.clearRecents(count: 5).content(in: english)
+        let shorten = CaptureAlert.shortenRetention(days: 3, count: 5).content(in: english)
 
         #expect(clear.title != shorten.title)
         #expect(clear.message != shorten.message)
@@ -423,10 +432,14 @@ struct CaptureAlertTests {
 
     @Test("clearing and shortening are destructive; informative alerts are not")
     func destructive() {
-        #expect(CaptureAlert.clearRecents(count: 5).content.destructiveButton == 0)
-        #expect(CaptureAlert.shortenRetention(days: 3, count: 5).content.destructiveButton == 0)
-        #expect(CaptureAlert.permissionNeeded.content.destructiveButton == nil)
-        #expect(CaptureAlert.renderFailed.content.destructiveButton == nil)
-        #expect(CaptureAlert.hotKeyUnavailable(.fullScreen).content.destructiveButton == nil)
+        #expect(CaptureAlert.clearRecents(count: 5).content(in: english).destructiveButton == 0)
+        #expect(
+            CaptureAlert.shortenRetention(days: 3, count: 5).content(in: english).destructiveButton
+                == 0)
+        #expect(CaptureAlert.permissionNeeded.content(in: english).destructiveButton == nil)
+        #expect(CaptureAlert.renderFailed.content(in: english).destructiveButton == nil)
+        #expect(
+            CaptureAlert.hotKeyUnavailable(.fullScreen).content(in: english).destructiveButton
+                == nil)
     }
 }

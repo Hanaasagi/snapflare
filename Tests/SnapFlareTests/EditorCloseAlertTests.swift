@@ -9,13 +9,16 @@ import Testing
 @MainActor
 @Suite("EditorCloseAlert")
 struct EditorCloseAlertTests {
+    private let english = Locale(identifier: "en")
     private func localized(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: .snapflare)
+        String(
+            localized: String.LocalizationValue(key), bundle: .snapflare(matching: english),
+            locale: english)
     }
 
     @Test("it asks to discard the annotations, and says they have not been copied or saved")
     func texts() {
-        let content = EditorCloseAlert.content
+        let content = EditorCloseAlert.content(in: english)
 
         #expect(content.title == localized("editor.close.title"))
         #expect(content.message == localized("editor.close.message"))
@@ -27,7 +30,7 @@ struct EditorCloseAlertTests {
 
     @Test("Keep Editing is the first button, which Return presses; Discard is destructive")
     func buttons() {
-        let buttons = EditorCloseAlert.content.buttons
+        let buttons = EditorCloseAlert.content(in: english).buttons
 
         #expect(
             buttons.map(\.title) == [

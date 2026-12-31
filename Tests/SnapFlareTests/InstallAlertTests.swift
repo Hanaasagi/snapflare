@@ -10,8 +10,11 @@ import Testing
 @MainActor
 @Suite("InstallAlert")
 struct InstallAlertTests {
+    private let english = Locale(identifier: "en")
     private func localized(_ key: String) -> String {
-        String(localized: String.LocalizationValue(key), bundle: .snapflare)
+        String(
+            localized: String.LocalizationValue(key), bundle: .snapflare(matching: english),
+            locale: english)
     }
 
     private func expectResolved(_ content: CaptureAlert.Content) {
@@ -30,13 +33,13 @@ struct InstallAlertTests {
         ]
 
         for alert in alerts {
-            #expect(alert.content.destructiveButton == nil, "\(alert)")
+            #expect(alert.content(in: english).destructiveButton == nil, "\(alert)")
         }
     }
 
     @Test("from an image, the question says the image will go away, and offers to move first")
     func askFromAnImage() {
-        let content = InstallAlert.askToMove(.mountedReadOnly).content
+        let content = InstallAlert.askToMove(.mountedReadOnly).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("install.move.title"))
@@ -50,25 +53,28 @@ struct InstallAlertTests {
 
     @Test("from the made-up place, the question says that the place is temporary")
     func askFromTheMadeUpPlace() {
-        let content = InstallAlert.askToMove(.translocated).content
+        let content = InstallAlert.askToMove(.translocated).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("install.move.title"))
         #expect(content.message == localized("install.move.message.translocated"))
-        #expect(content.message != InstallAlert.askToMove(.mountedReadOnly).content.message)
+        #expect(
+            content.message != InstallAlert.askToMove(.mountedReadOnly).content(in: english).message
+        )
     }
 
     @Test("the button that moves is the first, which is the default one")
     func moveIsTheFirstButton() {
         #expect(InstallAlert.moveButton == 0)
         #expect(
-            InstallAlert.askToMove(.mountedReadOnly).content.buttons[InstallAlert.moveButton]
+            InstallAlert.askToMove(.mountedReadOnly).content(in: english).buttons[
+                InstallAlert.moveButton]
                 == localized("install.move.button.move"))
     }
 
     @Test("a folder that cannot be written to is explained, and the user is told what to do")
     func notWritable() {
-        let content = InstallAlert.failed(.notWritable).content
+        let content = InstallAlert.failed(.notWritable).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("install.move.fail.title"))
@@ -79,7 +85,7 @@ struct InstallAlertTests {
 
     @Test("a newer copy in Applications is named by its version")
     func newerInstalled() {
-        let content = InstallAlert.failed(.newerInstalled(version: "2.5.1")).content
+        let content = InstallAlert.failed(.newerInstalled(version: "2.5.1")).content(in: english)
 
         expectResolved(content)
         #expect(
@@ -90,7 +96,7 @@ struct InstallAlertTests {
 
     @Test("a copy that failed gives the reason of the system")
     func copyFailed() {
-        let content = InstallAlert.failed(.copyFailed(reason: "No space left")).content
+        let content = InstallAlert.failed(.copyFailed(reason: "No space left")).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("install.move.fail.title"))
@@ -102,7 +108,7 @@ struct InstallAlertTests {
 
     @Test("a signature that did not pass says that nothing was replaced")
     func signatureInvalid() {
-        let content = InstallAlert.failed(.signatureInvalid).content
+        let content = InstallAlert.failed(.signatureInvalid).content(in: english)
 
         expectResolved(content)
         #expect(content.message == localized("install.move.fail.verify"))
@@ -111,7 +117,7 @@ struct InstallAlertTests {
 
     @Test("a copy that could not be opened says it is in Applications, with the reason")
     func openFailed() {
-        let content = InstallAlert.openFailed(reason: "damaged").content
+        let content = InstallAlert.openFailed(reason: "damaged").content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("install.move.fail.open.title"))
@@ -129,7 +135,7 @@ struct InstallAlertTests {
             .signatureInvalid,
         ]
 
-        let messages = Set(failures.map { InstallAlert.failed($0).content.message })
+        let messages = Set(failures.map { InstallAlert.failed($0).content(in: english).message })
 
         #expect(messages.count == failures.count)
     }

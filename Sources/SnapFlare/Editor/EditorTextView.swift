@@ -35,6 +35,12 @@ final class EditorTextView: NSTextView {
     private let history = UndoManager()
     private var look: AnnotationStyle
 
+    /// The language the accessibility label speaks. Defaults to the app language; a test pins a
+    /// locale of its own, as the other event views do (F-025).
+    var locale: Locale = LanguageStore.shared.snapshot.uiLocale {
+        didSet { updateAccessibilityLabel() }
+    }
+
     init(text: String, style: AnnotationStyle) {
         look = style
         let storage = NSTextStorage(string: text)
@@ -74,11 +80,14 @@ final class EditorTextView: NSTextView {
             writingToolsBehavior = .none
         }
 
-        setAccessibilityLabel(
-            String(
-                localized: "editor.text.a11y",
-                bundle: .snapflare(matching: LanguageStore.shared.snapshot.uiLocale)))
+        updateAccessibilityLabel()
         showLook()
+    }
+
+    /// Tells VoiceOver what the view is, in `locale`.
+    private func updateAccessibilityLabel() {
+        setAccessibilityLabel(
+            String(localized: "editor.text.a11y", bundle: .snapflare(matching: locale)))
     }
 
     @available(*, unavailable)

@@ -298,8 +298,13 @@ struct EditorCanvasTextTests {
         start(h, "Hi")
         let view = try #require(h.textViews.first)
         #expect(!h.canvas.isAccessibilityElement())
+        let english = Locale(identifier: "en")
+        view.locale = english
         #expect(
-            view.accessibilityLabel() == String(localized: "editor.text.a11y", bundle: .snapflare))
+            view.accessibilityLabel()
+                == String(
+                    localized: "editor.text.a11y", bundle: .snapflare(matching: english),
+                    locale: english))
 
         h.state.endTextEditing()
         #expect(h.canvas.isAccessibilityElement())

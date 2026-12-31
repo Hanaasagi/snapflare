@@ -3,10 +3,13 @@ import Foundation
 /// The alerts of the capture flow.
 ///
 /// `content` is plain text so it can be tested. How it is put on screen is a separate choice,
-/// made where the alert is raised: a system dialog (`SystemAlert`) when the app has no window of
-/// its own on screen, the centered-icon card (`IconAlertPanel`) for the permission alert, a sheet
+/// made where it is raised: a system dialog (`SystemAlert`) when the app has no window of its
+/// own on screen, the centered-icon card (`IconAlertPanel`) for the permission alert, a sheet
 /// on the settings window (`SheetAlert`) for the questions asked there. They are one-off
 /// interactions, and the capture path itself stays fast.
+///
+/// Every factory takes an optional `locale`: nil is the language the app speaks now, and a test
+/// pins a locale of its own so the words do not depend on the system language of the machine.
 enum CaptureAlert {
     struct Content: Equatable {
         let title: String
@@ -73,108 +76,117 @@ enum CaptureAlert {
     case settingsFailed
 
     @MainActor
-    var content: Content {
+    var content: Content { content() }
+
+    /// The words of this alert in the user's language, or those of `locale` for a test.
+    @MainActor
+    func content(in locale: Locale? = nil) -> Content {
+        let language = locale ?? Self.locale
+        func text(_ key: String.LocalizationValue) -> String {
+            String(localized: key, bundle: .snapflare(matching: language), locale: language)
+        }
         switch self {
         case .permissionNeeded:
-            return Self.permissionContent()
+            return Self.permissionContent(locale: language)
         case .captureFailed(let error):
-            return Self.failureContent(for: error)
+            return Self.failureContent(for: error, locale: language)
         case .saveFailed(let failure):
-            return Self.saveFailureContent(for: failure)
+            return Self.saveFailureContent(for: failure, locale: language)
         case .dragFailed(let error):
             return Content(
-                title: Self.text("alert.dragFailed.title"),
+                title: text("alert.dragFailed.title"),
                 message: String(
-                    format: Self.text("alert.dragFailed.message"), error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                    format: text("alert.dragFailed.message"), error.localizedDescription),
+                buttons: [text("alert.button.ok")]
             )
         case .recentFailed(let error):
             return Content(
-                title: Self.text("alert.recentFailed.title"),
+                title: text("alert.recentFailed.title"),
                 message: String(
-                    format: Self.text("alert.recentFailed.message"), error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                    format: text("alert.recentFailed.message"), error.localizedDescription),
+                buttons: [text("alert.button.ok")]
             )
         case .recentCopyFailed(let error):
             return Content(
-                title: Self.text("alert.clipboardFailed.title"),
+                title: text("alert.clipboardFailed.title"),
                 message: String(
-                    format: Self.text("alert.recentCopyFailed.message"),
+                    format: text("alert.recentCopyFailed.message"),
                     error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                buttons: [text("alert.button.ok")]
             )
         case .trashFailed(let file, let error):
             return Content(
-                title: Self.text("alert.trashFailed.title"),
+                title: text("alert.trashFailed.title"),
                 message: String(
-                    format: Self.text("alert.trashFailed.message"), file.lastPathComponent,
+                    format: text("alert.trashFailed.message"), file.lastPathComponent,
                     error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                buttons: [text("alert.button.ok")]
             )
         case .renderFailed:
             return Content(
-                title: Self.text("alert.renderFailed.title"),
-                message: Self.text("alert.renderFailed.message"),
-                buttons: [Self.text("alert.button.ok")]
+                title: text("alert.renderFailed.title"),
+                message: text("alert.renderFailed.message"),
+                buttons: [text("alert.button.ok")]
             )
         case .editorSaveFailed(let failure):
-            return Self.saveFailureContent(for: failure, message: "editor.saveFailed.message")
+            return Self.saveFailureContent(
+                for: failure, message: "editor.saveFailed.message", locale: language)
         case .editFailed(let error):
             return Content(
-                title: Self.text("alert.editFailed.title"),
+                title: text("alert.editFailed.title"),
                 message: String(
-                    format: Self.text("alert.recentCopyFailed.message"),
+                    format: text("alert.recentCopyFailed.message"),
                     error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                buttons: [text("alert.button.ok")]
             )
         case .recentPinFailed(let error):
             return Content(
-                title: Self.text("alert.recentPinFailed.title"),
+                title: text("alert.recentPinFailed.title"),
                 message: String(
-                    format: Self.text("alert.recentCopyFailed.message"),
+                    format: text("alert.recentCopyFailed.message"),
                     error.localizedDescription),
-                buttons: [Self.text("alert.button.ok")]
+                buttons: [text("alert.button.ok")]
             )
         case .shortenRetention(let days, let count):
             return Content(
-                title: SettingsText.shortenTitle(days: days, locale: Self.locale),
-                message: SettingsText.shortenMessage(count: count, locale: Self.locale),
+                title: SettingsText.shortenTitle(days: days, locale: language),
+                message: SettingsText.shortenMessage(count: count, locale: language),
                 buttons: [
-                    Self.text("alert.shortenRetention.delete"), Self.text("alert.button.cancel"),
+                    text("alert.shortenRetention.delete"), text("alert.button.cancel"),
                 ],
                 destructiveButton: 0
             )
         case .clearRecents(let count):
             return Content(
-                title: Self.text("alert.clearRecents.title"),
-                message: SettingsText.clearMessage(count: count, locale: Self.locale),
+                title: text("alert.clearRecents.title"),
+                message: SettingsText.clearMessage(count: count, locale: language),
                 buttons: [
-                    Self.text("alert.clearRecents.clear"), Self.text("alert.button.cancel"),
+                    text("alert.clearRecents.clear"), text("alert.button.cancel"),
                 ],
                 destructiveButton: 0
             )
         case .hotKeyUnavailable(let binding, let shortcut):
             return Content(
                 title: String(
-                    format: Self.text("alert.hotKeyUnavailable.title"),
+                    format: text("alert.hotKeyUnavailable.title"),
                     shortcut ?? binding.displayString),
-                message: Self.text("alert.hotKeyUnavailable.message"),
-                buttons: [Self.text("alert.button.tryAgain"), Self.text("alert.button.notNow")]
+                message: text("alert.hotKeyUnavailable.message"),
+                buttons: [text("alert.button.tryAgain"), text("alert.button.notNow")]
             )
         case .hotKeyTakenBySystem(let binding, let shortcut):
             return Content(
                 title: String(
-                    format: Self.text("alert.hotKeyTaken.title"),
+                    format: text("alert.hotKeyTaken.title"),
                     shortcut ?? binding.displayString),
-                message: Self.text("alert.hotKeyTaken.message"),
-                buttons: [Self.text("alert.button.ok")]
+                message: text("alert.hotKeyTaken.message"),
+                buttons: [text("alert.button.ok")]
             )
         case .settingsTooNew:
-            return Self.settingsContent(.tooNew)
+            return Self.settingsContent(.tooNew, locale: language)
         case .settingsLocked:
-            return Self.settingsContent(.needsLock)
+            return Self.settingsContent(.needsLock, locale: language)
         case .settingsFailed:
-            return Self.settingsContent(.failed)
+            return Self.settingsContent(.failed, locale: language)
         }
     }
 
@@ -221,7 +233,10 @@ enum CaptureAlert {
     }
 
     @MainActor
-    private static func failureContent(for error: Error) -> Content {
+    private static func failureContent(for error: Error, locale: Locale) -> Content {
+        func text(_ key: String.LocalizationValue) -> String {
+            String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
+        }
         let ok = [text("alert.button.ok")]
         if error as? CaptureEngine.Failure == .displayNotFound {
             return Content(
@@ -258,8 +273,13 @@ enum CaptureAlert {
     /// in whether the screenshot is on the clipboard.
     @MainActor
     private static func saveFailureContent(
-        for failure: SaveFailure, message key: String.LocalizationValue = "alert.saveFailed.message"
+        for failure: SaveFailure,
+        message key: String.LocalizationValue = "alert.saveFailed.message",
+        locale: Locale
     ) -> Content {
+        func text(_ key: String.LocalizationValue) -> String {
+            String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
+        }
         var message = String(
             format: text(key), failure.folderName, failure.underlying.localizedDescription)
         if failure.isPermissionDenied {
@@ -274,11 +294,6 @@ enum CaptureAlert {
     /// (F-009, ADR-057).
     @MainActor
     private static var locale: Locale { LanguageStore.shared.snapshot.uiLocale }
-
-    @MainActor
-    private static func text(_ key: String.LocalizationValue) -> String {
-        String(localized: key, bundle: .snapflare(matching: locale), locale: locale)
-    }
 }
 
 extension CaptureAlert {
