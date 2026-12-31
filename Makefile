@@ -6,7 +6,7 @@ WARN_FLAGS := -Xswiftc -warnings-as-errors
 BUNDLE_ID := io.github.hanaasagi.snapflare
 
 .PHONY: help build build-release test run app install dmg lint format check clean \
-	reset-permission reset-guide reset-all
+	reset-permission reset-guide reset-all bump
 
 help:
 	@printf '%s\n' \
@@ -23,7 +23,8 @@ help:
 		'make clean            Remove SwiftPM build artifacts' \
 		'make reset-permission Take the Screen Recording permission back from the app (tccutil)' \
 		'make reset-guide      Make the app forget it showed the permission guide (defaults delete)' \
-		'make reset-all        Full factory reset of everything the app keeps for this user (quit first)'
+		'make reset-all        Full factory reset of everything the app keeps for this user (quit first)' \
+		'make bump -- --minor  Bump the version (major/minor/patch/build/X.Y.Z), commit and tag; --dry-run to preview'
 
 build:
 	swift build $(WARN_FLAGS)
@@ -86,3 +87,13 @@ reset-guide:
 # user saved, and does not remove the installed app. Supersedes reset-permission and reset-guide.
 reset-all:
 	scripts/reset-all.sh
+
+# `make bump -- --minor` forwards the flags after `--` to scripts/bump-version.sh. The extra goals
+# (e.g. --minor, --dry-run) are declared as no-ops so make does not try to build them; the `--` ends
+# make's own options, so the flags reach the script. An explicit release step: bump, then `make dmg`.
+ifneq (,$(filter bump,$(MAKECMDGOALS)))
+  BUMP_ARGS := $(filter-out bump,$(MAKECMDGOALS))
+  $(foreach arg,$(BUMP_ARGS),$(eval $(arg):;@:))
+endif
+bump:
+	@scripts/bump-version.sh $(BUMP_ARGS)
