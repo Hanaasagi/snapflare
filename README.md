@@ -1,87 +1,96 @@
-# SnapFlare
+<p align="center">
+  <img src="Resources/README/icon.png" width="120" alt="">
+</p>
 
-Screenshot utility for macOS 14+ that runs in the background, with no icon in the menu bar or in the Dock, built with SwiftUI and Swift Package Manager.
+<h1 align="center">SnapFlare</h1>
 
-## Requirements
+<p align="center">
+  SnapFlare is a native macOS app for capturing scrolling pages, annotating screenshots in place, and pinning images above other windows.
+</p>
 
-- macOS 14.0+
-- Swift 6.0+ (Xcode 16+)
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="#build-from-source">Build from source</a>
+</p>
 
-## Project layout
+![Quick Edit with the arrow tool selected](Resources/README/quick-edit.png)
 
-```
-Package.swift
-Sources/SnapFlare/          # Library target with all app code (App, Core, Editor, Intelligence, Tools, Views, Models, Services, Utils, Resources)
-Sources/SnapFlareLauncher/  # Executable target that only starts the app (main.swift)
-Tests/SnapFlareTests/       # Unit tests
-Resources/                  # Packaging / design assets
-scripts/                    # Build, signing and installer-image helpers
-```
+## Take a screenshot
 
-## Build & run
+Click the SnapFlare icon in the menu bar or use a keyboard shortcut. By default, SnapFlare copies each screenshot to the clipboard and saves it as a PNG. Click the thumbnail to open the editor, or drag it into another app.
 
-```bash
-swift build
-swift run SnapFlare
-```
+| Capture mode | How to use it |
+| --- | --- |
+| Region | Press **⌃⌥A** and drag to select an area. |
+| Window | Press **⌃⌥A**, move the pointer over a window, and click when its outline appears. |
+| Full screen | Press **⌃⌥D** to capture the entire display under the pointer. |
+| Scrolling | Press **⌃⌥A**, then **Space**. Select the part of the page that scrolls, then scroll through it. SnapFlare stitches the screenshots into one tall image. |
 
-`swift run` is fine for quick checks, but macOS grants the Screen Recording permission per app, and a bare executable is usually attributed to the terminal that launched it. To test the real app, build a signed bundle:
+Use the magnifier to line up edges as you select an area. Press **C** to copy the color under the pointer, **F** to switch color formats, or **R** to cycle through aspect ratios.
 
-```bash
-scripts/setup-signing.sh   # once: creates a local self-signed code-signing identity
-make app                   # builds and signs .build/app/SnapFlare.app
+You can change the default shortcuts in **Settings → Shortcuts**.
+
+## Quick Edit
+
+To annotate a screenshot before saving it, turn on **Quick edit after capture** in **Settings → General**. When you capture a region, a window, or an entire display, you can adjust the selection, draw arrows, or obscure sensitive information right on the screen. Click **✓** to copy and save the screenshot.
+
+If you only need a temporary reference, click **Pin to Screen**. The annotated screenshot stays in place. SnapFlare leaves your clipboard unchanged and skips saving the image to disk or adding it to your history.
+
+## Screenshot editor
+
+Click a thumbnail to open the editor in a separate window. You can also select an image in **Recent screenshots** and press **E**. Zoom in to make precise edits, crop the image, then copy the edited screenshot or save it as a new PNG. The original stays in **Recent screenshots**.
+
+![Numbered arrows in the editor point to the shortcut settings for window and scrolling captures](Resources/README/editor-en.png)
+
+The following tools are available in both Quick Edit and the screenshot editor.
+
+| Tool | How to use it |
+| --- | --- |
+| Select | Move or resize an annotation. |
+| Arrow, Line, Rectangle, Ellipse | Point out details or outline an area. Drag the middle handle of an arrow to bend it. |
+| Pen, Text | Draw freehand or add a note. |
+| Step Counter | Click to place a number or drag to draw a numbered arrow. Each new step gets the next number. |
+| Spotlight | Draw boxes around one or more areas to dim everything else. |
+| Mosaic | Brush over details to pixelate or blur them. |
+| Smart Mosaic | Use on-device text recognition to mask phone numbers, email addresses, and other sensitive information. Check for anything it missed before sharing. |
+| QR codes | Read a QR code in a screenshot, copy its contents, or open a link. |
+| Watermark | Repeat text across the image and adjust its color, opacity, and spacing. |
+
+## Pin to Screen
+
+Click **Pin to Screen** in Quick Edit or on a thumbnail, or select an image in **Recent screenshots** and press **P**. The screenshot floats above other windows and stays visible when you switch desktops.
+
+<img src="Resources/README/pin.png" width="616" alt="Pinned chart with the Drag out button at the bottom">
+
+- Drag the screenshot to move it. Pinch or drag a corner to resize it.
+- Hold **Option** and drag the screenshot into another app to share a copy. The pinned image stays in place.
+- Right-click the image and choose **Actual Size** or **Unpin**. Quitting SnapFlare closes all pinned images.
+
+## Recent screenshots
+
+Press **⌃⌥R** to open **Recent screenshots**. Use the left and right arrow keys to browse. Press **Space** to preview, **Return** to copy, **E** to edit, or **P** to pin.
+
+By default, SnapFlare keeps local copies for up to seven days, with a 1 GB storage limit. In **Settings → Save & History**, you can choose where to save screenshots and how long to keep these copies.
+
+Automatic cleanup removes only the local copies. **Manually deleting a screenshot or clearing your history also moves the corresponding PNG files to the Trash.**
+
+## Build from source
+
+You’ll need macOS 14 or later, a full installation of Xcode, and Swift 6.0 or later.
+
+```sh
+git clone https://github.com/Hanaasagi/snapflare.git
+cd snapflare
+scripts/setup-signing.sh
+make app
 open .build/app/SnapFlare.app
 ```
 
-SnapFlare has no window when it starts: a short notice at the top of the screen says that it is running, and then the app waits for its shortcuts. Run `open` again (or open SnapFlare from Spotlight or Finder) while it runs to get to Settings.
+Run the [signing script](scripts/setup-signing.sh) only once, before your first build. It imports a local signing certificate and private key into your login keychain. Reusing the same signing identity helps macOS remember your Screen Recording permission across builds.
 
-Only one SnapFlare runs at a time, whichever copy it is. A second copy that is started while one runs shows a notice for about four seconds, "Another copy of SnapFlare is already running" and what to do about it (with the process number of the copy that runs, "pid: 4321", when it is known), and then quits; it does not take over the shortcuts. To run another copy, quit the first one (Settings, General, Quit SnapFlare) and open the other.
+On first launch, follow the prompts to allow **Screen Recording** in System Settings. To open Settings while SnapFlare is running, open the app again. This works even if you’ve hidden the menu bar icon.
 
-To keep SnapFlare with your other apps, run `make install`: it builds and signs the app and copies it to `/Applications`, where Spotlight and Finder find it. It replaces the copy that is there, and it stops if that copy is running, so quit SnapFlare first (Settings, General, Quit). `INSTALL_DIR="$HOME/Applications" make install` installs for this user only, and `CONFIG=release make install` installs a release build. It warns about other copies of SnapFlare on the Mac, as macOS may open or list any of them in place of the installed one.
-
-Always sign with the same identity. An ad-hoc signature (`SNAPFLARE_SIGN_IDENTITY=- make app`) changes with every build, so macOS asks for the permission again after each rebuild; with the same identity it keeps the permission through an install.
-
-To try the first run again, quit SnapFlare and run `make reset-permission reset-guide`: the first takes the Screen Recording permission back from the app (`tccutil reset ScreenCapture`), and the second makes it forget that it has shown the permission guide (`defaults delete`, `permissionGuideShown`), so that the guide opens at the next start. They change what this Mac keeps for the app that `make app` builds, and nothing else.
-
-`make dmg` builds a release app and puts it in an installer disk image, `.build/dmg/SnapFlare-<version>.dmg`: the app, a link to the Applications folder, and a picture with an arrow between them and no words. In Finder the file wears the app icon, not the generic icon of disk images; the icon stays with the file on this Mac, and a download or an upload does not carry it. It needs [`uv`](https://docs.astral.sh/uv/), which fetches `dmgbuild` for the run and installs nothing, and it reads the image back before it keeps it. Like `make app`, it replaces `.build/app`. The image is not signed or notarized, so it is for this Mac. SnapFlare run from the image, or from the temporary place macOS makes up for an app that came from the internet, asks whether to move itself to Applications; **Move to Applications** copies it there, checks the signature of the copy, opens the copy and quits. It replaces an older SnapFlare in Applications, never a newer one, and when the copy cannot be made it says why and goes on running. Anywhere else, `.build/app` and Downloads included, it stays quiet.
-
-On macOS 26 and later, a build by SwiftPM records the minimum macOS version where Xcode would record the SDK version, and macOS draws such an app in the compatibility look it keeps for older apps: smaller window buttons, a shorter title bar. `SNAPFLARE_LINK_SDK=1 make app` records the SDK the app was built with, so its windows look like those of an app built in Xcode.
-
-## Usage
-
-SnapFlare has four captures. Two have a shortcut from the start, which you can change in Settings; the region capture also reaches the other two, and they can have a shortcut of their own too:
-
-- **⌃⌥A** captures a region. The screen freezes and dims; drag out a rectangle and let go. Rest the mouse on a window for a moment and that window lights up, with the rest of the screen as dim as it was: click it, without dragging, to capture that window alone, with transparent corners and no shadow; press and drag from it, as from anywhere else, to capture a region. Esc or a right click gives up. Before you press the mouse button, Space switches to a scrolling capture, which has no window to click, and Space again switches back; Space does nothing while the button is down.
-- **⌃⌥D** captures the display under the mouse at once.
-- **Window capture** is the click on a window of the region capture, and has no shortcut until you record one in Settings. A shortcut of its own starts a capture that highlights the window under the mouse at once, without waiting for the mouse to rest; click it to capture that window alone. Esc or a right click gives up.
-- **Scrolling capture** captures a page that scrolls, as one tall picture. Press ⌃⌥A and then Space: a hint at the top of the screen says that the rectangle you drag out is for scrolling. Drag out the part of the page that scrolls and let go: a thin frame appears round the area, with a small bar next to it. Scroll the page yourself, with the trackpad, the wheel or the keyboard; the bar says how much has been captured, and what to do when the pictures stop fitting together. **Done** finishes, **Reselect** chooses the area again, and **Cancel** or Esc gives up without keeping anything. The picture is at most 30,000 pixels high, and less than that when the area is very wide. A shortcut of its own, which you can record in Settings, starts the capture already in this mode; there is none until you record one.
-
-The screenshot goes to the clipboard (the display flashes white once after a full-screen capture), and a thumbnail slides in at the bottom right of the display the mouse is on. A PNG file is saved the way the macOS screenshot tool does it: into the folder chosen in System Settings (the Desktop unless you changed it), or into the folder you chose in SnapFlare's Settings, named like `Screenshot 2026-11-20 at 10.21.55.png`, or `截屏2026-11-20 10.21.55.png` on a Chinese system.
-
-The thumbnail goes away after four seconds, and waits while the mouse is on it. Click it to edit the screenshot (see below). Drag it into a Finder window, a note or a chat to drop a copy of the screenshot there; the file is only written when the place you drop it asks for it. The close button in its corner dismisses it at once, and the pin button next to it turns it into a pin (see below).
-
-A pin keeps the screenshot on the screen: a small window that floats above the other windows on every desktop until you unpin it or quit SnapFlare. A new pin from the thumbnail or the drawer slides to the top-right corner of the screen, and the pins you add after it line up below and beside it instead of covering each other. Point at a pin and a border appears around it. Drag the picture to move it. Drag a corner, pinch, or scroll with ⌘ held to resize it and keep its shape; drag an edge to stretch the picture in one direction only (the edge or corner under the pointer lights up). The size shows as a percentage, or two when the picture is stretched, and it clicks into place at 100% and back at the original shape. Drag from the handle at the bottom (or hold ⌥ and drag the picture) to drop a copy of the screenshot into another app; the copy is always the original screenshot, however the pin is stretched, and the pin stays where it is. Right-click a pin for Copy, Actual Size and Unpin, or use the unpin button in its corner. Pins step aside while you choose a region or a window to capture, they are not part of any screenshot, and they are not saved: nothing is written when you pin a screenshot, and they are gone when SnapFlare quits. The bar of the quick edit has a pin of its own, **Pin to Screen**, left of ✕: it keeps the selection, with what you drew on it, on the screen exactly where it is and as large as you see it, and ends the capture there. Nothing is copied, saved or added to the recent screenshots, so what the clipboard holds stays as it was.
-
-Press **⌃⌥R** (you can change it in Settings) to open the drawer of the recent screenshots: a row of thumbnails in the middle of the bottom of the display the mouse is on, the newest on the left. ← and → move the selection, and ↩ or ⌘C copies the selected screenshot and closes the drawer; ⌘↩ or E opens it in the editor, P pins it to the screen, Space shows a preview of it, and ⌫ deletes it and moves the PNG file that SnapFlare saved for it to the Trash; Esc steps back, and the shortcut closes the drawer again. With the mouse, click a screenshot to edit it, point at one to copy, pin or delete it, or drag it out as you can with the thumbnail. **Clear Recent Screenshots…** in Settings deletes every entry the way ⌫ does, after asking. SnapFlare keeps the pictures of these entries in its own folder under `~/Library/Application Support/io.github.hanaasagi.snapflare/Recents`, so they are still there after a restart. It deletes them by itself a number of days after the screenshot was taken (a week unless you change it in Settings), and the oldest ones sooner when together they take more than 1 GB. It never deletes anything from your screenshot folder by itself.
-
-The editor opens the original of a screenshot in a window of its own, one new window for each click. Pick Select, Arrow, Line, Rectangle, Ellipse, Pen, Spotlight, Text, Mosaic or Crop in the top bar and drag to draw; the card that opens from the tool you picked has no words on it, only colors, pictures and numbers, and resting the mouse on a control tells you what it is; hold ⇧ for arrows and lines at multiples of 45°, squares and circles. The pen draws a smooth line along the way the mouse goes, and its cursor, like the mosaic's, is a ring as wide as the line or the brush. The mosaic is a brush: whatever it goes over, annotations drawn before it included, turns into blocks or a blur, as you choose in that card, where you also drag a block to set how strong it is, from 25 to 100 percent; the picture you copy or save has none of the original pixels there. The spotlight darkens the whole picture except the boxes you drag out with it (how dark, from 10 to 90 percent, is a block you drag in that card); all spotlights share one darkness, so a second box lights a second place instead of darkening the rest twice. What was drawn before the first spotlight is darkened with the picture, and what is drawn after it is not. The text tool puts words where you click: type, press Return for a new line, and click somewhere else or press Esc to finish. The text stays and is selected; while you type, ⌘Z, ⌘X, ⌘C, ⌘V and ⌘A work on the words. A new arrow, line, rectangle, ellipse or spotlight stays selected and the tool stays on; a pen line or a mosaic is left unselected, so that scribbling does not leave an outline behind each stroke. With the Select tool, click an annotation to select it, drag it to move it, and press Delete to remove it. Over an annotation the pointer turns into a four-way arrow and nothing is drawn on it, so that moving the mouse across many annotations leaves the canvas as calm as it was. A selected rectangle, ellipse, spotlight or Smart Mosaic region gets a thin frame with a round handle on each corner: drag a corner, or the edge just outside the frame, to resize it, and hold ⇧ to keep its proportions and ⌥ to resize it around its middle. A selected arrow or line has a handle on each end and a thin line between them: drag an end to turn or stretch it, with ⇧ to snap it to multiples of 45° and ⌥ to move the other end the opposite way. A selected text has a frame and one handle, at its bottom right corner, that steps through the eight text sizes. A pen line or a mosaic stroke shows a thin line along its path and can only be moved. The arrow keys move what is selected by one point, and by ten with ⇧. Click a text with the Text tool, or double-click it with the Select tool, to type in it again. A spotlight is picked up by its edge only: a click inside its box or in the darkened part goes through to what is under it. The crop tool keeps a part of the picture: drag out the part to keep, move it by dragging inside it, or change it by the white brackets on its corners and the short bars on the middles of its sides (⇧ and ⌥ work as they do for a rectangle, and the arrow keys move it), then click ✓ under it, or ✕ to give up. A crop cuts the picture and does not change it: the annotations stay where they were drawn, what is outside the crop is not shown, copied or saved, and ⌘Z takes the crop back. Crop again to keep less; to keep more, undo. That card sets the color, the line width and, for rectangles and ellipses, whether the shape is hollow or solid; for a spotlight it sets how dark the rest of the picture is; for a mosaic it sets the effect (pixelate or blur), the strength and the width of the brush, and for a text the color, the size and whether the words sit on a box, on which they turn black or white so that they can be read. Each tool keeps what you last chose for it: a new window starts with the colors, widths, sizes and effects you left on each tool, and there is nothing to reset, you just choose again. **Decorate** is a panel and not a tool: point at the right edge of the window and a curved handle in the accent color bulges out of it, with a ‹ in the middle; click the handle and the panel slides out over the picture, and goes back a moment after the pointer has left it. The switch in the panel's title turns the decoration on or off, whether the panel is out or not, and a new window starts with it off. With it on, the panel sets a background (none, which is transparent, one of six colors, one of eight gradients, a picture of your own that the “+” swatch asks for in a file chooser, or the wallpaper of this Mac), padding, round corners and a shadow that follows the outline of the picture. The canvas shows what you copy or save, a PNG that is larger by the padding; the panel shows its size in pixels and takes some of the padding back when the picture would pass 80 million pixels, and a background of none keeps its transparency. Turn the switch off to copy or save the plain picture. The wallpaper is taken when the panel slides out, at most once in a few seconds, with the Screen Recording permission SnapFlare already asks for, and is not saved anywhere; if it cannot be taken, the panel says so. A picture of your own is read when you choose it (one larger than 4096 pixels on its long side is scaled down) and fills the background the way the wallpaper does, scaled to cover all of it and cut at the edges, and on white where it is see-through; if the file cannot be read as a picture, the panel says so. The picture stays in memory while SnapFlare runs, for this window and the ones you open next, and is never written to disk, so after a restart the swatch asks again; what is remembered is the folder you chose it from, and the file chooser opens there the next time. The decoration is not an annotation: ⌘Z does not undo it and closing the window does not ask about it. The crop tool shows the picture as it is and has no handle and no panel. A new window remembers the background, padding, corners and shadow you left (a background that was your picture is the standard gradient again after a restart). **Smart Mosaic**, the wand next to undo and redo (point at it to see its name), looks for ID numbers, phone numbers, email addresses, bank card numbers, addresses, secrets such as tokens, keys and passwords, and names that stand next to a label such as “Contact” in the picture and covers each one with a region of strong pixelated mosaic. The looking is done on this Mac and takes a second or two, longer for a very tall picture: a veil sweeps over the picture meanwhile, and **Stop** in its capsule gives up. The button, Copy and Save are dimmed meanwhile. A region is an annotation like the others, and sits under all of them: select it to move it, resize it, give it another effect or delete it. A dashed line round a region means that Smart Mosaic put it there and you have not touched it; the dashed lines are not in the picture you copy or save, and closing the window does not ask about regions you have not touched. Click the button again to take those regions off, and once more to put the same ones back without looking again. Detection can miss things or cover what is not sensitive, so check the picture before you copy or save it, and cover what it missed with the Mosaic tool. **QR codes**, the button right of the Mosaic tool, is dimmed while SnapFlare is still looking for QR codes in the picture and when it found none (point at it to see which). When it found some, click it to put a small round blue badge on each one, and point at a badge to read what the code says on a card: a web address (http or https) can be copied or opened in the browser, with two buttons of one size, any other text can only be copied, and a code with nothing that can be read says so. A web address that does not fit on one line is folded to one, a text to two, and the arrow at the end of the row shows all of it and folds it again; what is shown all can be selected, and scrolls when it is long. Click a badge, or anywhere on its card, to keep the card up; Esc or a click elsewhere takes it away. The looking is done on this Mac, in the background, and the first time it can take a second or two; it finds codes from about 60 pixels across, at most 32 of them, and not one that the crop cuts. The badges are not in the picture you copy or save. The quick edit has the same button, right of its Mosaic tool, and **Open in Browser** there ends the quick edit as well. ⌘Z and ⇧⌘Z undo and redo; ⌘+, ⌘−, ⌘0 (fit the window) and ⌘1 (100%) or a pinch zoom. **Copy** puts the annotated picture on the clipboard and closes the window, and so does ⌘C when no annotation is selected; with one selected, ⌘C copies that annotation and ⌘V pastes it, a step further down and to the right each time, and turns on the Select tool so that you can drag the copy into place. **Save** (⌘S) asks where to write a PNG and closes the window. Nothing is saved on its own: the annotations and the crop are gone when the window closes, and closing it asks first if there are any you have not copied or saved. The editor never changes the screenshots in the drawer or the files SnapFlare saved.
-
-To open the Settings window, open SnapFlare again: from Spotlight (⌘Space, type SnapFlare), from Finder, or with `open` in the Terminal. The app is already running, so nothing starts; Settings comes up, and closing it gives the keyboard back to the app you came from. **General** shows the folder screenshots are saved in and lets you choose another one, or go back to the system's, and sets how long SnapFlare keeps the recent screenshots (a week unless you change it): choose 1, 7, 30, 60 or 90 days from the pop-up menu (a number of days saved by an earlier version stays in the menu), and if keeping fewer days would delete some of them, SnapFlare asks first. **Clear Recent Screenshots…** deletes all of them after asking, and moves the files SnapFlare saved for them to the Trash. At the bottom, **Quit SnapFlare** quits the app: there is no menu with Quit in it, and after you quit, the screenshot shortcuts stop working; a screenshot you are editing in a window is not asked about, the window goes with the app. **Shortcuts** records a new shortcut for each capture: click a field and press the combination, which needs ⌘, ⌃ or ⌥, or can be a single key from F1 to F20 (F1 to F12 need “Use F1, F2, etc. keys as standard function keys” turned on in System Settings); Esc cancels, and Delete removes the shortcut. A combination another capture already uses moves to the one you are recording, and the other one is left without a shortcut. The window capture and the scrolling capture have no shortcut until you record one. **Permission** shows the Screen Recording status and the buttons that fix it, and **About** the version.
-
-SnapFlare needs the Screen Recording permission. The first start of an installed SnapFlare that finds it missing opens System Settings at the Screen Recording page as the notice that says SnapFlare is running appears, with a small card beside the window, the SnapFlare icon at its left, that follows the window when you move it, stays in front of it, and says what to do: **Turn on the switch for SnapFlare**. If SnapFlare is not in the list, **SnapFlare isn’t in the list?** shows the next step: up to macOS 27.2 it is to drag the SnapFlare icon from the card into the list, from macOS 27.3 on it is to click + below the list and choose SnapFlare. Once the permission is there, the card goes away without a word: macOS itself asks you to quit and reopen SnapFlare, and that is the one question on the screen. The card hides while System Settings has no window, and goes away when you close it, when System Settings quits, and by itself after fifteen minutes. The guide opens of itself only once; after that it opens when you ask for System Settings, from the alert of a capture that has no permission (a capture that macOS refuses, though SnapFlare thought it had the permission, gets the same alert) or from the **Open System Settings** button on the Permission page of Settings. A SnapFlare that is not installed yet (see `make dmg`) opens System Settings without the card. The Permission page of Settings shows the status and the buttons that fix it. The first time it saves into a protected folder such as the Desktop, or you drag a screenshot into one, macOS also asks whether SnapFlare may access that folder.
-
-To see how long each capture and each save takes, stream the app's log. The `--level info` flag is required; the default level hides these lines. Use the full path `/usr/bin/log`, because `log` is a built-in command in zsh:
-
-```bash
-/usr/bin/log stream --level info --predicate 'subsystem == "io.github.hanaasagi.snapflare"'
-```
-
-A dev build can also keep the pictures that a scrolling capture takes, to tune the stitching on real pages: start the app with the environment variable `SNAPFLARE_SCROLL_FRAMES` set to a folder, and each capture saves its pictures, numbered in the order they were taken, into a folder of its own in it. Nothing is saved without the variable, and a release build does not have it.
-
-## SwiftUI previews
-
-Open `Package.swift` in Xcode and select the **SnapFlareKit** scheme before opening the Canvas. The `SnapFlare` and `SnapFlare-Package` schemes include the executable, and Xcode cannot preview code in an executable target (`DebugDylibNotEnabled`). That is why the app code lives in a library and the executable only starts it; keep views out of `Sources/SnapFlareLauncher/`.
+To install SnapFlare in `/Applications`, quit the app and run `make install`. This replaces any existing copy in that folder.
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE)
