@@ -91,11 +91,11 @@ struct EditorStyleMemoryTests {
 
     @Test("the tools that draw are every kind but the region of the automatic mosaic")
     func kinds() {
-        #expect(EditorStyleMemory.kinds.count == 8)
+        #expect(EditorStyleMemory.kinds.count == 9)
         #expect(!EditorStyleMemory.kinds.contains(.region))
         #expect(
             Set(EditorStyleMemory.kinds)
-                == [.arrow, .line, .rectangle, .ellipse, .pen, .text, .mosaic, .spotlight])
+                == [.arrow, .line, .rectangle, .ellipse, .pen, .text, .step, .mosaic, .spotlight])
     }
 
     @Test("a style that was stored comes back whole, for each tool, in a memory made afterwards")

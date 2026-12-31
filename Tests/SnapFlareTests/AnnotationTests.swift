@@ -38,7 +38,7 @@ struct AnnotationTests {
     )
     func widths() {
         #expect(AnnotationWidth.allCases == [.thin, .medium, .thick])
-        for kind in AnnotationKind.allCases where kind != .mosaic {
+        for kind in AnnotationKind.allCases where kind != .mosaic && kind != .step {
             #expect(AnnotationWidth.allCases.map { $0.points(for: kind) } == [2, 4, 8], "\(kind)")
         }
         #expect(AnnotationWidth.allCases.map { $0.points(for: .mosaic) } == [16, 28, 48])
@@ -58,12 +58,13 @@ struct AnnotationTests {
     }
 
     @Test(
-        "the kinds are the arrow, the line, the rectangle, the ellipse, the pen, the text, the mosaic, the region and the spotlight"
+        "the kinds are the arrow, the line, the rectangle, the ellipse, the pen, the text, the step, the mosaic, the region and the spotlight"
     )
     func kinds() {
         #expect(
             AnnotationKind.allCases == [
-                .arrow, .line, .rectangle, .ellipse, .pen, .text, .mosaic, .region, .spotlight,
+                .arrow, .line, .rectangle, .ellipse, .pen, .text, .step, .mosaic, .region,
+                .spotlight,
             ])
     }
 
@@ -72,7 +73,8 @@ struct AnnotationTests {
         let kinds = AnnotationKind.allCases
         #expect(kinds.filter(\.isStroke) == [.pen, .mosaic])
         // A mosaic and a region are the picture under them, and a spotlight is black and white.
-        #expect(kinds.filter(\.usesColor) == [.arrow, .line, .rectangle, .ellipse, .pen, .text])
+        #expect(
+            kinds.filter(\.usesColor) == [.arrow, .line, .rectangle, .ellipse, .pen, .text, .step])
         // A text has a background where a shape has a fill, which is the same switch of the style.
         #expect(kinds.filter(\.canFill) == [.rectangle, .ellipse])
         #expect(kinds.filter(\.hasBackground) == [.text])
@@ -80,6 +82,7 @@ struct AnnotationTests {
         #expect(kinds.filter(\.usesEffect) == [.mosaic, .region])
         // The dim is the spotlight's, and the spotlight has nothing else of the style.
         #expect(kinds.filter(\.usesDim) == [.spotlight])
+        #expect(kinds.filter(\.usesStepSize) == [.step])
     }
 
     @Test("the text on a background is white on the dark colors and black on the light ones")

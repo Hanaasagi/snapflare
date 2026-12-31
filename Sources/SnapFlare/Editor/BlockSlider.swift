@@ -14,8 +14,12 @@ import SwiftUI
 /// A block slider as it is drawn: the track, the filled part, the number, and for the dim the
 /// picture in front of the number.
 struct BlockSliderFace: View {
-    /// The value in percent: the number in the block, and how much of it is filled.
+    /// The value in the scale's unit: the number in the block, and how much of it is filled.
     let value: Int
+    /// What the block stands for: a percent (dim, strength, opacity) or points (a step marker).
+    /// Required, with no default: a face must be told its scale, so a slider cannot silently
+    /// draw one scale's number while its mouse maps another (M12.3).
+    let scale: BlockSliderScale
     var width: CGFloat = BlockSlider.strengthWidth
     /// A picture at the left end, which says what the block is for.
     var icon: EditorIcon?
@@ -38,11 +42,11 @@ struct BlockSliderFace: View {
         ZStack(alignment: .leading) {
             Color.primary.opacity(0.07)
             Color.accentColor.opacity(fillOpacity)
-                .frame(width: BlockSliderGeometry.fillWidth(for: value, width: width))
+                .frame(width: scale.fillWidth(for: value, width: width))
             // The number is in the middle of the whole block, so that it does not move when the
             // picture is there or not, and its digits are as wide as each other, so that it does
             // not tremble while the block is dragged.
-            Text(verbatim: "\(value)%")
+            Text(verbatim: scale.label(for: value))
                 .font(.system(size: 12, weight: .medium))
                 .monospacedDigit()
                 .lineLimit(1)
@@ -79,8 +83,8 @@ struct BlockSlider: View {
     static let dimWidth: CGFloat = 132
 
     let value: Int
-    /// The least and the most that the value may be.
-    let range: ClosedRange<Int>
+    /// What the block stands for: its domain, range, unit and VoiceOver step.
+    let scale: BlockSliderScale
     /// What it is called, as a key of the catalog: the tooltip and what VoiceOver says.
     let name: String
     var width: CGFloat = strengthWidth
@@ -96,11 +100,12 @@ struct BlockSlider: View {
 
     var body: some View {
         BlockSliderFace(
-            value: value, width: width, icon: icon, isHovering: isHovering, isDragging: isDragging
+            value: value, scale: scale, width: width, icon: icon, isHovering: isHovering,
+            isDragging: isDragging
         )
         .overlay {
             BlockSliderMouse(
-                range: range, tooltip: RecentsText.string(name, locale: locale), onBegin: onBegin,
+                scale: scale, tooltip: RecentsText.string(name, locale: locale), onBegin: onBegin,
                 onChange: onChange, onEnd: onEnd, onHover: { isHovering = $0 },
                 onDrag: { isDragging = $0 }
             )
@@ -108,25 +113,24 @@ struct BlockSlider: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
-        .accessibilityValue(Text(verbatim: "\(value)%"))
+        .accessibilityValue(Text(verbatim: scale.label(for: value)))
         .accessibilityAdjustableAction { direction in
             Self.adjust(
-                direction, value: value, in: range, isEnabled: isEnabled, onBegin: onBegin,
+                direction, value: value, scale: scale, isEnabled: isEnabled, onBegin: onBegin,
                 onChange: onChange, onEnd: onEnd)
         }
     }
 
-    /// What one step of VoiceOver does: a drag of its own that goes five percent up or down, so
-    /// the owner makes one step of it as of any drag. A block that is switched off does nothing,
-    /// and neither does one that is at the end of its range in the direction it is asked to go.
+    /// What one step of VoiceOver does: a drag of its own that goes one step of the scale up or
+    /// down, so the owner makes one step of it as of any drag. A block that is switched off does
+    /// nothing, and neither does one that is at the end of its range in the direction it is asked.
     static func adjust(
-        _ direction: AccessibilityAdjustmentDirection, value: Int, in range: ClosedRange<Int>,
+        _ direction: AccessibilityAdjustmentDirection, value: Int, scale: BlockSliderScale,
         isEnabled: Bool, onBegin: () -> Void, onChange: (Int) -> Void, onEnd: () -> Void
     ) {
         guard isEnabled else { return }
-        let step = BlockSliderGeometry.accessibilityStep
-        let next = BlockSliderGeometry.stepped(
-            value, by: direction == .increment ? step : -step, in: range)
+        let step = scale.accessibilityStep
+        let next = scale.stepped(value, by: direction == .increment ? step : -step)
         guard next != value else { return }
         onBegin()
         onChange(next)
@@ -136,7 +140,7 @@ struct BlockSlider: View {
 
 /// The mouse of a `BlockSlider`, laid over its face.
 struct BlockSliderMouse: NSViewRepresentable {
-    let range: ClosedRange<Int>
+    let scale: BlockSliderScale
     /// What the tooltip says, in the language of the window.
     let tooltip: String
     let onBegin: () -> Void
@@ -150,7 +154,7 @@ struct BlockSliderMouse: NSViewRepresentable {
     }
 
     func updateNSView(_ view: BlockSliderMouseView, context: Context) {
-        view.range = range
+        view.scale = scale
         view.isEnabled = context.environment.isEnabled
         // The same words are not put on again: SwiftUI updates the view with each step of a drag.
         if view.toolTip != tooltip { view.toolTip = tooltip }
@@ -176,7 +180,7 @@ struct BlockSliderMouse: NSViewRepresentable {
 /// `CursorArbiter`) holds the cursor of the whole panel, and the block only tells it what
 /// happens to it (ADR-048): a keeper in each undid the other's cursor with every tick.
 final class BlockSliderMouseView: NSView, CursorClaimant {
-    var range = 0...100
+    var scale = BlockSliderScale.percent(range: 0...100)
     /// Whether a press does anything. A disabled block still takes the press, so that it does not
     /// fall through to what is under it. A drag that is on when the block is switched off (Copy
     /// or Save began under it) ends there: what the mouse does after that is not for it.
@@ -361,7 +365,7 @@ final class BlockSliderMouseView: NSView, CursorClaimant {
 
     private func change(to event: NSEvent) {
         let x = convert(event.locationInWindow, from: nil).x
-        onChange(BlockSliderGeometry.value(at: x, width: bounds.width, in: range))
+        onChange(scale.value(at: x, width: bounds.width))
     }
 
     private func finish() {
@@ -375,7 +379,7 @@ final class BlockSliderMouseView: NSView, CursorClaimant {
 
 /// The block as a user drags it, in a Preview that can be dragged.
 private struct LiveBlockSlider: View {
-    let range: ClosedRange<Int>
+    let scale: BlockSliderScale
     let name: String
     let width: CGFloat
     let icon: EditorIcon?
@@ -383,7 +387,7 @@ private struct LiveBlockSlider: View {
 
     var body: some View {
         BlockSlider(
-            value: value, range: range, name: name, width: width, icon: icon, onBegin: {},
+            value: value, scale: scale, name: name, width: width, icon: icon, onBegin: {},
             onChange: { value = $0 }, onEnd: {})
     }
 }
@@ -398,20 +402,27 @@ private struct BlockSliderStates: View {
             ) { state in
                 HStack(spacing: 12) {
                     Text(verbatim: state.0).frame(width: 40, alignment: .leading)
-                    BlockSliderFace(value: 50, isHovering: state.1, isDragging: state.2)
                     BlockSliderFace(
-                        value: 55, width: BlockSlider.dimWidth, icon: .dim, isHovering: state.1,
+                        value: 50, scale: .percent(range: 0...100), isHovering: state.1,
                         isDragging: state.2)
+                    BlockSliderFace(
+                        value: 55, scale: .percent(range: 0...100), width: BlockSlider.dimWidth,
+                        icon: .dim, isHovering: state.1, isDragging: state.2)
                 }
             }
             HStack(spacing: 12) {
                 Text(verbatim: "off").frame(width: 40, alignment: .leading)
-                BlockSliderFace(value: 50).disabled(true)
-                BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim).disabled(true)
+                BlockSliderFace(value: 50, scale: .percent(range: 0...100)).disabled(true)
+                BlockSliderFace(
+                    value: 55, scale: .percent(range: 0...100), width: BlockSlider.dimWidth,
+                    icon: .dim
+                ).disabled(true)
             }
             HStack(spacing: 12) {
                 Text(verbatim: "values").frame(width: 40, alignment: .leading)
-                ForEach([10, 25, 80, 100], id: \.self) { BlockSliderFace(value: $0, width: 72) }
+                ForEach([10, 25, 80, 100], id: \.self) {
+                    BlockSliderFace(value: $0, scale: .percent(range: 0...100), width: 72)
+                }
             }
         }
         .font(.caption)
@@ -432,11 +443,25 @@ private struct BlockSliderStates: View {
 #Preview("BlockSlider: the one that can be dragged (strength, then dim)") {
     HStack(spacing: 12) {
         LiveBlockSlider(
-            range: 25...100, name: "editor.attr.strength", width: BlockSlider.strengthWidth,
+            scale: .percent(range: 25...100), name: "editor.attr.strength",
+            width: BlockSlider.strengthWidth,
             icon: nil, value: 50)
         LiveBlockSlider(
-            range: 10...90, name: "editor.attr.dim", width: BlockSlider.dimWidth, icon: .dim,
+            scale: .percent(range: 10...90), name: "editor.attr.dim", width: BlockSlider.dimWidth,
+            icon: .dim,
             value: 55)
+    }
+    .padding(16)
+    .background(.bar)
+}
+
+#Preview("BlockSlider: points (a step marker's diameter, M12.3)") {
+    HStack(spacing: 12) {
+        LiveBlockSlider(
+            scale: .points(range: 16...96), name: "editor.attr.stepSize",
+            width: BlockSlider.strengthWidth, icon: nil, value: 28)
+        BlockSliderFace(value: 16, scale: .points(range: 16...96))
+        BlockSliderFace(value: 96, scale: .points(range: 16...96))
     }
     .padding(16)
     .background(.bar)

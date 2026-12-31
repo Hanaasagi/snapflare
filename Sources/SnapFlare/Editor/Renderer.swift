@@ -51,7 +51,7 @@ enum Renderer {
             case .spotlight:
                 // Only the dark layer, which is drawn above, where the first one is.
                 break
-            case .arrow, .line, .rectangle, .ellipse, .pen, .text:
+            case .arrow, .line, .rectangle, .ellipse, .pen, .text, .step:
                 drawShape(annotation, in: context)
             }
         }
@@ -98,21 +98,8 @@ enum Renderer {
 
         switch annotation.kind {
         case .arrow:
-            // The figure has the shaft, the head and the paths of either style (M11.12). The
-            // shaft stops where the head begins, so it does not show through the tip.
             guard let figure = annotation.arrowFigure else { return }
-            switch figure.style {
-            case .stroked:
-                context.setLineCap(.round)
-                context.setLineWidth(figure.strokeWidth)
-                context.addPath(figure.shaftPath)
-                context.strokePath()
-                context.addPath(figure.headPath)
-                context.fillPath()
-            case .tapered:
-                context.addPath(figure.fillPath)
-                context.fillPath()
-            }
+            drawArrowFigure(figure, color: color, in: context)
         case .line:
             context.setLineCap(.round)
             context.move(to: annotation.start)
@@ -141,6 +128,8 @@ enum Renderer {
             break
         case .text:
             drawText(annotation, in: context)
+        case .step:
+            drawStep(annotation, in: context)
         }
     }
 
@@ -161,6 +150,47 @@ enum Renderer {
         TextLayout.draw(
             annotation.text, style: style,
             at: CGPoint(x: box.minX + padding.width, y: box.minY + padding.height), in: context)
+    }
+
+    /// Draws an arrow figure in either style (M11.12): the stroked one strokes its shaft and
+    /// fills its triangle; the tapered one fills its whole outline. Shared by the arrow tool and
+    /// the step marker's arrow (M12.3), so the two cannot drift apart.
+    private static func drawArrowFigure(
+        _ figure: ArrowFigure, color: CGColor, in context: CGContext
+    ) {
+        context.setStrokeColor(color)
+        context.setFillColor(color)
+        switch figure.style {
+        case .stroked:
+            context.setLineCap(.round)
+            context.setLineWidth(figure.strokeWidth)
+            context.addPath(figure.shaftPath)
+            context.strokePath()
+            context.addPath(figure.headPath)
+            context.fillPath()
+        case .tapered:
+            context.addPath(figure.fillPath)
+            context.fillPath()
+        }
+    }
+
+    /// A step marker (M12.3): the arrow first, so the circle covers its tail (geometrically the
+    /// shaft starts at the centre; visually it leaves the circle's edge), then the filled circle,
+    /// then the digit centred in it. The same call draws it on the canvas and into the export.
+    private static func drawStep(_ annotation: Annotation, in context: CGContext) {
+        let color = annotation.style.color.cgColor
+        if let figure = annotation.arrowFigure {
+            context.saveGState()
+            drawArrowFigure(figure, color: color, in: context)
+            context.restoreGState()
+        }
+        let diameter = StepCounter.diameter(for: annotation.style.stepSize)
+        let box = StepCounter.box(center: annotation.start, size: annotation.style.stepSize)
+        context.setFillColor(color)
+        context.fillEllipse(in: box)
+        TextLayout.drawStepDigit(
+            annotation.number ?? 1, in: box, diameter: diameter,
+            on: annotation.style.color, in: context)
     }
 
     /// The picture of the mosaic, let through where its stroke is. `.copy` puts the picture in

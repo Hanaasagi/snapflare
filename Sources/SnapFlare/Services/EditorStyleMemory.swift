@@ -222,6 +222,7 @@ final class EditorStyleMemory {
             "strength": style.strength.percent,
             "dim": style.dim.percent,
             "arrowStyle": style.arrowStyle.rawValue,
+            "stepSize": style.stepSize.points,
         ]
     }
 
@@ -254,6 +255,8 @@ final class EditorStyleMemory {
         style.dim = SpotlightDim(
             percent: number(stored["dim"], in: SpotlightDim.range, else: factory.dim.percent))
         style.arrowStyle = choice(stored["arrowStyle"], factory.arrowStyle)
+        style.stepSize = StepSize(
+            points: number(stored["stepSize"], in: StepSize.range, else: factory.stepSize.points))
         return style
     }
 

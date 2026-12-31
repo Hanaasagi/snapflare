@@ -54,9 +54,27 @@ enum AnnotationCreation {
                 id: id, kind: kind,
                 start: CGPoint(x: min(start.x, x), y: min(start.y, y)),
                 end: CGPoint(x: max(start.x, x), y: max(start.y, y)), style: style)
-        case .pen, .mosaic, .text, .region:
+        case .pen, .mosaic, .text, .region, .step:
             return nil
         }
+    }
+
+    /// The step marker a press at `center` makes (M12.3): a plain circle, or one with an arrow to
+    /// `tip` when the tip is far enough out (a press that did not move is a plain marker). ⇧ snaps
+    /// the arrow to a multiple of 45°. Both points are kept inside the image. Unlike `make`, a
+    /// press always makes one — a marker is a stamp, not a shape a click must not leave behind.
+    static func step(
+        id: Annotation.ID, number: Int, style: AnnotationStyle,
+        at center: CGPoint, to tip: CGPoint, constrained: Bool, within bounds: CGRect
+    ) -> Annotation {
+        let center = clamped(center, to: bounds)
+        var tip = clamped(tip, to: bounds)
+        if constrained { tip = snapped(.step, from: center, to: tip, within: bounds) }
+        let least = StepCounter.arrowMinDistance(size: style.stepSize)
+        let hasArrow = hypot(tip.x - center.x, tip.y - center.y) >= least
+        return Annotation(
+            id: id, kind: .step, start: center, end: hasArrow ? tip : center, style: style,
+            number: number)
     }
 
     /// The stroke a drag makes, from the points the mouse went through, or nil while the mouse
@@ -90,7 +108,7 @@ enum AnnotationCreation {
         let dx = end.x - start.x
         let dy = end.y - start.y
         switch kind {
-        case .arrow, .line:
+        case .arrow, .line, .step:
             let length = hypot(dx, dy)
             guard length > 0 else { return end }
             let step = Int((atan2(dy, dx) / (.pi / 4)).rounded())

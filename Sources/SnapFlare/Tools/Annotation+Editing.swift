@@ -82,7 +82,47 @@ extension Annotation {
             return resizedBox(
                 handle, to: point, within: bounds, proportional: proportional,
                 fromCenter: fromCenter)
+        case .step:
+            return resizedStep(
+                handle, to: point, within: bounds, proportional: proportional, unit: unit)
         case .pen, .mosaic, .text:
+            return self
+        }
+    }
+
+    /// A step marker (M12.3): the tip handle moves the arrow's tip — dragging it back inside the
+    /// circle takes the arrow away — and the bend handle bends it as an arrow's does (M11.11). The
+    /// circle has no size handle; its width is set on the card, as a line's is.
+    private func resizedStep(
+        _ handle: AnnotationHandle, to point: CGPoint, within bounds: CGRect,
+        proportional: Bool, unit: CGFloat
+    ) -> Annotation {
+        switch handle {
+        case .bend:
+            var bent = self
+            bent.bend = ArrowBending.control(
+                from: start, to: end, handleAt: point, symmetric: proportional, unit: unit)
+            return bent
+        case .end:
+            var target = AnnotationCreation.clamped(point, to: bounds)
+            if proportional,
+                let ends = LineResizing.resized(
+                    start: start, end: end, handle: .end, to: point, within: bounds,
+                    snapped: true, fromCenter: false)
+            {
+                target = ends.end
+            }
+            var changed = self
+            if hypot(target.x - start.x, target.y - start.y)
+                < StepCounter.arrowMinDistance(size: style.stepSize)
+            {
+                changed.end = start
+                changed.bend = nil
+            } else {
+                changed.end = target
+            }
+            return changed
+        default:
             return self
         }
     }

@@ -41,7 +41,7 @@ struct BlockSliderTests {
         let log = Log()
         let view = BlockSliderMouseView(
             frame: NSRect(x: 0, y: 0, width: width, height: 20), cursorKeeper: quietKeeper())
-        view.range = range
+        view.scale = .percent(range: range)
         view.onBegin = { log.events.append("begin") }
         view.onChange = { log.events.append("change \($0)") }
         view.onEnd = { log.events.append("end") }
@@ -633,16 +633,37 @@ struct BlockSliderTests {
         return (host, window, try #require(mouseViews(in: host).first))
     }
 
+    @Test("a points slider tells its mouse the points scale and maps the block to its range")
+    func pointsSlider() throws {
+        let log = Log()
+        let slider = BlockSlider(
+            value: 28, scale: .points(range: 16...96), name: "editor.attr.stepSize",
+            onBegin: { log.events.append("begin") },
+            onChange: { log.events.append("change \($0)") },
+            onEnd: { log.events.append("end") })
+        let (host, window, view) = try hosted(slider)
+        _ = (host, window)
+        // The scale reaches the mouse: the block spans the range, not 0…100.
+        #expect(view.scale == .points(range: 16...96))
+        view.mouseDown(with: mouse(.leftMouseDown, x: 112))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 112))
+        #expect(log.events.contains("change 96"), "\(log.events)")
+        view.mouseDown(with: mouse(.leftMouseDown, x: 0))
+        view.mouseUp(with: mouse(.leftMouseUp, x: 0))
+        #expect(log.events.contains("change 16"), "\(log.events)")
+    }
+
     @Test("the block is 112 points wide, and 132 with the picture of the dim, and 20 high")
     func sizes() {
         func fitting(_ view: some View) -> CGSize {
             NSHostingView(rootView: view).fittingSize
         }
         let strength = BlockSlider(
-            value: 50, range: 25...100, name: "editor.attr.strength", onBegin: {},
+            value: 50, scale: .percent(range: 25...100), name: "editor.attr.strength", onBegin: {},
             onChange: { _ in }, onEnd: {})
         let dim = BlockSlider(
-            value: 55, range: 10...90, name: "editor.attr.dim", width: BlockSlider.dimWidth,
+            value: 55, scale: .percent(range: 10...90), name: "editor.attr.dim",
+            width: BlockSlider.dimWidth,
             icon: .dim, onBegin: {}, onChange: { _ in }, onEnd: {})
 
         #expect(fitting(strength) == CGSize(width: 112, height: 20))
@@ -650,7 +671,8 @@ struct BlockSliderTests {
         // Whatever the value, the size is the same: the number never moves the block.
         for value in [10, 25, 55, 100] {
             let other = BlockSlider(
-                value: value, range: 10...100, name: "editor.attr.strength", onBegin: {},
+                value: value, scale: .percent(range: 10...100), name: "editor.attr.strength",
+                onBegin: {},
                 onChange: { _ in }, onEnd: {})
             #expect(fitting(other) == CGSize(width: 112, height: 20), "value \(value)")
         }
@@ -660,7 +682,7 @@ struct BlockSliderTests {
     func hostedPress() throws {
         let log = Log()
         let slider = BlockSlider(
-            value: 50, range: 25...100, name: "editor.attr.strength",
+            value: 50, scale: .percent(range: 25...100), name: "editor.attr.strength",
             onBegin: { log.events.append("begin") },
             onChange: { log.events.append("change \($0)") },
             onEnd: { log.events.append("end") })
@@ -683,7 +705,7 @@ struct BlockSliderTests {
     ) -> [String] {
         let log = Log()
         BlockSlider.adjust(
-            direction, value: value, in: range, isEnabled: isEnabled,
+            direction, value: value, scale: .percent(range: range), isEnabled: isEnabled,
             onBegin: { log.events.append("begin") },
             onChange: { log.events.append("change \($0)") },
             onEnd: { log.events.append("end") })
@@ -722,7 +744,8 @@ struct BlockSliderTests {
     func tooltipInTheLanguageOfTheWindow() throws {
         func slider(_ name: String) -> some View {
             BlockSlider(
-                value: 50, range: 25...100, name: name, onBegin: {}, onChange: { _ in }, onEnd: {})
+                value: 50, scale: .percent(range: 25...100), name: name, onBegin: {},
+                onChange: { _ in }, onEnd: {})
         }
         for (locale, strength, dim) in [("en", "Strength", "Dim"), ("zh-Hans", "强度", "暗度")] {
             let first = try hosted(
@@ -740,7 +763,8 @@ struct BlockSliderTests {
             let off: Bool
             var body: some View {
                 BlockSlider(
-                    value: 50, range: 25...100, name: "editor.attr.strength", onBegin: {},
+                    value: 50, scale: .percent(range: 25...100), name: "editor.attr.strength",
+                    onBegin: {},
                     onChange: { _ in }, onEnd: {}
                 )
                 .disabled(off)
@@ -775,7 +799,8 @@ struct BlockSliderTests {
     @Test("the filled part is as wide as the number says, from the left edge, with a flat end")
     func filledPartIsAsWideAsTheNumber() throws {
         for (value, expected) in [(50, 56), (10, 11), (80, 90), (100, 112), (25, 28)] {
-            let image = try #require(RenderedImage(BlockSliderFace(value: value)))
+            let image = try #require(
+                RenderedImage(BlockSliderFace(value: value, scale: .percent(range: 0...100))))
             #expect(image.width == 112 && image.height == 20)
             let top = try #require(filledColumns(image, row: 3), "value \(value)")
             #expect(top.lowerBound <= 1, "value \(value) begins at \(top.lowerBound)")
@@ -789,9 +814,14 @@ struct BlockSliderTests {
     @Test("the dim is wider by its picture, which is at the left end and not in the number's way")
     func theDimHasItsPicture() throws {
         let plain = try #require(
-            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth)))
+            RenderedImage(
+                BlockSliderFace(
+                    value: 55, scale: .percent(range: 0...100), width: BlockSlider.dimWidth)))
         let drawn = try #require(
-            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim)))
+            RenderedImage(
+                BlockSliderFace(
+                    value: 55, scale: .percent(range: 0...100), width: BlockSlider.dimWidth,
+                    icon: .dim)))
 
         #expect(plain.width == 132 && drawn.width == 132 && drawn.height == 20)
         // The picture is in the columns from 8 to 18; the middle of the block is the same.
@@ -814,10 +844,14 @@ struct BlockSliderTests {
         func alpha(_ view: some View) throws -> Int {
             Int(try #require(RenderedImage(view)).pixel(column: 10, row: 7).alpha)
         }
-        let rest = try alpha(BlockSliderFace(value: 50))
-        let hover = try alpha(BlockSliderFace(value: 50, isHovering: true))
-        let drag = try alpha(BlockSliderFace(value: 50, isHovering: true, isDragging: true))
-        let off = try alpha(BlockSliderFace(value: 50).disabled(true))
+        let rest = try alpha(BlockSliderFace(value: 50, scale: .percent(range: 0...100)))
+        let hover = try alpha(
+            BlockSliderFace(value: 50, scale: .percent(range: 0...100), isHovering: true))
+        let drag = try alpha(
+            BlockSliderFace(
+                value: 50, scale: .percent(range: 0...100), isHovering: true, isDragging: true))
+        let off = try alpha(
+            BlockSliderFace(value: 50, scale: .percent(range: 0...100)).disabled(true))
 
         #expect(rest < hover && hover < drag, "\(rest) \(hover) \(drag)")
         #expect(off < rest * 6 / 10, "off \(off) rest \(rest)")
@@ -836,7 +870,8 @@ struct BlockSliderTests {
     @Test("the number is in the middle of the whole block, whatever its value and its picture")
     func theNumberIsInTheMiddle() throws {
         for value in [11, 25, 50, 88, 100] {
-            let image = try #require(RenderedImage(BlockSliderFace(value: value)))
+            let image = try #require(
+                RenderedImage(BlockSliderFace(value: value, scale: .percent(range: 0...100))))
             let ink = try #require(textColumns(image), "value \(value)")
             #expect(ink.count > 12, "value \(value): \(ink)")
             #expect(abs(Double(ink.lowerBound + ink.upperBound) / 2 - 56) <= 4, "\(value): \(ink)")
@@ -844,7 +879,10 @@ struct BlockSliderTests {
         // With the picture at the left end the number is still in the middle of the block of 132
         // points, and not of what is left of it.
         let dim = try #require(
-            RenderedImage(BlockSliderFace(value: 55, width: BlockSlider.dimWidth, icon: .dim)))
+            RenderedImage(
+                BlockSliderFace(
+                    value: 55, scale: .percent(range: 0...100), width: BlockSlider.dimWidth,
+                    icon: .dim)))
         let ink = try #require(textColumns(dim, from: 26))
         #expect(abs(Double(ink.lowerBound + ink.upperBound) / 2 - 66) <= 4, "\(ink)")
     }

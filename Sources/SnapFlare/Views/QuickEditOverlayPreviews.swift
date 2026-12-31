@@ -486,3 +486,16 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
         select: CGPoint(x: 320, y: 140),
         bend: CGPoint(x: 320, y: 215))
 }
+
+#Preview("Quick edit: the step counter, a marker selected and its number card") {
+    OverlayPair(
+        tool: .step,
+        strokes: [
+            PreviewEditor.Stroke(
+                tool: .step, from: CGPoint(x: 210, y: 150), to: CGPoint(x: 210, y: 150),
+                style: AnnotationStyle(color: .red, width: .medium)),
+            PreviewEditor.Stroke(
+                tool: .step, from: CGPoint(x: 300, y: 190), to: CGPoint(x: 430, y: 140),
+                style: AnnotationStyle(color: .red, width: .medium)),
+        ])
+}

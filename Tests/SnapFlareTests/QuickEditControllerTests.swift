@@ -282,7 +282,7 @@ struct QuickEditControllerTests {
     func tools() {
         #expect(QuickEditController.tools == EditorTool.allCases.filter { $0 != .crop })
         #expect(!QuickEditController.tools.contains(.crop))
-        #expect(QuickEditController.tools.count == 10)
+        #expect(QuickEditController.tools.count == 11)
     }
 
     // MARK: The selection

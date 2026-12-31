@@ -235,8 +235,18 @@ extension Annotation {
     /// The figure of this arrow: shaft, head, paths, box and hit in one (M11.12). Nil for every
     /// other kind, and for an arrow whose ends are the same point.
     var arrowFigure: ArrowFigure? {
-        guard kind == .arrow else { return nil }
-        return ArrowFigure(
-            start: start, control: bend, end: end, lineWidth: lineWidth, style: style.arrowStyle)
+        switch kind {
+        case .arrow:
+            return ArrowFigure(
+                start: start, control: bend, end: end, lineWidth: lineWidth, style: style.arrowStyle
+            )
+        case .step:
+            // A step marker's arrow is the tapered one (M12.3, 他 2026-12-31 定), at the shaft
+            // width its diameter gives. With no arrow (the ends meet) the figure is nil.
+            return ArrowFigure(
+                start: start, control: bend, end: end, lineWidth: lineWidth, style: .tapered)
+        default:
+            return nil
+        }
     }
 }

@@ -96,6 +96,33 @@ enum TextLayout {
         stack.manager.drawGlyphs(forGlyphRange: glyphs, at: origin)
     }
 
+    /// Draws the digit of a step marker centred in `box` (M12.3): half the diameter in size, in
+    /// the colour that reads on the circle, shrunk to fit when the number is wide (100 and up).
+    /// `context` is in image points with the y axis down, the way the renderer sets it up.
+    static func drawStepDigit(
+        _ number: Int, in box: CGRect, diameter: CGFloat, on background: AnnotationColor,
+        in context: CGContext
+    ) {
+        let text = "\(number)" as NSString
+        let rgb = background.textColorOnBackground.rgb
+        let color = NSColor(srgbRed: rgb.red, green: rgb.green, blue: rgb.blue, alpha: 1)
+        func attributes(_ size: CGFloat) -> [NSAttributedString.Key: Any] {
+            [.font: NSFont.systemFont(ofSize: size, weight: .semibold), .foregroundColor: color]
+        }
+        var fontSize = StepCounter.digitFontSize(diameter: diameter)
+        let maxWidth = StepCounter.digitMaxWidth(diameter: diameter)
+        var size = text.size(withAttributes: attributes(fontSize))
+        if size.width > maxWidth, size.width > 0 {
+            fontSize *= maxWidth / size.width
+            size = text.size(withAttributes: attributes(fontSize))
+        }
+        let origin = CGPoint(x: box.midX - size.width / 2, y: box.midY - size.height / 2)
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+        text.draw(at: origin, withAttributes: attributes(fontSize))
+    }
+
     // MARK: The stack
 
     /// One TextKit 1 stack for one text: storage, layout manager and a container that does not

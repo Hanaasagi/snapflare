@@ -10,6 +10,11 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     case ellipse
     case pen
     case text
+    /// A numbered step marker (M12.3, F-005): a filled circle with a digit in it, and an optional
+    /// arrow pointing away from it. `start` is the centre of the circle, `end` the tip of the
+    /// arrow (the same point as `start` when there is no arrow), `number` the digit. It is made
+    /// by a press, moved and copied as a shape is, and sized by the three widths.
+    case step
     case mosaic
     /// A box the automatic mosaic covers (F-103): the picture under it is turned into pixels or
     /// blurred, the way a mosaic does it, but the shape is two corners and not a path. No tool
@@ -42,11 +47,15 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
     /// text has none; it has a size. A region has none either: it is a box, and so is a
-    /// spotlight, which has no line.
-    var usesWidth: Bool { self != .text && self != .region && self != .spotlight }
+    /// spotlight, which has no line. A step marker has none: its size is `stepSize`.
+    var usesWidth: Bool { self != .text && self != .region && self != .spotlight && self != .step }
 
     /// Whether the size of the style is used: the size of the words. Only a text has one.
     var usesTextSize: Bool { self == .text }
+
+    /// Whether the diameter of the style is used: how large a step marker is (M12.3), dragged as
+    /// a block slider that counts in points. Only a step marker has one.
+    var usesStepSize: Bool { self == .step }
 
     /// Whether the dim of the style is used: how dark the picture is outside the box. Only a
     /// spotlight has one.
@@ -148,6 +157,8 @@ struct AnnotationStyle: Sendable, Equatable {
     var dim: SpotlightDim = .medium
     /// Which shaft and head an arrow is drawn with (M11.12). Only an arrow has one.
     var arrowStyle: ArrowStyle = .stroked
+    /// How large a step marker is (M12.3): the diameter of its circle. Only a step marker has one.
+    var stepSize: StepSize = .medium
 }
 
 /// One thing drawn on a screenshot (F-005). Its coordinates are image points: the origin is the
@@ -180,15 +191,19 @@ struct Annotation: Sendable, Equatable, Identifiable {
     var autoTargetID: Int?
     /// Where an arrow bends towards (M11.11): the control point of its curve, nil for a straight
     /// one. The curve does not go through it — its middle is halfway between the middle of the
-    /// line and this point — and the handle the mouse takes is drawn on it. **Only an arrow uses
-    /// it**; everything reads it through `Annotation.curve`, which is nil for the other kinds.
+    /// line and this point — and the handle the mouse takes is drawn on it. **An arrow and a step
+    /// marker use it**; everything reads it through `Annotation.curve`, nil for the other kinds.
     var bend: CGPoint?
+    /// The digit of a step marker (M12.3), from 1 up; nil for the other kinds. The next one is
+    /// worked out from the markers already on the picture, not stored, so undo, delete, paste and
+    /// renumbering all keep it consistent without a counter of its own.
+    var number: Int?
 
     /// The same annotation under another identity: what a paste makes. A copy is the user's: they
     /// made it.
     func with(id: ID) -> Annotation {
         Annotation(
             id: id, kind: kind, start: start, end: end, points: points, text: text, style: style,
-            bend: bend)
+            bend: bend, number: number)
     }
 }

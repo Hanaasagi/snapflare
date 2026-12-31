@@ -1282,3 +1282,43 @@ private func styledArrows(_ style: ArrowStyle, bent: Bool) -> EditorState {
 #Preview("Arrow styles: tapered and bent, selected, with its handles and guide") {
     canvas(state: styledArrows(.tapered, bent: true), contrast: true)
 }
+
+// MARK: Step counter (M12.3)
+
+#Preview("Step counter") {
+    canvas(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
+}
+
+#Preview("Step counter, dark") {
+    canvas(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Step counter: three sizes") {
+    canvas(
+        state: PreviewEditor.state(
+            strokes: [
+                PreviewEditor.Stroke(
+                    tool: .step, from: CGPoint(x: 150, y: 250), to: CGPoint(x: 150, y: 250),
+                    style: AnnotationStyle(color: .red, stepSize: .small)),
+                PreviewEditor.Stroke(
+                    tool: .step, from: CGPoint(x: 350, y: 250), to: CGPoint(x: 350, y: 250),
+                    style: AnnotationStyle(color: .red, stepSize: .medium)),
+                PreviewEditor.Stroke(
+                    tool: .step, from: CGPoint(x: 580, y: 250), to: CGPoint(x: 580, y: 250),
+                    style: AnnotationStyle(color: .red, stepSize: .large)),
+            ], tool: .step))
+}
+
+#Preview("Step counter: selected with arrow") {
+    canvas(state: PreviewEditor.state(strokes: [PreviewEditor.steps[1]], tool: .step))
+}
+
+#Preview("Step counter: bent arrow") {
+    canvas(state: PreviewEditor.bentStep())
+}
+
+#Preview("Step counter: Simplified Chinese") {
+    canvas(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}

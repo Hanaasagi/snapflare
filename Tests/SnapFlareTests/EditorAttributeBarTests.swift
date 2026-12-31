@@ -44,6 +44,7 @@ struct EditorAttributeBarTests {
             ("arrow", state(tool: .arrow)), ("line", state(tool: .line)),
             ("pen", state(tool: .pen)), ("rectangle", state(tool: .rectangle)),
             ("ellipse", state(tool: .ellipse)), ("text", state(tool: .text)),
+            ("step", state(tool: .step)),
             ("mosaic", state(tool: .mosaic)), ("spotlight", state(tool: .spotlight)),
             ("region", regionState()),
         ]
@@ -58,6 +59,7 @@ struct EditorAttributeBarTests {
             .pen: [.color, .width],
             .rectangle: [.color, .width, .fill], .ellipse: [.color, .width, .fill],
             .text: [.color, .textSize, .background],
+            .step: [.color, .stepSize],
             .mosaic: [.effect, .strength, .brush], .region: [.effect, .strength],
             .spotlight: [.dim],
         ]

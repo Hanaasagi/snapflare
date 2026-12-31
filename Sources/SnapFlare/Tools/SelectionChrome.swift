@@ -48,6 +48,9 @@ enum SelectionChrome {
     static let lineEndDiameter: CGFloat = 10
     static let lineEndHoverDiameter: CGFloat = 12
     static let lineEndReach: CGFloat = 10
+    /// How far above the circle the tip handle of a plain step marker rests (M12.3), ready to be
+    /// dragged out into an arrow.
+    static let stepTipRestOffset: CGFloat = 8
     /// A line shorter than this has its ends drawn this far apart, along it, so that there is
     /// something to take hold of on each of them.
     static let minimumLineSpan: CGFloat = 24

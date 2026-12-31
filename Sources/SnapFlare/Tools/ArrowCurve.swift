@@ -172,12 +172,12 @@ struct ArrowCurve: Sendable, Equatable {
 }
 
 extension Annotation {
-    /// The curve of this annotation, or nil when it is not a bent arrow. **Only an arrow bends**
-    /// (M11.11): a line, or anything else, is straight whatever `bend` holds, and this is the one
-    /// place that rule is written. An arrow whose ends are the same point has no curve either: it
-    /// has no direction for a head to point in.
+    /// The curve of this annotation, or nil when it does not bend. **An arrow and a step marker
+    /// bend** (M11.11, M12.3): a line, or anything else, is straight whatever `bend` holds, and
+    /// this is the one place that rule is written. Ends that are the same point have no curve
+    /// either: there is no direction for a head to point in (a step marker with no arrow).
     var curve: ArrowCurve? {
-        guard kind == .arrow, let bend, start != end else { return nil }
+        guard kind == .arrow || kind == .step, let bend, start != end else { return nil }
         return ArrowCurve(start: start, control: bend, end: end)
     }
 }

@@ -7,7 +7,12 @@ extension Annotation {
     /// line, whatever the style says: it is a hole in the dim, and the edge of the hole is all
     /// there is of it.
     var lineWidth: CGFloat {
-        kind == .spotlight ? 0 : style.width.points(for: kind)
+        switch kind {
+        case .spotlight: 0
+        // A step marker's line is its arrow's shaft, not the diameter the width stands for.
+        case .step: StepCounter.shaftWidth(diameter: style.stepSize.diameter)
+        default: style.width.points(for: kind)
+        }
     }
 
     /// The box through the two points: the shape of a rectangle, of an ellipse and of a
@@ -27,6 +32,18 @@ extension Annotation {
             }
             return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
         }
+        // A step marker is its circle and, when it has one, its arrow (M12.3).
+        if kind == .step {
+            let badge = StepCounter.box(center: start, size: style.stepSize)
+            guard start != end else { return badge }
+            // A straight arrow has no curve; its box is the line between the ends, as an arrow's is.
+            let arrow =
+                curve?.bounds
+                ?? CGRect(
+                    x: min(start.x, end.x), y: min(start.y, end.y),
+                    width: abs(end.x - start.x), height: abs(end.y - start.y))
+            return badge.union(arrow)
+        }
         // A bent arrow is as large as its curve, which reaches beyond the line between its ends
         // (M11.11). The control point is not in it: the curve goes only halfway towards it.
         if let curve { return curve.bounds }
@@ -43,6 +60,12 @@ extension Annotation {
     /// of the picture, is not counted in: the box is where the hole is.
     var paintedBounds: CGRect {
         if kind == .text || kind == .region { return box }
+        // A step marker is its circle and whatever its arrow paints (M12.3).
+        if kind == .step {
+            let badge = StepCounter.box(center: start, size: style.stepSize)
+            if let figure = arrowFigure { return badge.union(figure.bounds) }
+            return badge
+        }
         // An arrow is whatever its figure paints, in either style (M11.12).
         if let figure = arrowFigure { return figure.bounds }
         let half = lineWidth / 2
@@ -78,6 +101,12 @@ extension Annotation {
             return max(0, Plane.signedDistance(from: point, toRectangle: box))
         case .spotlight:
             return abs(Plane.signedDistance(from: point, toRectangle: box))
+        case .step:
+            // The circle is filled, so its inside hits too; the arrow is whatever it paints.
+            let badge = max(
+                0, Plane.distance(from: point, to: start) - StepCounter.radius(for: style.stepSize))
+            if let figure = arrowFigure { return min(badge, figure.distance(to: point)) }
+            return badge
         }
     }
 

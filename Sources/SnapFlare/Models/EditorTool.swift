@@ -12,6 +12,9 @@ enum EditorTool: String, Sendable, CaseIterable {
     case pen
     case spotlight
     case text
+    /// A numbered step marker (M12.3, F-005): a press puts one down, a drag pulls an arrow out
+    /// of it. The digit counts up from the markers already on the picture.
+    case step
     case mosaic
     /// The one global text watermark (M11.9, F-023). It draws nothing on the canvas: its card
     /// sets the words, the color and the opacity, and the renderer tiles them over the picture.
@@ -30,6 +33,7 @@ enum EditorTool: String, Sendable, CaseIterable {
         case .pen: .pen
         case .spotlight: .spotlight
         case .text: .text
+        case .step: .step
         case .mosaic: .mosaic
         }
     }

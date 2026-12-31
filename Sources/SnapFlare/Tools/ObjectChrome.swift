@@ -59,6 +59,8 @@ struct ObjectChrome: Equatable, Sendable {
             self = ObjectChrome(frame: nil, path: annotation.points, handles: [], edges: [])
         case .text, .rectangle, .ellipse, .region, .spotlight:
             self = Self.framed(annotation, unit: unit)
+        case .step:
+            self = Self.step(annotation, unit: unit)
         }
     }
 
@@ -157,6 +159,53 @@ struct ObjectChrome: Equatable, Sendable {
             path: curve.flattened(tolerance: SelectionChrome.hairlineCurveTolerance * unit),
             handles: handles, edges: [],
             tether: Tether(from: curve.chordMiddle, to: curve.control))
+    }
+
+    /// A step marker (M12.3): a tight frame round the circle, with **no size handle** — the width
+    /// is set on the card, as a line's is. With an arrow it adds the tip handle and the bend handle
+    /// of the arrow family (M11.11) and the dashed tether when bent; the hairline is left out so
+    /// nothing is drawn across the circle. The body carries the marker.
+    private static func step(_ annotation: Annotation, unit: CGFloat) -> ObjectChrome {
+        let badge = StepCounter.box(center: annotation.start, size: annotation.style.stepSize)
+        let gap = SelectionChrome.tightFrameGap * unit
+        var frame = badge.insetBy(dx: -gap, dy: -gap)
+        let least = SelectionChrome.minimumFrameSide * unit
+        if frame.width < least {
+            frame = CGRect(
+                x: frame.midX - least / 2, y: frame.minY, width: least, height: frame.height)
+        }
+        if frame.height < least {
+            frame = CGRect(
+                x: frame.minX, y: frame.midY - least / 2, width: frame.width, height: least)
+        }
+        let diameter = SelectionChrome.lineEndDiameter * unit
+        let reach = SelectionChrome.lineEndReach * unit
+        func handle(_ handle: AnnotationHandle, at center: CGPoint) -> Handle {
+            Handle(handle: handle, center: center, diameter: diameter, reach: reach)
+        }
+        // No arrow: the tip handle rests above the circle, ready to be dragged out into an arrow
+        // in any direction (M12.3). The body still carries the marker.
+        guard annotation.start != annotation.end else {
+            let rest = CGPoint(
+                x: badge.midX, y: badge.minY - SelectionChrome.stepTipRestOffset * unit)
+            return ObjectChrome(
+                frame: frame, path: [], handles: [handle(.end, at: rest)], edges: [])
+        }
+        if let curve = annotation.curve {
+            return ObjectChrome(
+                frame: frame, path: [],
+                handles: [handle(.end, at: curve.end), handle(.bend, at: curve.control)],
+                edges: [], tether: Tether(from: curve.chordMiddle, to: curve.control))
+        }
+        let tip = annotation.end
+        var handles = [handle(.end, at: tip)]
+        let span = hypot(tip.x - annotation.start.x, tip.y - annotation.start.y)
+        if span >= SelectionChrome.minimumSpanForBend * unit {
+            let middle = CGPoint(
+                x: (annotation.start.x + tip.x) / 2, y: (annotation.start.y + tip.y) / 2)
+            handles.append(handle(.bend, at: middle))
+        }
+        return ObjectChrome(frame: frame, path: [], handles: handles, edges: [])
     }
 
     /// A shape and a text: the frame, the corners and the strips.

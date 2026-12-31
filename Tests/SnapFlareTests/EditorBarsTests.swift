@@ -74,7 +74,7 @@ struct EditorBarsTests {
     }
 
     @Test(
-        "The main bar is as high as the bar the system gives and fits the narrowest window, with each of the ten tools on"
+        "The main bar is as high as the bar the system gives and fits the narrowest window, with each of the twelve tools on"
     )
     func mainBarSize() {
         // This process measures about 16 points more than the application does, so what fits

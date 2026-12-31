@@ -25,6 +25,12 @@ enum AttributeGroup: Hashable, Sendable {
     case fill
     /// The background of a text: none, or a box.
     case background
+    /// The diameter of a step marker, as three growing dots (M12.3): the same three widths a
+    /// line has, read as the size of the circle.
+    case stepSize
+    /// The digit of the selected step marker, with − and + to renumber it (M12.3). Only a
+    /// selected marker has it; the tool itself counts up on its own.
+    case stepNumber
 }
 
 extension AnnotationKind {
@@ -38,6 +44,8 @@ extension AnnotationKind {
         } else if usesWidth {
             groups.append(self == .mosaic ? .brush : .width)
         }
+        // The diameter of a step marker, a block slider that counts in points (M12.3).
+        if usesStepSize { groups.append(.stepSize) }
         if usesDim { groups.append(.dim) }
         // Only a rectangle or an ellipse has an inside, and a text has its background.
         if canFill { groups.append(.fill) }
@@ -71,7 +79,10 @@ struct EditorAttributeBar: View {
             case .nothing, .smartMosaic, .watermark:
                 EmptyView()
             case .controls(let kind, let style):
-                let groups = kind.attributeGroups
+                let groups =
+                    kind.attributeGroups
+                    + (kind == .step && state.selectedAnnotation != nil
+                        ? [AttributeGroup.stepNumber] : [])
                 ForEach(groups.indices, id: \.self) { index in
                     if index > 0 { Divider().frame(height: 18) }
                     controls(of: groups[index], kind: kind, style: style)
@@ -99,6 +110,8 @@ struct EditorAttributeBar: View {
         case .fill: fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.fill")
         case .background:
             fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.background")
+        case .stepSize: stepSizes(selected: style.stepSize)
+        case .stepNumber: stepNumber(state.selectedAnnotation?.number ?? 1)
         }
     }
 
@@ -152,7 +165,8 @@ struct EditorAttributeBar: View {
     /// setting is its tooltip and what VoiceOver says; the card writes no word for it.
     private func strengths(selected: MosaicStrength) -> some View {
         BlockSlider(
-            value: selected.percent, range: MosaicStrength.range, name: "editor.attr.strength",
+            value: selected.percent, scale: .percent(range: MosaicStrength.range),
+            name: "editor.attr.strength",
             onBegin: { state.beginAdjusting() },
             onChange: { state.setStrength(MosaicStrength(percent: $0)) },
             onEnd: { state.endAdjusting() })
@@ -163,7 +177,8 @@ struct EditorAttributeBar: View {
     /// to set, and the picture says what it is, so the card writes no word for it.
     private func dims(selected: SpotlightDim) -> some View {
         BlockSlider(
-            value: selected.percent, range: SpotlightDim.range, name: "editor.attr.dim",
+            value: selected.percent, scale: .percent(range: SpotlightDim.range),
+            name: "editor.attr.dim",
             width: BlockSlider.dimWidth, icon: .dim, onBegin: { state.beginAdjusting() },
             onChange: { state.setDim(SpotlightDim(percent: $0)) },
             onEnd: { state.endAdjusting() })
@@ -186,6 +201,49 @@ struct EditorAttributeBar: View {
             }
         }
         .named(brush ? "editor.attr.brush" : "editor.attr.width")
+    }
+
+    /// The diameter of a step marker as a block slider that counts in points (M12.3), the same
+    /// capsule as the dim of a spotlight and the strength of a mosaic, but its number is a size
+    /// rather than a percent. A whole drag is one step of the history.
+    private func stepSizes(selected: StepSize) -> some View {
+        BlockSlider(
+            value: selected.points, scale: .points(range: StepSize.range),
+            name: "editor.attr.stepSize",
+            onBegin: { state.beginAdjusting() },
+            onChange: { state.setStepSize(StepSize(points: $0)) },
+            onEnd: { state.endAdjusting() })
+    }
+
+    /// The digit of the selected step marker, with − and + to renumber it (M12.3). Wordless as
+    /// the rest of the card; − is dim at 1. The number is fixed Western digits, monospaced so the
+    /// group does not change width as it counts.
+    private func stepNumber(_ number: Int) -> some View {
+        HStack(spacing: 2) {
+            stepButton("minus", isEnabled: number > 1) { state.setStepNumber(number - 1) }
+            Text("\(number)")
+                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.primary)
+                .frame(minWidth: 20)
+                .accessibilityHidden(true)
+            stepButton("plus", isEnabled: true) { state.setStepNumber(number + 1) }
+        }
+        .named("editor.attr.stepNumber")
+    }
+
+    private func stepButton(
+        _ symbol: String, isEnabled: Bool, action: @escaping () -> Void
+    ) -> some View {
+        let name = key("editor.attr.stepNumber.\(symbol)")
+        return Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .frame(width: 24, height: 24)
+        }
+        .buttonStyle(BarButtonStyle(isSelected: false, isQuiet: true))
+        .disabled(!isEnabled)
+        .help(Text(name, bundle: .snapflare))
+        .accessibilityLabel(Text(name, bundle: .snapflare))
     }
 
     /// The inside of a shape, or the background of a text, as the two pictures it makes: the
@@ -782,6 +840,37 @@ private func previewState(dim: SpotlightDim) -> EditorState {
     let state = PreviewEditor.state()
     state.setArrowStyle(.tapered)
     return AttributeLayerCard(state: state)
+        .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+// MARK: Step counter (M12.3)
+
+#Preview("Attribute layer: step tool") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .step))
+        .frame(width: 600)
+}
+
+#Preview("Attribute layer: step marker selected (number 3)") {
+    AttributeLayerCard(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
+        .frame(width: 600)
+}
+
+#Preview("Attribute layer: step marker selected (number 1, minus dim)") {
+    AttributeLayerCard(
+        state: PreviewEditor.state(strokes: [PreviewEditor.steps[0]], tool: .step)
+    )
+    .frame(width: 600)
+}
+
+#Preview("Attribute layer: step marker selected, dark") {
+    AttributeLayerCard(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
+        .frame(width: 600)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute layer: step tool, Simplified Chinese") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .step))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

@@ -17,7 +17,7 @@ struct EditorIconTests {
     /// The thirty-one pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
-        "tool.spotlight", "tool.text", "tool.mosaic", "tool.watermark", "tool.crop",
+        "tool.spotlight", "tool.text", "tool.step", "tool.mosaic", "tool.watermark", "tool.crop",
         "action.undo", "action.redo",
         "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",

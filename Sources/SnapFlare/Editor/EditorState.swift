@@ -292,6 +292,9 @@ final class EditorState: ObservableObject {
 
     private enum Drag {
         case drawing(kind: AnnotationKind, start: CGPoint, style: AnnotationStyle)
+        /// A step marker (M12.3): the press put a draft down at `start`; a drag pulls the arrow's
+        /// tip out of it. The digit is fixed when the press begins, so a drag cannot change it.
+        case stamping(number: Int, start: CGPoint, style: AnnotationStyle)
         /// A pen or a mosaic: the points of the stroke so far.
         case stroking(kind: AnnotationKind, style: AnnotationStyle, points: [CGPoint])
         case moving(original: Annotation, from: CGPoint)
@@ -827,7 +830,13 @@ final class EditorState: ObservableObject {
         } else if let kind = tool.kind {
             selection = nil
             let style = toolStyle(of: kind)
-            if kind.isStroke {
+            if kind == .step {
+                let number = nextStepNumber
+                drag = .stamping(number: number, start: point, style: style)
+                draft = AnnotationCreation.step(
+                    id: nextID, number: number, style: style, at: point, to: point,
+                    constrained: false, within: picture)
+            } else if kind.isStroke {
                 var points: [CGPoint] = []
                 StrokeSampling.add(point, to: &points, within: picture)
                 drag = .stroking(kind: kind, style: style, points: points)
@@ -929,6 +938,10 @@ final class EditorState: ObservableObject {
         case .drawing(let kind, let start, let style):
             draft = AnnotationCreation.make(
                 id: nextID, kind: kind, style: style, from: start, to: point,
+                constrained: constrained, within: picture)
+        case .stamping(let number, let start, let style):
+            draft = AnnotationCreation.step(
+                id: nextID, number: number, style: style, at: start, to: point,
                 constrained: constrained, within: picture)
         case .stroking(let kind, let style, var points):
             StrokeSampling.add(point, to: &points, within: picture, isLast: isLast)
@@ -1272,6 +1285,30 @@ final class EditorState: ObservableObject {
         selection = nil
     }
 
+    // MARK: The step counter
+
+    /// The digit the next step marker gets (M12.3): one more than the largest already on the
+    /// picture, or 1 with none. It is worked out, not stored, so undo, delete, paste, crop and
+    /// renumbering all keep it consistent without a counter of its own. Markers outside the crop
+    /// count too, so a crop does not change the numbers.
+    var nextStepNumber: Int {
+        (annotations.reduce(0) { max($0, $1.kind == .step ? ($1.number ?? 0) : 0) }) + 1
+    }
+
+    /// Gives the selected step marker another digit (M12.3): one step of the history, from 1 up.
+    /// The other markers are not renumbered. With anything else selected, or no change, nothing.
+    func setStepNumber(_ number: Int) {
+        guard !isBusy, drag == nil, adjusting == nil, textEditing == nil,
+            let selected = selectedAnnotation, selected.kind == .step,
+            let index = annotations.firstIndex(of: selected),
+            number >= 1, selected.number != number
+        else { return }
+        record(annotations)
+        var changed = selected
+        changed.number = number
+        annotations[index] = changed
+    }
+
     // MARK: The arrow keys
 
     /// An arrow key moves what is selected by `delta` image points: the selected annotation, and
@@ -1402,6 +1439,13 @@ final class EditorState: ObservableObject {
     /// others this does nothing.
     func setTextSize(_ size: TextSize) {
         changeStyle(appliesTo: \.usesTextSize) { $0.textSize = size }
+    }
+
+    /// How large a step marker is (M12.3): the diameter of its circle, dragged on a block slider
+    /// that counts in points. Only a step marker has a size; for the others this does nothing. A
+    /// whole drag of the slider is one step of the history (`beginAdjusting()`/`endAdjusting()`).
+    func setStepSize(_ size: StepSize) {
+        changeStyle(appliesTo: \.usesStepSize) { $0.stepSize = size }
     }
 
     /// Only a rectangle or an ellipse can be filled, and a text has its background in the place of

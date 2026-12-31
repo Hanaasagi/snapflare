@@ -38,6 +38,35 @@ enum PreviewEditor {
             style: AnnotationStyle(color: .green, width: .medium, isFilled: true)),
     ]
 
+    /// Three step markers on an image of 800 × 500 points (M12.3): a plain one, one with an
+    /// arrow, and a larger one of another colour with an arrow. They count 1, 2, 3.
+    static let steps: [Stroke] = [
+        Stroke(
+            tool: .step, from: CGPoint(x: 150, y: 160), to: CGPoint(x: 150, y: 160),
+            style: AnnotationStyle(color: .red, width: .medium)),
+        Stroke(
+            tool: .step, from: CGPoint(x: 320, y: 230), to: CGPoint(x: 450, y: 180),
+            style: AnnotationStyle(color: .red, width: .medium)),
+        Stroke(
+            tool: .step, from: CGPoint(x: 540, y: 330), to: CGPoint(x: 670, y: 280),
+            style: AnnotationStyle(color: .blue, stepSize: .large)),
+    ]
+
+    /// A step marker whose arrow is bent (M12.3): the bend handle is pulled up after the marker is
+    /// made, as the user does it. The marker stays selected, so its chrome shows.
+    static func bentStep() -> EditorState {
+        let state = state(
+            strokes: [
+                Stroke(
+                    tool: .step, from: CGPoint(x: 220, y: 280), to: CGPoint(x: 520, y: 280),
+                    style: AnnotationStyle(color: .red, width: .medium))
+            ])
+        state.pointerDown(at: CGPoint(x: 370, y: 280))
+        state.pointerDragged(to: CGPoint(x: 370, y: 170), constrained: false)
+        state.pointerUp(at: CGPoint(x: 370, y: 170), constrained: false)
+        return state
+    }
+
     /// Five lines of a page, as the regions that detection could find in them, on an image of
     /// 800 × 500 points.
     static let sampleRegions: [CGRect] = (0..<5).map {
@@ -271,6 +300,7 @@ enum PreviewEditor {
         state.selectTool(stroke.tool)
         state.setColor(stroke.style.color)
         state.setWidth(stroke.style.width)
+        state.setStepSize(stroke.style.stepSize)
         state.setTextSize(stroke.style.textSize)
         state.setFilled(stroke.style.isFilled)
         state.setEffect(stroke.style.effect)

@@ -22,7 +22,8 @@ struct WatermarkCard: View {
             colors
             Divider().frame(height: 18)
             BlockSlider(
-                value: state.watermark.opacity, range: WatermarkSettings.opacityRange,
+                value: state.watermark.opacity,
+                scale: .percent(range: WatermarkSettings.opacityRange),
                 name: "editor.attr.opacity",
                 onBegin: { state.beginAdjusting() },
                 onChange: { state.setWatermarkOpacity($0) },
