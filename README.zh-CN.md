@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="#从源码构建">从源码构建</a>
+  <a href="README.md">English</a> · <strong>简体中文</strong> · <a href="https://github.com/Hanaasagi/snapflare/releases">下载 Apple 芯片版</a> · <a href="#从源码构建">从源码构建</a>
 </p>
 
 ![快速编辑工具栏和箭头样式面板](Resources/README/quick-edit.png)

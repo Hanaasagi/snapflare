@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="#build-from-source">Build from source</a>
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a> · <a href="https://github.com/Hanaasagi/snapflare/releases">Download for Apple silicon</a> · <a href="#build-from-source">Build from source</a>
 </p>
 
 ![Quick Edit with the arrow tool selected](Resources/README/quick-edit.png)
