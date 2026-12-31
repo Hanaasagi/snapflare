@@ -100,10 +100,15 @@ extension SettingsLauncher.Application {
 }
 
 extension SettingsLauncher {
-    /// The real applications and windows.
+    /// The real applications and windows. `activateSelf` asks for the front the way the selection
+    /// session does (`AppFront`): a single `NSApp.activate()` is not reliable when Settings is
+    /// opened from the menu bar, whose action is deferred past the user event that asked for it,
+    /// so the ask is repeated until the app is actually front. Only then can the window become
+    /// key and stay in front; ordering it front alone (the earlier fix) showed it once but left it
+    /// behind the active app whenever that one ask was ignored.
     static let live = SettingsLauncher(
         frontmost: { NSWorkspace.shared.frontmostApplication.map { Application($0) } },
-        activateSelf: { NSApp.activate() },
+        activateSelf: { AppFront.ask() },
         isSelfActive: { NSApp.isActive },
         cameFrom: {
             FrontApplicationTracker.live.lastOtherPID

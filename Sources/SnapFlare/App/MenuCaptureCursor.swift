@@ -29,7 +29,7 @@ final class MenuCaptureCursor {
     ///     to the alert and the guide, and the pointer is left alone.
     ///   - front: Who is in front now.
     ///   - own: This app's process.
-    ///   - askFront: Asks for the front, again shortly if it did not land (`SelectionFront`).
+    ///   - askFront: Asks for the front, again shortly if it did not land (`AppFront`).
     ///   - restore: Gives the front back to an app that still has it.
     init(
         keeper: CursorKeeper = CursorKeeper(),
@@ -38,7 +38,7 @@ final class MenuCaptureCursor {
             NSWorkspace.shared.frontmostApplication?.processIdentifier
         },
         own: Int32 = NSRunningApplication.current.processIdentifier,
-        askFront: @escaping @MainActor () -> Void = { SelectionFront.ask() },
+        askFront: @escaping @MainActor () -> Void = { AppFront.ask() },
         restore: @escaping @MainActor (Int32) -> Void = {
             NSRunningApplication(processIdentifier: $0)?.activate()
         }

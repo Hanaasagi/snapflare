@@ -63,9 +63,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     func show() {
         guard let window else { return }
         SettingsWindowSpace.apply(to: window)
-        // The app is an accessory and may not be active yet (a menu action loses the user-event
-        // activation context); orderFrontRegardless puts the window in front regardless, then
-        // makeKey takes the keyboard once the app is active (F-015 settings bug).
+        // Show the window at once, even before the app is active (a menu action is deferred past
+        // the user event, so the app may not be front yet). This only orders it front; what makes
+        // it become key and stay front is the retrying activation (AppFront), asked early in the
+        // menu path and again by the launcher, which lands the app in front even when the first
+        // ask is ignored (F-015 settings bug).
         window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
         lockSidebarDivider()

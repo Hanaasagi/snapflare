@@ -275,6 +275,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .settings:
             // The same way in as opening the app again: Settings, and after the capture when one
             // is going on, so the menu never takes the keyboard from a selection.
+            // Ask for the front here, before the window is built, the way a capture does
+            // (MenuCaptureCursor.begin). The first show() lazily builds the whole window and its
+            // SwiftUI content (~60 ms, measured), and the menu action runs before the menu ends
+            // tracking; activating only after that build (SettingsLauncher.open) asked too late
+            // relative to the click, so the first click was ignored and the window stayed behind
+            // the active app (F-015). This early ask rides the fresh click; the launcher's
+            // activateSelf asks again afterwards. Skipped during a capture: Settings waits then,
+            // and the front must not be taken from the selection.
+            if !coordinator.isCapturing { AppFront.ask() }
             reopen.reopened()
         case .quit:
             NSApp.terminate(nil)

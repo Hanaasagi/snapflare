@@ -114,42 +114,12 @@ extension SelectionFocus {
         SelectionFocus(
             ownPID: ProcessInfo.processInfo.processIdentifier,
             frontmostPID: { NSWorkspace.shared.frontmostApplication?.processIdentifier },
-            activateSelf: { SelectionFront.ask() },
+            activateSelf: { AppFront.ask() },
             activate: { pid in
                 // Nothing happens for an app that has quit.
                 NSRunningApplication(processIdentifier: pid)?
                     .activate(from: NSRunningApplication.current)
             })
-    }
-}
-
-/// Asking the system for the front, for the crosshair of a region session (F-001).
-///
-/// One ask is not always enough: a request made while a menu is still finishing its tracking is
-/// ignored, and the session then runs in the background, where the app may not change the cursor
-/// at all. So the ask is made again shortly after if it did not land. Nothing happens when it did,
-/// which is the ordinary case of a session started by a shortcut.
-@MainActor
-enum SelectionFront {
-    /// How long to wait before looking whether the app got the front.
-    static let wait: Duration = .milliseconds(60)
-    /// How many times it asks again. Three, so a session that never gets the front gives up
-    /// asking after about a fifth of a second instead of trying for ever.
-    static let attempts = 3
-
-    static func ask() {
-        NSApp.activate()
-        Task { @MainActor in
-            for attempt in 1...attempts {
-                try? await Task.sleep(for: wait)
-                guard !NSRunningApplication.current.isActive else { return }
-                #if DEBUG
-                    log.info(
-                        "the front did not come on ask \(attempt, privacy: .public); asking again")
-                #endif
-                NSApp.activate()
-            }
-        }
     }
 }
 
