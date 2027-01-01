@@ -11,7 +11,7 @@ import Testing
 /// state together, with the real SwiftUI. How it feels under a hand, and in a window that is on
 /// the screen, is for the L4 steps.
 @MainActor
-@Suite("DecorationPanel fields")
+@Suite("DecorationPanel fields", MainActorWorkload())
 struct DecorationPanelFieldTests {
     /// The three rows with a number, top to bottom.
     enum Row: CaseIterable, Sendable {

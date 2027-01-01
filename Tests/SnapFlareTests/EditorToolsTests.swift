@@ -4,7 +4,7 @@ import Testing
 
 @testable import SnapFlare
 
-/// The tools of the main bar after M10.2 (F-005): ten of them in the order of the bar, each with
+/// The tools of the main bar (F-005): twelve of them in the order of the bar, each with
 /// a name and a picture in both languages, and the line, which is drawn, selected, changed and
 /// remembered as the arrow is, without the head.
 @MainActor
@@ -27,17 +27,17 @@ struct EditorToolsTests {
 
     // MARK: The tools
 
-    @Test("the tools are the eleven of the bar, in its order, the crop last")
+    @Test("the tools are the twelve of the bar, in its order, the crop last")
     func order() {
         #expect(
             EditorTool.allCases == [
-                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic,
-                .watermark, .crop,
+                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .step,
+                .mosaic, .watermark, .crop,
             ])
         #expect(
             EditorTool.allCases.map(\.rawValue) == [
                 "select", "arrow", "line", "rectangle", "ellipse", "pen", "spotlight", "text",
-                "mosaic", "watermark", "crop",
+                "step", "mosaic", "watermark", "crop",
             ])
     }
 
@@ -45,8 +45,8 @@ struct EditorToolsTests {
     func kinds() {
         #expect(
             EditorTool.allCases.map(\.kind) == [
-                nil, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic, nil,
-                nil,
+                nil, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .step, .mosaic,
+                nil, nil,
             ])
         let drawn = EditorTool.allCases.compactMap(\.kind)
         #expect(Set(drawn).count == drawn.count)

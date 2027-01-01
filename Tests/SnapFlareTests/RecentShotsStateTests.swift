@@ -229,7 +229,7 @@ private final class Harness {
 }
 
 @MainActor
-@Suite("RecentShotsState")
+@Suite("RecentShotsState", MainActorWorkload())
 struct RecentShotsStateTests {
     private let utc = TimeZone(identifier: "UTC")!
 

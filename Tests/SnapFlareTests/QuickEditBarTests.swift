@@ -10,7 +10,7 @@ import Testing
 /// each of them does what it is for when it is clicked. How the bar looks as a whole is for its
 /// Previews and the L3 steps of F-014 and F-020.
 @MainActor
-@Suite("QuickEditBar")
+@Suite("QuickEditBar", MainActorWorkload())
 struct QuickEditBarTests {
     private func bar() -> QuickEditBar {
         let state = PreviewEditor.state()

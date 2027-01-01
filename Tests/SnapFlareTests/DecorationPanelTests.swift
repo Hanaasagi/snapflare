@@ -8,7 +8,7 @@ import Testing
 /// how high it is, and, drawn, what changes when the state does. How it looks as a whole is for
 /// the Previews (L3), and the clicks on it are for the L4 steps.
 @MainActor
-@Suite("DecorationPanel")
+@Suite("DecorationPanel", MainActorWorkload())
 struct DecorationPanelTests {
     private static let languages = ["en", "zh-Hans"]
     private static let sample = PreviewEditor.wallpaper(width: 756, height: 204)

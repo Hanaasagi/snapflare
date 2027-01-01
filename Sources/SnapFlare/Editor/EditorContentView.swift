@@ -64,6 +64,12 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
     //
     // private let colorPicker: any CustomColorPicking
     private let reduceMotion: () -> Bool
+    /// AppKit drives the constraint in a live window. An offscreen host can advance it by hand
+    /// when there is no display clock to drive the animator.
+    var animatePanelOffset: (NSLayoutConstraint, CGFloat) -> Void = { constraint, destination in
+        constraint.animator().constant = destination
+    }
+
     /// How far past the right edge the panel is: all its width while it is away, and none while it
     /// is out. This is what slides.
     private lazy var panelOffset = decorationPanel.trailingAnchor.constraint(
@@ -414,7 +420,7 @@ final class EditorContentView: NSView, EdgeRevealTarget, AttributeLayerAnchoring
             context.duration = open ? Self.slideOutDuration : Self.slideBackDuration
             context.timingFunction = CAMediaTimingFunction(name: open ? .easeOut : .easeIn)
             context.allowsImplicitAnimation = true
-            panelOffset.animator().constant = open ? 0 : EditorGeometry.decorationPanelWidth
+            animatePanelOffset(panelOffset, open ? 0 : EditorGeometry.decorationPanelWidth)
             // PARKED (handle beside the open panel): the handle slid with the panel:
             // `handleTrailing.animator().constant = handleOffset(panelOut: open)`.
         }

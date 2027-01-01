@@ -8,7 +8,7 @@ import Testing
 /// scrolling, the crop and the decoration are, and what the crop tool does to them. That the
 /// pointer brings a card up on a screen is for the L4 steps.
 @MainActor
-@Suite("QRCodeEditorWiring")
+@Suite("QRCodeEditorWiring", MainActorWorkload())
 struct QRCodeEditorWiringTests {
     private let first = QRCode(
         payload: QRPayload(decoded: "https://example.com"),

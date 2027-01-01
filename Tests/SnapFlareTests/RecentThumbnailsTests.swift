@@ -63,7 +63,7 @@ private actor Decodes {
 }
 
 @MainActor
-@Suite("RecentThumbnails")
+@Suite("RecentThumbnails", MainActorWorkload())
 struct RecentThumbnailsTests {
     private let picture = TestImages.redBlue(width: 40, height: 30)
     /// Four times what `picture` takes in the cache.

@@ -19,15 +19,14 @@ struct TextSizeTests {
         #expect(AnnotationStyle().textSize == .pt24)
     }
 
-    @Test("the kinds that have a width have no size, and the one that has a size has no width")
+    @Test("line width, text size and step diameter apply to distinct kinds")
     func whichKindHasWhich() {
         for kind in AnnotationKind.allCases {
             #expect(kind.usesTextSize == (kind == .text), "\(kind)")
-            // A region of the automatic mosaic has neither a width nor a size: it is a box, and
-            // so is a spotlight.
-            #expect(
-                kind.usesWidth == (kind != .text && kind != .region && kind != .spotlight),
-                "\(kind)")
+            #expect(kind.usesStepSize == (kind == .step), "\(kind)")
+            // Boxes have no line width. Text and step markers each have their own size.
+            let usesWidth = ![AnnotationKind.text, .region, .spotlight, .step].contains(kind)
+            #expect(kind.usesWidth == usesWidth, "\(kind)")
         }
     }
 

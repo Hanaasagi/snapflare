@@ -56,8 +56,8 @@ struct EditorStateStrokeTests {
     func tools() {
         #expect(
             EditorTool.allCases == [
-                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .mosaic,
-                .watermark, .crop,
+                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .step,
+                .mosaic, .watermark, .crop,
             ])
         #expect(EditorTool.pen.kind == .pen)
         #expect(EditorTool.mosaic.kind == .mosaic)

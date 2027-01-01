@@ -7,7 +7,7 @@ import Testing
 /// and that the canvas follows the size of the window. How it looks is for the previews of the
 /// bar and of the canvas, and how the window itself behaves for the L4 steps.
 @MainActor
-@Suite("EditorContentView")
+@Suite("EditorContentView", MainActorWorkload())
 struct EditorContentViewTests {
     /// - Parameters:
     ///   - auto: The automatic mosaic of the editor, made for the state; by default one that
@@ -404,15 +404,6 @@ struct EditorContentViewTests {
     ) throws {
         try view.mouseMoved(with: moved(view, to: atTheEdge))
         scheduler.advance(by: EdgeReveal.showDelay)
-    }
-
-    /// Waits, in turns of the main thread, until `condition` is so. The limit is long on purpose:
-    /// in a run of all the tests the main thread is the busiest place there is, and a turn of it
-    /// can be a while in coming.
-    private func wait(until condition: () -> Bool) async throws -> Bool {
-        let deadline = Date().addingTimeInterval(60)
-        while !condition(), Date() < deadline { try await Task.sleep(for: .milliseconds(10)) }
-        return condition()
     }
 
     /// Runs the run loop, which is what the system's animations and SwiftUI's updates go by, until
@@ -1445,33 +1436,56 @@ struct EditorContentViewTests {
     @Test(
         "with motion, the panel slides out of the edge and back, and is hidden when it is back; the handle stays at the edge"
     )
-    func slides() async throws {
-        // The one test that goes by the system's animation and the clock of the application.
-        let (view, state, window) = makeWindowed(scheduler: MainScheduler(), reduceMotion: false)
+    func slides() throws {
+        let scheduler = ManualScheduler()
+        let (view, state, window) = makeWindowed(scheduler: scheduler, reduceMotion: false)
         defer { withExtendedLifetime(window) {} }
 
+        // A hidden window may never receive a display tick. Record the real animation requests
+        // and advance the constraint and the clock separately, including the time in between.
+        let animate = view.animatePanelOffset
+        func apply(_ constraint: NSLayoutConstraint, _ value: CGFloat) {
+            // Keep the real animator proxy. Even a zero-duration animation can wait for a
+            // display tick, so make just this property apply its target synchronously.
+            constraint.animations = [NSAnimatablePropertyKey("constant"): NSNull()]
+            animate(constraint, value)
+            view.layoutSubtreeIfNeeded()
+        }
+        var moves: [(constraint: NSLayoutConstraint, target: CGFloat, duration: TimeInterval)] = []
+        view.animatePanelOffset = { constraint, target in
+            moves.append((constraint, target, NSAnimationContext.current.duration))
+        }
+
         state.setDecorationPanel(open: true)
-        // It is on its way: it is there to be seen, and not yet where it goes.
         view.layoutSubtreeIfNeeded()
         #expect(!view.decorationPanel.isHidden)
-        #expect(view.decorationPanel.frame.minX > 584)
-        let arrived = spin(until: {
-            view.layoutSubtreeIfNeeded()
-            return view.decorationPanel.frame.minX == 584
-        })
-        #expect(arrived)
-        // The handle is not on the panel's side: it does not go with the panel.
+        #expect(view.decorationPanel.frame.minX == 848)
+        let outward = try #require(moves.first)
+        #expect(moves.count == 1)
+        #expect(outward.target == 0)
+        #expect(outward.duration == 0.22)
+        apply(outward.constraint, outward.target)
+        #expect(view.decorationPanel.frame.minX == 584)
         #expect(view.edgeHandle.frame.maxX == 848)
-        // PARKED (handle beside the open panel): it was at the panel's side, and slid with it.
-        // #expect(view.edgeHandle.frame.maxX == 584)
         #expect(view.scrollView.frame.width == 848)
 
         state.setDecorationPanel(open: false)
-        let gone = try await wait(until: {
-            view.layoutSubtreeIfNeeded()
-            return view.decorationPanel.isHidden && view.decorationPanel.frame.minX >= 847
-        })
-        #expect(gone)
+        try #require(moves.count == 2)
+        let inward = moves[1]
+        #expect(inward.constraint === outward.constraint)
+        #expect(inward.target == 264)
+        #expect(inward.duration == 0.18)
+        scheduler.advance(by: inward.duration / 2)
+        apply(inward.constraint, inward.target / 2)
+        #expect(!view.decorationPanel.isHidden)
+        #expect(view.decorationPanel.frame.minX == 716)
+        #expect(view.edgeHandle.frame.maxX == 848)
+
+        apply(inward.constraint, inward.target)
+        scheduler.advance(by: inward.duration / 2)
+        view.layoutSubtreeIfNeeded()
+        #expect(view.decorationPanel.isHidden)
+        #expect(view.decorationPanel.frame.minX == 848)
         #expect(view.edgeHandle.frame.maxX == 848)
     }
 

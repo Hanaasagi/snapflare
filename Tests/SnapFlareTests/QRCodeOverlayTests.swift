@@ -9,7 +9,7 @@ import Testing
 /// card comes and goes, and what Copy and Open do. How they look is for the previews and the
 /// renders of the review; that the pointer really brings a card up is for the L4 steps.
 @MainActor
-@Suite("QRCodeOverlay")
+@Suite("QRCodeOverlay", MainActorWorkload())
 struct QRCodeOverlayTests {
     private let area = CGRect(x: 0, y: 0, width: 800, height: 600)
 

@@ -14,7 +14,7 @@ import Testing
 /// change. What a tool has, at the first display of an editing that begins with it, is the
 /// measure of what it should have after another tool was chosen.
 @MainActor
-@Suite("QuickEditCard", .serialized)
+@Suite("QuickEditCard", .serialized, MainActorWorkload())
 struct QuickEditCardTests {
     private let display = DisplayInfo(id: 7, frame: CGRect(x: 0, y: 0, width: 1000, height: 700))
     private let selection = CGRect(x: 300, y: 200, width: 400, height: 300)

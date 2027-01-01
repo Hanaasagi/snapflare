@@ -9,7 +9,7 @@ import Testing
 /// tests cannot reach, whether a panel that is not the front one is sent real mouse events, the
 /// cursor on the screen, and the look of the bar and the card, is for the L4 steps of F-014.
 @MainActor
-@Suite("QuickEditLayerView")
+@Suite("QuickEditLayerView", MainActorWorkload())
 struct QuickEditLayerViewTests {
     /// A display of 1000 × 700 points, with the origin of its own: not that of the global space.
     private let display = DisplayInfo(

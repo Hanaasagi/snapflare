@@ -8,7 +8,7 @@ import Testing
 /// are not tried here: panels need a real screen, and a test never takes a global hot key. Both
 /// are for the L4 steps of F-001 and F-002.
 @MainActor
-@Suite("SelectionRunner")
+@Suite("SelectionRunner", MainActorWorkload())
 struct SelectionRunnerTests {
     @Test("the live focus knows this app by its process ID")
     func ownProcess() {

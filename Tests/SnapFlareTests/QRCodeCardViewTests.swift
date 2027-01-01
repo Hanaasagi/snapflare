@@ -10,7 +10,7 @@ import Testing
 /// that the buttons are pressed by the mouse. How it looks on a picture is for the renders of the
 /// review (L3).
 @MainActor
-@Suite("QRCodeCardView")
+@Suite("QRCodeCardView", MainActorWorkload())
 struct QRCodeCardViewTests {
     private let longAddress =
         "https://example.com/products/summer-collection/2026/women/dresses?utm_source=newsletter"

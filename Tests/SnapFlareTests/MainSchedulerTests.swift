@@ -6,7 +6,7 @@ import Testing
 /// The scheduler of the app, with the real clock. The times are short and the checks wait for
 /// what they expect, so a busy machine makes them slow, not wrong.
 @MainActor
-@Suite("MainScheduler")
+@Suite("MainScheduler", MainActorWorkload())
 struct MainSchedulerTests {
     private final class Counter {
         var count = 0

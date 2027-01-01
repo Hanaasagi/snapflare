@@ -278,9 +278,10 @@ private final class Harness {
                     log.add("alert.failure(\(error))")
                     self.onFailureShown?(error)
                 },
-                showSaveFailure: { [unowned self] failure in
+                // Background saves and drag promises can finish after the test releases its harness.
+                showSaveFailure: { [weak self] failure in
                     log.add("alert.saveFailed(\(failure.folderName))")
-                    self.onSaveFailureShown?(failure)
+                    self?.onSaveFailureShown?(failure)
                 },
                 showThumbnail: { [unowned self] request in
                     log.add("thumbnail(\(request.displayID))")
@@ -290,9 +291,9 @@ private final class Harness {
                     log.add("pin")
                     self.pins.append(request)
                 },
-                showDragFailure: { [unowned self] error in
+                showDragFailure: { [weak self] error in
                     log.add("alert.dragFailed(\(error))")
-                    self.onDragFailureShown?(error)
+                    self?.onDragFailureShown?(error)
                 },
                 showRecentFailure: { [unowned self] error in
                     log.add("alert.recentFailed(\(error))")
@@ -352,9 +353,9 @@ private final class Harness {
     }
 
     /// Waits until every screenshot file that was started has been saved or has failed.
-    func settle() async {
+    func settle(sourceLocation: SourceLocation = #_sourceLocation) async {
         guard let coordinator else { return }
-        await waitUntil { coordinator.pendingSaves == 0 }
+        await waitUntil(sourceLocation: sourceLocation) { coordinator.pendingSaves == 0 }
     }
 }
 
@@ -365,15 +366,23 @@ private final class Harness {
 /// actor: another test can hold it for seconds, and the work that is waited for does not get its
 /// turn until it lets go, so a short limit ends the wait before that work has even started.
 @MainActor
-private func waitUntil(_ condition: () -> Bool) async {
+private func waitUntil(
+    sourceLocation: SourceLocation = #_sourceLocation, _ condition: () -> Bool
+) async {
     let deadline = ContinuousClock.now + .seconds(30)
-    while !condition(), ContinuousClock.now < deadline {
+    while !condition() {
+        guard ContinuousClock.now < deadline else {
+            // Let tests release their gates and join any tasks even on failure.
+            Issue.record(
+                "Timed out waiting for the capture coordinator", sourceLocation: sourceLocation)
+            return
+        }
         try? await Task.sleep(for: .milliseconds(2))
     }
 }
 
 @MainActor
-@Suite("CaptureCoordinator")
+@Suite("CaptureCoordinator", MainActorWorkload())
 struct CaptureCoordinatorTests {
     @Test(
         "captures the display under the mouse, copies it, flashes it, shows the thumbnail, then saves the file"
@@ -389,7 +398,8 @@ struct CaptureCoordinatorTests {
             harness.log.all == ["capture(2)", "clipboard", "flash(2)", "thumbnail(2)", "save"])
         #expect(harness.savedPNGs.count == 1)
         // What is saved is the PNG of the image that was captured.
-        let saved = try TestPNG.decode(harness.savedPNGs[0].data())
+        let png = try #require(harness.savedPNGs.first)
+        let saved = try TestPNG.decode(png.data())
         #expect(saved.width == harness.shot.image.width)
         #expect(saved.height == harness.shot.image.height)
     }
@@ -522,6 +532,35 @@ struct CaptureCoordinatorTests {
                 "capture(1)", "clipboard", "flash(1)", "thumbnail(1)", "save",
                 "alert.saveFailed(Shots)",
             ])
+    }
+
+    @Test("a failed save can finish after the test harness has gone away")
+    func lateSaveFailure() async {
+        let gate = Gate()
+        weak var owner: Harness?
+        let coordinator: CaptureCoordinator
+        let log: EventLog
+        do {
+            let harness = Harness()
+            owner = harness
+            log = harness.log
+            harness.save = { _ in
+                await gate.wait()
+                return .failure(
+                    SaveFailure(
+                        folder: FileManager.default.temporaryDirectory.appendingPathComponent(
+                            "Shots"),
+                        underlying: SomeFailure()))
+            }
+            coordinator = harness.makeCoordinator()
+            await coordinator.captureFullScreen()
+        }
+
+        #expect(owner == nil)
+        #expect(coordinator.pendingSaves == 1)
+        gate.open()
+        await waitUntil { coordinator.pendingSaves == 0 }
+        #expect(log.count("alert.saveFailed(Shots)") == 1)
     }
 
     @Test("a slow save does not keep the next capture waiting")
@@ -848,8 +887,8 @@ struct CaptureCoordinatorTests {
         }
         // The alert is modal. A record that is deleted behind it must not have to wait for it.
         var notesWhenTheAlertOpened: [SavedFileNote] = []
-        harness.onSaveFailureShown = { _ in
-            notesWhenTheAlertOpened = harness.savedFileNotes
+        harness.onSaveFailureShown = { [weak harness] _ in
+            notesWhenTheAlertOpened = harness?.savedFileNotes ?? []
         }
 
         await harness.makeCoordinator().captureFullScreen()
@@ -989,7 +1028,7 @@ struct CaptureCoordinatorTests {
 /// The region and window flows: from the key press to the clipboard, with the selection session
 /// replaced by what the test says the user does.
 @MainActor
-@Suite("CaptureCoordinator, region and window")
+@Suite("CaptureCoordinator, region and window", MainActorWorkload())
 struct SelectionCaptureTests {
     /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
     /// red on the left half and blue on the right half.
@@ -1862,7 +1901,7 @@ struct SelectionCaptureTests {
 /// pictures is in `ScrollSessionTests`; here the session is replaced by what the test says its
 /// outcome is.
 @MainActor
-@Suite("CaptureCoordinator, scrolling")
+@Suite("CaptureCoordinator, scrolling", MainActorWorkload())
 struct ScrollCaptureTests {
     /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
     /// red on the left half and blue on the right half.
@@ -2507,7 +2546,7 @@ struct ScrollCaptureTests {
 /// Editing a selection in place, as far as the coordinator is concerned: what it asks the session
 /// for, and what it makes of what comes back (M10.5, F-014).
 @MainActor
-@Suite("CaptureCoordinator, editing in place")
+@Suite("CaptureCoordinator, editing in place", MainActorWorkload())
 struct QuickEditCaptureTests {
     /// 4 × 2 points at two pixels to the point: the 8 × 4 pixel picture the harness captures,
     /// red on the left half and blue on the right half.

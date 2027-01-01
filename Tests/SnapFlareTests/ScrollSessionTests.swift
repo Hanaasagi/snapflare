@@ -270,7 +270,7 @@ private final class Harness {
 // MARK: - Tests
 
 @MainActor
-@Suite("ScrollSession")
+@Suite("ScrollSession", MainActorWorkload())
 struct ScrollSessionTests {
     /// A page of 1,200 rows seen through a window of 120, like the one of the stitcher's tests.
     private let scene = ScrollScene(page: ScrollDocument(width: 112, height: 1_200), height: 120)

@@ -14,7 +14,7 @@ import Testing
 /// go chose nothing. These tests keep the answers of the new panel: every point answers, to the
 /// swatch it is nearest to. A real mouse, and a window on the screen, are for the L4 steps.
 @MainActor
-@Suite("DecorationPanel presses")
+@Suite("DecorationPanel presses", MainActorWorkload())
 struct DecorationPanelPressTests {
     private static let sample = PreviewEditor.wallpaper(width: 756, height: 204)
     private static let languages = ["en", "zh-Hans"]

@@ -13,7 +13,7 @@ import Testing
 /// pixels to the point so that a line of one point is four pixels wide and anti-aliasing is no
 /// part of the question.
 @MainActor
-@Suite("QuickEditHandlesView")
+@Suite("QuickEditHandlesView", MainActorWorkload())
 struct QuickEditHandlesViewTests {
     private let size = CGSize(width: 240, height: 180)
     private let accent = CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1)

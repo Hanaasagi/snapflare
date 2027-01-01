@@ -10,7 +10,7 @@ import Testing
 /// Esc takes a kept card down before it ends anything. How the card looks over the picture of a
 /// screen, and the real pointer, are for the L4 steps.
 @MainActor
-@Suite("QRCodeQuickEdit")
+@Suite("QRCodeQuickEdit", MainActorWorkload())
 struct QRCodeQuickEditTests {
     /// A display of 1000 × 700 points, with the origin of its own: not that of the global space.
     private let display = DisplayInfo(
