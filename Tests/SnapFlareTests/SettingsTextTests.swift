@@ -169,8 +169,8 @@ struct SettingsTextTests {
             ),
             (
                 "settings.general.recents.help",
-                "The copies are capped at 1 GB in total. Expiry or manual clearing does not affect saved files.",
-                "副本总量上限为 1 GB。到期或手动清空时，不影响已保存的文件。"
+                "Copies use up to 1 GB and are deleted when they expire. Clearing recent screenshots also moves their saved files to the Trash.",
+                "副本最多占用 1 GB，到期后自动删除。手动清空还会将对应的截图文件移到废纸篓。"
             ),
         ]
 
