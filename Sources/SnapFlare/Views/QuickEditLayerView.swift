@@ -492,8 +492,11 @@ final class QuickEditGripView: NSView {
     /// How far the mouse has gone since it was pressed, in points, down being positive.
     var onMove: ((CGSize) -> Void)?
     var onEnd: (() -> Void)?
+    /// What the hover tooltip says (M12.5); nil for none.
+    var tip: String?
 
     private var pressedAt: NSPoint?
+    private var tipArea: NSTrackingArea?
 
     override var isFlipped: Bool { true }
 
@@ -505,7 +508,27 @@ final class QuickEditGripView: NSView {
         addCursorRect(bounds, cursor: .openHand)
     }
 
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tipArea { removeTrackingArea(tipArea) }
+        let area = NSTrackingArea(
+            rect: bounds, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tipArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard let tip, let window else { return }
+        ToolTipWindow.show(text: tip, anchor: window.convertToScreen(convert(bounds, to: nil)))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        ToolTipWindow.hide()
+    }
+
     override func mouseDown(with event: NSEvent) {
+        ToolTipWindow.hide()
         pressedAt = event.locationInWindow
         NSCursor.closedHand.set()
     }
@@ -682,7 +705,7 @@ final class QuickEditLayerView: NSView {
         card.isHidden = true
         sizeLabel.isHidden = true
 
-        grip.toolTip = Self.gripName(locale: locale)
+        grip.tip = Self.gripName(locale: locale)
         grip.setAccessibilityElement(true)
         grip.setAccessibilityRole(.button)
         grip.setAccessibilityLabel(Self.gripName(locale: locale))

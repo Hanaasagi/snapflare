@@ -73,6 +73,8 @@ extension AnnotationKind {
 struct EditorAttributeBar: View {
     @ObservedObject var state: EditorState
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         HStack(spacing: 12) {
             switch state.attributes {
@@ -242,7 +244,7 @@ struct EditorAttributeBar: View {
         }
         .buttonStyle(BarButtonStyle(isSelected: false, isQuiet: true))
         .disabled(!isEnabled)
-        .help(Text(name, bundle: .snapflare))
+        .hoverTip(RecentsText.string("editor.attr.stepNumber.\(symbol)", locale: locale))
         .accessibilityLabel(Text(name, bundle: .snapflare))
     }
 
@@ -329,6 +331,8 @@ struct ColorSwatch: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         let name = key("editor.color.\(color.rawValue)")
         Button(action: action) {
@@ -346,7 +350,7 @@ struct ColorSwatch: View {
                 )
         }
         .buttonStyle(.plain)
-        .help(Text(name, bundle: .snapflare))
+        .hoverTip(RecentsText.string("editor.color.\(color.rawValue)", locale: locale))
         .accessibilityLabel(Text(name, bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
@@ -364,6 +368,8 @@ struct ColorSwatch: View {
 private struct SizeMenu: View {
     let selected: TextSize
     let choose: (TextSize) -> Void
+
+    @Environment(\.locale) private var locale
 
     var body: some View {
         Menu {
@@ -385,7 +391,7 @@ private struct SizeMenu: View {
         .menuIndicator(.hidden)
         .buttonStyle(BarButtonStyle(isSelected: false))
         .fixedSize()
-        .help(Text("editor.attr.size", bundle: .snapflare))
+        .hoverTip(RecentsText.string("editor.attr.size", locale: locale))
         .accessibilityLabel(Text("editor.attr.size", bundle: .snapflare))
         .accessibilityValue(Text(verbatim: selected.menuTitle))
     }
@@ -433,6 +439,8 @@ struct WidthButton: View {
     let isSelected: Bool
     let action: () -> Void
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         let name = key("editor.width.\(width.rawValue)")
         Button(action: action) {
@@ -440,7 +448,7 @@ struct WidthButton: View {
                 .frame(width: 28, height: 24)
         }
         .buttonStyle(BarButtonStyle(isSelected: isSelected, isQuiet: true))
-        .help(Text(name, bundle: .snapflare))
+        .hoverTip(RecentsText.string("editor.width.\(width.rawValue)", locale: locale))
         .accessibilityLabel(Text(name, bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

@@ -21,6 +21,8 @@ struct BarButton: View {
     var isEnabled = true
     let action: () -> Void
 
+    @Environment(\.locale) private var locale
+
     var body: some View {
         Button(action: action) {
             EditorIconView(icon: icon)
@@ -30,7 +32,7 @@ struct BarButton: View {
             BarButtonStyle(isSelected: isSelected, isProminent: isProminent, isQuiet: isQuiet)
         )
         .disabled(!isEnabled)
-        .help(Text(LocalizedStringKey(help ?? title), bundle: .snapflare))
+        .hoverTip(RecentsText.string(help ?? title, locale: locale))
         .accessibilityLabel(Text(LocalizedStringKey(title), bundle: .snapflare))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

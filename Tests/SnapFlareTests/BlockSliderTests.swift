@@ -740,20 +740,18 @@ struct BlockSliderTests {
 
     // MARK: The tooltip and the switch
 
-    @Test("the tooltip is the name in the language of the window, and nothing is in the way")
-    func tooltipInTheLanguageOfTheWindow() throws {
-        func slider(_ name: String) -> some View {
-            BlockSlider(
-                value: 50, scale: .percent(range: 25...100), name: name, onBegin: {},
-                onChange: { _ in }, onEnd: {})
-        }
-        for (locale, strength, dim) in [("en", "Strength", "Dim"), ("zh-Hans", "强度", "暗度")] {
-            let first = try hosted(
-                slider("editor.attr.strength").environment(\.locale, Locale(identifier: locale)))
-            #expect(first.mouse.toolTip == strength, "\(locale)")
-            let second = try hosted(
-                slider("editor.attr.dim").environment(\.locale, Locale(identifier: locale)))
-            #expect(second.mouse.toolTip == dim, "\(locale)")
+    @Test("the tooltip is the name in the language of the window")
+    func tooltipInTheLanguageOfTheWindow() {
+        // The block names itself through `hoverTip(RecentsText.string(name, locale:))` (M12.5);
+        // here is the words it shows, in each language. The hover wiring is `HoverTip`'s own tests.
+        for (locale, strength, dim) in [
+            ("en", "Strength", "Background dim"), ("zh-Hans", "强度", "背景暗度"),
+        ] {
+            let language = Locale(identifier: locale)
+            #expect(
+                RecentsText.string("editor.attr.strength", locale: language) == strength,
+                "\(locale)")
+            #expect(RecentsText.string("editor.attr.dim", locale: language) == dim, "\(locale)")
         }
     }
 

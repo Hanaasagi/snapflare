@@ -312,7 +312,7 @@ struct QRCodeCardView: View {
                 .frame(width: Self.buttonSide, height: Self.buttonSide)
         }
         .buttonStyle(BarButtonStyle(isSelected: false))
-        .help(Text(verbatim: title))
+        .hoverTip(title)
         .accessibilityLabel(Text(verbatim: title))
     }
 
@@ -326,7 +326,7 @@ struct QRCodeCardView: View {
                 .frame(width: Self.buttonSide, height: Self.buttonSide)
         }
         .buttonStyle(BarButtonStyle(isSelected: false))
-        .help(Text(verbatim: title))
+        .hoverTip(title)
         .accessibilityLabel(Text(verbatim: title))
     }
 

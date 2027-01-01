@@ -27,7 +27,7 @@ struct QRCodeButton: View {
         }
         .buttonStyle(BarButtonStyle(isSelected: isOn))
         .disabled(!state.isEnabled)
-        .help(Text(QRCodeText.buttonTitle(for: state, locale: locale)))
+        .hoverTip(QRCodeText.buttonTitle(for: state, locale: locale))
         .accessibilityLabel(Text(QRCodeText.buttonTitle(for: state, locale: locale)))
         .accessibilityHint(Text(QRCodeText.buttonHelp(for: state, locale: locale)))
         .accessibilityValue(Text(QRCodeText.buttonValue(for: state, locale: locale) ?? ""))

@@ -90,18 +90,18 @@ struct AutoMosaicStringsTests {
     func buttonTitles() throws {
         #expect(try title(.idle, "en", english) == "Smart Mosaic")
         #expect(try title(.detecting, "en", english) == "Smart Mosaic (detecting…)")
-        #expect(try title(.hasRegions(1), "en", english) == "Smart Mosaic (1 place)")
-        #expect(try title(.hasRegions(5), "en", english) == "Smart Mosaic (5 places)")
+        #expect(try title(.hasRegions(1), "en", english) == "Smart Mosaic (1 place covered)")
+        #expect(try title(.hasRegions(5), "en", english) == "Smart Mosaic (5 places covered)")
         #expect(try title(.idle, "zh-Hans", chinese) == "智能马赛克")
         #expect(try title(.detecting, "zh-Hans", chinese) == "智能马赛克（识别中…）")
-        #expect(try title(.hasRegions(5), "zh-Hans", chinese) == "智能马赛克（5 处）")
+        #expect(try title(.hasRegions(5), "zh-Hans", chinese) == "智能马赛克（已覆盖 5 处）")
     }
 
     @Test("the tooltip has the whole number: the button has no room for one, so nothing cuts it")
     func manyRegions() throws {
         #expect(
-            try title(.hasRegions(1_234), "en", english) == "Smart Mosaic (1,234 places)")
-        #expect(try title(.hasRegions(1_234), "zh-Hans", chinese) == "智能马赛克（1,234 处）")
+            try title(.hasRegions(1_234), "en", english) == "Smart Mosaic (1,234 places covered)")
+        #expect(try title(.hasRegions(1_234), "zh-Hans", chinese) == "智能马赛克（已覆盖 1,234 处）")
     }
 
     @Test("the hint says what a tap does, and while it detects, how to stop")
@@ -168,7 +168,7 @@ struct AutoMosaicStringsTests {
         #expect(AutoMosaicText.buttonTitle(for: .idle, locale: chinese) == "智能马赛克")
         #expect(
             AutoMosaicText.buttonTitle(for: .hasRegions(100), locale: chinese)
-                == "智能马赛克（100 处）")
+                == "智能马赛克（已覆盖 100 处）")
         #expect(
             AutoMosaicText.buttonHelp(for: .detecting, locale: chinese)
                 == "正在识别。要取消，请点图上的“停止”。")

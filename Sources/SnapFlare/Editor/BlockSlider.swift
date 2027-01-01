@@ -105,12 +105,13 @@ struct BlockSlider: View {
         )
         .overlay {
             BlockSliderMouse(
-                scale: scale, tooltip: RecentsText.string(name, locale: locale), onBegin: onBegin,
+                scale: scale, onBegin: onBegin,
                 onChange: onChange, onEnd: onEnd, onHover: { isHovering = $0 },
                 onDrag: { isDragging = $0 }
             )
             .accessibilityHidden(true)
         }
+        .hoverTip(RecentsText.string(name, locale: locale))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(LocalizedStringKey(name), bundle: .snapflare))
         .accessibilityValue(Text(verbatim: scale.label(for: value)))
@@ -141,8 +142,6 @@ struct BlockSlider: View {
 /// The mouse of a `BlockSlider`, laid over its face.
 struct BlockSliderMouse: NSViewRepresentable {
     let scale: BlockSliderScale
-    /// What the tooltip says, in the language of the window.
-    let tooltip: String
     let onBegin: () -> Void
     let onChange: (Int) -> Void
     let onEnd: () -> Void
@@ -156,8 +155,6 @@ struct BlockSliderMouse: NSViewRepresentable {
     func updateNSView(_ view: BlockSliderMouseView, context: Context) {
         view.scale = scale
         view.isEnabled = context.environment.isEnabled
-        // The same words are not put on again: SwiftUI updates the view with each step of a drag.
-        if view.toolTip != tooltip { view.toolTip = tooltip }
         view.onBegin = onBegin
         view.onChange = onChange
         view.onEnd = onEnd

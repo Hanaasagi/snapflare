@@ -107,13 +107,13 @@ struct EditorMainBar: View {
                 Text("editor.action.save", bundle: .snapflare)
             }
             .disabled(auto.blocksOutput)
-            .help(Text("editor.action.save.help", bundle: .snapflare))
+            .hoverTip(RecentsText.string("editor.action.save.help", locale: locale))
             Button(action: onCopy) {
                 Text("editor.action.copy", bundle: .snapflare)
             }
             .buttonStyle(.borderedProminent)
             .disabled(auto.blocksOutput)
-            .help(Text("editor.action.copy.help", bundle: .snapflare))
+            .hoverTip(RecentsText.string("editor.action.copy.help", locale: locale))
         }
         .padding(.leading, chrome.leadingInset)
         .padding(.trailing, 12)
@@ -132,7 +132,7 @@ struct EditorMainBar: View {
                     .frame(minWidth: 48, minHeight: 24)
             }
             .buttonStyle(BarButtonStyle(isSelected: false))
-            .help(Text("editor.zoom.toggle.help", bundle: .snapflare))
+            .hoverTip(RecentsText.string("editor.zoom.toggle.help", locale: locale))
             BarButton(icon: .zoomIn, title: "editor.zoom.in") { state.zoomIn() }
         }
     }

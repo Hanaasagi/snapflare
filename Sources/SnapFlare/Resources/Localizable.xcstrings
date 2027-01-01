@@ -906,13 +906,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy the image to the clipboard and close (⌘C with nothing selected)"
+            "value": "Copy and close (⌘C)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把图片复制到剪贴板并关闭（未选中标注时按 ⌘C）"
+            "value": "复制并关闭（⌘C）"
           }
         }
       }
@@ -1025,13 +1025,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Save the image as a PNG file and close (⌘S)"
+            "value": "Save and close (⌘S)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把图片保存为 PNG 文件并关闭（⌘S）"
+            "value": "保存并关闭（⌘S）"
           }
         }
       }
@@ -1076,13 +1076,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Line and triangle"
+            "value": "Line arrow"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "线条与三角"
+            "value": "线条箭头"
           }
         }
       }
@@ -1093,13 +1093,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tapered"
+            "value": "Tapered arrow"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "锥形"
+            "value": "锥形箭头"
           }
         }
       }
@@ -1195,13 +1195,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dim"
+            "value": "Background dim"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "暗度"
+            "value": "背景暗度"
           }
         }
       }
@@ -1297,13 +1297,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Decrease number"
+            "value": "Number −1"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "减少编号"
+            "value": "编号 −1"
           }
         }
       }
@@ -1314,13 +1314,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Increase number"
+            "value": "Number +1"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "增加编号"
+            "value": "编号 +1"
           }
         }
       }
@@ -1331,13 +1331,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Size"
+            "value": "Marker size"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "尺寸"
+            "value": "标记大小"
           }
         }
       }
@@ -1399,7 +1399,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Smart Mosaic (%1$#@places@)"
+            "value": "Smart Mosaic (%1$#@places@ covered)"
           },
           "substitutions": {
             "places": {
@@ -1427,7 +1427,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "智能马赛克（%1$lld 处）"
+            "value": "智能马赛克（已覆盖 %1$lld 处）"
           }
         }
       }
@@ -2559,7 +2559,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "像素块"
+            "value": "像素化"
           }
         }
       }
@@ -3204,13 +3204,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch between fit and 100%"
+            "value": "Toggle fit / 100%"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在“适应窗口”与 100% 之间切换"
+            "value": "切换适应窗口 / 100%"
           }
         }
       }
@@ -4462,13 +4462,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cancel this screenshot (Esc)"
+            "value": "Discard (Esc)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "放弃这张截图（Esc）"
+            "value": "放弃截图（Esc）"
           }
         }
       }
@@ -4496,13 +4496,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Copy and save the screenshot (↩)"
+            "value": "Copy and save (↩)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "复制并保存截图（↩）"
+            "value": "复制并保存（↩）"
           }
         }
       }
@@ -4513,7 +4513,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Move the toolbar"
+            "value": "Move toolbar"
           }
         },
         "zh-Hans": {

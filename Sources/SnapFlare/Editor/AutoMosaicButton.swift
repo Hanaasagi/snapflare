@@ -26,7 +26,7 @@ struct AutoMosaicButton: View {
         }
         .buttonStyle(BarButtonStyle(isSelected: isOn))
         .disabled(!state.isEnabled)
-        .help(Text(AutoMosaicText.buttonTitle(for: state, locale: locale)))
+        .hoverTip(AutoMosaicText.buttonTitle(for: state, locale: locale))
         .accessibilityLabel(Text(AutoMosaicText.buttonTitle(for: state, locale: locale)))
         .accessibilityHint(Text(AutoMosaicText.buttonHelp(for: state, locale: locale)))
         .accessibilityAddTraits(isOn ? .isSelected : [])
