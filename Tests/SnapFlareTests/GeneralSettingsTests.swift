@@ -15,6 +15,7 @@ private final class Fake: @unchecked Sendable {
     /// What the folder panel answers: nil is the user cancelling it.
     var picked: URL?
     var saved: [String?] = []
+    var savedClipboard: [Bool] = []
     var revealed: [URL] = []
     /// How many times the app was asked to quit.
     var quits = 0
@@ -26,7 +27,7 @@ private final class Fake: @unchecked Sendable {
     @MainActor
     func makeSettings(
         recents: RecentsSettings = .preview(), quickEdit: QuickEditSettings = .preview(),
-        menuBar: MenuBarSettings = .preview()
+        menuBar: MenuBarSettings = .preview(), copyToClipboard: Bool = true
     ) -> GeneralSettings {
         GeneralSettings(
             location: ScreenshotLocation(
@@ -42,6 +43,8 @@ private final class Fake: @unchecked Sendable {
             reveal: { [self] in revealed.append($0) },
             recents: recents, quickEdit: quickEdit, menuBar: menuBar,
             language: .preview(),
+            copyToClipboard: copyToClipboard,
+            setCopyToClipboard: { [self] in savedClipboard.append($0) },
             quit: { [self] in quits += 1 })
     }
 }
@@ -58,6 +61,21 @@ struct GeneralSettingsTests {
 
         settings.menuBar.set(true)
         #expect(settings.menuBar.isOn)
+    }
+
+    @Test("the clipboard switch changes the page and stores only a real change")
+    func clipboardSwitch() {
+        let fake = Fake()
+        let settings = fake.makeSettings()
+        #expect(settings.copyToClipboard)
+
+        settings.setCopyToClipboard(false)
+        #expect(settings.copyToClipboard == false)
+        settings.setCopyToClipboard(false)
+        settings.setCopyToClipboard(true)
+
+        #expect(settings.copyToClipboard)
+        #expect(fake.savedClipboard == [false, true])
     }
 
     @Test("by default it follows the system: the Desktop when the system has no folder")

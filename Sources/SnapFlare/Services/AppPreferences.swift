@@ -13,6 +13,7 @@ final class AppPreferences: @unchecked Sendable {
     static let screenshotFolderKey = "screenshotFolder"
     static let recentRetentionDaysKey = "recentRetentionDays"
     static let quickEditAfterSelectionKey = "quickEditAfterSelection"
+    static let copyScreenshotToClipboardKey = "copyScreenshotToClipboard"
     static let permissionGuideShownKey = "permissionGuideShown"
     static let magnifierColorFormatKey = "magnifier.colorFormat"
     static let menuBarIconVisibleKey = "menuBarIconVisible"
@@ -40,6 +41,8 @@ final class AppPreferences: @unchecked Sendable {
         var recentRetentionDays: Int
         /// Whether a selected area is edited in place before it is delivered (F-014).
         var quickEditAfterSelection: Bool
+        /// Whether a delivered screenshot also replaces the clipboard; the file is saved either way.
+        var copyScreenshotToClipboard: Bool
         /// Whether the permission guide has ever appeared (F-017).
         var permissionGuideShown: Bool
         /// The color format the pixel inspector magnifier shows (F-021).
@@ -64,6 +67,7 @@ final class AppPreferences: @unchecked Sendable {
                 shortcuts: shortcuts, screenshotFolder: Self.folder(in: defaults),
                 recentRetentionDays: Self.recentRetentionDays(in: defaults),
                 quickEditAfterSelection: Self.quickEditAfterSelection(in: defaults),
+                copyScreenshotToClipboard: Self.copyScreenshotToClipboard(in: defaults),
                 permissionGuideShown: Self.permissionGuideShown(in: defaults),
                 magnifierColorFormat: Self.magnifierColorFormat(in: defaults),
                 menuBarIconVisible: Self.menuBarIconVisible(in: defaults),
@@ -122,6 +126,17 @@ final class AppPreferences: @unchecked Sendable {
     func setQuickEditAfterSelection(_ isOn: Bool) {
         values.withLock { $0.quickEditAfterSelection = isOn }
         defaults.set(isOn, forKey: Self.quickEditAfterSelectionKey)
+    }
+
+    /// Whether a screenshot delivery also copies the image to the clipboard. On until the user
+    /// turns it off: a screenshot is still saved to the folder and kept among the recent ones.
+    var copyScreenshotToClipboard: Bool {
+        values.withLock { $0.copyScreenshotToClipboard }
+    }
+
+    func setCopyScreenshotToClipboard(_ isOn: Bool) {
+        values.withLock { $0.copyScreenshotToClipboard = isOn }
+        defaults.set(isOn, forKey: Self.copyScreenshotToClipboardKey)
     }
 
     /// Whether the permission guide has appeared on this Mac, once, in any way (F-017). The first
@@ -213,6 +228,11 @@ final class AppPreferences: @unchecked Sendable {
     /// off, which is what the user has until they turn it on.
     private static func quickEditAfterSelection(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: quickEditAfterSelectionKey) as? Bool ?? false
+    }
+
+    /// Only a stored Boolean counts; anything else is the default, which for this one is on.
+    private static func copyScreenshotToClipboard(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: copyScreenshotToClipboardKey) as? Bool ?? true
     }
 
     /// Only a stored Boolean counts, as with the switch above: anything else is not shown yet.

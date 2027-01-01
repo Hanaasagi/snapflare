@@ -174,6 +174,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         permission: permission,
         engine: engine,
         copyToClipboard: { [clipboard] in try clipboard.write($0, png: $1) },
+        // The user can keep the clipboard untouched; the screenshot file is saved either way.
+        copiesToClipboard: { [preferences] in preferences.copyScreenshotToClipboard },
         saver: .live(location: location),
         recents: .live(recents),
         openEditor: { [unowned self] in editor.open($0) },

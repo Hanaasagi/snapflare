@@ -414,6 +414,23 @@
         }
       }
     },
+    "alert.recentFailed.message.noClipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The screenshot couldn’t be added to Recent Screenshots: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图没能加入最近截图：%1$@"
+          }
+        }
+      }
+    },
     "alert.recentFailed.title": {
       "extractionState": "manual",
       "localizations": {
@@ -495,6 +512,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "截图已在剪贴板里，但没能保存到“%1$@”：%2$@"
+          }
+        }
+      }
+    },
+    "alert.saveFailed.message.noClipboard": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The screenshot couldn’t be saved to “%1$@”: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图没能保存到“%1$@”：%2$@"
           }
         }
       }
@@ -5353,6 +5387,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂时无法载入设置"
+          }
+        }
+      }
+    },
+    "settings.general.clipboard.help": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, screenshots are saved to the folder without changing the clipboard."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，截图只保存到文件夹，不改变剪贴板。"
+          }
+        }
+      }
+    },
+    "settings.general.clipboard.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剪贴板"
+          }
+        }
+      }
+    },
+    "settings.general.clipboard.toggle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy screenshots to clipboard"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "截图时复制到剪贴板"
           }
         }
       }

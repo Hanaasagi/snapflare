@@ -117,6 +117,8 @@ private final class Harness {
     ]
     var mouse = CGPoint(x: 700, y: 400)
     var clipboardError: Error?
+    /// Whether a delivery copies to the clipboard, as the preference says.
+    var copiesToClipboard = true
     /// The windows on screen, front to back, as the system lists them when a window session
     /// starts.
     var windows: [WindowCandidate] = []
@@ -157,6 +159,10 @@ private final class Harness {
     var guide: PermissionGuideLink?
     /// Runs while a save failure alert is "on screen", like a save that fails behind a modal alert.
     var onSaveFailureShown: (@MainActor (SaveFailure) -> Void)?
+    /// The clipboard flag each save-failure alert was given, in order.
+    private(set) var saveFailureClipboard: [Bool] = []
+    /// The clipboard flag each recent-failure alert was given, in order.
+    private(set) var recentFailureClipboard: [Bool] = []
     /// Runs while a drag failure alert is "on screen".
     var onDragFailureShown: (@MainActor (Error) -> Void)?
     /// What the thumbnail was asked to show, in order.
@@ -256,6 +262,7 @@ private final class Harness {
                 self.copiedShots.append(shot)
                 if let error = self.clipboardError { throw error }
             },
+            copiesToClipboard: { [weak self] in self?.copiesToClipboard ?? true },
             saver: ScreenshotSaver { png in await saveStep.withLock { $0 }(png) },
             // Weak: the file of a test that does not wait for it is saved after the test is over.
             recents: RecentsRecorder(
@@ -279,8 +286,9 @@ private final class Harness {
                     self.onFailureShown?(error)
                 },
                 // Background saves and drag promises can finish after the test releases its harness.
-                showSaveFailure: { [weak self] failure in
+                showSaveFailure: { [weak self] failure, clipboard in
                     log.add("alert.saveFailed(\(failure.folderName))")
+                    self?.saveFailureClipboard.append(clipboard)
                     self?.onSaveFailureShown?(failure)
                 },
                 showThumbnail: { [unowned self] request in
@@ -295,9 +303,10 @@ private final class Harness {
                     log.add("alert.dragFailed(\(error))")
                     self?.onDragFailureShown?(error)
                 },
-                showRecentFailure: { [unowned self] error in
+                showRecentFailure: { [weak self] error, clipboard in
                     log.add("alert.recentFailed(\(error))")
-                    self.onRecentFailureShown?(error)
+                    self?.recentFailureClipboard.append(clipboard)
+                    self?.onRecentFailureShown?(error)
                 },
                 showCopyFailure: { [unowned self] error in
                     log.add("alert.copyFailed(\(error))")
@@ -414,6 +423,66 @@ struct CaptureCoordinatorTests {
         #expect(harness.copiedPNGs.count == 1)
         #expect(harness.savedPNGs.count == 1)
         #expect(harness.savedPNGs.first === harness.copiedPNGs.first)
+    }
+
+    @Test("with the clipboard copy off, the screenshot is still flashed, shown, recorded and saved")
+    func clipboardCopyOff() async {
+        let harness = Harness()
+        harness.copiesToClipboard = false
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.log.all == ["capture(1)", "flash(1)", "thumbnail(1)", "save"])
+        #expect(harness.copiedShots.isEmpty)
+        #expect(harness.copiedPNGs.isEmpty)
+        #expect(harness.savedPNGs.count == 1)
+        #expect(harness.recorded.count == 1)
+    }
+
+    @Test("the clipboard copy is asked for each delivery, not only when the coordinator is made")
+    func clipboardCopyAskedEachDelivery() async {
+        let harness = Harness()
+        let coordinator = harness.makeCoordinator()
+        harness.copiesToClipboard = false
+
+        await coordinator.captureFullScreen()
+        await harness.settle()
+        harness.copiesToClipboard = true
+        await coordinator.captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.copiedShots.count == 1)
+        #expect(harness.savedPNGs.count == 2)
+        #expect(harness.log.count("clipboard") == 1)
+    }
+
+    @Test("a save failure with the clipboard copy off does not say the clipboard has the image")
+    func saveFailureWithoutClipboard() async {
+        let harness = Harness()
+        harness.copiesToClipboard = false
+        harness.save = { _ in
+            .failure(
+                SaveFailure(
+                    folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+                    underlying: CocoaError(.fileWriteNoPermission)))
+        }
+
+        await harness.makeCoordinator().captureFullScreen()
+        await harness.settle()
+
+        #expect(harness.saveFailureClipboard == [false])
+    }
+
+    @Test("a recent failure with the clipboard copy off does not say the clipboard has the image")
+    func recentFailureWithoutClipboard() {
+        let harness = Harness()
+        harness.copiesToClipboard = false
+        let coordinator = harness.makeCoordinator()
+
+        coordinator.reportRecentFailure(SomeFailure())
+
+        #expect(harness.recentFailureClipboard == [false])
     }
 
     @Test(

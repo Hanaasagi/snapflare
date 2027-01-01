@@ -9,8 +9,9 @@ struct CapturePresenter {
     var showPermissionNeeded: @MainActor () -> Bool
     /// Reports a failed capture or copy.
     var showFailure: @MainActor (Error) -> Void
-    /// Reports that the screenshot file could not be saved. The clipboard has the image anyway.
-    var showSaveFailure: @MainActor (SaveFailure) -> Void
+    /// Reports that the screenshot file could not be saved. The Bool says whether the clipboard
+    /// has the image anyway, so the words do not promise a copy that was not made.
+    var showSaveFailure: @MainActor (SaveFailure, Bool) -> Void
     /// Shows the thumbnail of the screenshot that was just taken.
     var showThumbnail: @MainActor (ThumbnailController.Request) -> Void
     /// Puts a picture on the screen as a pin at once (M11.4, F-020): a selection that was pinned
@@ -18,8 +19,9 @@ struct CapturePresenter {
     var pin: @MainActor (PinController.Request) -> Void
     /// Reports that dragging the thumbnail out did not deliver the file.
     var showDragFailure: @MainActor (Error) -> Void
-    /// Reports that a screenshot could not be added to the recent screenshots.
-    var showRecentFailure: @MainActor (Error) -> Void
+    /// Reports that a screenshot could not be added to the recent screenshots. The Bool says
+    /// whether the clipboard has the image.
+    var showRecentFailure: @MainActor (Error, Bool) -> Void
     /// Reports that the original of a recent screenshot could not be read to copy it.
     var showCopyFailure: @MainActor (Error) -> Void
     /// Reports that a recent screenshot could not be opened in the editor.
@@ -44,11 +46,11 @@ extension CapturePresenter {
         flash: { ScreenFlash.show(on: $0) },
         showPermissionNeeded: { IconAlertPanel.run(CaptureAlert.permissionNeeded.content) == 0 },
         showFailure: { _ = CaptureAlert.captureFailed($0).run() },
-        showSaveFailure: { _ = CaptureAlert.saveFailed($0).run() },
+        showSaveFailure: { _ = CaptureAlert.saveFailed($0, clipboard: $1).run() },
         showThumbnail: { ThumbnailController.shared.show($0) },
         pin: { PinController.shared.pin($0) },
         showDragFailure: { _ = CaptureAlert.dragFailed($0).run() },
-        showRecentFailure: { _ = CaptureAlert.recentFailed($0).run() },
+        showRecentFailure: { _ = CaptureAlert.recentFailed($0, clipboard: $1).run() },
         showCopyFailure: { _ = CaptureAlert.recentCopyFailed($0).run() },
         showEditFailure: { _ = CaptureAlert.editFailed($0).run() },
         showPinFailure: { _ = CaptureAlert.recentPinFailed($0).run() },
@@ -59,7 +61,8 @@ extension CapturePresenter {
     )
 }
 
-/// Runs one capture from the hot key to the clipboard and the screenshot folder: the whole
+/// Runs one capture from the hot key to the screenshot folder, and to the clipboard when that
+/// is on: the whole
 /// display under the mouse, a region the user drags out, a window the user clicks, or a long
 /// picture of a page that the user scrolls under an area they drag out. The two that start with
 /// an area are one session, which the user can switch between the two with Space (F-012).
@@ -67,12 +70,12 @@ extension CapturePresenter {
 /// Order of work: check the permission; capture (for a region or a window, first freeze every
 /// display, run the selection session over the pictures, and cut the region from its picture or
 /// capture the window; for a scrolling capture, the same freezing and selection, then a scroll
-/// session over the area that ends with the long picture); put the image on the clipboard; flash
-/// (the full-screen capture only, the selection is the feedback of the others); show the
-/// thumbnail; and only then record the screenshot in the recent ones and save the file in the
-/// background. Nothing before the clipboard write is slower than it has to be, a capture that
-/// fails never touches the clipboard, and a file that cannot be saved never takes the image off
-/// it.
+/// session over the area that ends with the long picture); copy the image to the clipboard when
+/// that is on; flash (the full-screen capture only, the selection is the feedback of the others);
+/// show the thumbnail; and only then record the screenshot in the recent ones and save the file
+/// in the background. Nothing before the delivery is slower than it has to be, a capture that
+/// fails never touches the clipboard, and a file that cannot be saved never takes the copied
+/// image off it.
 @MainActor
 final class CaptureCoordinator {
     /// The modifier keys of the shortcut of a capture, as Settings has them now.
@@ -81,6 +84,9 @@ final class CaptureCoordinator {
     private let permission: PermissionState
     private let engine: CaptureEngine
     private let copyToClipboard: @MainActor (Shot, EncodedPNG) throws -> Void
+    /// Whether a delivery copies the image to the clipboard; asked at each delivery. The file,
+    /// the thumbnail and the recent screenshot are made either way.
+    private let copiesToClipboard: @MainActor () -> Bool
     private let saver: ScreenshotSaver
     private let recents: RecentsRecorder
     private let openEditor: @MainActor (Shot) -> Void
@@ -158,6 +164,7 @@ final class CaptureCoordinator {
         permission: PermissionState,
         engine: CaptureEngine = .live,
         copyToClipboard: @escaping @MainActor (Shot, EncodedPNG) throws -> Void,
+        copiesToClipboard: @escaping @MainActor () -> Bool = { true },
         saver: ScreenshotSaver,
         recents: RecentsRecorder,
         openEditor: @escaping @MainActor (Shot) -> Void,
@@ -182,6 +189,7 @@ final class CaptureCoordinator {
         self.permission = permission
         self.engine = engine
         self.copyToClipboard = copyToClipboard
+        self.copiesToClipboard = copiesToClipboard
         self.saver = saver
         self.recents = recents
         self.openEditor = openEditor
@@ -242,7 +250,7 @@ final class CaptureCoordinator {
         do {
             let shot = try await engine.captureDisplay(display.id, keptWindows())
             let captured = clock.now
-            let copied = try deliver(shot, capturedAt: now(), on: display.id, flashes: true)
+            let delivered = try deliver(shot, capturedAt: now(), on: display.id, flashes: true)
 
             // Timing for the 500 ms budget. Encoding continues in the background and is not
             // counted: the clipboard already holds the image when this is logged. Diagnostic
@@ -252,8 +260,8 @@ final class CaptureCoordinator {
                     """
                     full-screen capture: permission \((checked - start).milliseconds, format: .fixed(precision: 1)) ms, \
                     capture \((captured - checked).milliseconds, format: .fixed(precision: 1)) ms, \
-                    clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
-                    total \((copied - start).milliseconds, format: .fixed(precision: 1)) ms
+                    delivery \((delivered - captured).milliseconds, format: .fixed(precision: 1)) ms, \
+                    total \((delivered - start).milliseconds, format: .fixed(precision: 1)) ms
                     """)
             #endif
         } catch {
@@ -554,15 +562,15 @@ final class CaptureCoordinator {
             guard
                 let target = CaptureGeometry.display(containing: mouseLocation(), in: displays())
             else { throw CaptureEngine.Failure.displayNotFound }
-            let copied = try deliver(shot, capturedAt: now(), on: target.id, flashes: false)
+            let delivered = try deliver(shot, capturedAt: now(), on: target.id, flashes: false)
 
             #if DEBUG
                 log.info(
                     """
                     \(String(describing: mode), privacy: .public) capture: \
                     cut \((captured - selected).milliseconds, format: .fixed(precision: 1)) ms, \
-                    clipboard \((copied - captured).milliseconds, format: .fixed(precision: 1)) ms, \
-                    from the click \((copied - selected).milliseconds, format: .fixed(precision: 1)) ms
+                    delivery \((delivered - captured).milliseconds, format: .fixed(precision: 1)) ms, \
+                    from the click \((delivered - selected).milliseconds, format: .fixed(precision: 1)) ms
                     """)
             #endif
         } catch {
@@ -702,9 +710,10 @@ final class CaptureCoordinator {
         }
     }
 
-    /// Puts `shot` on the clipboard, shows its thumbnail on display `displayID`, and records it.
-    /// The screenshot file is saved in the background. Returns the moment the clipboard had the
-    /// image, for the timing log.
+    /// Delivers `shot`: copies it to the clipboard when that is on, shows its thumbnail on
+    /// display `displayID`, and records it. The screenshot file is saved in the background either
+    /// way. Returns the moment the clipboard write finished, or the moment the rest of the
+    /// delivery began when the copy is skipped, for the timing log.
     @discardableResult
     private func deliver(
         _ shot: Shot, capturedAt: Date, on displayID: CGDirectDisplayID, flashes: Bool
@@ -713,8 +722,8 @@ final class CaptureCoordinator {
         // clipboard, the file and a drag of the thumbnail wait for these same bytes instead of
         // encoding their own.
         let png = EncodedPNG(shot)
-        try copyToClipboard(shot, png)
-        let copied = ContinuousClock.now
+        if copiesToClipboard() { try copyToClipboard(shot, png) }
+        let delivered = ContinuousClock.now
         if flashes { presenter.flash(displayID) }
         presenter.showThumbnail(
             ThumbnailController.Request(
@@ -732,11 +741,11 @@ final class CaptureCoordinator {
         let recordID = RecentID.make(capturedAt: capturedAt)
         recents.record(recordID, shot, png)
         saveInBackground(png, recordID: recordID)
-        return copied
+        return delivered
     }
 
-    /// Saves the screenshot file without making anybody wait. The clipboard already holds the
-    /// image, so neither the busy flag nor the next capture depends on the file.
+    /// Saves the screenshot file without making anybody wait. The delivery has already happened,
+    /// so neither the busy flag nor the next capture depends on the file.
     private func saveInBackground(_ png: EncodedPNG, recordID: String) {
         pendingSaves += 1
         Task {
@@ -776,7 +785,7 @@ final class CaptureCoordinator {
             guard !isShowingSaveFailure else { return }
             isShowingSaveFailure = true
             defer { isShowingSaveFailure = false }
-            presenter.showSaveFailure(failure)
+            presenter.showSaveFailure(failure, copiesToClipboard())
         }
     }
 
@@ -800,7 +809,7 @@ final class CaptureCoordinator {
             guard !isShowingRecentFailure else { return }
             isShowingRecentFailure = true
             defer { isShowingRecentFailure = false }
-            presenter.showRecentFailure(error)
+            presenter.showRecentFailure(error, copiesToClipboard())
         }
     }
 

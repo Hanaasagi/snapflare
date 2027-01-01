@@ -34,12 +34,14 @@ enum CaptureAlert {
     case permissionNeeded
     /// Capturing or copying failed.
     case captureFailed(Error)
-    /// The screenshot file could not be saved. The screenshot itself is on the clipboard.
-    case saveFailed(SaveFailure)
+    /// The screenshot file could not be saved. `clipboard` says whether the screenshot is on
+    /// the clipboard anyway; a delivery with the copy turned off has not put it there.
+    case saveFailed(SaveFailure, clipboard: Bool)
     /// The screenshot could not be written to the place it was dragged to from the thumbnail.
     case dragFailed(Error)
-    /// The screenshot is on the clipboard, but not among the recent screenshots.
-    case recentFailed(Error)
+    /// The screenshot could not be added to the recent screenshots. `clipboard` says whether it
+    /// is on the clipboard; a delivery with the copy turned off has not put it there.
+    case recentFailed(Error, clipboard: Bool)
     /// The original image of a recent screenshot could not be read to copy it.
     case recentCopyFailed(Error)
     /// The screenshot file of a deleted recent screenshot could not be moved to the Trash.
@@ -90,8 +92,12 @@ enum CaptureAlert {
             return Self.permissionContent(locale: language)
         case .captureFailed(let error):
             return Self.failureContent(for: error, locale: language)
-        case .saveFailed(let failure):
-            return Self.saveFailureContent(for: failure, locale: language)
+        case .saveFailed(let failure, let clipboard):
+            return Self.saveFailureContent(
+                for: failure,
+                message: clipboard
+                    ? "alert.saveFailed.message" : "alert.saveFailed.message.noClipboard",
+                locale: language)
         case .dragFailed(let error):
             return Content(
                 title: text("alert.dragFailed.title"),
@@ -99,11 +105,15 @@ enum CaptureAlert {
                     format: text("alert.dragFailed.message"), error.localizedDescription),
                 buttons: [text("alert.button.ok")]
             )
-        case .recentFailed(let error):
+        case .recentFailed(let error, let clipboard):
             return Content(
                 title: text("alert.recentFailed.title"),
                 message: String(
-                    format: text("alert.recentFailed.message"), error.localizedDescription),
+                    format: text(
+                        clipboard
+                            ? "alert.recentFailed.message"
+                            : "alert.recentFailed.message.noClipboard"),
+                    error.localizedDescription),
                 buttons: [text("alert.button.ok")]
             )
         case .recentCopyFailed(let error):

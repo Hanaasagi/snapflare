@@ -51,6 +51,31 @@ struct AppPreferencesTests {
         #expect(AppPreferences(defaults: temporary.defaults).menuBarIconVisible)
     }
 
+    @Test("with nothing stored a screenshot delivery copies to the clipboard")
+    func clipboardCopyDefault() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        #expect(AppPreferences(defaults: temporary.defaults).copyScreenshotToClipboard)
+
+        // A value a hand wrote there that is not a Boolean is the default too.
+        temporary.defaults.set("yes", forKey: AppPreferences.copyScreenshotToClipboardKey)
+        #expect(AppPreferences(defaults: temporary.defaults).copyScreenshotToClipboard)
+    }
+
+    @Test("turning the clipboard copy off is stored and read back")
+    func clipboardCopyStored() {
+        let temporary = TemporaryDefaults()
+        defer { temporary.remove() }
+        let preferences = AppPreferences(defaults: temporary.defaults)
+
+        preferences.setCopyScreenshotToClipboard(false)
+        #expect(preferences.copyScreenshotToClipboard == false)
+        #expect(AppPreferences(defaults: temporary.defaults).copyScreenshotToClipboard == false)
+
+        preferences.setCopyScreenshotToClipboard(true)
+        #expect(AppPreferences(defaults: temporary.defaults).copyScreenshotToClipboard)
+    }
+
     @Test("with nothing stored the window capture has no shortcut, as it has no default (F-012)")
     func windowHasNoShortcutUntilOneIsStored() {
         let temporary = TemporaryDefaults()

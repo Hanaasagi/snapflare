@@ -64,8 +64,10 @@ struct CaptureAlertTests {
         let folder = URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true)
         let failure = SaveFailure(folder: folder, underlying: CocoaError(.fileWriteOutOfSpace))
         let alerts: [CaptureAlert] = [
-            .captureFailed(CaptureEngine.Failure.displayNotFound), .saveFailed(failure),
-            .dragFailed(Boom()), .recentFailed(Boom()), .recentCopyFailed(Boom()),
+            .captureFailed(CaptureEngine.Failure.displayNotFound),
+            .saveFailed(failure, clipboard: true),
+            .dragFailed(Boom()), .recentFailed(Boom(), clipboard: true),
+            .recentCopyFailed(Boom()),
             .trashFailed(file: folder, error: Boom()), .renderFailed, .editorSaveFailed(failure),
             .editFailed(Boom()), .recentPinFailed(Boom()), .hotKeyUnavailable(.fullScreen),
             .hotKeyTakenBySystem(.fullScreen),
@@ -159,7 +161,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: cause)
 
-        let content = CaptureAlert.saveFailed(failure).content(in: english)
+        let content = CaptureAlert.saveFailed(failure, clipboard: true).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.saveFailed.title"))
@@ -178,7 +180,7 @@ struct CaptureAlertTests {
             folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
             underlying: CocoaError(.fileWriteNoPermission))
 
-        let content = CaptureAlert.saveFailed(failure).content(in: english)
+        let content = CaptureAlert.saveFailed(failure, clipboard: true).content(in: english)
 
         expectResolved(content)
         #expect(content.message.hasSuffix(localized("alert.saveFailed.permissionHint")))
@@ -252,7 +254,7 @@ struct CaptureAlertTests {
             var errorDescription: String? { "boom happened" }
         }
 
-        let content = CaptureAlert.recentFailed(Boom()).content(in: english)
+        let content = CaptureAlert.recentFailed(Boom(), clipboard: true).content(in: english)
 
         expectResolved(content)
         #expect(content.title == localized("alert.recentFailed.title"))
@@ -261,6 +263,42 @@ struct CaptureAlertTests {
                 == String(format: localized("alert.recentFailed.message"), "boom happened"))
         #expect(content.message.contains("boom happened"))
         #expect(content.buttons == [localized("alert.button.ok")])
+    }
+
+    @Test("a save failure without a clipboard copy does not promise the clipboard")
+    func saveFailedWithoutClipboard() {
+        let cause = CocoaError(.fileWriteOutOfSpace)
+        let failure = SaveFailure(
+            folder: URL(fileURLWithPath: "/Users/tester/Shots", isDirectory: true),
+            underlying: cause)
+
+        let content = CaptureAlert.saveFailed(failure, clipboard: false).content(in: english)
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.saveFailed.title"))
+        #expect(
+            content.message
+                == String(
+                    format: localized("alert.saveFailed.message.noClipboard"), "Shots",
+                    cause.localizedDescription))
+        #expect(!content.message.contains(localized("alert.saveFailed.message")))
+    }
+
+    @Test("a record failure without a clipboard copy does not promise the clipboard")
+    func recentFailedWithoutClipboard() {
+        struct Boom: LocalizedError {
+            var errorDescription: String? { "boom happened" }
+        }
+
+        let content = CaptureAlert.recentFailed(Boom(), clipboard: false).content(in: english)
+
+        expectResolved(content)
+        #expect(content.title == localized("alert.recentFailed.title"))
+        #expect(
+            content.message
+                == String(
+                    format: localized("alert.recentFailed.message.noClipboard"), "boom happened"))
+        #expect(!content.message.contains(localized("alert.recentFailed.message")))
     }
 
     @Test("a copy that cannot read the original is titled like any failed copy")

@@ -40,7 +40,7 @@ extension GeneralSettings {
     static func preview(
         custom: String? = nil, exists: Bool = true, recents: RecentsSettings = .preview(),
         quickEdit: QuickEditSettings = .preview(), menuBar: MenuBarSettings = .preview(),
-        language: LanguageStore = .preview(),
+        language: LanguageStore = .preview(), copyToClipboard: Bool = true,
         quit: @escaping @MainActor () -> Void = {}
     ) -> GeneralSettings {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -52,7 +52,8 @@ extension GeneralSettings {
                 isFolder: { _ in exists }, custom: { state.custom }),
             setFolder: { state.custom = $0 },
             pickFolder: { nil }, reveal: { _ in }, recents: recents,
-            quickEdit: quickEdit, menuBar: menuBar, language: language, quit: quit)
+            quickEdit: quickEdit, menuBar: menuBar, language: language,
+            copyToClipboard: copyToClipboard, quit: quit)
     }
 
     /// The folder a preview page has chosen, which a button of the page can change.

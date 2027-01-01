@@ -1,9 +1,9 @@
 import AppKit
 import Combine
 
-/// The state of the General page of Settings: where screenshot files are saved, how long the
-/// recent screenshots are kept, whether a selection is edited in place, and the way to quit the
-/// app (F-009, F-014, F-015).
+/// The state of the General page of Settings: where screenshot files are saved, whether a
+/// delivery also copies to the clipboard, how long the recent screenshots are kept, whether a
+/// selection is edited in place, and the way to quit the app (F-009, F-014, F-015).
 ///
 /// The page shows the folder that is in use and why; choosing a folder, going back to the
 /// system's, and showing the folder in Finder are actions on it. What is shown is worked out again
@@ -36,6 +36,8 @@ final class GeneralSettings: ObservableObject {
     }
 
     @Published private(set) var location: Location
+    /// Whether a screenshot delivery also copies the image to the clipboard.
+    @Published private(set) var copyToClipboard: Bool
     /// The section of the page about how long the recent screenshots are kept.
     let recents: RecentsSettings
     /// The section of the page about editing a selection in place before it is delivered.
@@ -50,6 +52,7 @@ final class GeneralSettings: ObservableObject {
     private let pickFolder: @MainActor () -> URL?
     private let revealFolder: @MainActor (URL) -> Void
     private let quitApp: @MainActor () -> Void
+    private let storeCopyToClipboard: @MainActor (Bool) -> Void
 
     /// - Parameters:
     ///   - location: Where screenshots go; the same one the saver uses.
@@ -69,6 +72,8 @@ final class GeneralSettings: ObservableObject {
         quickEdit: QuickEditSettings,
         menuBar: MenuBarSettings,
         language: LanguageStore,
+        copyToClipboard: Bool = true,
+        setCopyToClipboard: @escaping @MainActor (Bool) -> Void = { _ in },
         quit: @escaping @MainActor () -> Void = {}
     ) {
         self.resolver = resolver
@@ -80,6 +85,8 @@ final class GeneralSettings: ObservableObject {
         self.menuBar = menuBar
         self.language = language
         quitApp = quit
+        storeCopyToClipboard = setCopyToClipboard
+        self.copyToClipboard = copyToClipboard
         location = Self.describe(resolver.resolution())
     }
 
@@ -100,6 +107,14 @@ final class GeneralSettings: ObservableObject {
     func reveal() {
         guard let url = location.revealURL else { return }
         revealFolder(url)
+    }
+
+    /// The clipboard switch: a delivery copies the image only while this is on. The screenshot
+    /// file and the recent screenshot are made either way.
+    func setCopyToClipboard(_ isOn: Bool) {
+        guard isOn != copyToClipboard else { return }
+        copyToClipboard = isOn
+        storeCopyToClipboard(isOn)
     }
 
     /// The "Quit SnapFlare" button. There is no question about editors with unsaved changes: the
@@ -157,6 +172,8 @@ extension GeneralSettings {
             pickFolder: runFolderPanel,
             reveal: { NSWorkspace.shared.open($0) },
             recents: recents, quickEdit: quickEdit, menuBar: menuBar, language: language,
+            copyToClipboard: preferences.copyScreenshotToClipboard,
+            setCopyToClipboard: { preferences.setCopyScreenshotToClipboard($0) },
             quit: { NSApp.terminate(nil) })
     }
 

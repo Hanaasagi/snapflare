@@ -3,7 +3,8 @@ import SwiftUI
 
 /// The Save & History page (F-009, M11.10 v2): the screenshot save location as a "Save to" menu
 /// (Follow System / Other Location… / the chosen folder) with the effective path and a Finder
-/// button under it, then the recent screenshots' retention, capacity and clearing.
+/// button under it, the clipboard copy switch, then the recent screenshots' retention, capacity
+/// and clearing.
 ///
 /// The location supports an independent folder and can return to following the system, and changing
 /// it does not touch the system screenshot setting (`ScreenshotLocation`), so the menu branch of the
@@ -126,6 +127,17 @@ struct SaveHistoryPage: View {
                 }
             }
 
+            SettingsGroup(title: "settings.general.clipboard.title") {
+                SettingsRow(
+                    label: "settings.general.clipboard.toggle",
+                    help: "settings.general.clipboard.help",
+                    labelAction: { settings.setCopyToClipboard(!settings.copyToClipboard) },
+                    control: {
+                        Toggle("", isOn: copyToClipboard).labelsHidden().toggleStyle(.switch)
+                    }
+                )
+            }
+
             RecentsSettingsView(settings: settings.recents)
         }
         .onAppear { settings.refresh() }
@@ -135,6 +147,10 @@ struct SaveHistoryPage: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)
         ) { _ in settings.refresh() }
+    }
+
+    private var copyToClipboard: Binding<Bool> {
+        Binding(get: { settings.copyToClipboard }, set: { settings.setCopyToClipboard($0) })
     }
 
     /// The menu's closed label: the state in effect (follow the system, or the chosen folder).
@@ -161,6 +177,13 @@ struct SaveHistoryPage: View {
 #Preview("Save & History: the chosen folder is gone") {
     SaveHistoryPage(settings: .preview(custom: "/Users/Shared/Pictures/Gone", exists: false))
         .padding(22).frame(width: 500)
+}
+#Preview("Save & History: clipboard copy off") {
+    SaveHistoryPage(settings: .preview(copyToClipboard: false)).padding(22).frame(width: 500)
+}
+#Preview("Save & History: clipboard copy off, dark") {
+    SaveHistoryPage(settings: .preview(copyToClipboard: false)).padding(22).frame(width: 500)
+        .preferredColorScheme(.dark)
 }
 #Preview("Save & History: dark") {
     SaveHistoryPage(settings: .preview()).padding(22).frame(width: 500).preferredColorScheme(.dark)
