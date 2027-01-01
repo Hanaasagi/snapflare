@@ -7,7 +7,7 @@ import Testing
 /// The crop tool in the state of the editor (F-005, M10.2): a drag chooses what to keep, the
 /// handles and the inside of the selection change it, ✓ cuts the picture to it and ✕ gives it up,
 /// and either way the tool from before the crop is back. What is chosen is not a step of the
-/// history and not in it: it is gone with the tool, and with an undo or a redo.
+/// history. Undo and redo restore the committed choice while the tool stays open.
 @MainActor
 @Suite("EditorStateCropTool")
 struct EditorStateCropToolTests {
@@ -160,23 +160,25 @@ struct EditorStateCropToolTests {
         #expect(state.cropSelection == rect(0, 0, 200, 120))
     }
 
-    @Test("in a picture that is cut, a selection that is carried or changed stays in the picture")
+    @Test("the previous choice can move and grow to the screenshot edges")
     func insideACutPicture() {
         let state = makeState()
-        state.crop(to: rect(100, 50, 200, 150))
+        state.crop(to: chosen)
         state.selectTool(.crop)
-        drag(state, from: point(150, 80), to: point(250, 130))
-        #expect(state.cropSelection == rect(150, 80, 100, 50))
-
-        // Carried towards the corners of the screenshot, which are far outside the picture.
-        drag(state, from: point(200, 100), to: point(390, 290))
-        #expect(state.cropSelection == rect(200, 150, 100, 50))
-        drag(state, from: point(250, 175), to: point(-90, -90))
-        #expect(state.cropSelection == rect(100, 50, 100, 50))
-
-        // And a handle that is taken there goes as far as the edge of the picture.
-        drag(state, from: point(200, 100), to: point(390, 290))
-        #expect(state.cropSelection == rect(100, 50, 200, 150))
+        #expect(state.cropSelection == chosen)
+        #expect(state.frame == rect(0, 0, 400, 300))
+        #expect(state.picture == chosen)
+        drag(state, from: point(200, 140), to: point(450, 350))
+        #expect(state.cropSelection == rect(200, 180, 200, 120))
+        drag(state, from: point(300, 240), to: point(-90, -90))
+        #expect(state.cropSelection == rect(0, 0, 200, 120))
+        drag(state, from: point(200, 120), to: point(450, 350))
+        #expect(state.cropSelection == rect(0, 0, 400, 300))
+        #expect(state.crop == chosen)
+        state.applyCrop()
+        #expect(state.crop == nil)
+        state.undo()
+        #expect(state.crop == chosen)
     }
 
     @Test("a click inside the selection changes nothing")
@@ -392,22 +394,106 @@ struct EditorStateCropToolTests {
         #expect(state.tool == .text)
     }
 
-    @Test("the crop can be made again: the selection is in the picture, so it can only be smaller")
+    @Test("a new drag outside the old crop replaces it in original image coordinates")
     func afterCropping() {
-        let state = makeState()
-        state.crop(to: rect(100, 50, 200, 150))
+        let state = makeState(pixelScale: 2)
+        state.crop(to: chosen)
         state.selectTool(.crop)
-        #expect(state.cropSelection == nil)
-        drag(state, from: point(150, 80), to: point(250, 130))
-        #expect(state.cropSelection == rect(150, 80, 100, 50))
-
-        // Out to the edges of the screenshot, and the selection is the picture.
-        drag(state, from: point(50, 20), to: point(450, 400))
-        #expect(state.cropSelection == rect(100, 50, 200, 150))
+        #expect(state.cropSelection == chosen)
+        drag(state, from: point(10.2, 20.3), to: point(350, 260))
         state.applyCrop()
-        #expect(state.crop == rect(100, 50, 200, 150))
+        let wider = rect(10, 20.5, 340, 239.5)
+        #expect(state.crop == wider)
+        state.selectTool(.crop)
+        drag(state, from: point(350, 260), to: point(240, 160))
         state.undo()
-        #expect(state.crop == nil)
+        #expect(state.cropSelection == chosen)
+        #expect(state.crop == chosen)
+        state.undo()
+        #expect(state.cropSelection == nil)
+        state.redo()
+        #expect(state.cropSelection == chosen)
+        state.redo()
+        #expect(state.cropSelection == wider)
+        state.cancelCrop()
+        #expect(state.frame == wider)
+    }
+
+    @Test("cancel, switching tools and a pixel-equivalent crop preserve redo")
+    func recropKeepsRedo() {
+        let state = makeState()
+        state.crop(to: chosen)
+        state.crop(to: rect(0, 0, 330, 270))
+        state.undo()
+        state.selectTool(.crop)
+        drag(state, from: point(300, 200), to: point(350, 280))
+        state.cancelCrop()
+        #expect(state.frame == chosen)
+        state.selectTool(.crop)
+        drag(state, from: point(300, 200), to: point(360, 270))
+        state.selectTool(.arrow)
+        #expect(state.frame == chosen)
+        state.selectTool(.crop)
+        drag(state, from: point(300, 200), to: point(300.2, 200.2))
+        state.applyCrop()
+        #expect(state.canRedo)
+        state.redo()
+        #expect(state.crop == rect(0, 0, 330, 270))
+        state.undo()
+        state.selectTool(.crop)
+        drag(state, from: point(300, 200), to: point(330, 240))
+        state.applyCrop()
+        #expect(!state.canRedo)
+    }
+
+    @Test("expanding after drawing keeps annotations, numbering and watermark through history")
+    func recropKeepsAnnotations() {
+        let state = makeState()
+        state.selectTool(.step)
+        drag(state, from: point(20, 30), to: point(75, 60))
+        state.crop(to: chosen)
+        state.selectTool(.arrow)
+        drag(state, from: point(120, 110), to: point(220, 150))
+        state.selectTool(.step)
+        drag(state, from: point(260, 150), to: point(260, 150))
+        state.watermarkTextLive("Review")
+        state.endWatermarkText()
+        let marks = state.annotations
+        #expect(marks.count == 3)
+        #expect(marks.last?.number == 2)
+        state.selectTool(.crop)
+        drag(state, from: chosen.origin, to: point(5, 10))
+        state.applyCrop()
+        #expect(state.crop == rect(5, 10, 295, 190))
+        #expect(state.annotations == marks)
+        state.undo()
+        #expect(state.crop == chosen)
+        #expect(state.annotations == marks)
+        #expect(state.watermark.text == "Review")
+        state.redo()
+        #expect(state.annotations == marks)
+        #expect(state.crop == rect(5, 10, 295, 190))
+    }
+
+    @Test("a nudge crosses the old crop, while pasting uses the committed picture")
+    func recropNudgeAndPaste() throws {
+        let state = makeState()
+        state.selectTool(.rectangle)
+        drag(state, from: point(5, 5), to: point(45, 45))
+        state.copySelection()
+        state.crop(to: chosen)
+        state.selectTool(.crop)
+        #expect(state.nudge(by: CGSize(width: -1, height: 0)))
+        #expect(state.cropSelection == chosen.offsetBy(dx: -1, dy: 0))
+        state.paste()
+        #expect(state.tool == .select)
+        #expect(state.cropSelection == nil)
+        #expect(state.frame == chosen)
+        let pasted = try #require(state.selectedAnnotation)
+        #expect(chosen.contains(pasted.box))
+        state.undo()
+        #expect(state.annotations.count == 1)
+        #expect(state.crop == chosen)
     }
 
     // MARK: What ends a selection

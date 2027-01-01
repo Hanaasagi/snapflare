@@ -91,10 +91,10 @@ struct PreviewEditorTests {
         #expect(state.annotations.count == PreviewEditor.sample.count)
     }
 
-    @Test("a selection on a picture that is cut is made in the picture, as the user makes it")
+    @Test("a new selection can start outside a previous cut on the original")
     func choosingInACut() {
         let cut = CGRect(x: 100, y: 50, width: 500, height: 350)
-        let chosen = CGRect(x: 150, y: 100, width: 200, height: 150)
+        let chosen = CGRect(x: 50, y: 100, width: 200, height: 150)
         let state = PreviewEditor.state(crop: cut, choosing: chosen)
         #expect(state.crop == cut)
         #expect(state.tool == .crop)

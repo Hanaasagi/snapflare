@@ -133,4 +133,50 @@ struct EditorCanvasCropScrollTests {
         #expect(h.state.zoom.mode == .fit)
         #expect(h.state.zoom.scale < 0.5)
     }
+
+    @Test("cancel restores the scroll position and scale from before reopening the crop")
+    func recropRestoresViewport() {
+        let h = harness(viewport: CGSize(width: 300, height: 200))
+        h.state.actualSize()
+        h.state.crop(to: cut)
+        scroll(h, to: CGPoint(x: 100, y: 90))
+        let before = h.scroll.documentVisibleRect
+        h.state.selectTool(.crop)
+        #expect(closeEnough(h.scroll.documentVisibleRect.minX, before.minX + cut.minX))
+        h.state.zoomIn()
+        scroll(h, to: .zero)
+        h.state.cancelCrop()
+        #expect(h.state.zoom == .actualSize)
+        #expect(h.scroll.documentVisibleRect == before)
+    }
+
+    @Test("undo and redo reveal distant choices on a long screenshot")
+    func recropHistoryScroll() {
+        let h = harness(
+            image: CGSize(width: 600, height: 4000),
+            viewport: CGSize(width: 800, height: 600))
+        h.state.crop(to: CGRect(x: 100, y: 100, width: 400, height: 300))
+        h.state.crop(to: CGRect(x: 100, y: 3500, width: 400, height: 300))
+        h.state.selectTool(.crop)
+        h.state.undo()
+        #expect(h.scroll.documentVisibleRect.contains(CGPoint(x: 324, y: 274)))
+        h.state.redo()
+        #expect(h.scroll.documentVisibleRect.contains(CGPoint(x: 324, y: 3674)))
+    }
+
+    @Test("a fitted crop near the bottom of a long image stays in reach when reopened")
+    func recropLongImage() {
+        let h = harness(
+            image: CGSize(width: 600, height: 4000),
+            viewport: CGSize(width: 800, height: 600))
+        let bottom = CGRect(x: 100, y: 3500, width: 400, height: 300)
+        h.state.crop(to: bottom)
+        h.state.fitToWindow()
+        h.state.selectTool(.crop)
+        #expect(h.scroll.magnification == 1)
+        #expect(h.scroll.documentVisibleRect.contains(CGPoint(x: 324, y: 3674)))
+        h.state.cancelCrop()
+        #expect(h.state.zoom.mode == .fit)
+        #expect(h.state.frame == bottom)
+    }
 }

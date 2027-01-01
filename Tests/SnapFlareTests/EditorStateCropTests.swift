@@ -79,14 +79,17 @@ struct EditorStateCropTests {
         #expect(!state.canUndo)
     }
 
-    @Test("a crop in a crop is in the coordinates of the screenshot, and is not larger")
+    @Test("a replacement crop can grow all the way to the original screenshot")
     func croppingAgain() {
         let state = makeState()
         state.crop(to: rect(100, 50, 200, 150))
         state.crop(to: rect(150, 80, 100, 60))
         #expect(state.crop == rect(150, 80, 100, 60))
-        // Wider than the picture is: it is the picture, which is no step.
+        // Restoring the entire image removes the crop in one step.
         state.crop(to: rect(0, 0, 400, 300))
+        #expect(state.crop == nil)
+        #expect(!state.hasEdits)
+        state.undo()
         #expect(state.crop == rect(150, 80, 100, 60))
         state.undo()
         #expect(state.crop == rect(100, 50, 200, 150))

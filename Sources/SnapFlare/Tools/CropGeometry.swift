@@ -4,9 +4,8 @@ import CoreGraphics
 /// it, changing its size with a handle, finding the handle the mouse is on, putting it on the
 /// pixels, and finding the room for the two buttons that apply it or give it up.
 ///
-/// Everything is in image points, and the rectangle is kept inside the picture: the part of the
-/// image the editor shows, which is all of it until a crop has been applied. The functions have
-/// no state, so they are tested without a window.
+/// Everything is in image points. The editor passes the full original bounds even when
+/// replacing a previous crop. Quick edit supplies its own selection limits.
 enum CropGeometry {
     /// No side of a selection is shorter than this, in image points.
     static let minimumSide: CGFloat = 8

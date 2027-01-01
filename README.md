@@ -37,7 +37,7 @@ If you only need a temporary reference, click **Pin to Screen**. The annotated s
 
 ## Screenshot editor
 
-Click a thumbnail to open the editor in a separate window. You can also select an image in **Recent screenshots** and press **E**. Zoom in to make precise edits, crop the image, then copy the edited screenshot or save it as a new PNG. The original stays in **Recent screenshots**.
+Click a thumbnail to open the editor in a separate window. You can also select an image in **Recent screenshots** and press **E**. Zoom in to make precise edits, crop the image, then copy the edited screenshot or save it as a new PNG. Click **Crop** again in the same window to adjust the previous selection on the full image. Your annotations stay in place. The original stays in **Recent screenshots**.
 
 ![Numbered arrows in the editor point to the shortcut settings for window and scrolling captures](Resources/README/editor-en.png)
 

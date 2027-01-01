@@ -132,6 +132,32 @@ struct SmartMosaicSupplementTests {
         #expect(state.autoRegionCount == 1)
     }
 
+    @Test("recropping preserves excluded targets and previously hidden redactions")
+    func recropKeepsExclusions() {
+        let state = state()
+        state.setSmartTargets(targets())
+        state.selectTool(.select)
+        state.pointerDown(at: CGPoint(x: 20, y: 20))
+        state.pointerUp(at: CGPoint(x: 20, y: 20), constrained: false)
+        state.deleteSelection()
+        let redactions = state.annotations
+        let cut = CGRect(x: 120, y: 120, width: 220, height: 120)
+        state.crop(to: cut)
+        state.selectTool(.crop)
+        #expect(state.autoRegionCount == 1)
+        state.pointerDown(at: cut.origin)
+        state.pointerUp(at: .zero, constrained: false)
+        state.applyCrop()
+        #expect(state.crop == CGRect(x: 0, y: 0, width: 340, height: 240))
+        #expect(state.annotations == redactions)
+        #expect(state.smartSettings.excluded.contains(1))
+        state.undo()
+        #expect(state.crop == cut)
+        state.redo()
+        #expect(state.annotations == redactions)
+        #expect(state.smartSettings.excluded.contains(1))
+    }
+
     @Test("the button opens the card and detects once; off cancels and does not hold output")
     func cardAndDetection() async throws {
         let state = state()

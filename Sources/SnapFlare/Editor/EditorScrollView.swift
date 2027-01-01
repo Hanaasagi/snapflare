@@ -13,6 +13,7 @@ final class EditorScrollView: NSScrollView {
     private var subscriptions = Set<AnyCancellable>()
     /// Set while the scroll view is being zoomed by the state, so that it is not taken for a pinch.
     private var isApplyingZoom = false
+    private var beforeCrop: (frame: CGRect, origin: CGPoint)?
 
     init(canvas: EditorCanvasView, state: EditorState) {
         self.state = state
@@ -29,6 +30,11 @@ final class EditorScrollView: NSScrollView {
         minMagnification = EditorGeometry.minimumScale
         maxMagnification = EditorGeometry.maximumScale
         apply(scale: state.zoom.scale)
+
+        state.cropViewportChanges.sink { [weak self] change in
+            MainActor.assumeIsolated { self?.cropViewportChanged(change) }
+        }
+        .store(in: &subscriptions)
 
         // The state is about to zoom: this is the scale it zooms to.
         state.$zoom.sink { [weak self] zoom in
@@ -61,6 +67,34 @@ final class EditorScrollView: NSScrollView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    private func cropViewportChanged(_ change: EditorState.CropViewportChange) {
+        switch change {
+        case .remember:
+            beforeCrop = (state.frame, contentView.bounds.origin)
+        case .restore:
+            guard let saved = beforeCrop else { return }
+            beforeCrop = nil
+            // History can change the committed frame while the crop tool stays open.
+            let origin = EditorCanvasGeometry.visibleOrigin(
+                saved.origin, visibleSize: contentView.bounds.size,
+                afterPictureChangeFrom: saved.frame, to: state.frame)
+            contentView.scroll(to: origin)
+            reflectScrolledClipView(contentView)
+        case .discard:
+            beforeCrop = nil
+        case .reveal(let crop):
+            // Undo can move the choice to the other end of a long screenshot. Keep the
+            // user's position whenever the choice is already in view.
+            let box = EditorCanvasGeometry.canvasRect(forImageRect: crop, picture: state.frame)
+            let visible = contentView.bounds
+            guard !visible.intersects(box) else { return }
+            let center = CGPoint(x: box.midX - visible.width / 2, y: box.midY - visible.height / 2)
+            let target = CGRect(origin: center, size: visible.size)
+            contentView.scroll(to: contentView.constrainBoundsRect(target).origin)
+            reflectScrolledClipView(contentView)
+        }
     }
 
     /// Magnifies to `scale` about the middle of what is in the window.

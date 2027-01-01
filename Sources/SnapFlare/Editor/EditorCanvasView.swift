@@ -20,9 +20,8 @@ final class EditorCanvasView: NSView {
     /// Whether the selected annotation is drawn with its frame and handles. The editing of a
     /// selection draws them itself, over the picture and not only inside it (F-014).
     private let drawsSelection: Bool
-    /// What the watermark is laid over, when it is not the whole picture the canvas holds: the
-    /// editing in place delivers the selection, so its watermark is centered on the selection,
-    /// not on the display the selection was cut from (M11.9). Nil uses `state.picture`.
+    /// Quick edit supplies its selection. The editor previews the watermark inside the
+    /// pending crop, or on the committed picture when there is no pending crop.
     var watermarkPicture: CGRect?
     /// The look of the selection, asked for each time it is drawn, so that a change in the
     /// settings of the system, such as Increase Contrast, is seen at once. A test or a preview
@@ -248,7 +247,7 @@ final class EditorCanvasView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         updateCropFlow()
         guard let context = NSGraphicsContext.current?.cgContext else { return }
-        let picture = state.picture
+        let picture = state.canvasPicture
         let frame = state.frame
         let offset = EditorCanvasGeometry.offset(forPicture: frame)
         let imageBounds = CGRect(origin: .zero, size: state.imageSize)
@@ -276,7 +275,17 @@ final class EditorCanvasView: NSView {
         mosaics.keep(only: Set(shown.map(\.id)))
         mosaics.keepBases(for: shown)
         Renderer.draw(shown, in: context, mosaics: mosaics)
-        WatermarkLayout.draw(state.watermark, picture: watermarkPicture ?? picture, in: context)
+        if let area = state.cropSelection, state.watermark.isPresent {
+            context.saveGState()
+            context.clip(to: area)
+            let visible = context.boundingBoxOfClipPath
+            if !visible.isEmpty {
+                WatermarkLayout.draw(state.watermark, picture: area, in: context, visible: visible)
+            }
+            context.restoreGState()
+        } else {
+            WatermarkLayout.draw(state.watermark, picture: watermarkPicture ?? picture, in: context)
+        }
         drawAutoMarks(of: shown, in: context)
         if let chosen = state.cropSelection { drawCropDark(outside: chosen, in: context) }
         context.restoreGState()
@@ -430,7 +439,7 @@ final class EditorCanvasView: NSView {
     /// The picture, half dark, but for `chosen`. The context is cut to the picture.
     private func drawCropDark(outside chosen: CGRect, in context: CGContext) {
         context.setFillColor(CGColor(gray: 0, alpha: Self.cropDarkOpacity))
-        context.addRect(state.picture)
+        context.addRect(state.canvasPicture)
         context.addRect(chosen)
         // What the two have in common is not filled: it is the hole.
         context.fillPath(using: .evenOdd)
@@ -490,7 +499,10 @@ final class EditorCanvasView: NSView {
     private func pictureChanged(_ change: EditorState.PictureChange) {
         // Before the size changes: the clip view moves the visible part as it does.
         let scrollView = enclosingScrollView
-        let visible = scrollView?.documentVisibleRect
+        // On reopening, include the empty space around a centered small crop. Otherwise
+        // its top left jumps to the top left of the viewport on a long screenshot.
+        let visible =
+            state.tool == .crop ? scrollView?.contentView.bounds : scrollView?.documentVisibleRect
         setFrameSize(EditorCanvasGeometry.canvasSize(forPicture: change.after))
         needsDisplay = true
         guard let scrollView, let visible else { return }

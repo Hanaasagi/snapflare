@@ -936,11 +936,17 @@ private func cropCanvas(state: EditorState, scale: CGFloat = 1, page: Bool = fal
         .preferredColorScheme(.dark)
 }
 
-#Preview("Crop: a new selection on a cut picture") {
-    cropCanvas(
-        state: cropState(
-            crop: CGRect(x: 100, y: 60, width: 520, height: 330),
-            choosing: CGRect(x: 140, y: 100, width: 300, height: 200)))
+#Preview("Recrop: previous selection over the original") {
+    let state = cropState(crop: CGRect(x: 100, y: 60, width: 520, height: 330))
+    state.selectTool(.crop)
+    return cropCanvas(state: state)
+}
+
+#Preview("Recrop: watermarked selection, dark, retina") {
+    let state = cropState(crop: CGRect(x: 165, y: 120, width: 360, height: 260))
+    state.watermarkTextLive("Review")
+    state.selectTool(.crop)
+    return cropCanvas(state: state, scale: 2).preferredColorScheme(.dark)
 }
 
 #Preview("Crop: zoomed out, the buttons are as large as ever") {

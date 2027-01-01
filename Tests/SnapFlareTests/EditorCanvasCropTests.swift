@@ -322,26 +322,53 @@ struct EditorCanvasCropTests {
         #expect(!pixel(image, 400, 200, in: Self.whole).isWhite)
     }
 
-    @Test("a choice in a picture that is cut is drawn in the picture, and the dark stays inside it")
+    @Test("the watermark follows the pending choice and hidden annotations reappear dimmed")
+    func recropPreview() throws {
+        let state = makeState()
+        draw(
+            state, .rectangle, from: CGPoint(x: 20, y: 20), to: CGPoint(x: 90, y: 90), filled: true)
+        state.watermarkTextLive("X")
+        state.endWatermarkText()
+        state.setWatermarkColor(.white)
+        state.setWatermarkOpacity(100)
+        state.crop(to: Self.cut)
+        let view = makeView(state)
+        choose(state, from: CGPoint(x: 100, y: 120), to: CGPoint(x: 300, y: 240))
+        let image = try render(view)
+        #expect(state.crop == Self.cut)
+        let mark = pixel(image, 50, 50, in: Self.whole)
+        #expect(mark.green > 85 && mark.green < 115 && mark.red < 40)
+        let white = (197...203).contains { x in
+            (177...183).contains { y in
+                pixel(image, CGFloat(x), CGFloat(y), in: Self.whole).isWhite
+            }
+        }
+        #expect(white)
+        state.cancelCrop()
+        #expect(view.bounds.size == CGSize(width: 348, height: 248))
+    }
+
+    @Test("reopening a crop draws the previous choice over the full image")
     func choiceInTheCut() throws {
         let state = makeState()
         let view = makeView(state)
         state.crop(to: Self.cut)
-        choose(state, from: CGPoint(x: 350, y: 150), to: CGPoint(x: 500, y: 250))
+        state.selectTool(.crop)
+        #expect(state.cropSelection == Self.cut)
 
         let image = try render(view)
-        #expect(image.width == 348 && image.height == 248)
-        #expect(isRed(pixel(image, 380, 200, in: Self.cut)))
-        let outside = pixel(image, 320, 120, in: Self.cut)
+        #expect(image.width == 848 && image.height == 548)
+        #expect(isRed(pixel(image, 380, 200, in: Self.whole)))
+        let outside = pixel(image, 120, 120, in: Self.whole)
         #expect(outside.alpha == 255 && abs(Int(outside.red) - 128) <= 2)
         // The marks are where the choice is on the picture.
-        for (x, y) in [(348, 148), (501, 148), (501, 251), (348, 251), (425, 148), (501, 200)] {
-            #expect(pixel(image, CGFloat(x), CGFloat(y), in: Self.cut).isWhite, "(\(x), \(y))")
+        for (x, y) in [(298, 98), (601, 98), (601, 301), (298, 301), (450, 98), (601, 200)] {
+            #expect(pixel(image, CGFloat(x), CGFloat(y), in: Self.whole).isWhite, "(\(x), \(y))")
         }
         // And the border has nothing in it.
         #expect(image.pixel(column: 5, row: 5).alpha == 0)
         #expect(image.pixel(column: 23, row: 124).alpha == 0)
-        #expect(image.pixel(column: 324, row: 124).alpha == 0)
+        #expect(image.pixel(column: 824, row: 124).alpha == 0)
     }
 
     // MARK: What is drawn again

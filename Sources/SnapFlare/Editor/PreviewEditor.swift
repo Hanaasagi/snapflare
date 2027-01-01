@@ -135,9 +135,8 @@ enum PreviewEditor {
     ///   - crop: A cut that was made after all of that, as the ✓ of the crop tool makes it: the
     ///     picture is then this part of the image, in image points. The annotations are as they
     ///     were drawn.
-    ///   - choosing: A selection of the crop tool, made and let go of, in the picture as it is
-    ///     after `crop`: the buttons of the crop are under it. The tool is then the crop tool,
-    ///     whatever `tool` says.
+    ///   - choosing: A drag from the top left to the bottom right in original image points.
+    ///     Start outside a restored crop to make a new choice rather than moving it.
     ///   - hovering: A point that the mouse is on, once the rest is done: a handle that it is on
     ///     is larger, and a mark of the crop is thicker (M10.7).
     ///   - pressing: A point that the mouse is pressed on and not let go of: a handle that it

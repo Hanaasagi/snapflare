@@ -237,6 +237,24 @@ struct QRCodeEditorWiringTests {
         #expect(rig.view.qrOverlay.badges.count == 2)
     }
 
+    @Test("reopening keeps the QR filter until confirmation, then reveals newly included codes")
+    func recropCodes() {
+        let rig = make([first, second])
+        let cut = CGRect(x: 80, y: 80, width: 300, height: 200)
+        rig.state.crop(to: cut)
+        rig.state.selectTool(.crop)
+        rig.state.pointerDown(at: CGPoint(x: cut.maxX, y: cut.maxY))
+        rig.state.pointerUp(at: CGPoint(x: 650, y: 450), constrained: false)
+        #expect(rig.view.qrOverlay.isHidden)
+        #expect(rig.scan.region == cut)
+        #expect(rig.scan.visibleCodes == [first])
+        rig.state.applyCrop()
+        #expect(!rig.view.qrOverlay.isHidden)
+        #expect(rig.scan.visibleCodes == [first, second])
+        rig.state.undo()
+        #expect(rig.scan.visibleCodes == [first])
+    }
+
     @Test("a crop that cuts a code through takes its badge, and the button with it")
     func cropCuts() {
         let rig = make([first])

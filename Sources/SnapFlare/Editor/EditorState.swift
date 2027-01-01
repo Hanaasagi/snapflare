@@ -100,7 +100,7 @@ final class EditorState: ObservableObject {
 
     /// The part of the screenshot that is kept (M10.2), in image points, or nil for the whole of
     /// it. The annotations keep the places they have on the screenshot: what is outside the crop
-    /// is not shown and not saved, and comes back with an undo of the crop.
+    /// is not exported, but is visible again while adjusting the crop.
     @Published private(set) var crop: CGRect?
 
     /// The one global text watermark of this picture (M11.9, F-023). It is not an annotation: it
@@ -115,10 +115,8 @@ final class EditorState: ObservableObject {
     private var watermarkTextStart: WatermarkSettings?
 
     /// The rectangle that is being chosen with the crop tool, or nil. It is not a step of the
-    /// history and not in it, and it is gone with the tool, with a crop, and with an undo or a
-    /// redo. It changes with every move of the mouse and only the canvas and the two buttons of
-    /// the crop show it, so, like `draft`, it does not wake the bar and the layer: they hear of
-    /// it from `cropSelectionChanges`, with what it was and what it is.
+    /// history. Entering the tool, undo and redo restore the committed rectangle. Only the
+    /// canvas and crop buttons follow the draft, via `cropSelectionChanges` on each move.
     private(set) var cropSelection: CGRect? {
         didSet {
             if oldValue != cropSelection {
@@ -232,6 +230,15 @@ final class EditorState: ObservableObject {
         let watermark: WatermarkSettings
     }
 
+    /// The scroll view owns the scroll position. It saves it before the canvas expands and
+    /// restores it after the previous zoom and frame are back on cancellation.
+    enum CropViewportChange {
+        case remember, restore, discard
+        case reveal(CGRect)
+    }
+    let cropViewportChanges = PassthroughSubject<CropViewportChange, Never>()
+    private var cropZoom: (before: EditorZoom, opening: EditorZoom)?
+    private let scrollerWidth: CGFloat
     private var viewport: CGSize
     private var nextID: Annotation.ID = 1
     /// What ⌘C kept, for ⌘V. It belongs to this window and ends with it.
@@ -346,6 +353,7 @@ final class EditorState: ObservableObject {
     ) {
         self.imageSize = imageSize
         self.viewport = viewport
+        self.scrollerWidth = scrollerWidth
         self.pixelScale = pixelScale
         self.memory = memory
         self.wallpaper = wallpaper
@@ -386,10 +394,12 @@ final class EditorState: ObservableObject {
     /// The whole screenshot.
     private var imageBounds: CGRect { CGRect(origin: .zero, size: imageSize) }
 
-    /// What is shown, kept, hit and saved: the crop, or the whole screenshot when there is none.
-    /// What the annotations are kept inside, what the zoom fits and what a new crop is made in go
-    /// by it.
+    /// The committed picture, including while a replacement crop is pending. Pasting,
+    /// annotation bounds, output size and export must not follow the expanded canvas.
     var picture: CGRect { crop ?? imageBounds }
+
+    /// Only the crop tool can see and reach beyond the committed picture.
+    var canvasPicture: CGRect { tool == .crop ? imageBounds : picture }
 
     // MARK: Decoration
 
@@ -415,7 +425,7 @@ final class EditorState: ObservableObject {
     /// the decoration round it when that is shown. The points of the annotations and of the
     /// mouse go to the points of the canvas by where the corner of it is (`EditorCanvasGeometry`).
     var frame: CGRect {
-        guard shownDecoration != nil else { return picture }
+        guard shownDecoration != nil else { return canvasPicture }
         return decorationLayout.frame(around: picture)
     }
 
@@ -624,12 +634,14 @@ final class EditorState: ObservableObject {
     /// Runs `change`, which may move the frame: the decoration comes or goes, the margin
     /// changes, the crop tool begins or ends, the crop changes. When it did, the zoom that fits
     /// goes on fitting, and the canvas hears of it from `pictureChanges`.
-    private func reframing(_ change: () -> Void) {
+    private func reframing(zoom requested: EditorZoom? = nil, _ change: () -> Void) {
         let before = frame
         change()
         let after = frame
+        if after != before || requested != nil {
+            zoom = (requested ?? zoom).viewportChanged(imageSize: after.size, viewport: viewport)
+        }
         guard after != before else { return }
-        zoom = zoom.viewportChanged(imageSize: after.size, viewport: viewport)
         pictureChanges.send(PictureChange(before: before, after: after))
     }
 
@@ -781,13 +793,32 @@ final class EditorState: ObservableObject {
         isSmartCardOpen = open
     }
 
-    /// The tool is `tool` now. What the crop tool had chosen does not outlive it.
-    private func switchTool(to tool: EditorTool) {
+    private func switchTool(to tool: EditorTool, applyingCrop: Bool = false) {
         isSmartCardOpen = false
-        if self.tool == .crop { cropSelection = nil }
-        // The crop tool shows the picture without its decoration, and its panel is away.
-        reframing { self.tool = tool }
-        if tool == .crop { isDecorationPanelOpen = false }
+        if tool == .crop {
+            cropViewportChanges.send(.remember)
+            // A fitted patch of a long screenshot can be much larger than a fit of the
+            // original. Use the same legible opening scale as a newly opened long image.
+            let opening =
+                crop != nil && zoom.mode == .fit
+                ? EditorZoom.opening(
+                    imageSize: imageSize, viewport: viewport, scrollerWidth: scrollerWidth)
+                : zoom
+            cropZoom = (zoom, opening)
+            isDecorationPanelOpen = false
+            reframing(zoom: opening) { self.tool = tool }
+            restoreCropSelection()
+        } else if self.tool == .crop {
+            cropSelection = nil
+            // Keep an explicit zoom made during a successful crop. A temporary opening
+            // scale must not turn fit into a fixed zoom for the resulting picture.
+            let restoreZoom = !applyingCrop || zoom == cropZoom?.opening
+            reframing(zoom: restoreZoom ? cropZoom?.before : nil) { self.tool = tool }
+            cropZoom = nil
+            cropViewportChanges.send(applyingCrop ? .discard : .restore)
+        } else {
+            self.tool = tool
+        }
     }
 
     // MARK: The mouse
@@ -961,16 +992,16 @@ final class EditorState: ObservableObject {
             replace(Self.resized(text: original, to: point.shifted(by: grab)))
         case .choosing(let start):
             // Less than a click's worth of drag makes no selection, and leaves the one there.
-            if let chosen = CropGeometry.selection(from: start, to: point, within: picture) {
+            if let chosen = CropGeometry.selection(from: start, to: point, within: imageBounds) {
                 cropSelection = chosen
             }
         case .carrying(let original, let from):
             cropSelection = CropGeometry.moved(
                 original, by: CGSize(width: point.x - from.x, height: point.y - from.y),
-                within: picture)
+                within: imageBounds)
         case .reshaping(let original, let handle, let grab):
             cropSelection = CropGeometry.resized(
-                original, handle, to: point.shifted(by: grab), within: picture,
+                original, handle, to: point.shifted(by: grab), within: imageBounds,
                 proportional: constrained, fromCenter: centered)
         }
     }
@@ -1238,7 +1269,7 @@ final class EditorState: ObservableObject {
         watermark = step.watermark
         smartRevision += 1
         setCrop(step.crop)
-        cropSelection = nil
+        if tool == .crop { restoreCropSelection() }
         dropSelectionIfGone()
     }
 
@@ -1327,7 +1358,7 @@ final class EditorState: ObservableObject {
         guard !isBusy, drag == nil, adjusting == nil, textEditing == nil else { return false }
         if tool == .crop {
             guard let chosen = cropSelection else { return false }
-            let moved = CropGeometry.moved(chosen, by: delta, within: picture)
+            let moved = CropGeometry.moved(chosen, by: delta, within: imageBounds)
             guard moved != chosen else { return false }
             cropSelection = moved
             return true
@@ -1690,44 +1721,40 @@ final class EditorState: ObservableObject {
 
     // MARK: Crop
 
-    /// ✓: cuts the picture to what the crop tool has chosen, and ends the crop tool. With nothing
-    /// chosen it only ends it. A text that is being typed ends first, and with the crop tool not
-    /// on, or Copy or Save on, nothing happens.
+    private func restoreCropSelection() {
+        setActiveHandle(nil, pressed: false)
+        cropSelection = crop
+        if let crop { cropViewportChanges.send(.reveal(crop)) }
+    }
+
+    /// Confirm the current choice. An empty choice just leaves the tool.
     func applyCrop() {
         guard !isBusy, drag == nil, tool == .crop else { return }
-        let chosen = cropSelection
-        leaveCrop()
-        if let chosen { crop(to: chosen) }
+        if let cropSelection {
+            crop(to: cropSelection)
+        } else {
+            cancelCrop()
+        }
     }
 
-    /// ✕: gives up what the crop tool has chosen, cuts nothing, and ends the crop tool.
     func cancelCrop() {
         guard !isBusy, drag == nil, tool == .crop else { return }
-        leaveCrop()
-    }
-
-    /// The tool from before the crop is back, and the selection is gone.
-    private func leaveCrop() {
         switchTool(to: toolBeforeCrop)
-        selection = nil
     }
 
-    /// Cuts the picture to `rectangle`, in image points: the part of it that is in the picture,
-    /// with each edge moved to the nearest line between two pixels of the screenshot, so that
-    /// what is saved has no half pixels. It is one step of the history, with the annotations
-    /// as they are. A rectangle that makes the picture what it is already changes nothing and is
-    /// no step. A text that is being typed ends first. A crop is made in the picture, so a second
-    /// one is a part of the first, and the way back is an undo.
+    /// Replace the crop in original image coordinates. Commit before leaving the tool so
+    /// the canvas goes straight from the full screenshot to its final, decorated frame.
     func crop(to rectangle: CGRect) {
         guard !isBusy, drag == nil else { return }
         endTextEditing()
-        let cut = CropGeometry.aligned(rectangle, scale: pixelScale, within: picture)
-        guard cut != picture else { return }
-        record(annotations)
-        setCrop(cut)
-        // What was chosen was chosen in the picture as it was.
-        cropSelection = nil
-        dropSelectionIfGone()
+        let cut = CropGeometry.aligned(rectangle, scale: pixelScale, within: imageBounds)
+        let changed = cut != picture
+        if changed {
+            record(annotations)
+            setCrop(cut == imageBounds ? nil : cut)
+            dropSelectionIfGone()
+        }
+        if tool == .crop { switchTool(to: toolBeforeCrop, applyingCrop: changed) }
     }
 
     /// Puts the crop where it is to be, which is not a step of the history: whatever changes it

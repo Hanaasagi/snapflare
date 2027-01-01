@@ -36,8 +36,9 @@ struct EditorCanvasEventViewCropTests {
     private func mouse(
         _ type: NSEvent.EventType, at point: CGPoint, in harness: Harness, clickCount: Int = 1
     ) -> NSEvent {
+        let origin = harness.state.tool == .crop ? CGPoint.zero : Self.cut.origin
         let onCanvas = CGPoint(
-            x: point.x - Self.cut.minX + Self.padding, y: point.y - Self.cut.minY + Self.padding)
+            x: point.x - origin.x + Self.padding, y: point.y - origin.y + Self.padding)
         return NSEvent.mouseEvent(
             with: type, location: harness.canvas.convert(onCanvas, to: nil), modifierFlags: [],
             timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: clickCount,
@@ -89,22 +90,22 @@ struct EditorCanvasEventViewCropTests {
     }
 
     @Test(
-        "a drag with the crop tool chooses a part of the picture, at the points of the screenshot")
+        "a drag outside the old choice starts another one, at the points of the screenshot")
     func choosing() {
         let h = harness(tool: .crop)
-        drag(h, from: CGPoint(x: 350, y: 150), to: CGPoint(x: 450, y: 250))
+        drag(h, from: CGPoint(x: 250, y: 150), to: CGPoint(x: 450, y: 250))
 
-        #expect(h.state.cropSelection == CGRect(x: 350, y: 150, width: 100, height: 100))
+        #expect(h.state.cropSelection == CGRect(x: 250, y: 150, width: 200, height: 100))
         #expect(h.state.crop == Self.cut)
     }
 
     @Test("the cursor is chosen for the point of the screenshot that is under the mouse")
     func cursor() {
         let h = harness(tool: .crop)
-        let nowhere = mouse(.mouseMoved, at: CGPoint(x: 400, y: 200), in: h)
+        let nowhere = mouse(.mouseMoved, at: CGPoint(x: 200, y: 200), in: h)
         #expect(h.layer.cursor(for: nowhere) == .crosshair)
 
-        drag(h, from: CGPoint(x: 350, y: 150), to: CGPoint(x: 450, y: 250))
+        drag(h, from: CGPoint(x: 250, y: 150), to: CGPoint(x: 450, y: 250))
 
         // In the choice, away from its handles: a hand. On a handle: the way it pulls.
         let inside = mouse(.mouseMoved, at: CGPoint(x: 400, y: 200), in: h)

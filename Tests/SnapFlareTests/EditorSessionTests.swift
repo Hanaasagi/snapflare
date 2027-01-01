@@ -521,28 +521,28 @@ struct EditorSessionTests {
         #expect(h.window.closed == 1)
     }
 
-    @Test("a selection in a picture that is cut is cut out of the screenshot: Copy copies that")
+    @Test("Copy commits a wider crop and exports only the replacement with its annotations")
     func copyWithASelectionInACut() async throws {
         let h = try harness(drawn: true)
         defer { h.tearDown() }
         h.state.crop(to: crop)
-        // The lower right of the picture: 15 × 25 points from (55, 25), 30 × 50 pixels.
+        // Drag the right edge out by ten image points on a Retina image.
         h.state.selectTool(.crop)
-        h.state.pointerDown(at: CGPoint(x: 55, y: 25))
-        h.state.pointerDragged(to: CGPoint(x: 80, y: 60), constrained: false)
-        h.state.pointerUp(at: CGPoint(x: 80, y: 60), constrained: false)
-        #expect(h.state.cropSelection == CGRect(x: 55, y: 25, width: 15, height: 25))
+        h.state.pointerDown(at: CGPoint(x: 70, y: 35))
+        h.state.pointerDragged(to: CGPoint(x: 80, y: 35), constrained: false)
+        h.state.pointerUp(at: CGPoint(x: 80, y: 35), constrained: false)
+        #expect(h.state.cropSelection == CGRect(x: 30, y: 20, width: 50, height: 30))
 
         h.session.copy()
         await h.session.exportTask?.value
 
-        // The green rectangle ends 14 pixels across and 34 down in this part.
+        // The green rectangle ends 64 pixels across and 44 down in this part.
         let image = try decoded(try #require(h.pasteboard.data(forType: .png)))
-        #expect(image.width == 30 && image.height == 50)
+        #expect(image.width == 100 && image.height == 60)
         #expect(isGreen(image.pixel(column: 5, row: 10)))
-        #expect(!isGreen(image.pixel(column: 25, row: 10)))
+        #expect(!isGreen(image.pixel(column: 85, row: 10)))
         #expect(!isGreen(image.pixel(column: 5, row: 45)))
-        #expect(h.state.crop == CGRect(x: 55, y: 25, width: 15, height: 25))
+        #expect(h.state.crop == CGRect(x: 30, y: 20, width: 50, height: 30))
     }
 
     @Test("a selection as large as the picture changes nothing: Copy copies the picture")
