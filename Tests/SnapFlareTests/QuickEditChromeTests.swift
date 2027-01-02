@@ -28,6 +28,45 @@ struct QuickEditChromeTests {
         return controller
     }
 
+    @Test func calloutInSelection() throws {
+        let controller = make(tool: .text)
+        let state = controller.state
+        state.setTextBackground(.callout)
+        let origin = CGPoint(x: 418, y: 451)
+        controller.pointerDown(at: origin)
+        controller.pointerUp(at: origin)
+        state.textChanged(to: "这里")
+        let typing = try #require(controller.layout.object)
+        #expect(typing.typing && !controller.layout.showsFrameMarks)
+        let chrome = ObjectChrome(
+            of: typing.annotation, unit: 1, typing: typing.typing, visible: typing.visible)
+        #expect(chrome.frame == nil && chrome.handles.map(\.handle) == [.calloutTip])
+        let tip = try #require(chrome.handles.first?.center)
+        #expect(selection.contains(tip))
+        #expect(controller.cursor(at: tip) == .crosshair)
+        controller.pointerDown(at: tip)
+        let outside = CGPoint(x: 1000, y: 340)
+        controller.pointerDragged(to: outside)
+        #expect(controller.cursor(at: outside) == .crosshair)
+        controller.pointerUp(at: outside)
+        #expect(controller.region == selection)
+        #expect(!state.isEditingText)
+        let edge = CGPoint(x: selection.maxX, y: 340)
+        #expect(state.selectedAnnotation?.callout?.point == edge)
+        // Clicking the outer half of the handle is not a drag to the clamped point.
+        let edgePress = CGPoint(x: selection.maxX + 3, y: 342)
+        controller.pointerDown(at: edgePress)
+        controller.pointerUp(at: edgePress)
+        #expect(state.selectedAnnotation?.callout?.point == edge)
+        let end = CGPoint(x: 363, y: 230)
+        drag(controller, from: edge, to: end)
+        #expect(state.selectedAnnotation?.callout?.point == end)
+        #expect(state.selectedAnnotation?.start == origin)
+        #expect(controller.region == selection)
+        state.undo()
+        #expect(state.annotations.first?.callout?.point == edge)
+    }
+
     private func key(_ code: UInt16, _ modifiers: EditorKeyEvent.Modifiers = []) -> EditorKeyEvent {
         EditorKeyEvent(keyCode: code, characters: "", modifiers: modifiers)
     }

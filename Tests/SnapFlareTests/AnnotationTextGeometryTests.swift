@@ -19,7 +19,9 @@ struct AnnotationTextGeometryTests {
     ) -> Annotation {
         Annotation(
             id: 5, kind: .text, start: start ?? point(10, 10), end: end ?? point(70, 40),
-            text: "Hello", style: AnnotationStyle(color: .red, textSize: size, isFilled: filled))
+            text: "Hello",
+            style: AnnotationStyle(
+                color: .red, textSize: size, textBackground: filled ? .solid : .none))
     }
 
     private func expectDistance(

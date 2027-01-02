@@ -218,6 +218,7 @@ final class EditorStyleMemory {
             "width": style.width.rawValue,
             "textSize": style.textSize.rawValue,
             "filled": style.isFilled,
+            "textBackground": style.textBackground.rawValue,
             "effect": style.effect.rawValue,
             "strength": style.strength.percent,
             "dim": style.dim.percent,
@@ -245,6 +246,7 @@ final class EditorStyleMemory {
         style.width = choice(stored["width"], factory.width)
         style.textSize =
             (stored["textSize"] as? Int).flatMap(TextSize.init(rawValue:)) ?? factory.textSize
+        style.textBackground = choice(stored["textBackground"], factory.textBackground)
         style.isFilled = stored["filled"] as? Bool ?? factory.isFilled
         style.effect = choice(stored["effect"], factory.effect)
         // Percentages (M10.8). The words that the editor stored before it had sliders are not a

@@ -30,6 +30,8 @@ struct QuickEditObject: Equatable {
     var activeHandle: AnnotationHandle?
     /// Whether the mouse presses `activeHandle`.
     var isPressed: Bool
+    var typing = false
+    var visible: CGRect = .infinite
 }
 
 /// Where the views of the editing of a selection put things, in the points of the display with
@@ -299,6 +301,7 @@ final class QuickEditController {
                 imageSize: shot.pointSize, viewport: shot.pointSize, pixelScale: shot.scale,
                 memory: memory)
         self.state = state
+        state.quickEditRegion = self.region
         self.qr = qr
         qr.setRegion(self.region)
         qr.start()
@@ -312,6 +315,15 @@ final class QuickEditController {
         if zoom != 1 { state.userZoomed(to: zoom) }
         state.objectWillChange.sink { [weak self] _ in
             MainActor.assumeIsolated { self?.stateWillChange() }
+        }
+        .store(in: &subscriptions)
+        // The typing handle follows the provisional text box before there is a selection.
+        state.draftChanges.sink { [weak self] change in
+            guard
+                change.before?.style.textBackground == .callout
+                    || change.after?.style.textBackground == .callout
+            else { return }
+            MainActor.assumeIsolated { self?.layoutChanged.send() }
         }
         .store(in: &subscriptions)
         // The handle that the mouse is on is drawn larger at once, in the turn it moves in.
@@ -338,10 +350,10 @@ final class QuickEditController {
         } else {
             layout.activeMark = hoveredMark
         }
-        layout.object = state.selectedAnnotation.map {
+        layout.object = state.chromeAnnotation.map {
             QuickEditObject(
                 annotation: $0, activeHandle: state.activeHandle,
-                isPressed: state.isPressingHandle)
+                isPressed: state.isPressingHandle, typing: state.isEditingText, visible: region)
         }
         guard !isAdjusting, barSize.width > 0, barSize.height > 0 else { return layout }
         let bar = barPlacement(of: barSize).frame
@@ -512,6 +524,7 @@ final class QuickEditController {
         let aligned = CropGeometry.aligned(proposed, scale: shot.scale, within: pictureBounds)
         guard aligned != region else { return }
         region = aligned
+        state.quickEditRegion = aligned
         qr.setRegion(aligned)
         if auto.isCardOpen { auto.closeCard() }
         // The selection is another picture: a detection of the old one is of no use. While it is
@@ -578,9 +591,9 @@ final class QuickEditController {
     /// corner is taken from as far as it reaches on the screen, whatever the picture is shown at.
     func pointerDown(at point: CGPoint, clickCount: Int = 1, option: Bool = false) {
         guard !isFinished, !isAdjusting, !isDrawing, !state.isBusy else { return }
-        state.endTextEditing()
         let spot = inPicture(point)
-
+        // The typing handle can move when the editor trims the last line.
+        if state.isEditingText, state.chromeGrab(at: spot) == nil { state.endTextEditing() }
         if state.chromeGrab(at: spot) != nil {
             state.pointerDown(at: spot, clickCount: clickCount)
             isDrawing = true
@@ -658,7 +671,9 @@ final class QuickEditController {
     /// when the picture is taken (M11.11, L4 2026-12-29).
     private func dragPoint(_ point: CGPoint) -> CGPoint {
         let spot = inPicture(point)
-        return state.isBending ? spot : QuickEditGeometry.clamped(spot, to: region)
+        // A callout compares the raw down and up positions before clamping its target.
+        if state.isBending || state.isPointingCallout { return spot }
+        return QuickEditGeometry.clamped(spot, to: region)
     }
 
     /// Whether the mouse that is down is changing the selection or drawing.
@@ -709,7 +724,7 @@ final class QuickEditController {
         let spot = inPicture(point)
         let editor = EditorCursor.at(spot, in: state)
         // The handles of an annotation that is selected may be round the selection, outside it.
-        if state.chromeGrab(at: spot) != nil { return editor }
+        if state.isPointingCallout || state.chromeGrab(at: spot) != nil { return editor }
         switch QuickEditGeometry.target(at: point, of: onDisplay(region), takesHold: !isAnnotating)
         {
         case .handle(let handle):

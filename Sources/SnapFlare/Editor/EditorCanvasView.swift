@@ -239,7 +239,8 @@ final class EditorCanvasView: NSView {
     ) -> CGRect? {
         let region = AnnotationRedraw.region(from: before, to: after)
         guard !region.isNull else { return nil }
-        let room = 2 + 2 / max(magnification, 0.01)
+        let hasTip = [before, after].contains { $0?.style.textBackground == .callout }
+        let room = 2 + (hasTip ? Self.selectionRoom + 16 : 2) / max(magnification, 0.01)
         let padding = EditorGeometry.canvasPadding
         return region.insetBy(dx: -room, dy: -room).offsetBy(dx: padding, dy: padding)
     }
@@ -295,7 +296,7 @@ final class EditorCanvasView: NSView {
         context.saveGState()
         context.translateBy(x: offset.dx, y: offset.dy)
         if let chosen = state.cropSelection { drawCropChoice(chosen, in: context) }
-        if drawsSelection, let selected = state.selectedAnnotation {
+        if drawsSelection, let selected = state.chromeAnnotation {
             drawSelection(of: selected, in: context)
         }
         context.restoreGState()
@@ -397,7 +398,10 @@ final class EditorCanvasView: NSView {
     private func drawSelection(of annotation: Annotation, in context: CGContext) {
         let unit = 1 / magnification
         ChromePainter.draw(
-            ObjectChrome(of: annotation, unit: unit), active: state.activeHandle,
+            ObjectChrome(
+                of: annotation, unit: unit, typing: state.isEditingText,
+                visible: state.calloutBounds, pointing: state.isPointingCallout),
+            active: state.activeHandle,
             isPressed: state.isPressingHandle, unit: unit, style: chromeStyle(),
             in: context)
     }
@@ -411,7 +415,7 @@ final class EditorCanvasView: NSView {
         if state.tool == .crop {
             guard let chosen = state.cropSelection else { return }
             rect = chosen
-        } else if drawsSelection, let selected = state.selectedAnnotation {
+        } else if drawsSelection, let selected = state.chromeAnnotation {
             rect = selected.paintedBounds
         } else {
             return

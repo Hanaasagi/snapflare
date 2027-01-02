@@ -120,7 +120,8 @@ struct EditorTextViewTests {
     func look() throws {
         for size in TextSize.allCases {
             for filled in [false, true] {
-                let style = AnnotationStyle(color: .blue, textSize: size, isFilled: filled)
+                let style = AnnotationStyle(
+                    color: .blue, textSize: size, textBackground: filled ? .solid : .none)
                 let view = view("Hi", style: style)
                 let expected = TextLayout.attributes(for: style)
 
@@ -147,9 +148,9 @@ struct EditorTextViewTests {
     @Test("a new look is the look of what is typed already and of what is typed next")
     func applyingALook() throws {
         let view = view("Hi")
-        view.apply(AnnotationStyle(color: .purple, textSize: .pt36, isFilled: true))
+        view.apply(AnnotationStyle(color: .purple, textSize: .pt36, textBackground: .solid))
 
-        let style = AnnotationStyle(color: .purple, textSize: .pt36, isFilled: true)
+        let style = AnnotationStyle(color: .purple, textSize: .pt36, textBackground: .solid)
         let expected = TextLayout.attributes(for: style)
         let storage = try #require(view.textStorage)
         let actual = storage.attributes(at: 1, effectiveRange: nil)

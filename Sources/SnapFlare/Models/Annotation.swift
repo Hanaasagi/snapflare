@@ -38,8 +38,7 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     /// Whether the fill of the style is used: only a rectangle and an ellipse can be filled.
     var canFill: Bool { self == .rectangle || self == .ellipse }
 
-    /// Whether the fill of the style is a background behind the text: the same switch as the fill
-    /// of a shape, with another name on the bar. Only a text has one.
+    /// Only text offers the three background choices.
     var hasBackground: Bool { self == .text }
 
     /// Whether the effect and the strength of the style are used: a mosaic and a region have them.
@@ -139,6 +138,19 @@ enum AnnotationWidth: String, Sendable, CaseIterable {
     }
 }
 
+enum TextBackground: String, CaseIterable, Sendable {
+    case none, solid, callout
+}
+
+/// A target in image coordinates. The last attachment prevents flickering near a corner.
+struct CalloutTarget: Equatable, Sendable {
+    enum Side: CaseIterable, Sendable {
+        case top, right, bottom, left
+    }
+    var point: CGPoint
+    var side: Side?
+}
+
 /// How an annotation looks.
 struct AnnotationStyle: Sendable, Equatable {
     var color: AnnotationColor = .red
@@ -146,9 +158,9 @@ struct AnnotationStyle: Sendable, Equatable {
     var width: AnnotationWidth = .medium
     /// How large the words are. Only a text has one.
     var textSize: TextSize = .standard
-    /// Filled with the color, without any transparency. Only rectangles and ellipses fill; for a
-    /// text it is the background behind it.
+    /// Only rectangles and ellipses fill.
     var isFilled = false
+    var textBackground: TextBackground = .none
     /// What a mosaic does to the picture under it. Only a mosaic and a region have one.
     var effect: MosaicEffect = .pixelate
     /// How strong a mosaic is. Only a mosaic and a region have one.
@@ -198,12 +210,14 @@ struct Annotation: Sendable, Equatable, Identifiable {
     /// worked out from the markers already on the picture, not stored, so undo, delete, paste and
     /// renumbering all keep it consistent without a counter of its own.
     var number: Int?
+    /// Retained while another text background hides the tail. Never a tool default.
+    var callout: CalloutTarget?
 
     /// The same annotation under another identity: what a paste makes. A copy is the user's: they
     /// made it.
     func with(id: ID) -> Annotation {
         Annotation(
             id: id, kind: kind, start: start, end: end, points: points, text: text, style: style,
-            bend: bend, number: number)
+            bend: bend, number: number, callout: callout)
     }
 }

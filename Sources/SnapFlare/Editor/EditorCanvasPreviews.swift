@@ -465,7 +465,8 @@ private func words(
 ) -> PreviewEditor.Stroke {
     PreviewEditor.words(
         text, at: point,
-        style: AnnotationStyle(color: color, textSize: size, isFilled: background))
+        style: AnnotationStyle(
+            color: color, textSize: size, textBackground: background ? .solid : .none))
 }
 
 /// Eight texts, one in each color, in two columns on the page.
@@ -1327,4 +1328,25 @@ private func styledArrows(_ style: ArrowStyle, bent: Bool) -> EditorState {
 #Preview("Step counter: Simplified Chinese") {
     canvas(state: PreviewEditor.state(strokes: PreviewEditor.steps, tool: .step))
         .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Callout: selected, two lines") {
+    let state = PreviewEditor.state(tool: .text)
+    state.setTextBackground(.callout)
+    state.pointerDown(at: CGPoint(x: 310, y: 75))
+    state.textChanged(to: "Start here\n从这里开始")
+    state.endTextEditing()
+    if let point = state.selectedAnnotation?.callout?.point {
+        state.pointerDown(at: point)
+        state.pointerUp(at: CGPoint(x: 180, y: 240), constrained: false)
+    }
+    return canvas(state: state, page: true)
+}
+
+#Preview("Callout: typing, dark") {
+    let note = PreviewEditor.words(
+        "看这里", at: CGPoint(x: 330, y: 160),
+        style: AnnotationStyle(color: .yellow, textBackground: .callout))
+    return canvas(state: PreviewEditor.state(dragging: note), page: true, dark: true)
+        .preferredColorScheme(.dark)
 }

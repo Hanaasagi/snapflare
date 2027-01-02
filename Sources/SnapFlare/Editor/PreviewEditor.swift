@@ -302,6 +302,7 @@ enum PreviewEditor {
         state.setStepSize(stroke.style.stepSize)
         state.setTextSize(stroke.style.textSize)
         state.setFilled(stroke.style.isFilled)
+        state.setTextBackground(stroke.style.textBackground)
         state.setEffect(stroke.style.effect)
         state.setStrength(stroke.style.strength)
         state.setDim(stroke.style.dim)

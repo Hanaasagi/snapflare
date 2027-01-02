@@ -30,13 +30,13 @@ enum TextLayout {
 
     /// How round the corners of the background are: 20% of the font size, in whole points.
     static func cornerRadius(for size: TextSize) -> CGFloat {
-        (size.points * 0.2).rounded()
+        size.backgroundRadius
     }
 
     /// The color of the words: the color of the style, or when the text has a background, the one
     /// that can be read on it.
     static func textColor(of style: AnnotationStyle) -> AnnotationColor {
-        style.isFilled ? style.color.textColorOnBackground : style.color
+        style.textBackground != .none ? style.color.textColorOnBackground : style.color
     }
 
     /// What the words are set with. Left aligned whatever the language is: text that runs right

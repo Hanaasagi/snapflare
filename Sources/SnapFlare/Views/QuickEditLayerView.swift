@@ -380,7 +380,10 @@ final class QuickEditHandlesView: NSView {
             return
         }
         let unit = 1 / zoom
-        let chrome = ObjectChrome(of: shownObject.annotation, unit: unit)
+        let chrome = ObjectChrome(
+            of: shownObject.annotation, unit: unit, typing: shownObject.typing,
+            visible: shownObject.visible,
+            pointing: shownObject.isPressed && shownObject.activeHandle == .calloutTip)
         object = chrome
         objectGroup.isHidden = false
         objectGroup.frame = bounds

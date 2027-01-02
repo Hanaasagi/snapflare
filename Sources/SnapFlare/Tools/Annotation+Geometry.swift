@@ -54,11 +54,14 @@ extension Annotation {
 
     /// The smallest rectangle around all that is painted of the annotation: the line with half its
     /// width to each side and, for an arrow, the corners of the head, which stick out beyond the
-    /// line. The outline of a selection is drawn around it. A text has no line: it is its box,
-    /// which has the room for the background and for the letters that reach out. A region has no
+    /// line. A text includes its box and any visible tail, though its selection frame only
+    /// surrounds the box. A region has no
     /// line either: it is its box. So has a spotlight, and the dim of a spotlight, which is all
     /// of the picture, is not counted in: the box is where the hole is.
     var paintedBounds: CGRect {
+        if kind == .text, let tail = calloutGeometry {
+            return box.union(CGRect(origin: tail.triangle[1], size: .zero))
+        }
         if kind == .text || kind == .region { return box }
         // A step marker is its circle and whatever its arrow paints (M12.3).
         if kind == .step {
@@ -98,7 +101,9 @@ extension Annotation {
         case .pen, .mosaic:
             return max(0, Plane.distance(from: point, toPolyline: points) - half)
         case .text, .region:
-            return max(0, Plane.signedDistance(from: point, toRectangle: box))
+            let body = max(0, Plane.signedDistance(from: point, toRectangle: box))
+            guard let tail = calloutGeometry else { return body }
+            return min(body, Plane.distance(from: point, toPolygon: tail.triangle))
         case .spotlight:
             return abs(Plane.signedDistance(from: point, toRectangle: box))
         case .step:

@@ -83,6 +83,7 @@ struct EditorStringsTests {
         Row(key: "editor.fill.hollow", english: "Hollow", chinese: "空心"),
         Row(key: "editor.fill.solid", english: "Solid", chinese: "实心"),
         Row(key: "editor.background.none", english: "No background", chinese: "无底色"),
+        Row(key: "editor.background.callout", english: "Callout", chinese: "气泡"),
         Row(key: "editor.background.solid", english: "With background", chinese: "有底色"),
         Row(key: "editor.text.a11y", english: "Text annotation", chinese: "文字标注"),
         Row(

@@ -964,7 +964,7 @@ struct EditorSessionTests {
     private func type(_ h: Harness, _ words: String = "Hi") {
         h.state.selectTool(.text)
         h.state.setColor(.green)
-        h.state.setFilled(true)
+        h.state.setTextBackground(.solid)
         h.state.pointerDown(at: CGPoint(x: 20, y: 10))
         h.state.textChanged(to: words)
     }

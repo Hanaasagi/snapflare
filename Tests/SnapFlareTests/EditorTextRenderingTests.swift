@@ -39,7 +39,7 @@ struct EditorTextRenderingTests {
         state.selectTool(.text)
         state.setColor(sample.color)
         state.setTextSize(sample.size)
-        state.setFilled(sample.background)
+        state.setTextBackground(sample.background ? .solid : .none)
         state.pointerDown(at: CGPoint(x: 20, y: 14))
         state.textChanged(to: sample.words)
         return state

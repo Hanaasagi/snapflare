@@ -113,7 +113,7 @@ struct EditorAttributeBarTests {
     @Test("a card is as wide in one language as in the other: there is no word on it")
     func noWords() {
         let backed = state(tool: .text)
-        backed.setFilled(true)
+        backed.setTextBackground(.solid)
         let solid = state(tool: .ellipse)
         solid.setFilled(true)
         let blur = state(tool: .mosaic)
@@ -136,7 +136,7 @@ struct EditorAttributeBarTests {
         let expected: [(name: String, state: EditorState, width: CGFloat)] = [
             ("arrow", state(tool: .arrow), 410), ("line", state(tool: .line), 327),
             ("pen", state(tool: .pen), 327), ("rectangle", state(tool: .rectangle), 410),
-            ("ellipse", state(tool: .ellipse), 410), ("text", state(tool: .text), 381),
+            ("ellipse", state(tool: .ellipse), 410), ("text", state(tool: .text), 411),
             ("mosaic", state(tool: .mosaic), 332), ("spotlight", state(tool: .spotlight), 156),
             ("region", regionState(), 219),
         ]
@@ -159,8 +159,11 @@ struct EditorAttributeBarTests {
         #expect(Bar.fillIcon(kind: .rectangle, isFilled: true) == .solidRectangle)
         #expect(Bar.fillIcon(kind: .ellipse, isFilled: false) == .tool(.ellipse))
         #expect(Bar.fillIcon(kind: .ellipse, isFilled: true) == .solidEllipse)
-        #expect(Bar.fillIcon(kind: .text, isFilled: false) == .tool(.text))
-        #expect(Bar.fillIcon(kind: .text, isFilled: true) == .boxedText)
+        #expect(Bar.backgroundIcon(.none) == .tool(.text))
+        #expect(Bar.backgroundIcon(.solid) == .boxedText)
+        #expect(Bar.backgroundIcon(.callout) == .calloutText)
+        #expect(TextBackground.allCases == [.none, .solid, .callout])
+        #expect(TextBackground.callout.nameKey == "editor.background.callout")
     }
 
     @Test("the pixelate effect is blocks, and the blur is a feathered square")
@@ -172,15 +175,13 @@ struct EditorAttributeBarTests {
     @Test("what a picture is called is what it is, in the catalog, in both languages")
     func namesOfThePictures() throws {
         typealias Bar = EditorAttributeBar
-        #expect(Bar.fillName(kind: .rectangle, isFilled: false) == "editor.fill.hollow")
-        #expect(Bar.fillName(kind: .rectangle, isFilled: true) == "editor.fill.solid")
-        #expect(Bar.fillName(kind: .ellipse, isFilled: false) == "editor.fill.hollow")
-        #expect(Bar.fillName(kind: .ellipse, isFilled: true) == "editor.fill.solid")
-        #expect(Bar.fillName(kind: .text, isFilled: false) == "editor.background.none")
-        #expect(Bar.fillName(kind: .text, isFilled: true) == "editor.background.solid")
+        #expect(Bar.fillName(isFilled: false) == "editor.fill.hollow")
+        #expect(Bar.fillName(isFilled: true) == "editor.fill.solid")
+        #expect(TextBackground.none.nameKey == "editor.background.none")
+        #expect(TextBackground.solid.nameKey == "editor.background.solid")
 
         var names = ["editor.fill.hollow", "editor.fill.solid"]
-        names += ["editor.background.none", "editor.background.solid"]
+        names += TextBackground.allCases.map(\.nameKey)
         names += MosaicEffect.allCases.map { "editor.effect.\($0.rawValue)" }
         names += ["editor.attr.fill", "editor.attr.background", "editor.attr.effect"]
         names += ["editor.attr.color", "editor.attr.width", "editor.attr.brush"]
@@ -296,7 +297,7 @@ struct EditorAttributeBarTests {
         for tool in [EditorTool.rectangle, .ellipse, .text] {
             let hollow = state(tool: tool)
             let solid = state(tool: tool)
-            solid.setFilled(true)
+            if tool == .text { solid.setTextBackground(.solid) } else { solid.setFilled(true) }
             #expect(try differs(hollow, solid) > 40, "\(tool)")
         }
         let pixels = state(tool: .mosaic)

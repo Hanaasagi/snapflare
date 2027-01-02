@@ -49,7 +49,7 @@ struct TextLayoutTests {
     func colors() {
         for color in AnnotationColor.allCases {
             let plain = AnnotationStyle(color: color)
-            let backed = AnnotationStyle(color: color, isFilled: true)
+            let backed = AnnotationStyle(color: color, textBackground: .solid)
             #expect(TextLayout.textColor(of: plain) == color)
             #expect(TextLayout.textColor(of: backed) == color.textColorOnBackground)
         }
@@ -57,7 +57,7 @@ struct TextLayoutTests {
 
     @Test("the words are set with the font and the color, and are always left aligned")
     func attributes() throws {
-        let style = AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true)
+        let style = AnnotationStyle(color: .blue, textSize: .pt36, textBackground: .solid)
         let attributes = TextLayout.attributes(for: style)
         #expect(attributes[.font] as? NSFont == TextLayout.font(for: .pt36))
 

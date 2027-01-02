@@ -111,14 +111,14 @@ struct EditorStateTextTests {
         let state = state()
         state.setColor(.blue)
         state.setTextSize(.pt36)
-        state.setFilled(true)
+        state.setTextBackground(.solid)
         // The arrow has its own.
         #expect(state.toolStyle(of: .arrow) == AnnotationStyle())
 
         begin(state)
         #expect(
             state.textEditing?.annotation.style
-                == AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true))
+                == AnnotationStyle(color: .blue, textSize: .pt36, textBackground: .solid))
     }
 
     @Test("the size of the text tool is 24 points at first, and a text begins with the one it has")
@@ -579,7 +579,7 @@ struct EditorStateTextTests {
         state.viewportChanged(to: CGSize(width: 500, height: 400))
         state.setColor(.blue)
         state.setTextSize(.pt36)
-        state.setFilled(true)
+        state.setTextBackground(.solid)
         #expect(state.isEditingText)
         #expect(state.textEditing?.annotation.text == "Hello")
         #expect(state.annotations.isEmpty)
@@ -618,9 +618,9 @@ struct EditorStateTextTests {
         let start = try #require(state.textEditing?.annotation.start)
 
         state.setColor(.blue)
-        state.setFilled(true)
+        state.setTextBackground(.solid)
         var editing = try #require(state.textEditing)
-        #expect(editing.annotation.style == AnnotationStyle(color: .blue, isFilled: true))
+        #expect(editing.annotation.style == AnnotationStyle(color: .blue, textBackground: .solid))
         // Neither of those changes the size of the words.
         #expect(editing.annotation.box.size == size(of: "Hello"))
 
@@ -633,7 +633,7 @@ struct EditorStateTextTests {
         // The text tool is left with that look, and no step was made by any of it.
         #expect(
             state.toolStyle(of: .text)
-                == AnnotationStyle(color: .blue, textSize: .pt36, isFilled: true))
+                == AnnotationStyle(color: .blue, textSize: .pt36, textBackground: .solid))
         #expect(!state.canUndo)
         #expect(state.annotations.isEmpty)
 
@@ -723,8 +723,8 @@ struct EditorStateTextTests {
         #expect(state.annotations.first?.style.color == .green)
         #expect(state.annotations.first?.box == text.box)
 
-        state.setFilled(true)
-        #expect(state.annotations.first?.style.isFilled == true)
+        state.setTextBackground(.solid)
+        #expect(state.annotations.first?.style.textBackground == .solid)
         #expect(state.annotations.first?.box == text.box)
 
         // A larger size grows the box to the right from the same corner, past the edge.
@@ -778,7 +778,7 @@ struct EditorStateTextTests {
         try write("Hello", in: state)
         state.setColor(.red)
         state.setTextSize(.pt24)
-        state.setFilled(false)
+        state.setTextBackground(.none)
         state.undo()
         #expect(!state.canUndo)
         #expect(state.annotations.isEmpty)

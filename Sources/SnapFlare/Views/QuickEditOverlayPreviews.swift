@@ -499,3 +499,20 @@ private let wholeWindow = CGRect(x: 0, y: 0, width: 360, height: 230)
                 style: AnnotationStyle(color: .red, width: .medium)),
         ])
 }
+
+#Preview("Quick edit: callout") {
+    let note = PreviewEditor.words(
+        "入口", at: CGPoint(x: 280, y: 130),
+        style: AnnotationStyle(textBackground: .callout))
+    QuickEditOverlayPreview(dark: false, strokes: [note], select: CGPoint(x: 293, y: 146))
+        .frame(width: 640, height: 380)
+}
+
+#Preview("Quick edit: callout near the edge, dark") {
+    let note = PreviewEditor.words(
+        "Read this", at: CGPoint(x: 302, y: 192),
+        style: AnnotationStyle(color: .blue, textBackground: .callout))
+    QuickEditOverlayPreview(dark: true, strokes: [note], select: CGPoint(x: 312, y: 205))
+        .frame(width: 640, height: 380)
+        .preferredColorScheme(.dark)
+}

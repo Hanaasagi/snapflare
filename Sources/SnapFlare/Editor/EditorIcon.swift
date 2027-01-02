@@ -44,6 +44,7 @@ enum EditorIcon: Hashable, Sendable {
     /// The T is the T of the tool, the same size in the same place, so that the pair reads as the
     /// same letter with and without a box.
     case boxedText
+    case calloutText
     /// The two styles of an arrow (M11.12): a line of even width with a solid triangle, and a
     /// band that grows to a wide neck with a head whose back is cut in. Each is the arrow itself,
     /// small, so the pair reads as one thing in two states.
@@ -90,6 +91,7 @@ enum EditorIcon: Hashable, Sendable {
         case .solidRectangle: "fill.rectangle.solid"
         case .solidEllipse: "fill.ellipse.solid"
         case .boxedText: "fill.text.solid"
+        case .calloutText: "fill.text.callout"
         case .arrowStroked: "arrow.stroked"
         case .arrowTapered: "arrow.tapered"
         case .pixelate: "effect.pixelate"
@@ -109,7 +111,7 @@ enum EditorIcon: Hashable, Sendable {
                 .undo, .redo, .smartMosaic, .qrCode, .decorate, .zoomOut, .zoomIn, .cancel,
                 .confirm,
             ]
-            + [.solidRectangle, .solidEllipse, .boxedText, .pixelate, .blur, .dim]
+            + [.solidRectangle, .solidEllipse, .boxedText, .calloutText, .pixelate, .blur, .dim]
             + [.arrowStroked, .arrowTapered]
             + [.copy, .openLink, .chevronDown, .pin]
     }

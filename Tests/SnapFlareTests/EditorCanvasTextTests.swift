@@ -51,6 +51,26 @@ struct EditorCanvasTextTests {
         try #require(h.state.textEditing).annotation.box
     }
 
+    @Test func calloutWhileComposing() throws {
+        let h = harness()
+        start(h, "Hi ")
+        let view = try #require(h.textViews.first)
+        view.setMarkedText(
+            "ni", selectedRange: NSRange(location: 2, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0))
+        let selection = view.selectedRange()
+        let marked = view.markedRange()
+        let text = view.string
+        #expect(view.hasMarkedText())
+        h.state.setTextBackground(.callout)
+        #expect(view === h.textViews.first)
+        #expect(view.hasMarkedText())
+        #expect(view.string == text)
+        #expect(view.selectedRange() == selection)
+        #expect(view.markedRange() == marked)
+        #expect(h.state.chromeAnnotation?.callout != nil)
+    }
+
     // MARK: Coming and going
 
     @Test("a text view comes with the typing, over the box of the text and above the mouse layer")
@@ -216,10 +236,11 @@ struct EditorCanvasTextTests {
             view.typingAttributes[.foregroundColor] as? NSColor
                 == TextLayout.attributes(for: AnnotationStyle(color: .blue))[.foregroundColor]
                 as? NSColor)
-        h.state.setFilled(true)
+        h.state.setTextBackground(.solid)
         #expect(
             view.typingAttributes[.foregroundColor] as? NSColor
-                == TextLayout.attributes(for: AnnotationStyle(color: .blue, isFilled: true))[
+                == TextLayout.attributes(
+                    for: AnnotationStyle(color: .blue, textBackground: .solid))[
                     .foregroundColor] as? NSColor)
         #expect(view.string == "Hello")
     }

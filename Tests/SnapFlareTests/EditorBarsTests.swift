@@ -187,7 +187,7 @@ struct EditorBarsTests {
         let text = state(tool: .text)
         let largeBackedText = state(tool: .text)
         largeBackedText.setTextSize(.pt96)
-        largeBackedText.setFilled(true)
+        largeBackedText.setTextBackground(.solid)
         let typed = state(tool: .text)
         typed.pointerDown(at: CGPoint(x: 50, y: 50))
         typed.textChanged(to: "Hello")
@@ -405,7 +405,7 @@ struct EditorBarsTests {
     func textCardDoesNotDependOnTheChoice() {
         let largeBacked = state(tool: .text)
         largeBacked.setTextSize(.pt96)
-        largeBacked.setFilled(true)
+        largeBacked.setTextBackground(.solid)
         largeBacked.setColor(.white)
         for language in Self.languages {
             let first = ideal(AttributeLayerCard(state: state(tool: .text)), language: language)
@@ -417,6 +417,9 @@ struct EditorBarsTests {
                 #expect(sizedCard == first, "\(language) \(size): \(sizedCard) vs \(first)")
             }
             let backedSize = ideal(AttributeLayerCard(state: largeBacked), language: language)
+            let bubble = state(tool: .text)
+            bubble.setTextBackground(.callout)
+            #expect(ideal(AttributeLayerCard(state: bubble), language: language) == first)
             #expect(first == backedSize, "\(language) look: \(first) vs \(backedSize)")
         }
     }
@@ -436,7 +439,16 @@ struct EditorBarsTests {
         #expect(rectangle == arrow)
         #expect(ellipse == rectangle)
         #expect(pen < arrow)
-        #expect(text < arrow)
+        // Text has a third background icon. Its size menu replaces the line width group.
+        let textState = state(tool: .text)
+        let bar = EditorAttributeBar(state: textState)
+        let menu = ideal(
+            bar.controls(of: .textSize, kind: .text, style: AnnotationStyle()), language: "en"
+        ).width
+        let widths = ideal(
+            bar.controls(of: .width, kind: .arrow, style: AnnotationStyle()), language: "en"
+        ).width
+        #expect(text == arrow - widths + menu + 30)
         #expect(text > pen)
     }
 }

@@ -139,7 +139,10 @@ enum Renderer {
     private static func drawText(_ annotation: Annotation, in context: CGContext) {
         let box = annotation.box
         let style = annotation.style
-        if style.isFilled {
+        if let tail = annotation.calloutGeometry {
+            context.addPath(tail.path)
+            context.fillPath()
+        } else if style.textBackground != .none {
             let radius = TextLayout.cornerRadius(for: style.textSize)
             context.addPath(
                 CGPath(

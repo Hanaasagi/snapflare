@@ -245,6 +245,11 @@ final class EditorState: ObservableObject {
     private var copied: Copied?
     private var drag: Drag?
 
+    var isPointingCallout: Bool {
+        if case .pointing = drag { return true }
+        return false
+    }
+
     /// Whether the mouse is bending the selected arrow by its middle handle (M11.11). The quick
     /// edit lets this one drag go outside the selection: the depth of the arc is not the region's
     /// to decide (L4, 2026-12-29). Every other drag is kept inside as it always was.
@@ -311,6 +316,7 @@ final class EditorState: ObservableObject {
         case resizing(original: Annotation, handle: AnnotationHandle, grab: CGSize)
         /// The handle of a text, which gives its words another size.
         case sizing(original: Annotation, grab: CGSize)
+        case pointing(original: Annotation, from: CGPoint)
         /// The crop tool: a new selection, with one corner where the press was.
         case choosing(start: CGPoint)
         /// The crop tool: the selection is taken by its inside and carried.
@@ -397,6 +403,20 @@ final class EditorState: ObservableObject {
     /// The committed picture, including while a replacement crop is pending. Pasting,
     /// annotation bounds, output size and export must not follow the expanded canvas.
     var picture: CGRect { crop ?? imageBounds }
+
+    /// Quick edit clips a full-size picture without applying a crop to the editor.
+    var quickEditRegion: CGRect?
+    var calloutBounds: CGRect { quickEditRegion ?? picture }
+
+    /// During typing the only control on the canvas is the callout tip.
+    var chromeAnnotation: Annotation? {
+        if let draft, draft.kind == .text, draft.style.textBackground == .callout,
+            draft.callout != nil
+        {
+            return draft
+        }
+        return selectedAnnotation
+    }
 
     /// Only the crop tool can see and reach beyond the committed picture.
     var canvasPicture: CGRect { tool == .crop ? imageBounds : picture }
@@ -650,7 +670,9 @@ final class EditorState: ObservableObject {
     /// on the edge of its box: what only touches the picture from outside still has half of its
     /// line in it.
     private func isShown(_ annotation: Annotation) -> Bool {
-        annotation.box.insetBy(dx: -1, dy: -1).intersects(picture)
+        (annotation.kind == .text ? annotation.paintedBounds : annotation.box).insetBy(
+            dx: -1, dy: -1
+        ).intersects(picture)
     }
 
     // MARK: What there is
@@ -828,7 +850,9 @@ final class EditorState: ObservableObject {
     func pointerDown(at point: CGPoint, clickCount: Int = 1) {
         canvasPresses.send()
         guard !isBusy, drag == nil, adjusting == nil else { return }
-        // A press on the canvas ends the typing of a text, and then does what it does.
+        // Trimming a final newline can reveal a hidden tip and move its temporary handle.
+        // Capture the control the user actually saw before ending text input.
+        let typingGrab = isEditingText ? chromeGrab(at: point) : nil
         endTextEditing()
         endWatermarkText()
         beforeDrag = annotations
@@ -844,17 +868,15 @@ final class EditorState: ObservableObject {
         }
 
         // The handles and the edges of what is selected come first, with whatever tool.
-        if let selected = selectedAnnotation, let grab = chromeGrab(at: point) {
+        if let selected = selectedAnnotation, let grab = typingGrab ?? chromeGrab(at: point) {
             beginResizing(selected, grab: grab, at: point)
             return
         }
 
         if tool == .text {
             // A press makes a text or types in one that is there: there is nothing to drag.
-            if let text = annotations.last(where: {
-                $0.kind == .text && $0.box.contains(point) && isShown($0)
-            }) {
-                beginEditing(text)
+            if let text = textAnnotation(at: point) {
+                if text.box.contains(point) { beginEditing(text) } else { selection = text.id }
             } else {
                 beginText(at: point)
             }
@@ -875,7 +897,9 @@ final class EditorState: ObservableObject {
                 drag = .drawing(kind: kind, start: point, style: style)
             }
         } else if let hit = annotationBody(at: point) {
-            if clickCount == 2, hit.kind == .text {
+            if hit.hitsTail(at: point) {
+                selection = hit.id
+            } else if clickCount == 2, hit.kind == .text {
                 beginEditing(hit)
             } else {
                 selection = hit.id
@@ -883,6 +907,13 @@ final class EditorState: ObservableObject {
             }
         } else {
             selection = nil
+        }
+    }
+
+    /// The text tool edits a body but only selects a tail. Both skip non-text objects.
+    func textAnnotation(at point: CGPoint) -> Annotation? {
+        annotations.last {
+            $0.kind == .text && isShown($0) && ($0.box.contains(point) || $0.hitsTail(at: point))
         }
     }
 
@@ -899,14 +930,20 @@ final class EditorState: ObservableObject {
     /// strips of the edges stand outside the shape, and so can be outside the region that the
     /// quick edit shows, which asks for this before it decides what a press is for.
     func chromeGrab(at point: CGPoint) -> ObjectChrome.Grab? {
-        guard let selected = selectedAnnotation else { return nil }
-        return ObjectChrome(of: selected, unit: 1 / zoom.scale).grab(at: point)
+        guard let selected = chromeAnnotation else { return nil }
+        return ObjectChrome(
+            of: selected, unit: 1 / zoom.scale, typing: isEditingText,
+            visible: calloutBounds
+        ).grab(at: point)
     }
 
     private func beginResizing(
         _ selected: Annotation, grab: ObjectChrome.Grab, at point: CGPoint
     ) {
         switch grab {
+        case .handle(.calloutTip):
+            drag = .pointing(original: selected, from: point)
+            setActiveHandle(.calloutTip, pressed: true)
         case .handle(.textSize):
             drag = .sizing(
                 original: selected, grab: Self.offset(from: point, to: .textSize, of: selected))
@@ -978,11 +1015,19 @@ final class EditorState: ObservableObject {
             StrokeSampling.add(point, to: &points, within: picture, isLast: isLast)
             self.drag = .stroking(kind: kind, style: style, points: points)
             draft = AnnotationCreation.stroke(id: nextID, kind: kind, style: style, through: points)
+        case .pointing(let original, let from):
+            var changed = original
+            if point != from {
+                changed.connectCallout(
+                    to: AnnotationCreation.clamped(point, to: calloutBounds),
+                    previous: selectedAnnotation?.callout?.side)
+            }
+            replace(changed)
         case .moving(let original, let from):
             replace(
                 original.moved(
-                    by: CGSize(width: point.x - from.x, height: point.y - from.y),
-                    within: picture))
+                    by: CGSize(width: point.x - from.x, height: point.y - from.y), within: picture,
+                    previousSide: selectedAnnotation?.callout?.side))
         case .resizing(let original, let handle, let grab):
             replace(
                 original.resized(
@@ -1162,13 +1207,17 @@ final class EditorState: ObservableObject {
     /// something to do first.
     private func finishTextEditing() {
         guard let editing = textEditing else { return }
+        let previewTarget = draft?.callout
         show(nil)
 
         let words = Self.withoutTrailingSpace(editing.annotation.text)
         var list = annotations
         var done: Annotation?
         if !words.isEmpty {
-            let text = Self.measured(editing.annotation, saying: words).kept(within: picture)
+            var text = Self.measured(editing.annotation, saying: words).kept(within: picture)
+            if text.callout == nil, let previewTarget {
+                text.connectCallout(to: previewTarget.point, previous: previewTarget.side)
+            }
             list.insert(text, at: min(editing.index ?? list.count, list.count))
             done = text
         }
@@ -1204,6 +1253,11 @@ final class EditorState: ObservableObject {
         textEditing = editing
         draft = editing.map { editing in
             var chip = editing.annotation
+            if chip.text.allSatisfy(\.isWhitespace) {
+                chip.callout = nil
+            } else {
+                placeCalloutIfNeeded(&chip)
+            }
             chip.text = ""
             return chip
         }
@@ -1212,8 +1266,19 @@ final class EditorState: ObservableObject {
     /// `text` saying `words`, if it is to, with the box that fits them. The top left corner is
     /// where it was.
     private static func measured(_ text: Annotation, saying words: String? = nil) -> Annotation {
-        TextLayout.annotation(
-            words ?? text.text, at: text.start, style: text.style, id: text.id)
+        var result = text
+        result.text = words ?? text.text
+        let size = TextLayout.boxSize(of: result.text, size: text.style.textSize)
+        result.end = text.start.shifted(by: size)
+        if let target = text.callout, text.style.textBackground == .callout {
+            result.connectCallout(to: target.point, previous: target.side)
+        }
+        return result
+    }
+
+    private func placeCalloutIfNeeded(_ text: inout Annotation) {
+        guard text.style.textBackground == .callout, text.callout == nil else { return }
+        text.connectCallout(to: CalloutGeometry.initialTip(for: text.box, within: calloutBounds))
     }
 
     private static func withoutTrailingSpace(_ words: String) -> String {
@@ -1432,6 +1497,11 @@ final class EditorState: ObservableObject {
         let shifted = copy.annotation.moved(
             by: CGSize(width: offset, height: offset), within: picture)
         var pasted = shifted.with(id: nextID)
+        if var target = copy.annotation.callout {
+            target.point.x += shifted.start.x - copy.annotation.start.x
+            target.point.y += shifted.start.y - copy.annotation.start.y
+            pasted.callout = target
+        }
         // The spotlights on the image have one dim, and a copy of one that had another takes it.
         if pasted.kind == .spotlight, let dim = dimOfTheSpotlights {
             pasted.style.dim = dim
@@ -1479,11 +1549,12 @@ final class EditorState: ObservableObject {
         changeStyle(appliesTo: \.usesStepSize) { $0.stepSize = size }
     }
 
-    /// Only a rectangle or an ellipse can be filled, and a text has its background in the place of
-    /// that; for the others this does nothing.
     func setFilled(_ filled: Bool) {
-        changeStyle(
-            appliesTo: { $0.canFill || $0.hasBackground }, { $0.isFilled = filled })
+        changeStyle(appliesTo: \.canFill) { $0.isFilled = filled }
+    }
+
+    func setTextBackground(_ background: TextBackground) {
+        changeStyle(appliesTo: \.hasBackground) { $0.textBackground = background }
     }
 
     /// Only a mosaic has an effect; for the others this does nothing.
@@ -1609,6 +1680,7 @@ final class EditorState: ObservableObject {
             changed.isAuto = false
             if selected.kind == .text {
                 changed = Self.measured(changed).kept(within: picture)
+                placeCalloutIfNeeded(&changed)
             }
             annotations[index] = changed
         } else if let kind = tool.kind {

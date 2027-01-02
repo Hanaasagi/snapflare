@@ -33,7 +33,28 @@ struct RendererTextTests {
     ) -> Annotation {
         TextLayout.annotation(
             words, at: origin,
-            style: AnnotationStyle(color: color, textSize: size, isFilled: background), id: id)
+            style: AnnotationStyle(
+                color: color, textSize: size, textBackground: background ? .solid : .none), id: id)
+    }
+
+    @Test func calloutExport() throws {
+        var note = text("Hi")
+        note.style.textBackground = .callout
+        let x = note.box.midX
+        let y = note.box.maxY
+        note.connectCallout(to: CGPoint(x: x, y: 76))
+        for scale: CGFloat in [1, 2] {
+            let source = shot(scale: scale)
+            let whole = try rendered(source, [note])
+            for row in Int(y - 1)...Int(y + 12) {
+                #expect(isGreen(pixel(whole, at: CGPoint(x: x, y: CGFloat(row)), scale: scale)))
+            }
+            let crop = CGRect(x: 0, y: y + 4, width: 100, height: 20)
+            let clipped = try #require(Renderer.render(source, annotations: [note], crop: crop))
+            #expect(
+                isGreen(pixel(RenderedImage(clipped.image), at: CGPoint(x: x, y: 1), scale: scale)))
+            #expect(!isInk(pixel(whole, at: CGPoint(x: x + 12, y: 70), scale: scale)))
+        }
     }
 
     private func rendered(_ shot: Shot, _ annotations: [Annotation]) throws -> RenderedImage {

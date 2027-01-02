@@ -23,7 +23,7 @@ enum AttributeGroup: Hashable, Sendable {
     case dim
     /// The inside of a rectangle or an ellipse: hollow, or solid.
     case fill
-    /// The background of a text: none, or a box.
+    /// The background of a text: plain, boxed or a callout.
     case background
     /// The diameter of a step marker, as three growing dots (M12.3): the same three widths a
     /// line has, read as the size of the circle.
@@ -111,7 +111,10 @@ struct EditorAttributeBar: View {
         case .dim: dims(selected: style.dim)
         case .fill: fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.fill")
         case .background:
-            fills(kind: kind, isFilled: style.isFilled, group: "editor.attr.background")
+            IconChoice(
+                values: TextBackground.allCases, selected: style.textBackground,
+                label: "editor.attr.background", icon: Self.backgroundIcon,
+                name: { $0.nameKey }, choose: state.setTextBackground)
         case .stepSize: stepSizes(selected: style.stepSize)
         case .stepNumber: stepNumber(state.selectedAnnotation?.number ?? 1)
         }
@@ -248,15 +251,22 @@ struct EditorAttributeBar: View {
         .accessibilityLabel(Text(name, bundle: .snapflare))
     }
 
-    /// The inside of a shape, or the background of a text, as the two pictures it makes: the
-    /// outline of the tool and its solid partner, or the T of the tool and the same T on a box.
+    static func backgroundIcon(_ background: TextBackground) -> EditorIcon {
+        switch background {
+        case .none: .tool(.text)
+        case .solid: .boxedText
+        case .callout: .calloutText
+        }
+    }
+
+    /// The outline of a shape and its solid partner.
     private func fills(kind: AnnotationKind, isFilled: Bool, group: LocalizedStringKey)
         -> some View
     {
         IconChoice(
             values: [false, true], selected: isFilled, label: group,
             icon: { Self.fillIcon(kind: kind, isFilled: $0) },
-            name: { Self.fillName(kind: kind, isFilled: $0) },
+            name: { Self.fillName(isFilled: $0) },
             choose: { state.setFilled($0) })
     }
 
@@ -264,14 +274,12 @@ struct EditorAttributeBar: View {
     static func fillIcon(kind: AnnotationKind, isFilled: Bool) -> EditorIcon {
         switch kind {
         case .ellipse: isFilled ? .solidEllipse : .tool(.ellipse)
-        case .text: isFilled ? .boxedText : .tool(.text)
         default: isFilled ? .solidRectangle : .tool(.rectangle)
         }
     }
 
     /// The key of the name that the tooltip and VoiceOver give the fill that is on or off.
-    static func fillName(kind: AnnotationKind, isFilled: Bool) -> String {
-        if kind == .text { return isFilled ? "editor.background.solid" : "editor.background.none" }
+    static func fillName(isFilled: Bool) -> String {
         return isFilled ? "editor.fill.solid" : "editor.fill.hollow"
     }
 }
@@ -417,6 +425,10 @@ private struct SizeMenu: View {
                 .strokeBorder(Color.primary.opacity(0.2), lineWidth: 1)
         )
     }
+}
+
+extension TextBackground {
+    var nameKey: String { "editor.background.\(rawValue)" }
 }
 
 extension TextSize {
@@ -665,7 +677,7 @@ private func previewState(
     let state = PreviewEditor.state(tool: .text)
     state.setColor(.blue)
     state.setTextSize(.pt96)
-    state.setFilled(true)
+    state.setTextBackground(.solid)
     return AttributeLayerCard(state: state)
         .frame(width: 600)
         .preferredColorScheme(.dark)
@@ -674,7 +686,7 @@ private func previewState(
 #Preview("Attribute layer: a text selected on the canvas") {
     let text = PreviewEditor.words(
         "Look here", at: CGPoint(x: 120, y: 90),
-        style: AnnotationStyle(color: .orange, textSize: .pt36, isFilled: true))
+        style: AnnotationStyle(color: .orange, textSize: .pt36, textBackground: .solid))
     return AttributeLayerCard(
         state: PreviewEditor.state(strokes: [text], select: CGPoint(x: 140, y: 110))
     )
@@ -684,7 +696,7 @@ private func previewState(
 #Preview("Attribute layer: a text being typed, Simplified Chinese") {
     let text = PreviewEditor.words(
         "看这里", at: CGPoint(x: 120, y: 90),
-        style: AnnotationStyle(color: .green, textSize: .pt24, isFilled: true))
+        style: AnnotationStyle(color: .green, textSize: .pt24, textBackground: .solid))
     return AttributeLayerCard(state: PreviewEditor.state(dragging: text))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
@@ -771,17 +783,20 @@ private func previewState(dim: SpotlightDim) -> EditorState {
     .frame(width: 600)
 }
 
-#Preview("Attribute layer: text, with no background and on a box, dark") {
+@MainActor
+private var textBackgroundChoices: some View {
     VStack(spacing: 10) {
-        ForEach([false, true], id: \.self) { filled in
+        ForEach(TextBackground.allCases, id: \.self) { background in
             let state = PreviewEditor.state(tool: .text)
-            let _ = state.setFilled(filled)
+            let _ = state.setTextBackground(background)
             AttributeLayerCard(state: state)
         }
     }
     .frame(width: 600)
-    .preferredColorScheme(.dark)
 }
+
+#Preview("Text backgrounds") { textBackgroundChoices }
+#Preview("Text backgrounds, dark") { textBackgroundChoices.preferredColorScheme(.dark) }
 
 #Preview("Attribute layer: a region of the automatic mosaic has no brush") {
     AttributeLayerCard(

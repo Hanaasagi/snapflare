@@ -51,14 +51,18 @@ struct ObjectChrome: Equatable, Sendable {
     /// straight or too short to have a middle handle.
     let tether: Tether?
 
-    init(of annotation: Annotation, unit: CGFloat) {
+    init(
+        of annotation: Annotation, unit: CGFloat, typing: Bool = false, visible: CGRect = .infinite,
+        pointing: Bool = false
+    ) {
         switch annotation.kind {
         case .arrow, .line:
             self = Self.line(annotation, unit: unit)
         case .pen, .mosaic:
             self = ObjectChrome(frame: nil, path: annotation.points, handles: [], edges: [])
         case .text, .rectangle, .ellipse, .region, .spotlight:
-            self = Self.framed(annotation, unit: unit)
+            self = Self.framed(
+                annotation, unit: unit, typing: typing, visible: visible, pointing: pointing)
         case .step:
             self = Self.step(annotation, unit: unit)
         }
@@ -209,8 +213,10 @@ struct ObjectChrome: Equatable, Sendable {
     }
 
     /// A shape and a text: the frame, the corners and the strips.
-    private static func framed(_ annotation: Annotation, unit: CGFloat) -> ObjectChrome {
-        let painted = annotation.paintedBounds
+    private static func framed(
+        _ annotation: Annotation, unit: CGFloat, typing: Bool, visible: CGRect, pointing: Bool
+    ) -> ObjectChrome {
+        let painted = annotation.kind == .text ? annotation.box : annotation.paintedBounds
         let tight = annotation.kind == .spotlight || annotation.kind == .text
         let gap = (tight ? SelectionChrome.tightFrameGap : SelectionChrome.frameGap) * unit
         var frame = painted.insetBy(dx: -gap, dy: -gap)
@@ -230,10 +236,42 @@ struct ObjectChrome: Equatable, Sendable {
             Handle(handle: handle, center: center, diameter: diameter, reach: reach)
         }
         let bottomRight = CGPoint(x: frame.maxX, y: frame.maxY)
-        // A text is not stretched: its one handle gives its words another size.
         if annotation.kind == .text {
-            return ObjectChrome(
-                frame: frame, path: [], handles: [handle(.textSize, at: bottomRight)], edges: [])
+            var handles: [Handle] = []
+            if annotation.style.textBackground == .callout, let target = annotation.callout {
+                let tip = target.point
+                let reach = SelectionChrome.lineEndReach * unit
+                var center = tip
+                // A covered or clipped target is still editable. A proxy is never stored as
+                // the target. Leave enough room for the size handle at small zooms.
+                if !pointing,
+                    annotation.calloutGeometry == nil
+                        || !visible.insetBy(dx: -unit, dy: -unit).contains(tip)
+                        || Plane.distance(from: tip, to: bottomRight) < 2 * reach
+                {
+                    let gap = reach * 1.4
+                    // A long line can extend far beyond the crop. Centre the proxy on the
+                    // part the user sees, keeping it outside the actual text when possible.
+                    let clipped = frame.intersection(visible)
+                    let segment = clipped.isNull ? frame : clipped
+                    let options = [
+                        CGPoint(x: segment.midX, y: frame.minY - gap),
+                        CGPoint(x: frame.minX - gap, y: segment.midY),
+                        CGPoint(x: segment.midX, y: frame.maxY + gap),
+                        CGPoint(x: frame.maxX + gap, y: segment.midY),
+                    ]
+                    center =
+                        options.filter { visible.contains($0) }.min {
+                            Plane.distance(from: $0, to: tip) < Plane.distance(from: $1, to: tip)
+                        } ?? AnnotationCreation.clamped(tip, to: visible)
+                }
+                handles.append(
+                    Handle(
+                        handle: .calloutTip, center: center,
+                        diameter: SelectionChrome.lineEndDiameter * unit, reach: reach))
+            }
+            if !typing { handles.append(handle(.textSize, at: bottomRight)) }
+            return ObjectChrome(frame: typing ? nil : frame, path: [], handles: handles, edges: [])
         }
 
         let handles = [

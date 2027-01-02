@@ -8,7 +8,9 @@ extension Annotation {
     /// image. A text is different: only its top left corner is kept in the image, so the box may
     /// hang past the right and the bottom — what you see while typing is what stays, and copy or
     /// save cuts what is outside the picture.
-    func moved(by delta: CGSize, within bounds: CGRect) -> Annotation {
+    func moved(by delta: CGSize, within bounds: CGRect, previousSide: CalloutTarget.Side? = nil)
+        -> Annotation
+    {
         let dx: CGFloat
         let dy: CGFloat
         if kind == .text {
@@ -25,7 +27,12 @@ extension Annotation {
         moved.points = points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
         moved.bend = bend.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
         // A region that did not go anywhere is still the automatic mosaic's.
-        if dx != 0 || dy != 0 { moved.isAuto = false }
+        if dx != 0 || dy != 0 {
+            moved.isAuto = false
+            if let target = callout, style.textBackground == .callout {
+                moved.connectCallout(to: target.point, previous: previousSide ?? target.side)
+            }
+        }
         return moved
     }
 
@@ -201,7 +208,9 @@ extension Annotation {
         fromCenter: Bool
     ) -> Annotation {
         // `.start` and `.end` are the handles of an arrow, and `.textSize` the one of a text.
-        guard handle != .start, handle != .end, handle != .textSize else { return self }
+        guard handle != .start, handle != .end, handle != .textSize, handle != .calloutTip else {
+            return self
+        }
         let box = box
         var resized = self
         if proportional || fromCenter {

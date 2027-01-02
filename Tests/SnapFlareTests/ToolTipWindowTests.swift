@@ -6,6 +6,7 @@ import Testing
 /// delay, a neighbouring control while a tip was just up waits only the short delay, and after the
 /// grace window the next hover is a first one again. Pure, so no window or clock is needed; the real
 /// timing and fade are for L4.
+@MainActor
 @Suite("ToolTipWindow")
 struct ToolTipWindowTests {
     @Test("no tip yet: the first hover waits the full delay")

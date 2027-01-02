@@ -40,6 +40,7 @@ enum EditorCursor: Equatable {
     /// chosen.
     @MainActor
     static func at(_ point: CGPoint, in state: EditorState) -> EditorCursor {
+        if state.isPointingCallout { return .crosshair }
         if state.tool == .crop {
             guard let selection = state.cropSelection else { return .crosshair }
             let marks = FrameChrome(region: selection, unit: 1 / state.zoom.scale)
@@ -58,9 +59,15 @@ enum EditorCursor: Equatable {
             return .iBeam
         }
         guard let kind = state.tool.kind else {
-            return state.annotationBody(at: point) == nil ? .arrow : .move
+            guard let hit = state.annotationBody(at: point) else { return .arrow }
+            return hit.hitsTail(at: point) ? .arrow : .move
         }
-        if kind == .text { return .iBeam }
+        if kind == .text {
+            if let text = state.textAnnotation(at: point), !text.box.contains(point) {
+                return .arrow
+            }
+            return .iBeam
+        }
         guard kind.isStroke else { return .crosshair }
         let width = state.toolStyle(of: kind).width.points(for: kind)
         return .brush(diameter: BrushCursor.diameter(width: width, scale: state.zoom.scale))
@@ -114,7 +121,7 @@ enum EditorCursor: Equatable {
         // The handle of a text is on its bottom right corner, and pulls along that diagonal.
         case .topLeft, .bottomRight, .textSize: .resizeTopLeftBottomRight
         case .topRight, .bottomLeft: .resizeTopRightBottomLeft
-        case .start, .end, .bend: .crosshair
+        case .start, .end, .bend, .calloutTip: .crosshair
         }
     }
 }
