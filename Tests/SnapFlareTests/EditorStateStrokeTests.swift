@@ -52,16 +52,21 @@ struct EditorStateStrokeTests {
 
     // MARK: The tools
 
-    @Test("the tools are in the order of the bar, and the pen and the mosaic draw strokes")
+    @Test(
+        "the tools are in the order of the bar, and the pen, the highlighter and the mosaic draw strokes"
+    )
     func tools() {
         #expect(
             EditorTool.allCases == [
-                .select, .arrow, .line, .rectangle, .ellipse, .pen, .spotlight, .text, .step,
-                .mosaic, .watermark, .crop,
+                .select, .arrow, .line, .rectangle, .ellipse, .pen, .highlight, .spotlight,
+                .text, .step, .mosaic, .watermark, .crop,
             ])
         #expect(EditorTool.pen.kind == .pen)
         #expect(EditorTool.mosaic.kind == .mosaic)
-        #expect(EditorTool.allCases.compactMap(\.kind).filter(\.isStroke) == [.pen, .mosaic])
+        #expect(EditorTool.highlight.kind == .highlight)
+        #expect(
+            EditorTool.allCases.compactMap(\.kind).filter(\.isStroke)
+                == [.pen, .highlight, .mosaic])
     }
 
     // MARK: Drawing

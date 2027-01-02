@@ -11,6 +11,8 @@ extension Annotation {
         case .spotlight: 0
         // A step marker's line is its arrow's shaft, not the diameter the width stands for.
         case .step: StepCounter.shaftWidth(diameter: style.stepSize.diameter)
+        // A highlighter's line is the width of its band, not the width of a line (M12.7).
+        case .highlight: style.highlightWidth.height
         default: style.width.points(for: kind)
         }
     }
@@ -100,6 +102,9 @@ extension Annotation {
             return painted(signedDistance: Plane.signedDistance(from: point, toEllipseIn: box))
         case .pen, .mosaic:
             return max(0, Plane.distance(from: point, toPolyline: points) - half)
+        case .highlight:
+            // Flat ends and round joins: the band knows its own shape (M12.7).
+            return HighlightBand.distance(from: point, to: points, width: lineWidth)
         case .text, .region:
             let body = max(0, Plane.signedDistance(from: point, toRectangle: box))
             guard let tail = calloutGeometry else { return body }

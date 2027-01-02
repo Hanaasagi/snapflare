@@ -19,13 +19,16 @@ struct TextSizeTests {
         #expect(AnnotationStyle().textSize == .pt24)
     }
 
-    @Test("line width, text size and step diameter apply to distinct kinds")
+    @Test("line width, text size, step diameter and band width apply to distinct kinds")
     func whichKindHasWhich() {
         for kind in AnnotationKind.allCases {
             #expect(kind.usesTextSize == (kind == .text), "\(kind)")
             #expect(kind.usesStepSize == (kind == .step), "\(kind)")
-            // Boxes have no line width. Text and step markers each have their own size.
-            let usesWidth = ![AnnotationKind.text, .region, .spotlight, .step].contains(kind)
+            #expect(kind.usesHighlightWidth == (kind == .highlight), "\(kind)")
+            // Boxes have no line width. Text, step markers and highlighters each have their
+            // own size.
+            let usesWidth =
+                ![AnnotationKind.text, .region, .spotlight, .step, .highlight].contains(kind)
             #expect(kind.usesWidth == usesWidth, "\(kind)")
         }
     }

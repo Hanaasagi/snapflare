@@ -10,6 +10,9 @@ enum EditorTool: String, Sendable, CaseIterable {
     case rectangle
     case ellipse
     case pen
+    /// A band of ink along a line of writing (M12.7, F-005): a drag paints it, ⇧ makes it
+    /// straight, and its width is a size in points on the card.
+    case highlight
     case spotlight
     case text
     /// A numbered step marker (M12.3, F-005): a press puts one down, a drag pulls an arrow out
@@ -31,6 +34,7 @@ enum EditorTool: String, Sendable, CaseIterable {
         case .rectangle: .rectangle
         case .ellipse: .ellipse
         case .pen: .pen
+        case .highlight: .highlight
         case .spotlight: .spotlight
         case .text: .text
         case .step: .step

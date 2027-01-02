@@ -92,16 +92,16 @@ struct EditorContentViewTests {
     @Test("a higher bar takes the room from the canvas, not from the window")
     func higherBar() {
         let state = EditorState(
-            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 848, height: 548))
+            imageSize: CGSize(width: 800, height: 500), viewport: CGSize(width: 1000, height: 548))
         let view = EditorContentView(
             shot: Shot(image: TestImages.redBlue(width: 800, height: 500), scale: 1), state: state,
             auto: AutoMosaic(state: state, detect: { [] }),
             chrome: EditorChrome(barHeight: 60, leadingInset: 100), onSave: {}, onCopy: {})
-        view.frame = CGRect(x: 0, y: 0, width: 848, height: 600)
+        view.frame = CGRect(x: 0, y: 0, width: 1000, height: 600)
         view.layoutSubtreeIfNeeded()
 
-        #expect(view.mainBar.frame == CGRect(x: 0, y: 540, width: 848, height: 60))
-        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 848, height: 540))
+        #expect(view.mainBar.frame == CGRect(x: 0, y: 540, width: 1000, height: 60))
+        #expect(view.scrollView.frame == CGRect(x: 0, y: 0, width: 1000, height: 540))
     }
 
     @Test("a larger window makes the bar wider and the canvas larger, never the bar higher")

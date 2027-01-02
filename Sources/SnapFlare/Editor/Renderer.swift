@@ -48,6 +48,8 @@ enum Renderer {
                     annotation, below: annotations[..<index], in: context, mosaics: mosaics)
             case .region:
                 drawRegion(annotation, in: context, mosaics: mosaics)
+            case .highlight:
+                drawHighlight(annotation, in: context)
             case .spotlight:
                 // Only the dark layer, which is drawn above, where the first one is.
                 break
@@ -123,6 +125,9 @@ enum Renderer {
         case .mosaic, .region:
             // Drawn from a picture of what is under it, not with a line: see `draw`.
             break
+        case .highlight:
+            // Two passes of ink of its own: see `drawHighlight`.
+            break
         case .spotlight:
             // A hole in the dark layer, and nothing of its own: see `draw`.
             break
@@ -130,6 +135,34 @@ enum Renderer {
             drawText(annotation, in: context)
         case .step:
             drawStep(annotation, in: context)
+        }
+    }
+
+    /// The band of a highlighter (M12.7): ink that colors what is under it without hiding it.
+    /// Two passes. Multiply lays the color into the light parts and leaves dark writing dark;
+    /// a faint screen pass lifts the dark parts, so the band is still seen on a dark
+    /// screenshot. One stroke is one coverage mask, so a band that crosses itself does not
+    /// darken itself; two bands do darken where they overlap, as a marker's second pass does.
+    ///
+    /// The blend mode is set before any transparency layer would be begun: inside one it
+    /// blends against the empty layer instead of the picture, and the band comes out opaque,
+    /// hiding what it is meant to mark.
+    private static func drawHighlight(_ annotation: Annotation, in context: CGContext) {
+        let color = annotation.style.color.cgColor
+        let path = HighlightBand.path(through: annotation.points)
+        for (blend, opacity) in [
+            (CGBlendMode.multiply, CGFloat(1)), (.screen, HighlightBand.liftOpacity),
+        ] {
+            context.saveGState()
+            context.setBlendMode(blend)
+            context.setAlpha(opacity)
+            context.setStrokeColor(color)
+            context.setLineWidth(annotation.lineWidth)
+            context.setLineCap(.butt)
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+            context.restoreGState()
         }
     }
 

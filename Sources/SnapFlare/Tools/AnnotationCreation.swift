@@ -54,7 +54,7 @@ enum AnnotationCreation {
                 id: id, kind: kind,
                 start: CGPoint(x: min(start.x, x), y: min(start.y, y)),
                 end: CGPoint(x: max(start.x, x), y: max(start.y, y)), style: style)
-        case .pen, .mosaic, .text, .region, .step:
+        case .pen, .highlight, .mosaic, .text, .region, .step:
             return nil
         }
     }
@@ -75,6 +75,16 @@ enum AnnotationCreation {
         return Annotation(
             id: id, kind: .step, start: center, end: hasArrow ? tip : center, style: style,
             number: number)
+    }
+
+    /// The two points of a straight band (M12.7): what ⇧ makes of a highlighter's drag. The
+    /// direction is the nearest of the eight an arrow snaps to, as far as the drag went, and
+    /// both points are kept inside the picture.
+    static func straightStroke(
+        from start: CGPoint, to end: CGPoint, within bounds: CGRect
+    ) -> [CGPoint] {
+        let start = clamped(start, to: bounds)
+        return [start, snapped(.highlight, from: start, to: end, within: bounds)]
     }
 
     /// The stroke a drag makes, from the points the mouse went through, or nil while the mouse
@@ -108,7 +118,7 @@ enum AnnotationCreation {
         let dx = end.x - start.x
         let dy = end.y - start.y
         switch kind {
-        case .arrow, .line, .step:
+        case .arrow, .line, .step, .highlight:
             let length = hypot(dx, dy)
             guard length > 0 else { return end }
             let step = Int((atan2(dy, dx) / (.pi / 4)).rounded())

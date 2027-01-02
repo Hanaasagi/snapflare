@@ -28,6 +28,8 @@ enum AttributeGroup: Hashable, Sendable {
     /// The diameter of a step marker, as three growing dots (M12.3): the same three widths a
     /// line has, read as the size of the circle.
     case stepSize
+    /// How wide the band of a highlighter is, as a block to drag that counts in points (M12.7).
+    case highlightWidth
     /// The digit of the selected step marker, with − and + to renumber it (M12.3). Only a
     /// selected marker has it; the tool itself counts up on its own.
     case stepNumber
@@ -46,6 +48,8 @@ extension AnnotationKind {
         }
         // The diameter of a step marker, a block slider that counts in points (M12.3).
         if usesStepSize { groups.append(.stepSize) }
+        // The width of a highlighter's band, the same capsule counting in points (M12.7).
+        if usesHighlightWidth { groups.append(.highlightWidth) }
         if usesDim { groups.append(.dim) }
         // Only a rectangle or an ellipse has an inside, and a text has its background.
         if canFill { groups.append(.fill) }
@@ -104,7 +108,7 @@ struct EditorAttributeBar: View {
         case .arrowStyle: arrowStyles(selected: style.arrowStyle)
         case .effect: effects(selected: style.effect)
         case .strength: strengths(selected: style.strength)
-        case .color: colors(selected: style.color)
+        case .color: colors(selected: style.color, palette: kind.palette)
         case .width: widths(selected: style.width, brush: false)
         case .brush: widths(selected: style.width, brush: true)
         case .textSize: sizes(selected: style.textSize)
@@ -116,13 +120,14 @@ struct EditorAttributeBar: View {
                 label: "editor.attr.background", icon: Self.backgroundIcon,
                 name: { $0.nameKey }, choose: state.setTextBackground)
         case .stepSize: stepSizes(selected: style.stepSize)
+        case .highlightWidth: highlightWidths(selected: style.highlightWidth)
         case .stepNumber: stepNumber(state.selectedAnnotation?.number ?? 1)
         }
     }
 
-    private func colors(selected: AnnotationColor) -> some View {
+    private func colors(selected: AnnotationColor, palette: [AnnotationColor]) -> some View {
         HStack(spacing: 2) {
-            ForEach(AnnotationColor.allCases, id: \.self) { color in
+            ForEach(palette, id: \.self) { color in
                 ColorSwatch(color: color, isSelected: color == selected) {
                     state.setColor(color)
                 }
@@ -217,6 +222,18 @@ struct EditorAttributeBar: View {
             name: "editor.attr.stepSize",
             onBegin: { state.beginAdjusting() },
             onChange: { state.setStepSize(StepSize(points: $0)) },
+            onEnd: { state.endAdjusting() })
+    }
+
+    /// How wide the band of a highlighter is (M12.7): the same capsule as the size of a step
+    /// marker, counting in points, because a band is meant to cover one line of writing and
+    /// lines are as tall as their writing is. A whole drag is one step of the history.
+    private func highlightWidths(selected: HighlightWidth) -> some View {
+        BlockSlider(
+            value: selected.points, scale: .points(range: HighlightWidth.range),
+            name: "editor.attr.highlightWidth",
+            onBegin: { state.beginAdjusting() },
+            onChange: { state.setHighlightWidth(HighlightWidth(points: $0)) },
             onEnd: { state.endAdjusting() })
     }
 
@@ -552,6 +569,26 @@ private func previewState(width: AnnotationWidth) -> EditorState {
     state.setColor(.orange)
     state.setFilled(true)
     return AttributeLayerCard(state: state)
+        .frame(width: 600)
+        .environment(\.locale, Locale(identifier: "zh-Hans"))
+}
+
+#Preview("Attribute layer: highlighter") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .highlight))
+        .frame(width: 600)
+}
+
+#Preview("Attribute layer: highlighter, wide and green, dark") {
+    let state = PreviewEditor.state(tool: .highlight)
+    state.setColor(.green)
+    state.setHighlightWidth(.large)
+    return AttributeLayerCard(state: state)
+        .frame(width: 600)
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Attribute layer: highlighter, Simplified Chinese") {
+    AttributeLayerCard(state: PreviewEditor.state(tool: .highlight))
         .frame(width: 600)
         .environment(\.locale, Locale(identifier: "zh-Hans"))
 }

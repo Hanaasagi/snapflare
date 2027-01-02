@@ -37,6 +37,16 @@ struct BrushCursorTests {
         #expect(BrushCursor.diameter(width: 28, scale: .infinity) == 8)
     }
 
+    @Test("the footprint of a band is as tall as the band on the screen, from 8 points to 120")
+    func bandHeights() {
+        #expect(BrushCursor.bandHeight(width: 20, scale: 1) == 20)
+        #expect(BrushCursor.bandHeight(width: 20, scale: 0.5) == 10)
+        #expect(BrushCursor.bandHeight(width: 8, scale: 0.5) == 8)
+        #expect(BrushCursor.bandHeight(width: 64, scale: 4) == 120)
+        #expect(BrushCursor.bandHeight(width: .nan, scale: 1) == 8)
+        #expect(BrushCursor.bandHeight(width: 20, scale: .infinity) == 8)
+    }
+
     // MARK: The picture
 
     /// The pixels of `image` as red, green, blue and alpha (not premultiplied away: alpha is kept
@@ -119,7 +129,42 @@ struct BrushCursorTests {
         }
     }
 
+    @Test("the footprint of a band is a hollow rectangle with room for its halo")
+    func bandPicture() throws {
+        let height = 20
+        let side = BrushCursor.bandSide(height: height)
+        #expect(side.height == CGFloat(height + 2 * BrushCursor.margin))
+        #expect(side.width == HighlightBand.tipLength + 2 * CGFloat(BrushCursor.margin))
+        let image = try #require(BrushCursor.bandImage(height: height))
+        #expect(image.width == Int(side.width * 2) && image.height == Int(side.height * 2))
+
+        let picture = try pixels(of: image)
+        let middleX = side.width / 2
+        let middleY = side.height / 2
+        // The long edge, to the left of the middle: dark on a light halo.
+        let edge = pixel(picture, middleX - HighlightBand.tipLength / 2, middleY)
+        #expect(edge.alpha > 200 && edge.red < 80)
+        let halo = pixel(picture, middleX - HighlightBand.tipLength / 2 - 1.25, middleY)
+        #expect(halo.alpha > 150 && halo.red > 200)
+        // The short edge, above the middle: the same line.
+        let top = pixel(picture, middleX, middleY - CGFloat(height) / 2)
+        #expect(top.alpha > 200 && top.red < 80)
+        // Inside, the middle too, and outside the halo: nothing.
+        #expect(pixel(picture, middleX, middleY).alpha == 0)
+        #expect(pixel(picture, 0.25, 0.25).alpha == 0)
+    }
+
     // MARK: The cursor
+
+    @Test("the band cursor has its hot spot in the middle, and each height is made once")
+    func bandCursor() {
+        let cursor = BrushCursor.bandCursor(height: 20)
+        let side = BrushCursor.bandSide(height: 20)
+        let hotSpot = cursor.hotSpot == NSPoint(x: side.width / 2, y: side.height / 2)
+        #expect(hotSpot)
+        #expect(BrushCursor.bandCursor(height: 20) === cursor)
+        #expect(BrushCursor.bandCursor(height: 32) !== cursor)
+    }
 
     @Test("the cursor has its hot spot in the middle of the ring, and each size is made once")
     func cursor() {

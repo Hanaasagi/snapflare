@@ -42,7 +42,8 @@ struct EditorAttributeBarTests {
     private func everyKind() -> [(name: String, state: EditorState)] {
         [
             ("arrow", state(tool: .arrow)), ("line", state(tool: .line)),
-            ("pen", state(tool: .pen)), ("rectangle", state(tool: .rectangle)),
+            ("pen", state(tool: .pen)), ("highlight", state(tool: .highlight)),
+            ("rectangle", state(tool: .rectangle)),
             ("ellipse", state(tool: .ellipse)), ("text", state(tool: .text)),
             ("step", state(tool: .step)),
             ("mosaic", state(tool: .mosaic)), ("spotlight", state(tool: .spotlight)),
@@ -56,7 +57,7 @@ struct EditorAttributeBarTests {
     func groups() {
         let expected: [AnnotationKind: [AttributeGroup]] = [
             .arrow: [.color, .width, .arrowStyle], .line: [.color, .width],
-            .pen: [.color, .width],
+            .pen: [.color, .width], .highlight: [.color, .highlightWidth],
             .rectangle: [.color, .width, .fill], .ellipse: [.color, .width, .fill],
             .text: [.color, .textSize, .background],
             .step: [.color, .stepSize],

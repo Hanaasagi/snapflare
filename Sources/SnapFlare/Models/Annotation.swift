@@ -9,6 +9,11 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     case rectangle
     case ellipse
     case pen
+    /// A band of translucent ink dragged along a line of writing (M12.7, F-005): a stroke like
+    /// the pen's, but its width is a size of its own (`HighlightWidth`), its ends are flat, and
+    /// it colors what is under it instead of covering it. It is made, moved and copied as a
+    /// stroke is, and has no handles.
+    case highlight
     case text
     /// A numbered step marker (M12.3, F-005): a filled circle with a digit in it, and an optional
     /// arrow pointing away from it. `start` is the centre of the circle, `end` the tip of the
@@ -29,7 +34,7 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Made by the path the mouse went along, not by two corners: it has no handles to take hold
     /// of, and it is moved as a whole.
-    var isStroke: Bool { self == .pen || self == .mosaic }
+    var isStroke: Bool { self == .pen || self == .highlight || self == .mosaic }
 
     /// Whether the color of the style is used. A mosaic has none: it is the picture under it, and
     /// so has a region. The dark of a spotlight is black, whatever the color is.
@@ -46,8 +51,16 @@ enum AnnotationKind: String, Sendable, CaseIterable {
 
     /// Whether the width of the style is used: the width of a line, or the brush of a mosaic. A
     /// text has none; it has a size. A region has none either: it is a box, and so is a
-    /// spotlight, which has no line. A step marker has none: its size is `stepSize`.
-    var usesWidth: Bool { self != .text && self != .region && self != .spotlight && self != .step }
+    /// spotlight, which has no line. A step marker has none: its size is `stepSize`, and a
+    /// highlighter's is `highlightWidth` (M12.7).
+    var usesWidth: Bool {
+        self != .text && self != .region && self != .spotlight && self != .step
+            && self != .highlight
+    }
+
+    /// Whether the band width of the style is used: how wide a highlighter's band is (M12.7),
+    /// dragged as a block slider that counts in points. Only a highlighter has one.
+    var usesHighlightWidth: Bool { self == .highlight }
 
     /// Whether the size of the style is used: the size of the words. Only a text has one.
     var usesTextSize: Bool { self == .text }
@@ -63,6 +76,22 @@ enum AnnotationKind: String, Sendable, CaseIterable {
     /// Whether the arrow style of the style is used: which shaft and head it is drawn with
     /// (M11.12). Only an arrow has one.
     var usesArrowStyle: Bool { self == .arrow }
+
+    /// The colors the card offers for this kind. All eight for everything but the highlighter,
+    /// whose ink is multiplied into the picture: white would paint nothing and black would
+    /// black it out, which is a mosaic and not a marker (M12.7).
+    var palette: [AnnotationColor] {
+        self == .highlight
+            ? [.red, .orange, .yellow, .green, .blue, .purple] : AnnotationColor.allCases
+    }
+
+    /// The style a tool of this kind starts with, before anything is remembered. Only the
+    /// highlighter differs from the common one: a marker is yellow to begin with.
+    var standardStyle: AnnotationStyle {
+        var style = AnnotationStyle()
+        if self == .highlight { style.color = .yellow }
+        return style
+    }
 }
 
 /// A color of the palette, as sRGB with each component from 0 to 1.
@@ -171,6 +200,8 @@ struct AnnotationStyle: Sendable, Equatable {
     var arrowStyle: ArrowStyle = .stroked
     /// How large a step marker is (M12.3): the diameter of its circle. Only a step marker has one.
     var stepSize: StepSize = .medium
+    /// How wide a highlighter's band is (M12.7). Only a highlighter has one.
+    var highlightWidth: HighlightWidth = .medium
 }
 
 /// One thing drawn on a screenshot (F-005). Its coordinates are image points: the origin is the

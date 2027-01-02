@@ -16,6 +16,9 @@ enum EditorCursor: Equatable {
     case closedHand
     /// A ring of `diameter` points of the screen: what the pen or the mosaic covers.
     case brush(diameter: Int)
+    /// A hollow footprint `height` points of the screen tall: the band a highlighter paints
+    /// (M12.7), as tall as the band and as long as its tip.
+    case band(height: Int)
     /// The text tool, and the text that is being typed.
     case iBeam
     case resizeHorizontal
@@ -69,6 +72,10 @@ enum EditorCursor: Equatable {
             return .iBeam
         }
         guard kind.isStroke else { return .crosshair }
+        if kind == .highlight {
+            let band = state.toolStyle(of: kind).highlightWidth.height
+            return .band(height: BrushCursor.bandHeight(width: band, scale: state.zoom.scale))
+        }
         let width = state.toolStyle(of: kind).width.points(for: kind)
         return .brush(diameter: BrushCursor.diameter(width: width, scale: state.zoom.scale))
     }
@@ -87,6 +94,7 @@ enum EditorCursor: Equatable {
         case .openHand: .openHand
         case .closedHand: .closedHand
         case .brush(let diameter): BrushCursor.cursor(diameter: diameter)
+        case .band(let height): BrushCursor.bandCursor(height: height)
         case .iBeam: .iBeam
         case .resizeHorizontal: .resizeLeftRight
         case .resizeVertical: .resizeUpDown
@@ -107,8 +115,8 @@ enum EditorCursor: Equatable {
         switch self {
         case .resizeTopLeftBottomRight: .topLeft
         case .resizeTopRightBottomLeft: .topRight
-        case .arrow, .crosshair, .move, .openHand, .closedHand, .brush, .iBeam, .resizeHorizontal,
-            .resizeVertical:
+        case .arrow, .crosshair, .move, .openHand, .closedHand, .brush, .band, .iBeam,
+            .resizeHorizontal, .resizeVertical:
             nil
         }
     }

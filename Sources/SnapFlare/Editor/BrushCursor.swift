@@ -54,7 +54,53 @@ enum BrushCursor {
         return context.makeImage()
     }
 
+    // MARK: The footprint of a highlighter's tip (M12.7)
+
+    /// The height in points of the screen of the footprint of a band `width` image points
+    /// wide, at `scale` points of the screen to the image point. The same limits as the ring:
+    /// a speck is no use, and the system does not show a large cursor reliably.
+    static func bandHeight(width: CGFloat, scale: CGFloat) -> Int {
+        let wanted = (width * scale).rounded()
+        guard wanted.isFinite else { return minimumDiameter }
+        return Int(min(CGFloat(maximumDiameter), max(CGFloat(minimumDiameter), wanted)))
+    }
+
+    /// The side of the square-ish image of a footprint `height` points tall: as long along the
+    /// stroke as the tip is, with room round it for the halo.
+    static func bandSide(height: Int) -> CGSize {
+        let foot = HighlightBand.footprint(width: CGFloat(height))
+        return CGSize(
+            width: foot.width + 2 * CGFloat(margin), height: foot.height + 2 * CGFloat(margin))
+    }
+
+    /// The footprint as an image of two pixels to the point: a hollow rectangle, flat at both
+    /// ends as the band is, a light line under a dark one so that it is seen on any picture.
+    /// The inside is empty, so what is under the cursor stays in sight.
+    static func bandImage(height: Int) -> CGImage? {
+        let side = bandSide(height: height)
+        let foot = HighlightBand.footprint(width: CGFloat(height))
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let context = CGContext(
+                data: nil, width: Int(2 * side.width), height: Int(2 * side.height),
+                bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        context.scaleBy(x: 2, y: 2)
+        let box = CGRect(
+            x: (side.width - foot.width) / 2, y: (side.height - foot.height) / 2,
+            width: foot.width, height: foot.height)
+        for (color, width) in [
+            (CGColor(gray: 1, alpha: 0.9), 3.0), (CGColor(gray: 0, alpha: 0.9), 1.0),
+        ] {
+            context.setStrokeColor(color)
+            context.setLineWidth(width)
+            context.stroke(box)
+        }
+        return context.makeImage()
+    }
+
     @MainActor private static var cursors: [Int: NSCursor] = [:]
+    @MainActor private static var bandCursors: [Int: NSCursor] = [:]
 
     /// The cursor of a ring of `diameter` points, with its hot spot in the middle. One of each size
     /// is made and kept: the system asks for the cursor with every move of the mouse.
@@ -71,6 +117,25 @@ enum BrushCursor {
             cursor = .crosshair
         }
         cursors[diameter] = cursor
+        return cursor
+    }
+
+    /// The cursor of a footprint `height` points tall, with its hot spot in the middle. One of
+    /// each height is made and kept, as the rings are.
+    @MainActor
+    static func bandCursor(height: Int) -> NSCursor {
+        if let cached = bandCursors[height] { return cached }
+        let cursor: NSCursor
+        if let image = bandImage(height: height) {
+            let side = bandSide(height: height)
+            cursor = NSCursor(
+                image: NSImage(
+                    cgImage: image, size: NSSize(width: side.width, height: side.height)),
+                hotSpot: NSPoint(x: side.width / 2, y: side.height / 2))
+        } else {
+            cursor = .crosshair
+        }
+        bandCursors[height] = cursor
         return cursor
     }
 }
@@ -102,6 +167,34 @@ private struct RingsPreview: View {
         RingsPreview(background: Color(white: 0.5))
         RingsPreview(background: Color(red: 0.2, green: 0.45, blue: 0.9))
         RingsPreview(background: Color(white: 0.1))
+    }
+}
+
+/// The footprints of a highlighter's tip at the heights the band has on the screen (M12.7).
+private struct BandsPreview: View {
+    private static let heights = [8, 14, 20, 32, 64, 120]
+
+    let background: Color
+
+    var body: some View {
+        HStack(spacing: 16) {
+            ForEach(Self.heights, id: \.self) { height in
+                if let image = BrushCursor.bandImage(height: height) {
+                    Image(decorative: image, scale: 2)
+                }
+            }
+        }
+        .padding(16)
+        .background(background)
+    }
+}
+
+#Preview("Band footprints on light, gray, color and dark") {
+    VStack(spacing: 0) {
+        BandsPreview(background: .white)
+        BandsPreview(background: Color(white: 0.5))
+        BandsPreview(background: Color(red: 0.2, green: 0.45, blue: 0.9))
+        BandsPreview(background: Color(white: 0.1))
     }
 }
 

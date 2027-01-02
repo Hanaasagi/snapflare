@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The canvas as the editor shows it, for the previews: in its scroll view, which zooms it and
 /// puts it in the middle of the window when it is smaller.
-private struct CanvasPreview: NSViewRepresentable {
+struct CanvasPreview: NSViewRepresentable {
     let state: EditorState
     let shot: Shot
     /// Whether the selection is drawn as it is with Increase Contrast on, which a preview cannot
@@ -28,7 +28,7 @@ private struct CanvasPreview: NSViewRepresentable {
 /// with `blank` as well, it has nothing written on it, which is the place for a text; with `dark`
 /// the page is the picture of a window in a dark appearance.
 @MainActor
-private func canvas(
+func canvas(
     imageSize: CGSize = CGSize(width: 800, height: 500), scale: CGFloat = 1,
     viewport: CGSize = CGSize(width: 900, height: 560), state: EditorState? = nil,
     page: Bool = false, blank: Bool = false, dark: Bool = false, contrast: Bool = false

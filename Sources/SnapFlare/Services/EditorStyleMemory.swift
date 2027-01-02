@@ -136,8 +136,8 @@ final class EditorStyleMemory {
     func style(for kind: AnnotationKind) -> AnnotationStyle {
         guard Self.kinds.contains(kind),
             let stored = defaults.dictionary(forKey: Self.key(for: kind))
-        else { return AnnotationStyle() }
-        return Self.style(from: stored)
+        else { return kind.standardStyle }
+        return Self.style(from: stored, for: kind)
     }
 
     /// Remembers how a tool draws, from now on. The region of the automatic mosaic has no tool
@@ -224,6 +224,7 @@ final class EditorStyleMemory {
             "dim": style.dim.percent,
             "arrowStyle": style.arrowStyle.rawValue,
             "stepSize": style.stepSize.points,
+            "highlightWidth": style.highlightWidth.points,
         ]
     }
 
@@ -239,8 +240,10 @@ final class EditorStyleMemory {
         return stored
     }
 
-    nonisolated static func style(from stored: [String: Any]) -> AnnotationStyle {
-        let factory = AnnotationStyle()
+    nonisolated static func style(
+        from stored: [String: Any], for kind: AnnotationKind? = nil
+    ) -> AnnotationStyle {
+        let factory = kind?.standardStyle ?? AnnotationStyle()
         var style = factory
         style.color = choice(stored["color"], factory.color)
         style.width = choice(stored["width"], factory.width)
@@ -259,6 +262,10 @@ final class EditorStyleMemory {
         style.arrowStyle = choice(stored["arrowStyle"], factory.arrowStyle)
         style.stepSize = StepSize(
             points: number(stored["stepSize"], in: StepSize.range, else: factory.stepSize.points))
+        style.highlightWidth = HighlightWidth(
+            points: number(
+                stored["highlightWidth"], in: HighlightWidth.range,
+                else: factory.highlightWidth.points))
         return style
     }
 

@@ -5,7 +5,7 @@ import Testing
 @testable import SnapFlare
 
 /// The pictures on the buttons of the editor's bars (F-005, M10.1, M10.2, M10.3, M10.8, M11.3 and
-/// M11.4, M11.9): thirty-four drawings in the asset catalog, found by name, that take the color of the button
+/// M11.4, M11.9, M12.7): thirty-five drawings in the asset catalog, found by name, that take the color of the button
 /// they are on. How they look is for the Previews (L3) and the real screen (L4); what is checked
 /// here is that each is there, is a template, has something drawn, that the three of the crop are
 /// what they say, that the spotlight has a drawing for the dark appearance, and that the pairs of
@@ -14,10 +14,11 @@ import Testing
 @MainActor
 @Suite("EditorIcon")
 struct EditorIconTests {
-    /// The thirty-four pictures of the specification, by name.
+    /// The thirty-five pictures of the specification, by name.
     private static let names = [
         "tool.select", "tool.arrow", "tool.line", "tool.rectangle", "tool.ellipse", "tool.pen",
-        "tool.spotlight", "tool.text", "tool.step", "tool.mosaic", "tool.watermark", "tool.crop",
+        "tool.highlight", "tool.spotlight", "tool.text", "tool.step", "tool.mosaic",
+        "tool.watermark", "tool.crop",
         "action.undo", "action.redo",
         "action.smartMosaic", "action.qrCode", "action.decorate", "action.zoomOut",
         "action.zoomIn", "action.cancel", "action.confirm", "fill.rectangle.solid",
@@ -409,8 +410,10 @@ struct EditorIconTests {
                 #expect(abs(box[index] - bubble[index]) < 0.05)
             }
         }
-        #expect(alpha(bubble, x: 5, y: 22.5) > 0.8)
-        #expect(alpha(box, x: 5, y: 22.5) < 0.1)
+        // The tail is at the bottom left, where the plain box has nothing. Its place moved when
+        // the three T were redrawn (M12.6, 2027-01-02): at this row it spans 1…3.25 units.
+        #expect(alpha(bubble, x: 2, y: 22.5) > 0.8)
+        #expect(alpha(box, x: 2, y: 22.5) < 0.1)
     }
 
     @Test("The T on the box is the T of the text tool: the same size, in the same place, centered")

@@ -202,7 +202,7 @@ struct EditorCursorTests {
             #expect(EditorCursor.resizeTopRightBottomLeft.framePosition == .topRight)
             let others: [EditorCursor] = [
                 .arrow, .crosshair, .iBeam, .openHand, .closedHand, .move, .resizeHorizontal,
-                .resizeVertical, .brush(diameter: 8),
+                .resizeVertical, .brush(diameter: 8), .band(height: 20),
             ]
             for other in others {
                 #expect(other.framePosition == nil)
@@ -210,6 +210,20 @@ struct EditorCursorTests {
         }
         _ = EditorCursor.resizeTopLeftBottomRight.cursor
         _ = EditorCursor.resizeTopRightBottomLeft.cursor
+    }
+
+    @Test(
+        "with the highlighter the cursor is the footprint of the band, as tall as the band is on the screen"
+    )
+    func bandFootprint() {
+        let state = state(tool: .highlight)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .band(height: 20))
+        state.setHighlightWidth(HighlightWidth(points: 64))
+        #expect(EditorCursor.at(point(50, 50), in: state) == .band(height: 64))
+        // More than a cursor can be: the same cap as the ring has.
+        state.userZoomed(to: 2)
+        #expect(EditorCursor.at(point(50, 50), in: state) == .band(height: 120))
+        _ = EditorCursor.band(height: 20).cursor
     }
 
     @Test("the handles of what is selected come before the tool, and go with the selection")

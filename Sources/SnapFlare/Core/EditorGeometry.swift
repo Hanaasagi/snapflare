@@ -14,7 +14,7 @@ enum EditorGeometry {
     /// the QR codes, Save and Copy. In English that is 809 points in the tests, which is about 16
     /// more than in the application, and 16 points are added to it; Chinese is 10 points
     /// narrower. Every button that is added to the bar takes 32 points.
-    static let barContentWidth: CGFloat = 825
+    static let barContentWidth: CGFloat = 857
     /// The least height the content of the window gets.
     static let minimumContentHeight: CGFloat = 360
 

@@ -10,7 +10,8 @@ enum EditorAttributes: Equatable, Sendable {
     case nothing
     /// The look of what is selected, or of what the tool draws next, or of the text that is being
     /// typed. What of the style there is to set depends on the kind: `AnnotationKind.usesColor`,
-    /// `usesWidth`, `usesTextSize`, `canFill`, `hasBackground`, `usesEffect` and `usesDim`.
+    /// `usesWidth`, `usesHighlightWidth`, `usesTextSize`, `canFill`, `hasBackground`,
+    /// `usesEffect` and `usesDim`.
     case controls(kind: AnnotationKind, style: AnnotationStyle)
     /// The smart mosaic card (M11.7 supplement): a card target of its own, not a drawing tool.
     /// It takes the place of the tool's card while it is open, and gives it back when it closes.
@@ -374,7 +375,7 @@ final class EditorState: ObservableObject {
         toolStyles =
             memory?.toolStyles()
             ?? Dictionary(
-                uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, AnnotationStyle()) })
+                uniqueKeysWithValues: AnnotationKind.allCases.map { ($0, $0.standardStyle) })
         var style = memory?.decoration() ?? DecorationStyle()
         // The picture is not remembered between launches, and the choice of it is: a window that
         // has the choice and no picture to draw has the background that is chosen at first.
@@ -733,7 +734,7 @@ final class EditorState: ObservableObject {
     /// spotlight does not bring another (and an undo that took the dim back does not leave the
     /// tool with the dim it had before).
     func toolStyle(of kind: AnnotationKind) -> AnnotationStyle {
-        var style = toolStyles[kind] ?? AnnotationStyle()
+        var style = toolStyles[kind] ?? kind.standardStyle
         if kind == .spotlight, let dim = dimOfTheSpotlights {
             style.dim = dim
         }
@@ -1014,7 +1015,14 @@ final class EditorState: ObservableObject {
         case .stroking(let kind, let style, var points):
             StrokeSampling.add(point, to: &points, within: picture, isLast: isLast)
             self.drag = .stroking(kind: kind, style: style, points: points)
-            draft = AnnotationCreation.stroke(id: nextID, kind: kind, style: style, through: points)
+            // ⇧ makes a highlighter's band straight (M12.7). The points the mouse went by are
+            // kept, so letting ⇧ go brings the freehand band back.
+            let drawn =
+                constrained && kind == .highlight
+                ? AnnotationCreation.straightStroke(
+                    from: points.first ?? point, to: point, within: picture)
+                : points
+            draft = AnnotationCreation.stroke(id: nextID, kind: kind, style: style, through: drawn)
         case .pointing(let original, let from):
             var changed = original
             if point != from {
@@ -1547,6 +1555,11 @@ final class EditorState: ObservableObject {
     /// whole drag of the slider is one step of the history (`beginAdjusting()`/`endAdjusting()`).
     func setStepSize(_ size: StepSize) {
         changeStyle(appliesTo: \.usesStepSize) { $0.stepSize = size }
+    }
+
+    /// How wide the band of a highlighter is (M12.7); for the others this does nothing.
+    func setHighlightWidth(_ width: HighlightWidth) {
+        changeStyle(appliesTo: \.usesHighlightWidth) { $0.highlightWidth = width }
     }
 
     func setFilled(_ filled: Bool) {

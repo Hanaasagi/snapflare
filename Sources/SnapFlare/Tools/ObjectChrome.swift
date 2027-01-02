@@ -58,7 +58,7 @@ struct ObjectChrome: Equatable, Sendable {
         switch annotation.kind {
         case .arrow, .line:
             self = Self.line(annotation, unit: unit)
-        case .pen, .mosaic:
+        case .pen, .highlight, .mosaic:
             self = ObjectChrome(frame: nil, path: annotation.points, handles: [], edges: [])
         case .text, .rectangle, .ellipse, .region, .spotlight:
             self = Self.framed(

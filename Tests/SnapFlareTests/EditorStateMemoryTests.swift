@@ -39,7 +39,7 @@ struct EditorStateMemoryTests {
         defer { temporary.remove() }
         let state = window(temporary)
         for kind in AnnotationKind.allCases {
-            #expect(state.toolStyle(of: kind) == AnnotationStyle(), "\(kind)")
+            #expect(state.toolStyle(of: kind) == kind.standardStyle, "\(kind)")
         }
         #expect(state.decorationStyle == .standard)
         #expect(storedKeys(temporary).isEmpty)

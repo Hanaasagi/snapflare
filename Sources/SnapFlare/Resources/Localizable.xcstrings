@@ -1240,6 +1240,23 @@
         }
       }
     },
+    "editor.attr.highlightWidth": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Band width"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "色带宽度"
+          }
+        }
+      }
+    },
     "editor.attr.opacity": {
       "extractionState": "manual",
       "localizations": {
@@ -2888,6 +2905,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "椭圆"
+          }
+        }
+      }
+    },
+    "editor.tool.highlight": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Highlighter"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "荧光笔"
           }
         }
       }

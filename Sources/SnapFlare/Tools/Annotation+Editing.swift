@@ -92,7 +92,7 @@ extension Annotation {
         case .step:
             return resizedStep(
                 handle, to: point, within: bounds, proportional: proportional, unit: unit)
-        case .pen, .mosaic, .text:
+        case .pen, .highlight, .mosaic, .text:
             return self
         }
     }

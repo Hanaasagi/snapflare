@@ -31,6 +31,8 @@ struct EditorStringsTests {
         Row(key: "editor.tool.rectangle", english: "Rectangle", chinese: "矩形"),
         Row(key: "editor.tool.ellipse", english: "Ellipse", chinese: "椭圆"),
         Row(key: "editor.tool.pen", english: "Pen", chinese: "画笔"),
+        Row(key: "editor.tool.highlight", english: "Highlighter", chinese: "荧光笔"),
+        Row(key: "editor.attr.highlightWidth", english: "Band width", chinese: "色带宽度"),
         Row(key: "editor.tool.spotlight", english: "Spotlight", chinese: "聚光灯"),
         Row(key: "editor.tool.text", english: "Text", chinese: "文字"),
         Row(key: "editor.tool.mosaic", english: "Mosaic", chinese: "马赛克"),
