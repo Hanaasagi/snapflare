@@ -23,34 +23,67 @@ final class RealToolTipPresenter: ToolTipPresenting {
 /// joins every space. It is self-drawn rather than the system tooltip because the system's does
 /// not present over the non-activating panels the bars live in.
 ///
-/// One at a time: showing another cancels the pending one and replaces what is shown. `show` waits
-/// a beat so a pointer passing over a button does not flash a tip; `hide` cancels the wait and
-/// takes the tip down. A press anywhere, or the app leaving the front, takes it down too. The real
-/// look and timing are for L4; the placement is `ToolTipGeometry`'s, tested on its own.
+/// One at a time, and timed as a group: the first hover of a spell waits `firstDelay`, but once a
+/// tip has been up, moving to a neighbouring control brings its tip after only `adjacentDelay`.
+/// Leaving takes the tip down at once (a short fade) and keeps the group warm for `grace`; after
+/// that quiet window the next hover is a first one again. A press anywhere, or the app leaving the
+/// front, takes the tip down too. The real look and timing are for L4; the placement is
+/// `ToolTipGeometry`'s and the warm/cold wait is `delay(sinceLastActive:)`, tested on their own.
 final class ToolTipWindow: NSPanel {
-    /// How long the pointer rests before the tip comes.
-    static let delay: TimeInterval = 0.8
+    /// How long the pointer rests before the first tip of a spell comes.
+    static let firstDelay: TimeInterval = 0.6
+    /// How long before a tip comes when the pointer moves to a neighbouring control while the group
+    /// is warm: the next tip follows quickly instead of waiting the full first delay.
+    static let adjacentDelay: TimeInterval = 0.1
+    /// How long after a tip goes down the group stays warm. Re-entering within this window still
+    /// gets the short delay; after it, the next hover is a first one again.
+    static let grace: TimeInterval = 0.5
     /// How long the tip fades in.
     static let fadeIn: TimeInterval = 0.12
+    /// How long the tip fades out.
+    static let fadeOut: TimeInterval = 0.08
 
     private static var current: ToolTipWindow?
     private static var pending: DispatchWorkItem?
+    /// When a tip last went up or came down: the start of the warm window.
+    private static var lastActive: Date?
     private static var pressMonitor: Any?
     private static var resignObserver: Any?
 
-    /// Ask for a tip naming the control at `anchor`, after `delay`. Replaces any pending ask.
-    static func show(text: String, anchor: NSRect, delay: TimeInterval = ToolTipWindow.delay) {
+    /// Ask for a tip naming the control at `anchor`. The first hover of a spell waits `firstDelay`;
+    /// a neighbouring control while the group is warm waits only `adjacentDelay`. Replaces any
+    /// pending ask.
+    static func show(text: String, anchor: NSRect) {
         cancelPending()
+        let interval = lastActive.map { Date().timeIntervalSince($0) }
         let work = DispatchWorkItem { present(text: text, anchor: anchor) }
         pending = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(
+            deadline: .now() + delay(sinceLastActive: interval), execute: work)
     }
 
-    /// Take the tip down and cancel any wait for one.
+    /// The wait for a tip: short while the group is warm (a tip was up within `grace`), the full
+    /// first delay otherwise. Pure, so a test drives it without a window or a clock.
+    static func delay(sinceLastActive interval: TimeInterval?) -> TimeInterval {
+        if let interval, interval < grace { return adjacentDelay }
+        return firstDelay
+    }
+
+    /// Take the tip down and cancel any wait for one. A tip that was up fades out and leaves the
+    /// group warm for `grace`; a wait that never came to anything is just cancelled.
     static func hide() {
         cancelPending()
-        current?.orderOut(nil)
-        current = nil
+        if let tip = current {
+            current = nil
+            lastActive = Date()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = fadeOut
+                tip.animator().alphaValue = 0
+            } completionHandler: {
+                // The completion runs on the main thread; orderOut is main-actor isolated.
+                MainActor.assumeIsolated { tip.orderOut(nil) }
+            }
+        }
         removeMonitors()
     }
 
@@ -63,6 +96,7 @@ final class ToolTipWindow: NSPanel {
         current?.orderOut(nil)
         let tip = ToolTipWindow(text: text)
         current = tip
+        lastActive = Date()
         let origin = ToolTipGeometry.origin(
             for: tip.frame.size, anchor: anchor, screen: screenFrame(for: anchor))
         tip.setFrameOrigin(origin)
